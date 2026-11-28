@@ -67,6 +67,22 @@ lcs: core/chunks/char-emoji: TestLegacyCharBreaksNameAsBefore  # 9.6.3 cannot co
 lcs: core/chunks/char-emoji: TestZwjSequenceIsOneChar  # 9.6.3 cannot compile the script: the global legacyCharBreaks, new in OXT-Beyond (December 2026)
 lcs: core/chunks/compound: TestBytesOfAChunkOfUnicodeText  # 9.6.3 takes byte N of a chunk of Unicode text from the wrong place (LiveCode bug 22651); fixed in OXT-Beyond's engine (#742)
 lcs: core/chunks/cut: TestCutVar
+lcs: core/constants/expressions: TestArrays  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestBadValue  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestDefaultLocalProperties  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestDoAndValue  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestExplicitVariables  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestFunctions  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestInAHandler  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestNotStatic  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestNumbers  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestOldErrorsKept  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestOldMeaningsInAHandler  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestOldMeaningsKept  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestScriptLevelNameStillFree  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestSeveralOnALine  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestText  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
+lcs: core/constants/expressions: TestUnreadableValueAsBefore  # 9.6.3 cannot compile the script: constant expressions, new in beyond-experimental (#10)
 lcs: core/control/repeat-sequence: TestALongSequence  # 9.6.3 goes through an array's keys in its own order, and only its elements in the keys' order (anomaly 16449); OXT-Beyond's engine goes through both in the keys' order
 lcs: core/control/repeat-sequence: TestFilledInAnyOrder  # 9.6.3 goes through an array's keys in its own order, and only its elements in the keys' order (anomaly 16449); OXT-Beyond's engine goes through both in the keys' order
 lcs: core/control/repeat-sequence: TestFromANegativeNumber  # 9.6.3 goes through an array's keys in its own order, and only its elements in the keys' order (anomaly 16449); OXT-Beyond's engine goes through both in the keys' order
