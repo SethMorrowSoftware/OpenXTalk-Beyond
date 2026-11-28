@@ -848,6 +848,24 @@ mergeInto(LibraryManager.library, {
 					transaction.oncomplete = function() {
 						if (!failed && current()) {
 							LiveCodeStorage._known = kept;
+						} else if (!failed) {
+							// A write given up (_writeLimit) that the
+							// storage carried out after all: what it wrote
+							// and deleted is this page's, and is known as
+							// such, or the next write would take a file
+							// it wrote, and this page deleted since, for
+							// another page's and read it in again. (The
+							// storage carries out writes in the order they
+							// were begun, so this comes before the next
+							// write reads the storage.)
+							push.forEach(function(path) {
+								if (kept[path] !== undefined) {
+									LiveCodeStorage._known[path] = kept[path];
+								}
+							});
+							drop.forEach(function(path) {
+								delete LiveCodeStorage._known[path];
+							});
 						}
 						finish(failed, push.length + drop.length > 0);
 					};
