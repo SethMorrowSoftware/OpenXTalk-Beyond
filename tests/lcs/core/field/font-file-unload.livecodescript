@@ -30,7 +30,11 @@ switches fonts does; under a memory checker the old engine fails here.
 on TestFontFileLoadUnloadKeepsThePath
    local tFile, tCopy, tInUse, tBroken, tChar
    put TestGetEngineRepositoryPath() & "/engine/rsrc/emscripten-desktop-fonts/Arimo-Regular.ttf" into tFile
-   TestAssert "the test has a font file", there is a file tFile
+   -- an Android app has no copy of the repository's files
+   if there is not a file tFile then
+      TestSkip "load and unload a font file", "no font file here:" && tFile
+      exit TestFontFileLoadUnloadKeepsThePath
+   end if
    -- a copy of the path made apart from tFile, to compare it with
    put empty into tCopy
    repeat for each char tChar in tFile
