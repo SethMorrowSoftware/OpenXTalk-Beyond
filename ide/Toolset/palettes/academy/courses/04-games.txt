@@ -1,0 +1,291 @@
+course: Make a game
+id: games
+icon: gamepad-2
+accent: orange
+eyebrow: Course 4 · Games
+credit: The games are built with Box2Dxt and its Kit, which come with OXT-Beyond. The pictures in them are by Kenney (kenney.nl), free for anyone to use (CC0).
+
+Build a game one small step at a time. Every lesson adds one thing, shows you what you should see, and ends with a game that works. You do not need to know any coding to start: if you can copy and paste, you can do this.
+
+unit: A 2D platformer
+icon: footprints
+
+Make a game where a little alien runs and jumps across platforms, collects coins and reaches a flag. It uses Box2Dxt, a physics engine: things fall, bounce and land as real things do, without you working out how.
+
+lesson: Your first game world
+id: world
+minutes: 5
+stage: box2d
+
+A game needs a world: a place where things fall when you drop them. In this lesson you make one, and drop a ball into it.
+
+## Run it
+
+1. Click **Try it** on the code below.
+2. A window called **Stage: your game** opens. That is your game.
+3. Watch the ball fall and land.
+
+<code>
+b2kQuickStart
+b2kSpawnBall 320, 60, 50, "orange"
+</code>
+
+<picture>
+games-world.png
+**What you should see:** an orange ball that drops from the top and lands at the bottom of the window.
+</picture>
+
+## What the two lines do
+
+- `b2kQuickStart` makes the world. It turns on gravity, puts invisible walls around the edges of the window so nothing falls out, and starts the game running.
+- `b2kSpawnBall 320, 60, 50, "orange"` makes a ball and drops it in. The numbers are where it starts and how big it is.
+
+Every command that starts with `b2k` comes from the **Box2Dxt Kit**. You will use a few more of them in the next lessons.
+
+## Where things go
+
+The game window is 640 dots wide and 400 dots tall. A place in it is two numbers: how far **across** from the left, then how far **down** from the top.
+
+- `320, 60` is the middle of the window across, and near the top.
+- The third number, `50`, is how wide the ball is.
+
+<tip>
+The second number gets **bigger** as you go **down**. That is how screens count, and every game in OXT-Beyond works this way.
+</tip>
+
+<quiz>
+You want the ball to start at the top left of the window. Which line does that?
+- `b2kSpawnBall 600, 60, 50, "orange"`
+* `b2kSpawnBall 60, 60, 50, "orange"`
+- `b2kSpawnBall 60, 350, 50, "orange"`
+= Across comes first: 60 across is near the left edge. 60 down is near the top.
+</quiz>
+
+## Try changing it
+
+Change a number or the colour and click **Run** under the playground. Try `"blue"`, `"red"` or `"purple"`, and a ball 100 dots wide.
+
+<challenge>
+Drop **three** balls: one on the left, one in the middle and one on the right. Each `b2kSpawnBall` line makes one ball.
+<starter>
+b2kQuickStart
+b2kSpawnBall 320, 60, 50, "orange"
+</starter>
+<solution>
+b2kQuickStart
+b2kSpawnBall 100, 60, 50, "orange"
+b2kSpawnBall 320, 60, 50, "blue"
+b2kSpawnBall 540, 60, 50, "red"
+</solution>
+<check>
+b2kBodyCount() is 3 | there are three balls in the world
+</check>
+<hint>
+Copy the `b2kSpawnBall` line twice, and change the first number on each copy.
+</hint>
+</challenge>
+
+lesson: Platforms to stand on
+id: platforms
+minutes: 8
+stage: box2d
+
+A platformer needs platforms: flat things to land on that stay where they are. In this lesson you make a few, and drop balls onto them.
+
+## A box that does not fall
+
+`b2kSpawnBox` makes a box, the way `b2kSpawnBall` makes a ball. On its own, a box falls. The line after it, `b2kSetStatic the result`, pins the box in place: **static** means it never moves. Click **Try it**:
+
+<code>
+b2kQuickStart
+b2kSpawnBox 220, 300, 240, 20, "seagreen"
+b2kSetStatic the result
+b2kSpawnBall 220, 40, 40, "orange"
+</code>
+
+The four numbers of a box are: across, down, its width and its height. This one is 240 dots wide and 20 dots tall: a flat platform.
+
+<note>
+`the result` is what the last command gave back. After `b2kSpawnBox` it is the box it just made, so the next line knows which box to pin.
+</note>
+
+## A command of your own
+
+A level has many platforms, and each one takes two lines. You can give those two lines a name of their own, and then use the name. Here `makePlatform` is a new command, made with `on` and `end`:
+
+<code>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+b2kQuickStart
+set the backgroundColor of this card to "190,225,250"
+makePlatform 140, 320, 200
+makePlatform 380, 250, 160
+makePlatform 560, 170, 120
+b2kSpawnBall 140, 40, 40, "orange"
+b2kSpawnBall 380, 40, 40, "orange"
+b2kSpawnBall 560, 40, 40, "orange"
+</code>
+
+<picture>
+games-platforms.png
+**What you should see:** a blue sky, three green platforms like stairs, and a ball resting on each one.
+</picture>
+
+- `pX`, `pY` and `pWidth` are the three numbers you give `makePlatform`. Inside it they stand for those numbers.
+- `set the backgroundColor of this card` paints the sky. The three numbers are how much red, green and blue there is, each from 0 to 255.
+
+<tip>
+Most of a game is made of small commands like `makePlatform`. When you write the same two lines twice, give them a name.
+</tip>
+
+<quiz>
+What does `b2kSetStatic the result` do to the box made on the line before it?
+- It paints it green
+* It pins it in place, so it never falls
+- It makes it bounce
+= Static means it does not move. Gravity, and anything that hits it, cannot push it.
+</quiz>
+
+<challenge>
+Add a fourth platform, 100 dots wide, at the top left: 80 across and 120 down. Use `makePlatform`.
+<starter>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+b2kQuickStart
+makePlatform 140, 320, 200
+makePlatform 380, 250, 160
+makePlatform 560, 170, 120
+</starter>
+<solution>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+b2kQuickStart
+makePlatform 140, 320, 200
+makePlatform 380, 250, 160
+makePlatform 560, 170, 120
+makePlatform 80, 120, 100
+</solution>
+<check>
+b2kBodyCount() is 4 | there are four platforms
+b2kControlAt(80, 120) is not empty | one of them is at 80 across, 120 down
+</check>
+<hint>
+One more line: `makePlatform`, then the three numbers with commas between them.
+</hint>
+</challenge>
+
+lesson: A hero you can move
+id: hero
+minutes: 8
+stage: box2d
+
+Now the game gets a player: a hero who runs left and right and jumps. The Kit already knows how a platform hero moves, so this is one line.
+
+## Make the hero
+
+`b2kPlayerMake` makes the hero at a place in the world. Click **Try it**:
+
+<code>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+b2kQuickStart
+set the backgroundColor of this card to "190,225,250"
+makePlatform 140, 320, 200
+makePlatform 380, 250, 160
+makePlatform 560, 170, 120
+b2kPlayerMake 60, 300
+</code>
+
+<picture>
+games-hero.png
+**What you should see:** the platforms from the last lesson, and a blue shape, your hero, standing on the lowest platform.
+</picture>
+
+## Play
+
+1. Click the **Stage** window, so that the keys you press go to the game.
+2. Hold the **right arrow** to run right, the **left arrow** to run left.
+3. Press **Space** (or the **up arrow**) to jump. Hold it longer to jump higher.
+4. Climb the platforms to the top right.
+
+<picture>
+games-hero-jump.png
+**What you should see when you play:** the hero runs to the right and jumps up toward the next platform.
+</picture>
+
+<important>
+Click the Stage window before you play. If the playground still has your typing cursor, the arrow keys move the cursor in your code as well as the hero.
+</important>
+
+## How it knows
+
+`b2kPlayerMake` does three things at once:
+
+- it makes the hero's body, a blue shape that gravity pulls down;
+- it turns on the keyboard, so the game reads the arrow keys and Space;
+- it moves the hero the way platform games do: it runs, it jumps only from something solid, and it does not tip over.
+
+The blue shape is the hero for now. In the next lesson it puts on a costume.
+
+<quiz>
+You press Space while the hero is in the middle of a jump. What happens?
+- It jumps again, higher still
+* Nothing: it can only jump from something solid
+- It stops in the air
+= A platform hero jumps from the ground or a platform. That is what makes the jumps between platforms a challenge.
+</quiz>
+
+## Make it yours
+
+The Kit has settings for how the hero moves. Put one of these lines at the end of the code, run it, and play:
+
+<code>
+b2kPlayerSet "jumpSpeed", 650
+</code>
+
+- `"jumpSpeed"` is how hard it jumps: try 400 or 650.
+- `"moveSpeed"` is how fast it runs: try 120 or 400.
+- `"airJumps"`, 1 lets it jump once more in the air: a double jump.
+
+<challenge>
+Give the hero a double jump: one more jump while it is in the air.
+<starter>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+b2kQuickStart
+makePlatform 140, 320, 200
+b2kPlayerMake 60, 300
+</starter>
+<solution>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+b2kQuickStart
+makePlatform 140, 320, 200
+b2kPlayerMake 60, 300
+b2kPlayerSet "airJumps", 1
+</solution>
+<check>
+b2kPlayerGet("airJumps") is 1 | the hero has one jump in the air
+</check>
+<hint>
+`b2kPlayerSet`, then the setting's name in quotes, a comma, and how many jumps.
+</hint>
+</challenge>

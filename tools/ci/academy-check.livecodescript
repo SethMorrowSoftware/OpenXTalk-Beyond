@@ -12,6 +12,9 @@ script "oxt_academy_check"
 -- Environment variables:
 --    OXT_ACADEMY_TOOLSET  the Toolset folder whose Academy is checked
 --                         (required)
+--    OXT_ACADEMY_INSTALL  the install whose Extensions hold Box2Dxt and
+--                         its Kit, for the game lessons ("stage: box2d");
+--                         the Toolset's folder when not set
 --
 -- For each course it checks that the course has an id, a title and
 -- lessons, that the ids of its lessons are unique, and that the icons of
@@ -21,7 +24,14 @@ script "oxt_academy_check"
 --    - every <quiz> has a question, two or more answers, exactly one of
 --      them right, and a sentence on why;
 --    - a <challenge> has text and checks, its solution passes every check
---      and its starter code does not.
+--      and its starter code does not;
+--    - a <picture> names a file that is in the folder "pictures" beside
+--      the course file;
+--    - in a game lesson ("stage: box2d"), each example also runs for a
+--      second and a half afterwards, as a game does, without an error.
+-- Box2Dxt and its Kit are loaded from the install for the game lessons.
+-- When they cannot be, those lessons fail: a game lesson is never passed
+-- unrun.
 --
 -- Output on stdout: INFO lines, a PASS or FAIL line for each thing checked
 -- and a SUMMARY line. The exit code is 0 when everything passed, 1 when
@@ -49,6 +59,7 @@ on startup
       write "ERROR could not load the Academy:" && line 1 of tError & return to stdout
       quit 2
    end try
+   loadGameKit tToolset
    write "INFO academy=" & tAcademy & return to stdout
    write "INFO courses=" & tCourses["count"] & return to stdout
    if tCourses["count"] is not an integer or tCourses["count"] < 1 then
@@ -82,15 +93,15 @@ command checkCourse pCourse
       expect pCourse["lesson"][tLesson]["id"] is not among the lines of tIds, tName, \
             "lesson" && tLesson & "'s id" && pCourse["lesson"][tLesson]["id"] && "is unique"
       put pCourse["lesson"][tLesson]["id"] & return after tIds
-      checkLesson tName & "/" & pCourse["lesson"][tLesson]["id"], pCourse["lesson"][tLesson]
+      checkLesson tName & "/" & pCourse["lesson"][tLesson]["id"], pCourse["lesson"][tLesson], folderOf(pCourse["file"])
    end repeat
 end checkCourse
 
-command checkLesson pWhere, pLesson
-   local tBlocks, tIndex, tBlock, tRun, tCheck, tStage
+command checkLesson pWhere, pLesson, pFolder
+   local tBlocks, tIndex, tBlock, tRun, tCheck, tStage, tLate
    dispatch function "acBlocks" to stack "revAcademy" with pLesson["body"]
    put the result into tBlocks
-   put pLesson["stage"] is "yes" into tStage
+   put pLesson["stage"] into tStage
    expect tBlocks["count"] > 0, pWhere, "has a body"
    repeat with tIndex = 1 to tBlocks["count"]
       put tBlocks[tIndex] into tBlock
@@ -105,7 +116,19 @@ command checkLesson pWhere, pLesson
             else
                expect tRun["ok"], pWhere, "code block" && tIndex && "runs" & \
                      reason(tRun)
+               if tStage is "box2d" and tRun["ok"] then
+                  -- (a game goes on after its code: its frames must run too)
+                  get academyLateError()
+                  wait 1500 milliseconds with messages
+                  put academyLateError() into tLate
+                  expect tLate is empty, pWhere, "code block" && tIndex && "plays for a moment without an error" & \
+                        lateReason(tLate)
+               end if
             end if
+            break
+         case "picture"
+            expect there is a file (pFolder & "/pictures/" & word 1 to -1 of line 1 of tBlock["lines"]), pWhere, \
+                  "picture" && word 1 to -1 of line 1 of tBlock["lines"] && "is in the course's folder pictures"
             break
          case "quiz"
             expect tBlock["question"] is not empty, pWhere, "quiz" && tIndex && "has a question"
@@ -146,6 +169,62 @@ function rightCount pBody
    end repeat
    return true
 end rightCount
+
+-- The folder of a file
+function folderOf pFile
+   set the itemDelimiter to slash
+   return item 1 to -2 of pFile
+end folderOf
+
+-- Box2Dxt (its module, with its native library mapped by path) and the
+-- Box2Dxt Kit, a script library, from the install's Extensions, as the
+-- IDE loads them; nothing when they are loaded already. A failure is
+-- said, and the game lessons then fail on it.
+command loadGameKit pToolset
+   local tInstall, tFolder, tLibrary, tError
+   try
+      if b2kVersion() is an integer then
+         exit loadGameKit
+      end if
+   catch tError
+   end try
+   put $OXT_ACADEMY_INSTALL into tInstall
+   if tInstall is empty then
+      put folderOf(pToolset) into tInstall
+   end if
+   put tInstall & "/Extensions/org.openxtalk.box2dxt" into tFolder
+   switch the platform
+      case "Linux"
+         put tFolder & "/code/x86_64-linux/box2dxt.so" into tLibrary
+         break
+      case "Win32"
+         put tFolder & "/code/x86_64-win32/box2dxt.dll" into tLibrary
+         break
+      default
+         put tFolder & "/code/universal-mac/box2dxt.dylib" into tLibrary
+   end switch
+   try
+      set the revLibraryMapping["box2dxt"] to tLibrary
+      load extension from file (tFolder & "/module.lcm") with resource path tFolder
+      start using stack (tInstall & "/Extensions/box2dxt-kit/box2dxt-kit.livecodescript")
+      write "INFO game kit=" & b2kVersion() & return to stdout
+   catch tError
+      write "INFO no game kit in" && tInstall & ":" && line 1 of tError & return to stdout
+   end try
+end loadGameKit
+
+function academyLateError
+   dispatch function "revAcademyLateError" to stack "revAcademy"
+   return the result
+end academyLateError
+
+-- A game's error after its code, for a FAIL line
+function lateReason pError
+   if pError is empty then
+      return empty
+   end if
+   return " (" & line 1 of pError & ")"
+end lateReason
 
 function academyRun pCode, pStage
    dispatch function "revAcademyRun" to stack "revAcademy" with pCode, pStage
