@@ -595,6 +595,60 @@ SEED_LEGACY_HOME_JS = '''([path, text]) => new Promise((resolve, reject) => {
     };
 })'''
 
+# The browser's storage failing under the page, as Safari's does when its
+# storage process ends (Bug Hunt Fall 2026: a stack saved in the web IDE
+# in Safari was gone after Safari was quit). Run in the page before the
+# engine: every connection the page opens to /openxtalk's database is
+# kept, so that window.oxtStorageFault('lost') makes each of those throw
+# on its next transaction, as a connection the browser lost does, and
+# window.oxtStorageFault('stall') makes the next read of the database's
+# list of files never answer, as a storage that has stopped does. A
+# connection opened after the fault is a good one.
+STORAGE_FAULT_JS = r'''(() => {
+    var mine = [];
+    var lost = [];
+    var stall = false;
+    var open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function(name) {
+        var request = open.apply(this, arguments);
+        if (name === '/openxtalk') {
+            request.addEventListener('success', function() { mine.push(request.result); });
+        }
+        return request;
+    };
+    var transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function() {
+        if (lost.indexOf(this) >= 0) {
+            throw new DOMException('Connection to Indexed Database server lost. ' +
+                                   'Refresh the page to try again', 'UnknownError');
+        }
+        return transaction.apply(this, arguments);
+    };
+    var cursor = IDBIndex.prototype.openKeyCursor;
+    IDBIndex.prototype.openKeyCursor = function() {
+        if (stall && this.objectStore.transaction.db.name === '/openxtalk') {
+            stall = false;
+            return {};
+        }
+        return cursor.apply(this, arguments);
+    };
+    window.oxtStorageFault = function(kind) {
+        if (kind === 'lost') {
+            lost = lost.concat(mine);
+            return mine.length;
+        }
+        stall = true;
+        return 1;
+    };
+})()'''
+
+# The files that the page writes after each fault, what each holds, and
+# how long each may take to reach the storage: the engine writes again
+# 2 seconds after a write fails, and gives up a write that has not ended
+# after 30 seconds
+STORAGE_FAULTS = (('lost', '/openxtalk/Documents/after-lost.txt', 'written by after-lost', 20),
+                  ('stall', '/openxtalk/Documents/after-stall.txt', 'written by after-stall', 60))
+
 # The files that the page writes in its documents folder from two tabs
 # (probeReport("home-write <name>")), and what each holds
 TWO_TABS_FILES = ('/openxtalk/Documents/first-tab.txt', '/openxtalk/Documents/second-tab.txt')
@@ -2914,6 +2968,65 @@ def run_browser(url, version, work, timeout, url_path=None, browser_widget=None,
             except (PlaywrightError, PlaywrightTimeoutError) as e:
                 problems.append('the check of the page in two tabs failed: %s%s' % (e, extra_said()))
                 del extra_events[:]
+        if 'ready' in probes and not page_errors:
+            # the browser's storage failing under the page (STORAGE_FAULT_JS):
+            # a file the probe writes after its connection was lost, or
+            # after a write that never ended, must still reach the storage,
+            # and the page must have said meanwhile that the home folder
+            # was not being kept (Module.livecodeStorageError), and stop
+            # saying it once the file is kept. Until this check, a lost
+            # connection failed every write until the page was loaded
+            # again, and a write that never ended stopped every later one
+            # without a word: a stack saved in the web IDE was gone when
+            # the browser closed (Bug Hunt Fall 2026, in Safari). With
+            # ?tab=, the probe runs no checks.
+            for kind, path, text, seconds in STORAGE_FAULTS:
+                try:
+                    browser_waiting[0] = 'the browser\'s storage failing (%s)' % kind
+                    del extra_events[:]
+                    faulty = browser.new_context()
+                    faulty.add_init_script(STORAGE_FAULT_JS)
+                    tab = open_extra(faulty, url + ('&' if '?' in url else '?') + 'tab=storage-' + kind,
+                                     'the page whose storage fails (%s)' % kind, timeout)
+                    tab.wait_for_timeout(1000)
+                    report_js = "document.liveCode.findStackWithName('%s').probeReport('%%s')" % STACK_NAME
+                    faults = tab.evaluate('window.oxtStorageFault(%r)' % kind)
+                    wrote = tab.evaluate(report_js % ('home-write after-' + kind))
+                    said = [None]
+                    stored = [None]
+
+                    def told():
+                        said[0] = tab.evaluate('window.Module && Module.livecodeStorageError || ""')
+                        return bool(said[0])
+
+                    def kept():
+                        stored[0] = tab.evaluate(STORED_FILE_JS, ['/openxtalk', path])
+                        error = tab.evaluate('window.Module && Module.livecodeStorageError || ""')
+                        return stored[0] == text and not error
+                    if not faults:
+                        problems.append('the page whose storage fails (%s) opened no connection to its '
+                                        'home folder\'s database' % kind)
+                    elif wrote != 'written':
+                        problems.append('the probe\'s probeReport("home-write after-%s") returned %r, '
+                                        'expected "written"' % (kind, wrote))
+                    elif not wait_for(told, 'the page saying its home folder is not kept (%s)' % kind,
+                                      seconds):
+                        pass
+                    elif not wait_for(kept, 'the file written after the storage failed (%s) reaching '
+                                      'the storage' % kind, seconds):
+                        problems.append('after the browser\'s storage failed (%s), it has %r for %s, '
+                                        'expected %r, and the page says %r' % (
+                                            kind, stored[0], path, text,
+                                            tab.evaluate('window.Module && Module.livecodeStorageError')))
+                    else:
+                        lines.append('with the browser\'s storage failing (%s), the page said so (%s) '
+                                     'and kept the file it wrote once it could' % (kind, said[0]))
+                    del extra_events[:]
+                    faulty.close()
+                except (PlaywrightError, PlaywrightTimeoutError) as e:
+                    problems.append('the check of the browser\'s storage failing (%s) failed: %s%s'
+                                    % (kind, e, extra_said()))
+                    del extra_events[:]
         if 'ready' in probes:
             # a fullscreen stack follows the page both ways (issue 515):
             # the probe's own window, the main window in the page's flow,
