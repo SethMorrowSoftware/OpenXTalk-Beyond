@@ -132,6 +132,7 @@ on:
       - '.github/workflows/mac-menu-backdrop.yml'
       - '.github/workflows/visual-effects-mac.yml'
       - '.github/workflows/window-opacity-mac.yml'
+      - '.github/workflows/card-redraw-mac.yml'
       - '.github/workflows/ipad-simulator.yml'
       - '.github/workflows/pages.yml'
       - 'tools/pages/**'
@@ -1262,6 +1263,19 @@ jobs:
         timeout-minutes: 5
         run: |
           python3 tools/ci/window_opacity_check.py --app "$APP" --out "$LOGS/window-opacity"
+
+      # A card change as the screen shows it, on a stack with the Mac menu
+      # bar hack (its menubar group shifted up out of view, editMenus
+      # false): the whole window must show the new card. "go to card" left
+      # the bottom of the window, as tall as the menu bar, drawn as the
+      # card before (the forum's report of 2026-11-28, neville, p=27062,
+      # inherited from LiveCode; engine/src/stack2.cpp, MCStack::dirtyall;
+      # tools/ci/card_redraw_check.py)
+      - name: Card redraw check
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/card_redraw_check.py --app "$APP" --out "$LOGS/card-redraw"
 
       # The build's debug symbols, so that a stop at start-up's sample of the
       # engine names its frames (tools/ci/ui_tour.py, mac_symbolicate); a
