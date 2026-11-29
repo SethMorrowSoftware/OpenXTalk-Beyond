@@ -16,21 +16,22 @@
 
 """The xTalk Academy's course Make a game (courses/04-games.txt) and what
 the Academy gained for it: pictures (<picture>), game stages
-("stage: box2d") and a stack's script to paste (<code text stack>). What
-the source can show without an engine:
+("stage: box2d", "stage: box3d") and a stack's script to paste (<code
+text stack>). What the source can show without an engine:
 
   - the course's lessons are games with unique ids, and every lesson's
     picture is in the folder pictures, every picture there is used, and
     each one the course shows a game in is one academy-pictures takes
     (so none is drawn by hand);
   - every file the lessons' code loads (academyFile, gameFile) is in the
-    folder files, each sprite sheet with its list of frames, and the
-    files' source and licence are written down;
+    folder files, each sprite sheet with its list of frames and each 3D
+    model with its colours, and the files' source and licence are
+    written down; the 3D Kit is one of the built-in extensions;
   - the Academy draws a picture, knows a game stage, keeps a game's
     frames on its stage while it is up and takes the game away when the
     stage goes, and lessons without these run as before (a stage of
     "yes" is the stage it was);
-  - the course check loads the game Kit, lets each game play, checks each
+  - the course check loads the game Kits, lets each game play, checks each
     picture and each stack's script; the web IDE carries the pictures and
     files.
 
@@ -43,6 +44,9 @@ import os
 import re
 import sys
 import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'oxt'))
+import xtalk_extensions  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 ACADEMY = os.path.join(REPO, 'ide', 'Toolset', 'palettes', 'academy')
@@ -93,7 +97,10 @@ class CourseTest(unittest.TestCase):
         self.assertGreaterEqual(len(ids), 10)
         self.assertEqual(len(ids), len(set(ids)))
         for lid, stage, _ in self.lessons:
-            self.assertEqual(stage, 'box2d', lid)
+            self.assertIn(stage, ('box2d', 'box3d'), lid)
+            # (the 3D unit's lessons are the ones whose ids say so)
+            self.assertEqual(stage == 'box3d', lid.startswith('3d-'), lid)
+        self.assertIn('\nunit: A 3D platformer\n', self.text)
 
     def test_every_lesson_shows_what_you_should_see(self):
         for lid, _, body in self.lessons:
@@ -111,7 +118,8 @@ class CourseTest(unittest.TestCase):
     def test_the_pictures_of_games_are_taken_by_running_them(self):
         taken = set(re.findall(r'"(games-[a-z0-9-]+\.png)\|04-games\.txt\|', read(PICTURES)))
         # (the sprite sheet is Kenney's own picture, not a game)
-        self.assertEqual(set(pictures_named(self.text)) - taken, {'games-sheet.png', 'games-own-stack.png'})
+        self.assertEqual(set(pictures_named(self.text)) - taken,
+                         {'games-sheet.png', 'games-own-stack.png', 'games-3d-own-stack.png'})
         for name in taken:
             self.assertIn(name, pictures_named(self.text))
 
@@ -123,6 +131,8 @@ class CourseTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(files, name)), name)
             if name.endswith('.png'):
                 self.assertTrue(os.path.isfile(os.path.join(files, name[:-4] + '.xml')), name)
+            if name.endswith('.obj'):
+                self.assertTrue(os.path.isfile(os.path.join(files, name[:-4] + '.mtl')), name)
         sources = read(os.path.join(files, 'SOURCES.md'))
         for name in os.listdir(files):
             if name != 'SOURCES.md':
@@ -142,14 +152,48 @@ class CourseTest(unittest.TestCase):
             for frame in group.split(','):
                 self.assertIn(frame, frames)
 
-    def test_the_last_lesson_is_a_stack_to_paste(self):
-        lid, _, body = self.lessons[-1]
-        self.assertEqual(lid, 'own-stack')
-        script = body.split('<code text stack>\n', 1)[1].split('\n</code>', 1)[0]
-        for name in ('openCard', 'closeCard', 'clearLevel', 'gameFile', 'b2kSensorEnter', 'b2kFrame'):
-            self.assertRegex(script, r'(?m)^(?:on|function) %s\b' % name)
-        # (in a stack of its own the pictures are beside it, not the Academy's)
-        self.assertNotIn('academyFile', script)
+    def test_each_unit_ends_with_a_stack_to_paste(self):
+        ids = [lid for lid, _, _ in self.lessons]
+        self.assertEqual(ids[-1], '3d-own-stack')
+        # (the 2D unit's stack is its last lesson, before the 3D unit's first)
+        self.assertEqual(ids[ids.index('3d-world') - 1], 'own-stack')
+        for lid, names, files in (
+                ('own-stack', ('b2kSensorEnter', 'b2kFrame'), ('alienGreen.png', 'items_sheet.xml')),
+                ('3d-own-stack', ('b3kSensorEnter', 'b3kFell'), ('hero.obj', 'trees.mtl'))):
+            body = [b for i, _, b in self.lessons if i == lid][0]
+            script = body.split('<code text stack>\n', 1)[1].split('\n</code>', 1)[0]
+            for name in ('openCard', 'closeCard', 'clearLevel', 'gameFile') + names:
+                self.assertRegex(script, r'(?m)^(?:on|function) %s\b' % name, lid)
+            # (in a stack of its own the files are beside it, not the Academy's)
+            self.assertNotIn('academyFile', script, lid)
+            # the lesson copies every file the stack's script loads
+            copied = body.split('<code dialog>\n', 1)[1].split('\n</code>', 1)[0]
+            for name in set(re.findall(r'gameFile\("([^"]+)"\)', script)) | set(files):
+                self.assertIn(name, copied, lid)
+
+    def test_the_3d_models_are_made_by_the_tool(self):
+        # each model the tool makes is a pair beside the lessons, named
+        # for its colours, and each pair is one the lessons use
+        tool = read(os.path.join(REPO, 'tools', 'ci', 'academy-models.py'))
+        made = re.findall(r"^    \('([a-z]+)', '[a-z-]+\.glb'", tool, re.M)
+        self.assertEqual(sorted(made), ['cloud', 'flag', 'hero', 'island', 'platform', 'trees'])
+        files = os.path.join(COURSES, 'files')
+        for name in made:
+            obj = read(os.path.join(files, name + '.obj'))
+            self.assertTrue(obj.startswith('mtllib %s.mtl\n' % name), name)
+            self.assertIn('newmtl ', read(os.path.join(files, name + '.mtl')))
+            self.assertIn('gameFile("%s.obj")' % name, self.text)
+
+
+class KitTest(unittest.TestCase):
+
+    def test_the_3d_kit_is_built_in(self):
+        data = xtalk_extensions.load_manifest()
+        member = [m for m in data['members'] if m['name'] == 'box3dxt'][0]
+        kits = [e for e in member['extensions'] if e['id'] == 'box3dxt-kit']
+        self.assertEqual(len(kits), 1)
+        self.assertEqual(kits[0]['kind'], 'lcs')
+        self.assertEqual(kits[0]['requires'], ['org.openxtalk.library.boxthreed'])
 
 
 class AcademyTest(unittest.TestCase):
@@ -171,6 +215,7 @@ class AcademyTest(unittest.TestCase):
         self.assertIn('acStageArg(pStage)', handler(self.script, 'revAcademyRun'))
         self.assertIn('acStageArg(sCourses[sCourse]["lesson"][sLesson[sCourse]]["stage"])',
                       handler(self.script, 'acStageLesson'))
+        self.assertIn('return pKind is "box2d" or pKind is "box3d"', handler(self.script, 'acIsGameKind'))
         make = handler(self.script, 'acMakeStage')
         self.assertIn('set the width of stack kStage to 480', make)
         self.assertIn('set the height of stack kStage to 360', make)
@@ -179,28 +224,47 @@ class AcademyTest(unittest.TestCase):
         make = handler(self.script, 'acMakeStage')
         self.assertIn('set the width of stack kStage to kGameWidth', make)
         self.assertIn('acKitHook true', make)
-        self.assertIn('acKitProblem()', handler(self.script, 'acRunCode'))
-        self.assertIn('b2kVersion()', handler(self.script, 'acKitProblem'))
+        self.assertIn('acKitProblem(pStage)', handler(self.script, 'acRunCode'))
+        problem = handler(self.script, 'acKitProblem')
+        self.assertIn('b2kVersion()', problem)
+        self.assertIn('b3kHasPhysics()', problem)
         stop = handler(self.script, 'acKitStop')
         self.assertIn('b2kTeardown', stop)
+        self.assertIn('b3kTeardown', stop)
         self.assertIn('acKitHook false', stop)
         self.assertIn('acKitStop', handler(self.script, 'acDropStage'))
         self.assertIn('acKitStop', handler(self.script, 'acCloseStage'))
 
     def test_a_games_frames_are_its_stages(self):
         hook = handler(self.script, 'acKitHook')
-        self.assertIn('"on b2kStep pGen"', hook)
-        self.assertIn('set the defaultStack to', hook)
-        self.assertIn('pass b2kStep', hook)
+        made = handler(self.script, 'acKitHookScript')
+        # (one frame message for each Kit: b2kStep and b3kStep)
+        pairs = re.search(r'repeat for each item tPair in "([^"]*)"', made)
+        self.assertIsNotNone(pairs)
+        # each kind's frame is the real name its Kit sends, not one cut
+        # from the kind (both kinds begin "bo")
+        self.assertEqual(dict(p.split('=') for p in pairs.group(1).split(',')),
+                         {'box2d': 'b2kStep', 'box3d': 'b3kStep'})
+        self.assertNotIn('char 1 to 2 of tKind', made)
+        self.assertIn('put item 1 of tPair into tKind', made)
+        self.assertIn('put item 2 of tPair into tStep', made)
+        self.assertIn('"on" && tStep && "pGen"', made)
+        self.assertIn('set the defaultStack to', made)
+        self.assertIn('"   pass" && tStep', made)
+        self.assertIn('acKitHookScript()', hook)
         self.assertIn('insert the script of stack kGameHook into front', hook)
         self.assertIn('remove the script of stack kGameHook from front', hook)
 
     def test_the_stage_takes_its_game_away_as_it_closes(self):
         helper = handler(self.script, 'acHelperScript')
-        self.assertIn('if sStageKind is "box2d" then', helper)
+        self.assertIn('if acIsGameKind(sStageKind) then', helper)
         self.assertIn('"on closeStack"', helper)
+        self.assertIn('acKitTeardown(sStageKind)', helper)
         self.assertIn('function academyFile pName', helper)
-        self.assertIn('(sStageKind is "box2d" and tName is "closeStack")', handler(self.script, 'acSandboxScript'))
+        self.assertIn('(acIsGameKind(sStageKind) and tName is "closeStack")', handler(self.script, 'acSandboxScript'))
+        teardown = handler(self.script, 'acKitTeardown')
+        self.assertIn('return "b3kTeardown"', teardown)
+        self.assertIn('return "b2kTeardown"', teardown)
 
     def test_a_stack_script_is_shown_not_run(self):
         block = handler(self.script, 'acCodeBlock')
@@ -218,14 +282,27 @@ class CheckTest(unittest.TestCase):
         self.assertIn('academyLateError()', lesson)
         self.assertIn('checkStackScript pWhere', lesson)
         self.assertIn('case "picture"', lesson)
+        self.assertIn('frameError3d()', lesson)
+        self.assertIn('b3kFrameError()', handler(check, 'frameError3d'))
         stack = handler(check, 'checkStackScript')
         self.assertIn('takes its level away as the stack closes', stack)
+        self.assertIn('b3kThingCount()', stack)
+        load = handler(check, 'loadGameKit3d')
+        self.assertIn('"org.openxtalk.library.boxthreed", "box3dxt"', load)
+        self.assertIn('"org.openxtalk.library.renderthreed", "render3dxt"', load)
+        self.assertIn('/Extensions/box3dxt-kit/box3dxt-kit.livecodescript', load)
+        # (the 3D Kit loads even when Box2Dxt's was loaded already)
+        self.assertIn('loadGameKit3d installOf(pToolset)', handler(check, 'loadGameKit'))
+        pictures = read(PICTURES)
+        self.assertIn('with tCode, tStage', handler(pictures, 'takePicture'))
+        self.assertIn('b3kInputInject tKeys', handler(pictures, 'takePicture'))
 
     def test_the_kit_library_is_the_one_for_this_processor(self):
         # (an arm64 Linux runner runs the check too: its library is in
         # code/arm64-linux, as Home finds an extension's code)
-        for path in (CHECK, PICTURES):
-            load = handler(read(path), 'loadGameKit')
+        for path, name in ((CHECK, 'loadGameKit'), (PICTURES, 'loadGameKit'),
+                           (CHECK, 'loadNativeModule'), (PICTURES, 'loadNativeModule')):
+            load = handler(read(path), name)
             self.assertIn('"/code/" & the processor & "-linux/', load, path)
             self.assertIn('"/code/" & the processor & "-win32/', load, path)
             self.assertNotIn('/code/x86_64-linux/', load, path)
