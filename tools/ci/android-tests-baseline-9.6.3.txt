@@ -482,6 +482,7 @@ lcs: xtalkassistant/build: TestUndoANewStack
 lcs: xtalkassistant/core: TestAskLocalLoadFails
 ? lcs: xtalkassistant/core: TestAskLocalNamedCopyIsLeftLoaded # 9.6.3's engine can lose its socket thread's wake-up, and a request to a server in the same app then stands still until the wait ends (fixed in OXT-Beyond's: Engine.breakWait)
 lcs: xtalkassistant/core: TestAskRefusedKey
+lcs: xtalkassistant/core: TestCheckScriptWhatTheEngineDoesNotSay  # 9.6.3 cannot compile the multi-line text this test checks, new in beyond-experimental (#11, #12)
 lcs: xtalkassistant/guide: TestGuideThrowInCatch
 lcs: xtalkassistant/plugin: TestAnAnswerIsLaidOut
 lcs: xtalkassistant/plugin: TestCopyTheConversation
