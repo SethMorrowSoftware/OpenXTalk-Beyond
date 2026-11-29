@@ -609,6 +609,10 @@ SEED_LEGACY_HOME_JS = '''([path, text]) => new Promise((resolve, reject) => {
 # then carried out: a write the engine gave up on that the storage
 # finished after all.
 STORAGE_FAULT_JS = r'''(() => {
+    // A write is given up after 3 seconds, not 30 (em-system.js): the
+    // held write keeps its transaction busy that long, which a WebKit page
+    // did not always live through for 30 seconds
+    window.oxtStorageWriteLimit = 3000;
     var mine = [];
     var lost = [];
     var stall = false;
@@ -673,9 +677,9 @@ STORAGE_FAULT_JS = r'''(() => {
 # The files that the page writes after each fault, what each holds, and
 # how long each may take to reach the storage: the engine writes again
 # 2 seconds after a write fails, and gives up a write that has not ended
-# after 30 seconds
+# after window.oxtStorageWriteLimit (STORAGE_FAULT_JS: 3 seconds)
 STORAGE_FAULTS = (('lost', '/openxtalk/Documents/after-lost.txt', 'written by after-lost', 20),
-                  ('stall', '/openxtalk/Documents/after-stall.txt', 'written by after-stall', 60))
+                  ('stall', '/openxtalk/Documents/after-stall.txt', 'written by after-stall', 20))
 
 # The file that the page writes while its write is held (the 'late'
 # fault) and deletes once the engine has given that write up: it must not
@@ -3062,7 +3066,7 @@ def run_browser(url, version, work, timeout, url_path=None, browser_widget=None,
                                     % (kind, e, extra_said()))
                     del extra_events[:]
         if 'ready' in probes and not page_errors:
-            # a write the engine gave up on (after 30 seconds) that the
+            # a write the engine gave up on (after 3 seconds here) that the
             # storage carries out after all: a file it wrote, deleted by
             # the page meanwhile, must stay deleted. Before, the engine
             # forgot that the write was its own, took the file in the
@@ -3083,7 +3087,7 @@ def run_browser(url, version, work, timeout, url_path=None, browser_widget=None,
                     problems.append('the probe\'s probeReport("home-write given-up") returned %r, expected '
                                     '"written"' % wrote)
                 elif wait_for(lambda: bool(tab.evaluate(error_js)),
-                              'the page giving up a write that the storage holds', 60):
+                              'the page giving up a write that the storage holds', 20):
                     deleted = tab.evaluate(report_js % 'home-delete given-up')
                     tab.wait_for_timeout(500)
                     tab.evaluate('window.oxtStorageRelease()')

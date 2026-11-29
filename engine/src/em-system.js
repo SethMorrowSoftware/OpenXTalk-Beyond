@@ -594,7 +594,7 @@ mergeInto(LibraryManager.library, {
 			var generation = ++LiveCodeStorage._generation;
 			var limit = setTimeout(function() {
 				ended('the browser\'s storage did not answer', false);
-			}, LiveCodeStorage._writeLimit);
+			}, LiveCodeStorage._limit());
 			var ended = function(error, wrote) {
 				if (generation !== LiveCodeStorage._generation || !LiveCodeStorage._writing) {
 					// a write given up, ending after all
@@ -634,6 +634,15 @@ mergeInto(LibraryManager.library, {
 			} catch (e) {
 				ended(e, false);
 			}
+		},
+
+		// How long a write may take before it is given up: _writeLimit,
+		// unless the page sets window.oxtStorageWriteLimit (milliseconds),
+		// as tools/ci/web_check.py does so that its storage that does not
+		// answer is given up in seconds
+		_limit: function() {
+			var limit = typeof window !== 'undefined' && Number(window.oxtStorageWriteLimit);
+			return limit > 0 ? limit : LiveCodeStorage._writeLimit;
 		},
 
 		// The home folder is written again a while after a write failed,
