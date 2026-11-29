@@ -214,6 +214,161 @@ end revSBWriteFile
 
 ---
 
+-- OXT-Beyond: the shell commands of a copy, run together. On macOS and
+-- Linux each file the builder copies cost three shell commands (readlink,
+-- to see whether it is a symbolic link, then chmod and chown, to give it
+-- the source's permissions and owner), and each shell() starts a process
+-- from the IDE: a build with the browser widget copies CEF (some 230
+-- files for each Windows or Linux target, more with a Mac one), so a Mac,
+-- Windows and Linux build waited on thousands of them (openxtalk.org,
+-- Richmond, 2026-11-29: building for Mac Intel, Windows and Linux 64 at
+-- once takes a very long time, on an Intel Mac with macOS 12). Between
+-- revSBBeginShellBatch and revSBEndShellBatch (a folder copy is one, and
+-- the builder's copy of the CEF files another) the files' symbolic links
+-- are found with one shell call, and their permissions and owners are
+-- given at the end, a chmod for all the files of one mode and a chown
+-- for all of one owner: the same commands on the same paths, quoted the
+-- same way, every chmod before every chown as each file had them, so the
+-- standalone is the one it was. A path holding a character the shell
+-- reads inside double quotes ($ ` \ ") or a line break has its commands
+-- run alone, as before, and so does a file whose Mac slices are removed
+-- after it is copied (revSBRemoveUnneededSlicesFromMacCode), to keep
+-- them before lipo's.
+local sSBBatching = false
+local sSBLinksA
+local sSBDeferredA
+
+-- (the most one shell call is given: well under the smallest ARG_MAX of
+-- the systems the IDE runs on, macOS's 256 KB)
+constant kSBShellBatchBytes = 32768
+
+-- True when pPath can be one of a batch's: no character the shell reads
+-- inside double quotes, and no line break
+private function __SBPathBatchable pPath
+   if pPath contains quote or pPath contains "$" or pPath contains "`" or pPath contains "\" then
+      return false
+   end if
+   if pPath contains return or pPath contains numToCodepoint(13) then
+      return false
+   end if
+   return true
+end __SBPathBatchable
+
+-- Starts a batch (see sSBBatching) on macOS and Linux, and finds which
+-- of pSourceFiles (full paths, a line each) are symbolic links. Returns
+-- true when it started one, which the caller ends with
+-- revSBEndShellBatch; false when there is no shell to batch, or a batch
+-- already (that one goes on, with pSourceFiles' links found too, and its
+-- end runs the commands).
+function revSBBeginShellBatch pSourceFiles
+   if the platform is not "macos" and the platform is not "Linux" then return false
+   if sSBBatching then
+      __SBFindLinks pSourceFiles
+      return false
+   end if
+   put empty into sSBDeferredA
+   put empty into sSBLinksA
+   __SBFindLinks pSourceFiles
+   put true into sSBBatching
+   return true
+end revSBBeginShellBatch
+
+-- Ends the batch revSBBeginShellBatch started: runs its chmods, then its
+-- chowns, the results unread as each one's was before
+command revSBEndShellBatch
+   local tPass, tKey, tLine, tChunk, tPath
+   if not sSBBatching then exit revSBEndShellBatch
+   put false into sSBBatching
+   put empty into sSBLinksA
+   set the caseSensitive to true
+   repeat for each item tPass in "chmod,chown"
+      repeat for each line tKey in the keys of sSBDeferredA
+         if word 1 of tKey is not tPass then next repeat
+         put tKey into tLine
+         repeat for each line tPath in sSBDeferredA[tKey]
+            if the number of bytes of tLine + the number of bytes of tPath > kSBShellBatchBytes then
+               __SBShellChunk tLine, tChunk
+               put tKey into tLine
+            end if
+            put space & tPath after tLine
+         end repeat
+         __SBShellChunk tLine, tChunk
+      end repeat
+   end repeat
+   if tChunk is not empty then
+      get shell(tChunk)
+      /* WORKAROUND: BUG 22255 (as in __revSBCopyFile) */
+      wait 0 with messages
+   end if
+   put empty into sSBDeferredA
+end revSBEndShellBatch
+
+-- Adds the command pLine to the script xChunk, running xChunk first when
+-- the two would be too long for one shell call
+private command __SBShellChunk pLine, @xChunk
+   if xChunk is not empty and the number of bytes of xChunk + the number of bytes of pLine > kSBShellBatchBytes then
+      get shell(xChunk)
+      wait 0 with messages
+      put empty into xChunk
+   end if
+   put pLine & return after xChunk
+end __SBShellChunk
+
+-- pCommand (chmod or chown) with pArgument (the mode, or user:group) on
+-- pPath: now, as "pCommand pArgument "pPath"" always ran, or at the
+-- batch's end
+private command __SBShell pCommand, pArgument, pPath, pNow
+   if sSBBatching and not pNow and __SBPathBatchable(pPath) then
+      set the caseSensitive to true
+      put quote & pPath & quote & return after sSBDeferredA[pCommand && pArgument]
+   else
+      get shell(pCommand && pArgument && quote & pPath & quote)
+   end if
+end __SBShell
+
+-- What __SBFindLinks found about pPath: true, false, or empty when it
+-- was not asked about it. (Keys as the paths are: two files whose names
+-- differ only in case are two files on Linux.)
+private function __SBKnownLink pPath
+   set the caseSensitive to true
+   return sSBLinksA[pPath]
+end __SBKnownLink
+
+-- Which of pSourceFiles are symbolic links, added to sSBLinksA (true or false,
+-- by the path __revSBCopyFile is given), with a shell call for every
+-- kSBShellBatchBytes of paths: "[ -L ... ]" is true of exactly the paths
+-- readlink prints something for. A path left out is asked readlink
+-- about, as before.
+private command __SBFindLinks pSourceFiles
+   local tIndexA, tIndex, tPath, tOut, tLine, tChunk
+   set the caseSensitive to true
+   put 0 into tIndex
+   repeat for each line tPath in pSourceFiles
+      if tPath is empty or not __SBPathBatchable(tPath) then next repeat
+      add 1 to tIndex
+      put tPath into tIndexA[tIndex]
+      put "[ -L" && quote & tPath & quote && "] && echo" && tIndex into tLine
+      if tChunk is not empty and the number of bytes of tChunk + the number of bytes of tLine > kSBShellBatchBytes then
+         put shell(tChunk) after tOut
+         wait 0 with messages
+         put empty into tChunk
+      end if
+      put tLine & return after tChunk
+   end repeat
+   if tChunk is not empty then
+      put shell(tChunk) after tOut
+      wait 0 with messages
+   end if
+   repeat with tIndex = 1 to the number of elements of tIndexA
+      put false into sSBLinksA[tIndexA[tIndex]]
+   end repeat
+   repeat for each line tLine in tOut
+      if tLine is an integer and tIndexA[tLine] is not empty then
+         put true into sSBLinksA[tIndexA[tLine]]
+      end if
+   end repeat
+end __SBFindLinks
+
 #?semantics
 # Copies a folder and all it's contents, under which we understand:
 # - (sub)folders
@@ -248,6 +403,18 @@ private command __revSBCopyFolder pSource, pTarget, pCallback, pCallbackTarget, 
       put the result into tResult
    end if
    
+   -- OXT-Beyond: this copy's shell commands together (see sSBBatching)
+   local tBatch, tSourceFiles
+   put false into tBatch
+   if tResult is empty then
+      repeat for each line tResource in tResourceList
+         if tResource is not empty and char -1 of tResource is not "/" then
+            put pSource & "/" & tResource & return after tSourceFiles
+         end if
+      end repeat
+      put revSBBeginShellBatch(tSourceFiles) into tBatch
+   end if
+   
    local tNumberCopied
    put 0 into tNumberCopied
    if tResult is empty then
@@ -277,7 +444,7 @@ private command __revSBCopyFolder pSource, pTarget, pCallback, pCallbackTarget, 
                put item 8 of it into tUser
                put item 9 of it into tGroup
                if tUser is not empty or tGroup is not empty then
-                  get shell("chown" && tUser & ":" & tGroup && quote & pTarget & "/" & char 1 to -2 of tResource & quote)
+                  __SBShell "chown", tUser & ":" & tGroup, pTarget & "/" & char 1 to -2 of tResource
                end if
             end if
             # Creating a folder takes no time, so do not send a callback.
@@ -295,6 +462,13 @@ private command __revSBCopyFolder pSource, pTarget, pCallback, pCallbackTarget, 
             send pCallback && tNumberCopied, tTotalNumber to pCallbackTarget
          end if
       end repeat
+   end if
+   
+   -- OXT-Beyond: the copy's permissions and owners, for the files it
+   -- wrote (also when it stopped on an error, as each was given them
+   -- before)
+   if tBatch then
+      revSBEndShellBatch
    end if
    
    -- make sure we finish on a "full" callback
@@ -325,9 +499,14 @@ private command __revSBCopyFile pSourceFile, pTargetFile, pCallback, pCallbackTa
    
    local tSourceFileIsLink
    if tResult is empty then
-      if __readlink(pSourceFile) is not empty then
-         put true into tSourceFileIsLink
-      else if there is no file pSourceFile then
+      -- OXT-Beyond: in a batch whose links were found together
+      -- (__SBFindLinks), the answer readlink gave
+      if sSBBatching and __SBKnownLink(pSourceFile) is not empty then
+         put __SBKnownLink(pSourceFile) into tSourceFileIsLink
+      else
+         put __readlink(pSourceFile) is not empty into tSourceFileIsLink
+      end if
+      if not tSourceFileIsLink and there is no file pSourceFile then
          put "cannot find source file" into tResult
       end if
    end if
@@ -423,19 +602,25 @@ private command __revSBCopyFile pSourceFile, pTargetFile, pCallback, pCallbackTa
       end if
    end if
    
+   -- OXT-Beyond: a file whose slices are removed below has its commands
+   -- run now, before lipo's, as before; the others, in a batch, at its
+   -- end (__SBShell)
+   local tRemoveSlices
+   set the itemDel to slash
+   put pSettings["externals"] contains item -1 of pTargetFile into tRemoveSlices
+   
    # OK-2007-11-30 : Modified to work for Linux too
    if tResult is empty and the platform is "macos" or the platform is "Linux" then
       if tPermissions is not empty then
-         get shell("chmod" && tPermissions && quote & pTargetfile & quote)
+         __SBShell "chmod", tPermissions, pTargetfile, tRemoveSlices
       end if
       if tUser is not empty or tGroup is not empty then
-         get shell("chown" && tUser & ":" & tGroup && quote & pTargetFile & quote)
+         __SBShell "chown", tUser & ":" & tGroup, pTargetFile, tRemoveSlices
       end if
    end if
    
    -- Remove unneeded slices from the MacOS externals
-   set the itemDel to slash
-   if pSettings["externals"] contains item -1 of pTargetFile then
+   if tRemoveSlices then
       revSBRemoveUnneededSlicesFromMacCode pTargetFile, pSettings
    end if
    
