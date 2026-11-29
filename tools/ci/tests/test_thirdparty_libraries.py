@@ -835,6 +835,13 @@ class Compiled(unittest.TestCase):
         answers = ''.join(expected.values())
         self.assertIn('\nframes ', answers)
         self.assertIn('slurp error ', answers)
+        # A frame copied with GifMakeSavedImage keeps its extensions
+        # (thirdparty/libgif/ORIGIN.txt)
+        copies = re.findall(r'^copy \d+ .* extensions (\d+ \w+) of (\d+ \w+)$',
+                            ''.join(actual.values()), re.M)
+        self.assertTrue(copies)
+        for made, original in copies:
+            self.assertEqual(made, original)
 
     def test_libzip_reads_and_writes_archives_as_it_did(self):
         # Every archive of the repository, whole and cut off, and a few odd

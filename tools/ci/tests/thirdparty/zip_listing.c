@@ -205,7 +205,9 @@ static void write_archives(const char *folder)
 	printf("replace %d\n", zip_file_replace(za, 0, s, 0));
 	zip_file_set_mtime(za, 0, FIXED_TIME + 60, 0);
 	printf("rename %d\n", zip_file_rename(za, 1, "renamed.bin", ZIP_FL_ENC_UTF_8));
-	printf("rename onto %d %d\n", zip_file_rename(za, 2, "renamed.bin", 0), zip_error_code_zip(zip_get_error(za)));
+	/* (the rename first: C leaves the order of a call's arguments open) */
+	err = zip_file_rename(za, 2, "renamed.bin", 0);
+	printf("rename onto %d %d\n", err, zip_error_code_zip(zip_get_error(za)));
 	printf("delete %d\n", zip_delete(za, 2));
 	printf("locate %lld %lld\n", (long long) zip_name_locate(za, "renamed.bin", 0),
 	       (long long) zip_name_locate(za, "empty", 0));

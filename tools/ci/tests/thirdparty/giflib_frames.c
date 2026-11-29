@@ -47,6 +47,51 @@ static unsigned long long map_hash(const ColorMapObject *m)
 	return fnv((const unsigned char *) m->Colors, sizeof(GifColorType) * (size_t) m->ColorCount);
 }
 
+static unsigned long long extensions_hash(const SavedImage *s)
+{
+	unsigned long long h = 1469598103934665603ULL;
+	int k;
+	for (k = 0; k < s->ExtensionBlockCount; k++)
+	{
+		const ExtensionBlock *e = &s->ExtensionBlocks[k];
+		unsigned char head[2] = { (unsigned char) e->Function, (unsigned char) e->ByteCount };
+		unsigned long long b = e->Bytes ? fnv(e->Bytes, (size_t) e->ByteCount) : 0ULL;
+		h ^= fnv(head, 2) + b * 31u + (unsigned long long) k;
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+/* GifMakeSavedImage copying the first frame that has extension blocks:
+   the copy must keep its colours, pixels and extensions. The copy is
+   taken off the file again and not freed (giflib 5.2.2 shared the
+   original's extension bytes with it), so closing the file frees only
+   what was read */
+static void copy_frame(GifFileType *gif)
+{
+	int i, count = gif->ImageCount;
+	for (i = 0; i < count; i++)
+		if (gif->SavedImages[i].ExtensionBlockCount > 0)
+			break;
+	if (i == count)
+		return;
+	{
+		SavedImage original = gif->SavedImages[i];
+		SavedImage *copy = GifMakeSavedImage(gif, &original);
+		if (copy == NULL)
+		{
+			printf("copy %d failed\n", i);
+			return;
+		}
+		printf("copy %d map %016llx pixels %016llx extensions %d %016llx of %d %016llx\n", i,
+		       map_hash(copy->ImageDesc.ColorMap),
+		       copy->RasterBits ? fnv(copy->RasterBits, (size_t) copy->ImageDesc.Width * (size_t) copy->ImageDesc.Height) : 0ULL,
+		       copy->ExtensionBlockCount, extensions_hash(copy),
+		       original.ExtensionBlockCount, extensions_hash(&original));
+		gif->ImageCount = count;
+	}
+}
+
 static int read_func(GifFileType *gif, GifByteType *buf, int len)
 {
 	reader_t *r = (reader_t *) gif->UserData;
@@ -103,6 +148,7 @@ static void print_gif(const unsigned char *data, size_t size)
 				       gcb.DelayTime, gcb.TransparentColor);
 			printf("\n");
 		}
+		copy_frame(gif);
 	}
 	DGifCloseFile(gif, &err);
 }

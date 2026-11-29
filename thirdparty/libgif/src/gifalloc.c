@@ -402,6 +402,11 @@ SavedImage *GifMakeSavedImage(GifFileType *GifFile,
 					    &CopyFrom->ExtensionBlocks[k];
 					dst->Function = src->Function;
 					dst->ByteCount = src->ByteCount;
+					/* OXT-Beyond: count each block as it is
+					 * made, so the copy keeps its extensions
+					 * and a failed copy frees what it made
+					 * (6.1.3 left the count at 0) */
+					sp->ExtensionBlockCount = k + 1;
 					if (src->ByteCount > 0) {
 						dst->Bytes =
 						    (GifByteType *)malloc(
