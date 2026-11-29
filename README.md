@@ -5043,7 +5043,7 @@ repositories at pinned commits when OXT-Beyond is packaged (see
 | `org.openxtalk.library.coin`, `coinxt` | CoinXT: Bitcoin and Ethereum cryptography (hashes, keys, addresses, HD wallets, transactions) | [CoinXT](https://github.com/SethMorrowSoftware/CoinXT) |
 | `onionxt`, `onion-httpd` | OnionXT: Tor transport and onion services, and a small HTTP server on top of it (xTalk Script) | [OnionXT](https://github.com/SethMorrowSoftware/OnionXT) |
 | `nostrxt`, `nostr-relay` | NostrXT: the Nostr protocol and a relay client (xTalk Script) | [NostrXT](https://github.com/SethMorrowSoftware/NostrXT) |
-| `org.openxtalk.library.curl`, `curlHelpers`, `tsNetCompat`, `liburlHttp` | curlxt: HTTP(S), FTP(S), SFTP, SCP, SMTP and WebSockets through libcurl, its script helpers, the tsNet calls by name over them, and LiveCode 11's liburlHttpRequest calls | [xtalk-suite, `curlxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/curlxt) |
+| `org.openxtalk.library.curl`, `curlHelpers`, `tsNetCompat`, `liburlHttp` | curlxt: HTTP(S), FTP(S), SFTP, SCP, SMTP and WebSockets through libcurl, its script helpers, the tsNet calls by name over them, and Create Classic 11's liburlHttpRequest calls | [xtalk-suite, `curlxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/curlxt) |
 | `org.openxtalk.library.boxthreed`, `box3dxt-kit` | box3dxt: 3D rigid-body physics through Box3D (bodies, eight kinds of shape, joints, ray casts, contact and sensor events) and a small renderer that draws the world into a picture for an image, and the Box3Dxt Kit (a world, a camera, the keyboard and a player in a few lines) | [xtalk-suite, `box3dxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/box3dxt) |
 | `org.openxtalk.library.audioxt` | audioxt: sound through miniaudio, beside the engine's own `play` (mixing, streaming, tones, 3D sound and microphone capture; WAV, FLAC and MP3) | [xtalk-suite, `audioxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/audioxt) |
 | `org.openxtalk.library.xlsxt` | xlsxt: Excel `.xlsx` workbooks written (cells, formats, formulas, charts, pictures, page setup) and read back, through libxlsxwriter, zlib and Expat; also in the web engine | [xtalk-suite, `xlsxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/xlsxt) |
@@ -5129,7 +5129,7 @@ repositories at pinned commits when OXT-Beyond is packaged (see
   error) now finds it. The [differences from
   tsNet](https://github.com/SethMorrowSoftware/xtalk-suite/blob/main/curlxt/docs/tsnet-compat.md)
   are listed in curlxt's `docs/tsnet-compat.md`.
-- **LiveCode 11's liburlHttpRequest calls.** LiveCode Create Classic
+- **The liburlHttpRequest calls.** LiveCode Ltd's Create Classic
   11 added a LibURL HTTP Library; `liburlHttp` gives its three calls by
   name (`liburlHttpRequest`, `liburlHttpRequestAbort` and
   `liburlHttpRequestDestroyAll`), written from LiveCode Ltd's public
@@ -5145,7 +5145,7 @@ repositories at pinned commits when OXT-Beyond is packaged (see
   [docs/liburlhttp-compat.md](https://github.com/SethMorrowSoftware/xtalk-suite/blob/main/curlxt/docs/liburlhttp-compat.md)
   says what it does. It pairs with the JSON Codec Library's
   jsonEncode and jsonDecode, though its jsonDecode throws on text that
-  is not JSON, where LiveCode 11's article reads the reason from
+  is not JSON, where Create Classic 11's article reads the reason from
   `the result`.
 - Their licences (MIT, and those of the libraries built into them) are
   in each extension's `licenses` folder and in
