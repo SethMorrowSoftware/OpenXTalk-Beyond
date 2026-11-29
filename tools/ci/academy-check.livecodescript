@@ -28,7 +28,11 @@ script "oxt_academy_check"
 --    - a <picture> names a file that is in the folder "pictures" beside
 --      the course file;
 --    - in a game lesson ("stage: box2d"), each example also runs for a
---      second and a half afterwards, as a game does, without an error.
+--      second and a half afterwards, as a game does, without an error;
+--    - a <code text stack> block, a whole stack's script for the learner
+--      to paste, compiles as one, and its game starts when the stack
+--      opens (with the course's files beside it), runs, and takes its
+--      level away when the stack closes.
 -- Box2Dxt and its Kit are loaded from the install for the game lessons.
 -- When they cannot be, those lessons fail: a game lesson is never passed
 -- unrun.
@@ -107,6 +111,10 @@ command checkLesson pWhere, pLesson, pFolder
       put tBlocks[tIndex] into tBlock
       switch tBlock["kind"]
          case "code"
+            if tBlock["flags"] contains "stack" then
+               checkStackScript pWhere, tIndex, tBlock["lines"], pFolder
+               break
+            end if
             if tBlock["flags"] contains "dialog" or tBlock["flags"] contains "text" then
                break
             end if
@@ -169,6 +177,48 @@ function rightCount pBody
    end repeat
    return true
 end rightCount
+
+-- A stack's script, as a learner pastes it into a new stack saved beside
+-- the course's files: it must compile, start a game as the stack opens
+-- (a world with bodies in it, running) and leave the card empty when the
+-- stack closes
+command checkStackScript pWhere, pIndex, pScript, pFolder
+   local tDir, tFile, tName, tResult, tError, tBodies, tRunning, tLeft
+   put "Academy check stack" into tName
+   put specialFolderPath("temporary") & "/oxt-academy-check-" & the milliseconds into tDir
+   create folder tDir
+   repeat for each line tFile in files(pFolder & "/files")
+      put url ("binfile:" & pFolder & "/files/" & tFile) into url ("binfile:" & tDir & "/" & tFile)
+   end repeat
+   try
+      create invisible stack tName
+      set the filename of stack tName to tDir & "/game.oxtstack"
+      set the script of stack tName to pScript
+      put the result into tResult
+      expect tResult is empty, pWhere, "code block" && pIndex && "compiles as a stack's script" & lateReason(tResult)
+      if tResult is empty then
+         save stack tName
+         delete stack tName
+         go stack (tDir & "/game.oxtstack")
+         wait 1500 milliseconds with messages
+         put b2kBodyCount() into tBodies
+         put b2kIsRunning() into tRunning
+         close stack tName
+         put the number of controls of card 1 of stack tName into tLeft
+      end if
+   catch tError
+      put "the stack stopped:" && line 1 of tError into tResult
+   end try
+   if there is a stack tName then
+      delete stack tName
+   end if
+   if tResult is not empty then
+      expect false, pWhere, "code block" && pIndex && "runs as a stack" & lateReason(tResult)
+      exit checkStackScript
+   end if
+   expect tBodies > 0 and tRunning, pWhere, "code block" && pIndex && "starts its game as the stack opens"
+   expect tLeft is 0, pWhere, "code block" && pIndex && "takes its level away as the stack closes"
+end checkStackScript
 
 -- The folder of a file
 function folderOf pFile

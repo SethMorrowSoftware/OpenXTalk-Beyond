@@ -289,3 +289,1083 @@ b2kPlayerGet("airJumps") is 1 | the hero has one jump in the air
 `b2kPlayerSet`, then the setting's name in quotes, a comma, and how many jumps.
 </hint>
 </challenge>
+
+lesson: A costume for your hero
+id: costume
+minutes: 10
+stage: box2d
+
+A blue shape is fine for testing, but a game needs a character. In this lesson the hero becomes a little green alien who walks and jumps. The pictures are by Kenney, an artist who gives his game art away for anyone to use.
+
+## Pictures from a sheet
+
+Game pictures usually come on one big picture called a **sprite sheet**, with every pose of a character side by side. A small file next to it lists where each pose is and gives it a name, such as `alienGreen_walk1.png`. The Academy keeps the alien's sheet for you: `academyFile("alienGreen.png")` is where it is.
+
+<picture>
+games-sheet.png
+The alien's sprite sheet: standing, walking, jumping, ducking, climbing and more, all in one picture.
+</picture>
+
+## Dress the hero
+
+Click **Try it**. The new part is `makeHero`; everything else is the game from the last lesson.
+
+<code>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+function gameFile pName
+   return academyFile(pName)
+end gameFile
+
+on makeHero pX, pY
+   b2kSheetLoadAtlas "alien", gameFile("alienGreen.png")
+   b2kSheetScale "alien", 0.5
+   b2kAnimDef "alien", "stand", "alienGreen_stand.png", 1, true
+   b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 8, true
+   b2kAnimDef "alien", "jump", "alienGreen_jump.png", 1, true
+   b2kPlayerMake pX, pY, 30, 44, "alien"
+   b2kPlayerAnims "stand", "walk", "jump"
+end makeHero
+
+b2kQuickStart
+set the backgroundColor of this card to "190,225,250"
+makePlatform 140, 320, 200
+makePlatform 380, 250, 160
+makePlatform 560, 170, 120
+makeHero 60, 300
+</code>
+
+<picture>
+games-costume.png
+**What you should see:** the green alien standing on the first platform. Click the Stage and run: its legs move as it walks, and it turns to face the way it goes.
+</picture>
+
+## What each line of makeHero does
+
+1. `b2kSheetLoadAtlas` loads the sheet and calls it `"alien"`.
+2. `b2kSheetScale` makes it half size: the alien is drawn quite big.
+3. Each `b2kAnimDef` makes an **animation**: a name, and the poses it shows. `"walk"` swaps between two poses, 8 times a second. That is all a walking animation is.
+4. `b2kPlayerMake` makes the hero, as before, now with the size of its body (30 wide, 44 tall) and the sheet to wear.
+5. `b2kPlayerAnims` says which animation is for standing, walking and jumping. The Kit plays the right one for you.
+
+<note>
+`gameFile` is a tiny function of your own that says where the game's pictures are. In the Academy it asks `academyFile`. In the last lesson, when the game moves into a stack of its own, this is the only part that changes.
+</note>
+
+<quiz>
+The alien walks too slowly with its legs: they swap only 8 times a second. Which line would make them move faster?
+- `b2kSheetScale "alien", 2`
+* `b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 14, true`
+- `b2kPlayerMake pX, pY, 60, 88, "alien"`
+= The number after the poses is how many poses a second the animation shows. The other two lines change the alien's size.
+</quiz>
+
+<tip>
+There are five aliens on Kenney's sheets: green, beige, blue, pink and yellow. The Academy has the green one; with the files of another, only the word `alienGreen` changes.
+</tip>
+
+lesson: Coins to collect
+id: coins
+minutes: 12
+stage: box2d
+
+Now there is something to do: gold coins to collect, and a sign that counts them.
+
+## A coin that notices
+
+A coin should not be solid: the hero runs through it and picks it up. The Kit has a body for that, a **sensor**. A sensor never bumps into anything. It only notices when something comes into it, and tells your game with a message called `b2kSensorEnter`.
+
+`makeCoin` makes a coin from Kenney's item sheet, names it `"coin"` and makes it a sensor:
+
+<code text>
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+</code>
+
+When the hero touches a coin, the Kit sends `b2kSensorEnter` with the coin. The handler hides the coin, switches its body off so it is only counted once, and adds 1 to the score:
+
+<code text>
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+   end if
+end b2kSensorEnter
+</code>
+
+## The whole game so far
+
+Click **Try it**, click the Stage, and collect all four coins.
+
+<code>
+local sScore
+
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+function gameFile pName
+   return academyFile(pName)
+end gameFile
+
+on makeHero pX, pY
+   b2kSheetLoadAtlas "alien", gameFile("alienGreen.png")
+   b2kSheetScale "alien", 0.5
+   b2kAnimDef "alien", "stand", "alienGreen_stand.png", 1, true
+   b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 8, true
+   b2kAnimDef "alien", "jump", "alienGreen_jump.png", 1, true
+   b2kPlayerMake pX, pY, 30, 44, "alien"
+   b2kPlayerAnims "stand", "walk", "jump"
+end makeHero
+
+on makeSign
+   create field "Score"
+   set the rect of it to 16, 8, 320, 40
+   set the textSize of it to 20
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the lockText of it to true
+   put "Coins: 0" into field "Score" of me
+end makeSign
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+   end if
+end b2kSensorEnter
+
+b2kQuickStart
+set the backgroundColor of this card to "190,225,250"
+b2kSheetLoadAtlas "items", gameFile("items_sheet.png")
+b2kSheetScale "items", 0.5
+put 0 into sScore
+makeSign
+makePlatform 140, 320, 200
+makePlatform 380, 250, 160
+makePlatform 560, 170, 120
+makeCoin 200, 290
+makeCoin 380, 215
+makeCoin 560, 135
+makeCoin 320, 360
+b2kContactTarget the long id of me
+makeHero 60, 300
+</code>
+
+<picture>
+games-coins.png
+**What you should see:** four gold coins and a sign at the top left that says "Coins: 0". Each coin you touch vanishes and the number goes up.
+</picture>
+
+## The new ideas
+
+- `local sScore` at the very top is a **variable** that every handler can use. It keeps the score while the game runs.
+- `b2kContactTarget the long id of me` tells the Kit where to send `b2kSensorEnter`: to your game.
+- `field "Score" of me` is the sign. `of me` means "in this game's window".
+
+<quiz>
+Why does the handler switch the coin's body off with `b2kDisable` as well as hiding it?
+- To make the coin spin
+* So the hero cannot collect the same coin again: a hidden coin still notices
+- Because hidden things fall
+= `hide` only stops the coin being drawn. Its sensor would still notice the hero and count it again.
+</quiz>
+
+<challenge>
+Add a fifth coin, high up at 560 across and 60 down, and make the hero able to reach it with a double jump.
+<starter>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+b2kQuickStart
+b2kSheetLoadAtlas "items", academyFile("items_sheet.png")
+b2kSheetScale "items", 0.5
+makePlatform 560, 170, 120
+makeCoin 560, 135
+b2kPlayerMake 60, 300
+</starter>
+<solution>
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+b2kQuickStart
+b2kSheetLoadAtlas "items", academyFile("items_sheet.png")
+b2kSheetScale "items", 0.5
+makePlatform 560, 170, 120
+makeCoin 560, 135
+makeCoin 560, 60
+b2kPlayerMake 60, 300
+b2kPlayerSet "airJumps", 1
+</solution>
+<check>
+b2kBodyCount() is 4 | there are two coins (with the platform and the hero, four things)
+b2kControlAt(560, 60) is not empty | the new coin is at 560 across, 60 down
+b2kPlayerGet("airJumps") is 1 | the hero has a double jump
+</check>
+<hint>
+One more `makeCoin` line, and the double jump from the hero lesson: `b2kPlayerSet "airJumps", 1`.
+</hint>
+</challenge>
+
+lesson: Watch out for spikes
+id: spikes
+minutes: 8
+stage: box2d
+
+A game is more fun when something can go wrong. In this lesson spikes send the hero back to the start.
+
+## Spikes are sensors too
+
+Spikes work like coins: a sensor with a name. When the hero touches one, `b2kSensorEnter` puts it back where it began with `b2kPlayerRespawn`. So the same handler now asks two questions: was it a coin, or was it spikes?
+
+<code text>
+on makeSpikes pX, pY
+   local tSpikes
+   b2kSpriteNew "items", "spikes.png", pX, pY
+   put the result into tSpikes
+   set the name of tSpikes to "spikes"
+   b2kAddSensor tSpikes
+end makeSpikes
+
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+   end if
+   if the short name of pSensor is "spikes" then
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kSensorEnter
+</code>
+
+## Try it
+
+Here the game puts spikes on the floor under the platforms and on the middle platform. Click **Try it**, click the Stage, and jump over them.
+
+<code>
+local sScore
+
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+function gameFile pName
+   return academyFile(pName)
+end gameFile
+
+on makeHero pX, pY
+   b2kSheetLoadAtlas "alien", gameFile("alienGreen.png")
+   b2kSheetScale "alien", 0.5
+   b2kAnimDef "alien", "stand", "alienGreen_stand.png", 1, true
+   b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 8, true
+   b2kAnimDef "alien", "jump", "alienGreen_jump.png", 1, true
+   b2kPlayerMake pX, pY, 30, 44, "alien"
+   b2kPlayerAnims "stand", "walk", "jump"
+end makeHero
+
+on makeSign
+   create field "Score"
+   set the rect of it to 16, 8, 320, 40
+   set the textSize of it to 20
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the lockText of it to true
+   put "Coins: 0" into field "Score" of me
+end makeSign
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+on makeSpikes pX, pY
+   local tSpikes
+   b2kSpriteNew "items", "spikes.png", pX, pY
+   put the result into tSpikes
+   set the name of tSpikes to "spikes"
+   b2kAddSensor tSpikes
+end makeSpikes
+
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+   end if
+   if the short name of pSensor is "spikes" then
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kSensorEnter
+
+b2kQuickStart
+set the backgroundColor of this card to "190,225,250"
+b2kSheetLoadAtlas "items", gameFile("items_sheet.png")
+b2kSheetScale "items", 0.5
+put 0 into sScore
+makeSign
+makePlatform 140, 320, 200
+makePlatform 380, 250, 160
+makePlatform 560, 170, 120
+makeCoin 200, 290
+makeCoin 380, 215
+makeCoin 560, 135
+makeSpikes 300, 382
+makeSpikes 335, 382
+makeSpikes 420, 222
+b2kContactTarget the long id of me
+makeHero 60, 300
+</code>
+
+<picture>
+games-spikes.png
+**What you should see:** spikes on the floor between the first two platforms and on the right of the middle platform. Touch them and the alien is back on the first platform.
+</picture>
+
+<quiz>
+What does `b2kPlayerRespawn 60, 300` do?
+- It makes a second hero
+- It ends the game
+* It puts the hero back at 60 across, 300 down, standing still
+= Respawn is the game word for "start again from here". The coins you have collected stay collected.
+</quiz>
+
+<tip>
+Make the game kinder: put the hero back at the start of the platform it fell from, not always at the beginning. Those places are called **checkpoints**.
+</tip>
+
+lesson: A bigger level
+id: camera
+minutes: 12
+stage: box2d
+
+Real platformer levels are much wider than the window. In this lesson the level is 1600 dots wide, and a **camera** follows the hero so that the window shows the part of the level the hero is in. There are gaps to fall into, too.
+
+## How the level is made now
+
+Until now `b2kQuickStart` put walls around the window. A wide level needs its own edges, so the start is a little longer:
+
+<code text>
+b2kSetup
+b2kCamOn
+b2kCamBounds 0, 0, 1600, 400
+b2kWall 0, -400, 0, 400
+b2kWall 1600, -400, 1600, 400
+</code>
+
+1. `b2kSetup` makes the world with gravity, but no walls.
+2. `b2kCamOn` turns the camera on. Everything made after it is part of the scrolling level.
+3. `b2kCamBounds` says how big the level is: 1600 across, 400 down. The camera never shows past its edges.
+4. The two `b2kWall` lines stand at the level's left and right ends, so the hero cannot run off it.
+
+There is no floor: the ground is platforms, with gaps between them. At the end, `b2kStart` starts the game running, as `b2kQuickStart` did.
+
+## Falling into a gap
+
+Each moment of the game, the Kit sends a message called `b2kFrame`, about 60 times a second. The game uses it to look at where the hero is, and to put it back at the start if it has fallen below the window:
+
+<code text>
+on b2kFrame
+   if item 2 of b2kPosition(sHero) > 460 then
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kFrame
+</code>
+
+`b2kPosition(sHero)` is where the hero is: two numbers, across and down. `item 2` is the second one, how far down.
+
+## Try it
+
+Click **Try it**, click the Stage, and run to the right.
+
+<code>
+local sScore, sHero
+
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+function gameFile pName
+   return academyFile(pName)
+end gameFile
+
+on makeHero pX, pY
+   b2kSheetLoadAtlas "alien", gameFile("alienGreen.png")
+   b2kSheetScale "alien", 0.5
+   b2kAnimDef "alien", "stand", "alienGreen_stand.png", 1, true
+   b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 8, true
+   b2kAnimDef "alien", "jump", "alienGreen_jump.png", 1, true
+   b2kPlayerMake pX, pY, 30, 44, "alien"
+   put the result into sHero
+   b2kPlayerAnims "stand", "walk", "jump"
+end makeHero
+
+on makeSign
+   create field "Score"
+   set the rect of it to 16, 8, 320, 40
+   set the textSize of it to 20
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the lockText of it to true
+   put "Coins: 0" into field "Score" of me
+end makeSign
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+on makeSpikes pX, pY
+   local tSpikes
+   b2kSpriteNew "items", "spikes.png", pX, pY
+   put the result into tSpikes
+   set the name of tSpikes to "spikes"
+   b2kAddSensor tSpikes
+end makeSpikes
+
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+   end if
+   if the short name of pSensor is "spikes" then
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kSensorEnter
+
+on b2kFrame
+   if item 2 of b2kPosition(sHero) > 460 then
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kFrame
+
+b2kSetup
+set the backgroundColor of this card to "190,225,250"
+b2kSheetLoadAtlas "items", gameFile("items_sheet.png")
+b2kSheetScale "items", 0.5
+put 0 into sScore
+makeSign
+b2kCamOn
+b2kCamBounds 0, 0, 1600, 400
+b2kWall 0, -400, 0, 400
+b2kWall 1600, -400, 1600, 400
+makePlatform 120, 340, 240
+makePlatform 380, 300, 140
+makePlatform 560, 240, 120
+makePlatform 760, 320, 200
+makeSpikes 760, 302
+makePlatform 980, 260, 120
+makePlatform 1180, 200, 120
+makePlatform 1420, 320, 360
+makeCoin 380, 265
+makeCoin 560, 205
+makeCoin 980, 225
+makeCoin 1180, 165
+b2kContactTarget the long id of me
+b2kFrameTarget the long id of me
+makeHero 60, 300
+b2kCamFollow sHero
+b2kStart
+</code>
+
+<picture>
+games-camera.png
+**What you should see:** the start of a long level, with platforms going off to the right. Run right and the view scrolls with the alien.
+</picture>
+
+<picture>
+games-camera-run.png
+**Further along:** the view has followed the alien to the right. The sign stays put, because it was made before the camera.
+</picture>
+
+<quiz>
+The sign with the score was made before `b2kCamOn`. What would happen if it were made after?
+- Nothing would change
+* It would scroll away with the level as the hero runs
+- The game would not start
+= Everything made after `b2kCamOn` belongs to the level, and the level scrolls. Things made before it stay still on the window.
+</quiz>
+
+lesson: Reach the flag
+id: flag
+minutes: 8
+stage: box2d
+
+Every level needs an end. In this lesson a flag waits at the far right, and touching it wins the game.
+
+## One more sensor
+
+The flag is a sensor named `"flag"`, made the way the coins and spikes are. When the hero reaches it, the sign says you won and `b2kPause` stops the game:
+
+<code text>
+   if the short name of pSensor is "flag" then
+      put "You win! Coins:" && sScore into field "Score" of me
+      b2kPause
+   end if
+</code>
+
+Those lines go inside `b2kSensorEnter`, after the spikes.
+
+## Try it
+
+<code>
+local sScore, sHero
+
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+function gameFile pName
+   return academyFile(pName)
+end gameFile
+
+on makeHero pX, pY
+   b2kSheetLoadAtlas "alien", gameFile("alienGreen.png")
+   b2kSheetScale "alien", 0.5
+   b2kAnimDef "alien", "stand", "alienGreen_stand.png", 1, true
+   b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 8, true
+   b2kAnimDef "alien", "jump", "alienGreen_jump.png", 1, true
+   b2kPlayerMake pX, pY, 30, 44, "alien"
+   put the result into sHero
+   b2kPlayerAnims "stand", "walk", "jump"
+end makeHero
+
+on makeSign
+   create field "Score"
+   set the rect of it to 16, 8, 320, 40
+   set the textSize of it to 20
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the lockText of it to true
+   put "Coins: 0" into field "Score" of me
+end makeSign
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+on makeSpikes pX, pY
+   local tSpikes
+   b2kSpriteNew "items", "spikes.png", pX, pY
+   put the result into tSpikes
+   set the name of tSpikes to "spikes"
+   b2kAddSensor tSpikes
+end makeSpikes
+
+on makeFlag pX, pY
+   local tFlag
+   b2kSpriteNew "items", "flagGreen.png", pX, pY
+   put the result into tFlag
+   set the name of tFlag to "flag"
+   b2kAddSensor tFlag
+end makeFlag
+
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+   end if
+   if the short name of pSensor is "spikes" then
+      b2kPlayerRespawn 60, 300
+   end if
+   if the short name of pSensor is "flag" then
+      put "You win! Coins:" && sScore into field "Score" of me
+      b2kPause
+   end if
+end b2kSensorEnter
+
+on b2kFrame
+   if item 2 of b2kPosition(sHero) > 460 then
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kFrame
+
+b2kSetup
+set the backgroundColor of this card to "190,225,250"
+b2kSheetLoadAtlas "items", gameFile("items_sheet.png")
+b2kSheetScale "items", 0.5
+put 0 into sScore
+makeSign
+b2kCamOn
+b2kCamBounds 0, 0, 1600, 400
+b2kWall 0, -400, 0, 400
+b2kWall 1600, -400, 1600, 400
+makePlatform 120, 340, 240
+makePlatform 380, 300, 140
+makePlatform 560, 240, 120
+makePlatform 760, 320, 200
+makeSpikes 760, 302
+makePlatform 980, 260, 120
+makePlatform 1180, 200, 120
+makePlatform 1420, 320, 360
+makeCoin 380, 265
+makeCoin 560, 205
+makeCoin 980, 225
+makeCoin 1180, 165
+makeFlag 1540, 292
+b2kContactTarget the long id of me
+b2kFrameTarget the long id of me
+makeHero 60, 300
+b2kCamFollow sHero
+b2kStart
+</code>
+
+<picture>
+games-flag.png
+**What you should see at the end:** the alien at the green flag, and the sign saying "You win!" with the number of coins.
+</picture>
+
+<quiz>
+What does `b2kPause` do?
+- It closes the game's window
+* It stops the game where it is, so nothing moves any more
+- It plays the game again from the start
+= Paused, the game stops running. Click **Try it** again to play from the start.
+</quiz>
+
+<challenge>
+Make the game fair: you should only win with every coin. Here the words of the flag's sign come from a small function, `flagMessage`. Change it so that with fewer than 4 coins it says `Find all the coins!`, and with all 4 it says what it says now. (In the game you would then write `put flagMessage(sScore) into field "Score" of me`, and only pause when `sScore` is 4.)
+<starter>
+function flagMessage pCoins
+   return "You win! Coins:" && pCoins
+end flagMessage
+
+put flagMessage(2)
+put flagMessage(4)
+</starter>
+<solution>
+function flagMessage pCoins
+   if pCoins < 4 then
+      return "Find all the coins!"
+   end if
+   return "You win! Coins:" && pCoins
+end flagMessage
+
+put flagMessage(2)
+put flagMessage(4)
+</solution>
+<check>
+flagMessage(2) is "Find all the coins!" | with 2 coins, the sign asks for the rest
+flagMessage(0) is "Find all the coins!" | with no coins, the same
+flagMessage(4) is "You win! Coins: 4" | with all 4 coins, you win
+</check>
+<hint>
+Before the `return` that is there, add `if pCoins < 4 then`, a `return` with the new words, and `end if`.
+</hint>
+</challenge>
+
+lesson: Sounds
+id: sounds
+minutes: 8
+stage: box2d
+
+A game feels alive when it makes sounds. The Kit can make little beeps from musical notes, with no sound files at all.
+
+## Make a sound
+
+`b2kToneMake` makes a sound from notes, and gives it a name. `b2kSound` plays it. Click **Try it** and listen:
+
+<code>
+b2kToneMake "coin", "1319,1760", 60
+b2kSound "coin"
+</code>
+
+The notes are numbers, how high each one is: 1319 is a high E, 1760 a high A. The last number is how long each note lasts, in thousandths of a second.
+
+## Sounds in the game
+
+The game makes three sounds when it starts:
+
+<code text>
+b2kToneMake "coin", "1319,1760", 60
+b2kToneMake "jump", "523,784", 50
+b2kToneMake "ouch", "330,220,147", 90
+</code>
+
+Then it plays each one at the right moment:
+
+- `b2kSound "coin"` when a coin is collected, in `b2kSensorEnter`;
+- `b2kSound "ouch"` when the hero touches spikes or falls into a gap;
+- `b2kSound "jump"` when the jump key is pressed, in `b2kFrame`: `b2kActionPressed("jump")` is true at the moment Space or the up arrow goes down.
+
+## The finished game
+
+<code>
+local sScore, sHero
+
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+function gameFile pName
+   return academyFile(pName)
+end gameFile
+
+on makeHero pX, pY
+   b2kSheetLoadAtlas "alien", gameFile("alienGreen.png")
+   b2kSheetScale "alien", 0.5
+   b2kAnimDef "alien", "stand", "alienGreen_stand.png", 1, true
+   b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 8, true
+   b2kAnimDef "alien", "jump", "alienGreen_jump.png", 1, true
+   b2kPlayerMake pX, pY, 30, 44, "alien"
+   put the result into sHero
+   b2kPlayerAnims "stand", "walk", "jump"
+end makeHero
+
+on makeSign
+   create field "Score"
+   set the rect of it to 16, 8, 320, 40
+   set the textSize of it to 20
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the lockText of it to true
+   put "Coins: 0" into field "Score" of me
+end makeSign
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+on makeSpikes pX, pY
+   local tSpikes
+   b2kSpriteNew "items", "spikes.png", pX, pY
+   put the result into tSpikes
+   set the name of tSpikes to "spikes"
+   b2kAddSensor tSpikes
+end makeSpikes
+
+on makeFlag pX, pY
+   local tFlag
+   b2kSpriteNew "items", "flagGreen.png", pX, pY
+   put the result into tFlag
+   set the name of tFlag to "flag"
+   b2kAddSensor tFlag
+end makeFlag
+
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+      b2kSound "coin"
+   end if
+   if the short name of pSensor is "spikes" then
+      b2kSound "ouch"
+      b2kPlayerRespawn 60, 300
+   end if
+   if the short name of pSensor is "flag" then
+      put "You win! Coins:" && sScore into field "Score" of me
+      b2kPause
+   end if
+end b2kSensorEnter
+
+on b2kFrame
+   if b2kActionPressed("jump") then
+      b2kSound "jump"
+   end if
+   if item 2 of b2kPosition(sHero) > 460 then
+      b2kSound "ouch"
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kFrame
+
+b2kSetup
+set the backgroundColor of this card to "190,225,250"
+b2kSheetLoadAtlas "items", gameFile("items_sheet.png")
+b2kSheetScale "items", 0.5
+b2kToneMake "coin", "1319,1760", 60
+b2kToneMake "jump", "523,784", 50
+b2kToneMake "ouch", "330,220,147", 90
+put 0 into sScore
+makeSign
+b2kCamOn
+b2kCamBounds 0, 0, 1600, 400
+b2kWall 0, -400, 0, 400
+b2kWall 1600, -400, 1600, 400
+makePlatform 120, 340, 240
+makePlatform 380, 300, 140
+makePlatform 560, 240, 120
+makePlatform 760, 320, 200
+makeSpikes 760, 302
+makePlatform 980, 260, 120
+makePlatform 1180, 200, 120
+makePlatform 1420, 320, 360
+makeCoin 380, 265
+makeCoin 560, 205
+makeCoin 980, 225
+makeCoin 1180, 165
+makeFlag 1540, 292
+b2kContactTarget the long id of me
+b2kFrameTarget the long id of me
+makeHero 60, 300
+b2kCamFollow sHero
+b2kStart
+</code>
+
+<tip>
+Make your own sounds: try `"262,330,392,523"` (a rising chord) or `"880,0,880"` (two beeps with a rest between them). A 0 is a rest.
+</tip>
+
+<quiz>
+`b2kToneMake "win", "523,659,784,1047", 120` makes a sound. Where would `b2kSound "win"` go, to play it when the game is won?
+- In `makeHero`
+- In `b2kFrame`, so it plays all the time
+* In `b2kSensorEnter`, with the flag's lines
+= The flag's lines run once, at the moment the hero reaches the flag. That is when the winning sound should play.
+</quiz>
+
+lesson: Your game in its own stack
+id: own-stack
+minutes: 12
+stage: box2d
+
+Your game runs in the Academy. In this last lesson it moves into a stack of its own: a file you can save, open again, change and give to friends.
+
+## 1. Copy the pictures
+
+The game needs the alien's and the items' sprite sheets beside it. Click **Try it**, and choose a folder for your game, such as a new folder called **My Platformer** in your Documents. The four picture files are copied there.
+
+<code dialog>
+answer folder "Choose a folder for your game"
+if it is not empty then
+   put it into tFolder
+   repeat for each item tFile in "alienGreen.png,alienGreen.xml,items_sheet.png,items_sheet.xml"
+      put url ("binfile:" & academyFile(tFile)) into url ("binfile:" & tFolder & "/" & tFile)
+   end repeat
+   put "Copied the pictures to" && tFolder
+end if
+</code>
+
+## 2. Make the stack
+
+1. Choose **File > New Stack**.
+2. Choose **File > Save As**, and save it in the same folder as the pictures, as **My Platformer**.
+3. Choose **Object > Stack Script**. The Script Editor opens.
+
+## 3. Paste the game
+
+Copy the whole script below with **Copy**, paste it into the Script Editor, and click **Apply**. It is the finished game from the last lesson with three changes:
+
+- `gameFile` finds the pictures beside the stack's file, not in the Academy.
+- The lines that start the game are inside `on openCard`, so the game starts when the stack opens.
+- `on closeCard` stops the game when the stack closes, and `clearLevel` takes the level away, so the game always builds it fresh.
+
+<code text stack>
+local sScore, sHero
+
+on openCard
+   clearLevel
+   set the width of this stack to 640
+   set the height of this stack to 400
+   b2kSetup
+   set the backgroundColor of this card to "190,225,250"
+   b2kSheetLoadAtlas "items", gameFile("items_sheet.png")
+   b2kSheetScale "items", 0.5
+   b2kToneMake "coin", "1319,1760", 60
+   b2kToneMake "jump", "523,784", 50
+   b2kToneMake "ouch", "330,220,147", 90
+   put 0 into sScore
+   makeSign
+   b2kCamOn
+   b2kCamBounds 0, 0, 1600, 400
+   b2kWall 0, -400, 0, 400
+   b2kWall 1600, -400, 1600, 400
+   makePlatform 120, 340, 240
+   makePlatform 380, 300, 140
+   makePlatform 560, 240, 120
+   makePlatform 760, 320, 200
+   makeSpikes 760, 302
+   makePlatform 980, 260, 120
+   makePlatform 1180, 200, 120
+   makePlatform 1420, 320, 360
+   makeCoin 380, 265
+   makeCoin 560, 205
+   makeCoin 980, 225
+   makeCoin 1180, 165
+   makeFlag 1540, 292
+   b2kContactTarget the long id of me
+   b2kFrameTarget the long id of me
+   makeHero 60, 300
+   b2kCamFollow sHero
+   b2kStart
+end openCard
+
+on closeCard
+   b2kTeardown
+   clearLevel
+end closeCard
+
+on clearLevel
+   repeat while the number of controls of this card > 0
+      delete control 1 of this card
+   end repeat
+end clearLevel
+
+function gameFile pName
+   set the itemDelimiter to slash
+   return item 1 to -2 of the effective filename of this stack & slash & pName
+end gameFile
+
+on makePlatform pX, pY, pWidth
+   b2kSpawnBox pX, pY, pWidth, 20, "seagreen"
+   b2kSetStatic the result
+end makePlatform
+
+on makeHero pX, pY
+   b2kSheetLoadAtlas "alien", gameFile("alienGreen.png")
+   b2kSheetScale "alien", 0.5
+   b2kAnimDef "alien", "stand", "alienGreen_stand.png", 1, true
+   b2kAnimDef "alien", "walk", "alienGreen_walk1.png,alienGreen_walk2.png", 8, true
+   b2kAnimDef "alien", "jump", "alienGreen_jump.png", 1, true
+   b2kPlayerMake pX, pY, 30, 44, "alien"
+   put the result into sHero
+   b2kPlayerAnims "stand", "walk", "jump"
+end makeHero
+
+on makeSign
+   create field "Score"
+   set the rect of it to 16, 8, 320, 40
+   set the textSize of it to 20
+   set the opaque of it to false
+   set the showBorder of it to false
+   set the lockText of it to true
+   put "Coins: 0" into field "Score" of me
+end makeSign
+
+on makeCoin pX, pY
+   local tCoin
+   b2kSpriteNew "items", "coinGold.png", pX, pY
+   put the result into tCoin
+   set the name of tCoin to "coin"
+   b2kAddSensor tCoin, "ball"
+end makeCoin
+
+on makeSpikes pX, pY
+   local tSpikes
+   b2kSpriteNew "items", "spikes.png", pX, pY
+   put the result into tSpikes
+   set the name of tSpikes to "spikes"
+   b2kAddSensor tSpikes
+end makeSpikes
+
+on makeFlag pX, pY
+   local tFlag
+   b2kSpriteNew "items", "flagGreen.png", pX, pY
+   put the result into tFlag
+   set the name of tFlag to "flag"
+   b2kAddSensor tFlag
+end makeFlag
+
+on b2kSensorEnter pSensor, pVisitor
+   if the short name of pSensor is "coin" then
+      hide pSensor
+      b2kDisable pSensor
+      add 1 to sScore
+      put "Coins:" && sScore into field "Score" of me
+      b2kSound "coin"
+   end if
+   if the short name of pSensor is "spikes" then
+      b2kSound "ouch"
+      b2kPlayerRespawn 60, 300
+   end if
+   if the short name of pSensor is "flag" then
+      put "You win! Coins:" && sScore into field "Score" of me
+      b2kPause
+   end if
+end b2kSensorEnter
+
+on b2kFrame
+   if b2kActionPressed("jump") then
+      b2kSound "jump"
+   end if
+   if item 2 of b2kPosition(sHero) > 460 then
+      b2kSound "ouch"
+      b2kPlayerRespawn 60, 300
+   end if
+end b2kFrame
+</code>
+
+## 4. Play it
+
+1. Choose **File > Save**.
+2. Close the stack, then open it again with **File > Open Stack**. The game starts as it opens.
+3. To change the game, open the stack script, change it, click **Apply**, and close and open the stack again.
+
+<important>
+The level is made by the script each time the stack opens, so do not draw on the card by hand: `clearLevel` takes away everything on it. To change the level, change the script.
+</important>
+
+<picture>
+games-own-stack.png
+**What you should see:** the same game as in the Academy, now in your own stack, My Platformer.
+</picture>
+
+## What next
+
+Make the level yours: more platforms, more coins, higher jumps, a second level. Every command you used is in the **Dictionary** under its name, and the **Learn Box2Dxt Kit** example in Home's Examples shows many more: ladders, water, moving platforms, enemies and joints.

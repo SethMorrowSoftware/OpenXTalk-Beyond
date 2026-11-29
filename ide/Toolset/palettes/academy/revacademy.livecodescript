@@ -47,6 +47,13 @@ script "revAcademy"
 -- the path of a picture the course keeps in its folder "files" (the
 -- sprite sheets of the games course).
 --
+-- A game's frames run after its code, from the Kit's own timer
+-- (b2kStep), when the defaultStack is whatever window is in front, and
+-- the Kit makes some of a sprite's pictures only when it first shows
+-- them: so while a game's stage is up, a front script (kGameHook) makes
+-- the stage the defaultStack for each frame, and the pictures, and
+-- whatever the learner's handlers make or name, are the stage's.
+--
 -- A <picture> block shows a picture from the folder "pictures" beside
 -- the course file, with a caption under it: "what you should see".
 --
@@ -79,6 +86,8 @@ constant kRunHandler = "academyRun"
 -- The stage of a game lesson ("stage: box2d"): the size of the court
 constant kGameWidth = 640
 constant kGameHeight = 400
+-- The front script that keeps a game's frames on its stage (acKitHook)
+constant kGameHook = "revAcademyGameHook"
 constant kLoopSeconds = 10
 constant kMaxOutputLines = 2000
 constant kPrefSet = "cAcademy"
@@ -2673,7 +2682,9 @@ private command acCodeBlock pIndex, pBlock
    get lkOval(tName & "_d1", lkR(sX + 16, tTop + 15, sX + 26, tTop + 25), "248,113,113", "page")
    get lkOval(tName & "_d2", lkR(sX + 32, tTop + 15, sX + 42, tTop + 25), "251,191,36", "page")
    get lkOval(tName & "_d3", lkR(sX + 48, tTop + 15, sX + 58, tTop + 25), "52,211,153", "page")
-   if pBlock["flags"] contains "text" then
+   if pBlock["flags"] contains "stack" then
+      put "xTalk  " & numToCodepoint(183) & "  a whole stack's script, to paste" into tNote
+   else if pBlock["flags"] contains "text" then
       put "Text  " & numToCodepoint(183) & "  not code to run" into tNote
    else if pBlock["flags"] contains "dialog" then
       put "xTalk  " & numToCodepoint(183) & "  opens a dialog" into tNote
@@ -2689,7 +2700,7 @@ private command acCodeBlock pIndex, pBlock
    set the left of group (tName & "_copy") to sX + sColW - tWidth - 10
    lkRestAt tName & "_copy"
    -- (a block of text, a course file's markup say, is not run)
-   if pBlock["flags"] is not "text" then
+   if not (pBlock["flags"] contains "text") then
       put lkButton(tName & "_try", sX, tTop + 7, 26, "Try it", "play", "dark", empty, "page", "try" && pIndex, 0, "page") into tWidth
       set the left of group (tName & "_try") to the left of group (tName & "_copy") - tWidth - 8
       lkRestAt tName & "_try"
@@ -4379,6 +4390,7 @@ private command acMakeStage
       set the height of stack kStage to kGameHeight
       set the title of stack kStage to "Stage: your game"
       set the cAcademyKit of stack kStage to "box2d"
+      acKitHook true
    else
       set the width of stack kStage to 480
       set the height of stack kStage to 360
@@ -4433,7 +4445,34 @@ private command acKitStop
       b2kTeardown
    catch tError
    end try
+   acKitHook false
 end acKitStop
+
+-- The game hook in front (pOn true) or gone: a stack of its own, made
+-- once, whose script makes the stage the defaultStack for each of the
+-- Kit's frames while the stage holds a game, and passes the frame on
+private command acKitHook pOn
+   if pOn then
+      if there is no stack kGameHook then
+         create invisible stack kGameHook
+         set the _ideoverride of stack kGameHook to true
+         set the script of stack kGameHook to \
+               "on b2kStep pGen" & return & \
+               "   if there is a stack " & quote & kStage & quote & " then" & return & \
+               "      if the cAcademyKit of stack " & quote & kStage & quote & " is " & quote & "box2d" & quote & " then" & return & \
+               "         set the defaultStack to " & quote & kStage & quote & return & \
+               "      end if" & return & \
+               "   end if" & return & \
+               "   pass b2kStep" & return & \
+               "end b2kStep"
+      end if
+      if the long id of stack kGameHook is not among the lines of the frontScripts then
+         insert the script of stack kGameHook into front
+      end if
+   else if there is a stack kGameHook then
+      remove the script of stack kGameHook from front
+   end if
+end acKitHook
 
 -- Whether pName (the defaultStack, which may be a name or 'stack "name"')
 -- is the stage

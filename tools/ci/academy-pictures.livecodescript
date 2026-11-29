@@ -17,8 +17,10 @@ script "oxt_academy_pictures"
 -- picturesToTake says what each picture is: the picture's file, the course
 -- file, the lesson's id, which <code> block of the lesson runs (counted
 -- from 1), how long the game plays before the picture is taken, in
--- milliseconds, and the keys held down while it plays (b2kInputInject:
--- "right,space", say), each part after a bar.
+-- milliseconds, the keys held down while it plays (b2kInputInject:
+-- "right,space", say), and a statement run when the code has run, to
+-- set the scene (b2kPlayerRespawn 1180, 150 puts the hero further along
+-- a level), each part after a bar.
 --
 -- tools/ci/academy-check.livecodescript checks that every picture a
 -- course names is there; run this after changing a game lesson's code,
@@ -28,7 +30,13 @@ function picturesToTake
    return "games-world.png|04-games.txt|world|1|1500|" & return & \
          "games-platforms.png|04-games.txt|platforms|2|3500|" & return & \
          "games-hero.png|04-games.txt|hero|1|1200|" & return & \
-         "games-hero-jump.png|04-games.txt|hero|1|1500|right,space"
+         "games-hero-jump.png|04-games.txt|hero|1|1500|right,space" & return & \
+         "games-costume.png|04-games.txt|costume|1|1500|" & return & \
+         "games-coins.png|04-games.txt|coins|3|1500||b2kPlayerRespawn 380, 200" & return & \
+         "games-spikes.png|04-games.txt|spikes|2|1500|" & return & \
+         "games-camera.png|04-games.txt|camera|3|1500|" & return & \
+         "games-camera-run.png|04-games.txt|camera|3|1500||b2kPlayerRespawn 980, 200" & return & \
+         "games-flag.png|04-games.txt|flag|2|1500||b2kPlayerRespawn 1520, 280"
 end picturesToTake
 
 on startup
@@ -65,7 +73,7 @@ on startup
 end startup
 
 command takePicture pCourses, pSpec, pFolder
-   local tFile, tCourseFile, tLessonId, tBlockNo, tWait, tKeys, tCourse, tLesson, tBlocks, tCode, tRun, tSeen, tIndex
+   local tFile, tCourseFile, tLessonId, tBlockNo, tWait, tKeys, tDo, tCourse, tLesson, tBlocks, tCode, tRun, tSeen, tIndex
    set the itemDelimiter to "|"
    put item 1 of pSpec into tFile
    put item 2 of pSpec into tCourseFile
@@ -73,6 +81,7 @@ command takePicture pCourses, pSpec, pFolder
    put item 4 of pSpec into tBlockNo
    put item 5 of pSpec into tWait
    put item 6 of pSpec into tKeys
+   put item 7 of pSpec into tDo
    set the itemDelimiter to comma
    repeat with tCourse = 1 to pCourses["count"]
       if pCourses[tCourse]["file"] ends with ("/" & tCourseFile) then
@@ -105,6 +114,10 @@ command takePicture pCourses, pSpec, pFolder
    put the result into tRun
    if not tRun["ok"] then
       throw "the code stopped:" && tRun["error"]
+   end if
+   if tDo is not empty then
+      wait 300 milliseconds with messages
+      do tDo
    end if
    if tKeys is not empty then
       b2kInputInject tKeys
