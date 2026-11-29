@@ -108,7 +108,7 @@ The lesson's text starts here.
 
 - A course: `id` (kept with the learner's progress, so do not change it once it is in use), `icon`, `accent` (violet, indigo, sky, teal, emerald, amber, orange, rose or pink), `eyebrow` (the small words over the title), `credit`, and `teachers: yes` for a course like this one.
 - A unit: `icon`.
-- A lesson: `id` (as for a course), `minutes` (otherwise worked out from its length), and `stage: yes` to show the Stage on every run, for lessons about objects. `stage: box2d` makes the lesson a game: its Stage is 640 by 400, Box2Dxt and its Kit (the `b2k` commands) must be loaded, and the game stops when the Stage closes or the code runs again. The course Make a game is made this way.
+- A lesson: `id` (as for a course), `minutes` (otherwise worked out from its length), and `stage: yes` to show the Stage on every run, for lessons about objects. `stage: box2d` makes the lesson a game: its Stage is 640 by 400, Box2Dxt and its Kit (the `b2k` commands) must be loaded, and the game stops when the Stage closes or the code runs again. `stage: box3d` is the same for a 3D game, with box3dxt and its Kit (the `b3k` commands). The course Make a game is made this way.
 
 The icons are those of Learn (and [Lucide](https://lucide.dev)): graduation-cap, footprints, variable, git-branch, repeat, type, blocks, braces, mouse-pointer-click, brain, rocket, gamepad-2, layout-grid, users, pen-line and many more.
 

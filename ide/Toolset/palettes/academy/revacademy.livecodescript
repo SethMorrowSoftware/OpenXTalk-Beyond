@@ -43,12 +43,13 @@ script "revAcademy"
 -- the Box2Dxt Kit (the b2k... handlers OXT-Beyond ships built in) must
 -- be loaded before its code runs, and the Kit's world is taken away
 -- (b2kTeardown) before the stage goes, so that no game keeps running
--- behind a stage nobody can see. The code can ask academyFile(pName) for
+-- behind a stage nobody can see. "stage: box3d" is the same for a 3D
+-- game and the Box3Dxt Kit (b3k..., b3kTeardown). The code can ask academyFile(pName) for
 -- the path of a picture the course keeps in its folder "files" (the
 -- sprite sheets of the games course).
 --
 -- A game's frames run after its code, from the Kit's own timer
--- (b2kStep), when the defaultStack is whatever window is in front, and
+-- (b2kStep, b3kStep), when the defaultStack is whatever window is in front, and
 -- the Kit makes some of a sprite's pictures only when it first shows
 -- them: so while a game's stage is up, a front script (kGameHook) makes
 -- the stage the defaultStack for each frame, and the pictures, and
@@ -141,8 +142,8 @@ local sIndexMap
 local sPicked
 -- The size of the reading text, in percent (kTextScales)
 local sTextScale
--- The kind of stage the run in hand makes: "box2d" for a game lesson's,
--- empty for any other
+-- The kind of stage the run in hand makes: "box2d" or "box3d" for a game
+-- lesson's, empty for any other
 local sStageKind
 -- The last error of a stage's handler after its run (revAcademyError),
 -- until revAcademyLateError reads it: a game's frames run after the run
@@ -3410,7 +3411,7 @@ private function acBusy
 end acBusy
 
 -- Whether the lesson in front is about objects: its stage shows each run
--- (true), or "box2d" when it is a game (acStageArg)
+-- (true), or "box2d" or "box3d" when it is a game (acStageArg)
 private function acStageLesson
    if sLesson[sCourse] < 1 then
       return false
@@ -3662,15 +3663,21 @@ function revAcademyCheck pCode, pChecks, pStage
    return acCheckCode(pCode, pChecks, acStageArg(pStage))
 end revAcademyCheck
 
--- What a lesson's "stage" asks for, as acRunCode takes it: "box2d" for a
--- game's stage, true for a stage shown on every run ("yes", or true from
--- revAcademyRun's callers), false for none
+-- What a lesson's "stage" asks for, as acRunCode takes it: "box2d" or
+-- "box3d" for a game's stage, true for a stage shown on every run ("yes",
+-- or true from revAcademyRun's callers), false for none
 function acStageArg pStage
-   if pStage is "box2d" then
-      return "box2d"
+   if acIsGameKind(pStage) then
+      return pStage
    end if
    return pStage is true or pStage is "yes"
 end acStageArg
+
+-- Whether pKind is a kind of game stage: "box2d" (the Box2Dxt Kit) or
+-- "box3d" (the Box3Dxt Kit)
+function acIsGameKind pKind
+   return pKind is "box2d" or pKind is "box3d"
+end acIsGameKind
 
 -- Runs pCode in the stage, a stack made anew for each run, and returns
 -- what happened: "ok" (whether it ran to its end), "ms" (how long it
@@ -3691,9 +3698,9 @@ private function acRunCode pCode, pStage
    end if
    put empty into sOutput
    put pCode into sRunCode
-   if pStage is "box2d" then
-      put "box2d" into sStageKind
-      put acKitProblem() into tProblem
+   if acIsGameKind(pStage) then
+      put pStage into sStageKind
+      put acKitProblem(pStage) into tProblem
       if tProblem is not empty then
          put false into tRun["ok"]
          put "The game Kit is not loaded" into tRun["title"]
@@ -3811,7 +3818,7 @@ private function acSandboxScript pCode, @rScript
             put tName into tHandler
             put tLine into tLines[tIndex]
             if tName begins with "academy" or tName is "msgChanged" or tName is "errorDialog" or \
-                  (sStageKind is "box2d" and tName is "closeStack") then
+                  (acIsGameKind(sStageKind) and tName is "closeStack") then
                return "The name" && tName && "is one the Academy uses itself, to run your code." && \
                      "Please call your handler something else."
             end if
@@ -3998,12 +4005,12 @@ private function acHelperScript
          "end academyFile" into tScript
    -- (a game's stage takes its Kit's world away as it closes, when the
    -- learner closes its window too)
-   if sStageKind is "box2d" then
+   if acIsGameKind(sStageKind) then
       put return & "on closeStack" & return & \
-            "   if the cAcademyKit of me is " & quote & "box2d" & quote & " then" & return & \
+            "   if the cAcademyKit of me is " & quote & sStageKind & quote & " then" & return & \
             "      set the cAcademyKit of me to empty" & return & \
             "      try" & return & \
-            "         b2kTeardown" & return & \
+            "         " & acKitTeardown(sStageKind) & return & \
             "      catch tAcademyError" & return & \
             "      end try" & return & \
             "   end if" & return & \
@@ -4385,11 +4392,11 @@ private command acMakeStage
    set the title of stack kStage to "Stage: what your code made"
    -- (where its output goes: the Academy's window, or Home's that hosts it)
    set the cAcademyHost of stack kStage to the long id of me
-   if sStageKind is "box2d" then
+   if acIsGameKind(sStageKind) then
       set the width of stack kStage to kGameWidth
       set the height of stack kStage to kGameHeight
       set the title of stack kStage to "Stage: your game"
-      set the cAcademyKit of stack kStage to "box2d"
+      set the cAcademyKit of stack kStage to sStageKind
       acKitHook true
    else
       set the width of stack kStage to 480
@@ -4415,34 +4422,60 @@ private function acFilesFolder
    return tFolder
 end acFilesFolder
 
--- Why a game lesson cannot run: the Box2Dxt Kit is not loaded (empty
--- when it is)
-private function acKitProblem
+-- Why a game lesson cannot run: its Kit is not loaded (empty when it
+-- is). A 3D game needs box3dxt under its Kit too (b3kHasPhysics).
+private function acKitProblem pKind
    local tVersion
    try
-      put b2kVersion() into tVersion
+      if pKind is "box3d" then
+         put b3kVersion() into tVersion
+         if not b3kHasPhysics() then
+            put empty into tVersion
+         end if
+      else
+         put b2kVersion() into tVersion
+      end if
    catch tError
       put empty into tVersion
    end try
    if tVersion is an integer then
       return empty
    end if
+   if pKind is "box3d" then
+      return "This game needs box3dxt and its Kit, which come with OXT-Beyond, and they are not loaded." && \
+            "Turn them on in the Extension Manager, then run the code again."
+   end if
    return "This game needs Box2Dxt and its Kit, which come with OXT-Beyond, and they are not loaded." && \
          "Turn them on in the Extension Manager, then run the code again."
 end acKitProblem
 
--- A game's world, taken away before its stage goes (b2kTeardown), so
--- that no game keeps running behind a stage that is not there
+-- The statement that takes a kind of game's world away
+private function acKitTeardown pKind
+   if pKind is "box3d" then
+      return "b3kTeardown"
+   end if
+   return "b2kTeardown"
+end acKitTeardown
+
+-- A game's world, taken away before its stage goes (b2kTeardown or
+-- b3kTeardown), so that no game keeps running behind a stage that is
+-- not there
 private command acKitStop
+   local tKind
    if there is no stack kStage then
       exit acKitStop
    end if
-   if the cAcademyKit of stack kStage is not "box2d" then
+   put the cAcademyKit of stack kStage into tKind
+   if not acIsGameKind(tKind) then
       exit acKitStop
    end if
    set the cAcademyKit of stack kStage to empty
    try
-      b2kTeardown
+      if tKind is "box3d" then
+         b3kTeardown
+      else
+         b2kTeardown
+      end if
    catch tError
    end try
    acKitHook false
@@ -4456,15 +4489,7 @@ private command acKitHook pOn
       if there is no stack kGameHook then
          create invisible stack kGameHook
          set the _ideoverride of stack kGameHook to true
-         set the script of stack kGameHook to \
-               "on b2kStep pGen" & return & \
-               "   if there is a stack " & quote & kStage & quote & " then" & return & \
-               "      if the cAcademyKit of stack " & quote & kStage & quote & " is " & quote & "box2d" & quote & " then" & return & \
-               "         set the defaultStack to " & quote & kStage & quote & return & \
-               "      end if" & return & \
-               "   end if" & return & \
-               "   pass b2kStep" & return & \
-               "end b2kStep"
+         set the script of stack kGameHook to acKitHookScript()
       end if
       if the long id of stack kGameHook is not among the lines of the frontScripts then
          insert the script of stack kGameHook into front
@@ -4473,6 +4498,25 @@ private command acKitHook pOn
       remove the script of stack kGameHook from front
    end if
 end acKitHook
+
+-- The game hook's script: for each Kit's frame (b2kStep, b3kStep), the
+-- stage, while it holds that Kit's game, is made the defaultStack, and
+-- the frame passed on
+private function acKitHookScript
+   local tScript, tKind, tStep
+   repeat for each item tKind in "box2d,box3d"
+      put char 1 to 2 of tKind & "kStep" into tStep
+      put "on" && tStep && "pGen" & return & \
+            "   if there is a stack " & quote & kStage & quote & " then" & return & \
+            "      if the cAcademyKit of stack " & quote & kStage & quote & " is " & quote & tKind & quote & " then" & return & \
+            "         set the defaultStack to " & quote & kStage & quote & return & \
+            "      end if" & return & \
+            "   end if" & return & \
+            "   pass" && tStep & return & \
+            "end" && tStep & return after tScript
+   end repeat
+   return tScript
+end acKitHookScript
 
 -- Whether pName (the defaultStack, which may be a name or 'stack "name"')
 -- is the stage
@@ -4511,7 +4555,7 @@ private command acShowStage
    end if
    -- (a stack made with create is open, but invisible, until it is shown)
    if not the visible of stack kStage then
-      if the cAcademyKit of stack kStage is "box2d" then
+      if acIsGameKind(the cAcademyKit of stack kStage) then
          -- (a game keeps its size, which its world was made for: only
          -- where the learner put a stage is kept; the first time, it goes
          -- over the playground, beside the lesson's steps)
