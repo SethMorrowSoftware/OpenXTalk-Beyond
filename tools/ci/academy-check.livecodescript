@@ -243,12 +243,14 @@ command loadGameKit pToolset
       put folderOf(pToolset) into tInstall
    end if
    put tInstall & "/Extensions/org.openxtalk.box2dxt" into tFolder
+   -- (the folder for this processor, as Home finds an extension's code:
+   -- x86_64-linux or arm64-linux, x86_64-win32 or x86-win32)
    switch the platform
       case "Linux"
-         put tFolder & "/code/x86_64-linux/box2dxt.so" into tLibrary
+         put tFolder & "/code/" & the processor & "-linux/box2dxt.so" into tLibrary
          break
       case "Win32"
-         put tFolder & "/code/x86_64-win32/box2dxt.dll" into tLibrary
+         put tFolder & "/code/" & the processor & "-win32/box2dxt.dll" into tLibrary
          break
       default
          put tFolder & "/code/universal-mac/box2dxt.dylib" into tLibrary

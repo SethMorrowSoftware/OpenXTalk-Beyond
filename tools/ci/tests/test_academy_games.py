@@ -221,6 +221,15 @@ class CheckTest(unittest.TestCase):
         stack = handler(check, 'checkStackScript')
         self.assertIn('takes its level away as the stack closes', stack)
 
+    def test_the_kit_library_is_the_one_for_this_processor(self):
+        # (an arm64 Linux runner runs the check too: its library is in
+        # code/arm64-linux, as Home finds an extension's code)
+        for path in (CHECK, PICTURES):
+            load = handler(read(path), 'loadGameKit')
+            self.assertIn('"/code/" & the processor & "-linux/', load, path)
+            self.assertIn('"/code/" & the processor & "-win32/', load, path)
+            self.assertNotIn('/code/x86_64-linux/', load, path)
+
     def test_the_web_ide_carries_the_pictures_and_files(self):
         site = read(os.path.join(REPO, 'tools', 'web-ide', 'build_site.py'))
         self.assertIn("for folder in ('pictures', 'files'):", site)
