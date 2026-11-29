@@ -239,8 +239,15 @@ class AcademyTest(unittest.TestCase):
         hook = handler(self.script, 'acKitHook')
         made = handler(self.script, 'acKitHookScript')
         # (one frame message for each Kit: b2kStep and b3kStep)
-        self.assertIn('repeat for each item tKind in "box2d,box3d"', made)
-        self.assertIn('char 1 to 2 of tKind & "kStep"', made)
+        pairs = re.search(r'repeat for each item tPair in "([^"]*)"', made)
+        self.assertIsNotNone(pairs)
+        # each kind's frame is the real name its Kit sends, not one cut
+        # from the kind (both kinds begin "bo")
+        self.assertEqual(dict(p.split('=') for p in pairs.group(1).split(',')),
+                         {'box2d': 'b2kStep', 'box3d': 'b3kStep'})
+        self.assertNotIn('char 1 to 2 of tKind', made)
+        self.assertIn('put item 1 of tPair into tKind', made)
+        self.assertIn('put item 2 of tPair into tStep', made)
         self.assertIn('"on" && tStep && "pGen"', made)
         self.assertIn('set the defaultStack to', made)
         self.assertIn('"   pass" && tStep', made)

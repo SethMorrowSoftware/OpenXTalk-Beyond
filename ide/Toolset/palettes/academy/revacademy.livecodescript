@@ -4503,9 +4503,14 @@ end acKitHook
 -- stage, while it holds that Kit's game, is made the defaultStack, and
 -- the frame passed on
 private function acKitHookScript
-   local tScript, tKind, tStep
-   repeat for each item tKind in "box2d,box3d"
-      put char 1 to 2 of tKind & "kStep" into tStep
+   local tScript, tPair, tKind, tStep
+   -- each stage kind with its Kit's frame message, named in full: the
+   -- names share no part that both kinds could be cut down to
+   repeat for each item tPair in "box2d=b2kStep,box3d=b3kStep"
+      set the itemDelimiter to "="
+      put item 1 of tPair into tKind
+      put item 2 of tPair into tStep
+      set the itemDelimiter to comma
       put "on" && tStep && "pGen" & return & \
             "   if there is a stack " & quote & kStage & quote & " then" & return & \
             "      if the cAcademyKit of stack " & quote & kStage & quote & " is " & quote & tKind & quote & " then" & return & \
