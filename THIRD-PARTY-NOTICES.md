@@ -93,11 +93,11 @@ licence text are in `thirdparty/`.
 | cairo (including pixman) | 1.9.4, with LiveCode's additions for revPDFPrinter and one change (see [`thirdparty/libcairo/ORIGIN`](thirdparty/libcairo/ORIGIN)) | revPDFPrinter (on Windows the server engine does not link it) | LGPL 2.1 or MPL 1.1, at your choice (pixman: MIT-style) | [`thirdparty/libcairo/docs/`](thirdparty/libcairo/docs/) (`COPYING`, `COPYING-LGPL-2.1`, `COPYING-MPL-1.1`); pixman terms are in the headers of `thirdparty/libcairo/src/pixman*` |
 | CEF C++ wrapper and headers | 156.0.26 (`thirdparty/libcef/include/cef_version.h`) | browser widget, revBrowser | BSD 3-clause | [`thirdparty/libcef/LICENSE.txt`](thirdparty/libcef/LICENSE.txt) |
 | libffi | git commit `ee718066`, with two changes (see [`thirdparty/libffi/ORIGIN`](thirdparty/libffi/ORIGIN)) | LiveCode Builder runtime, `lc-compile`, `lc-run` | MIT | file headers in `thirdparty/libffi/`, [upstream](https://github.com/libffi/libffi/blob/master/LICENSE) |
-| giflib | 5.2.2 | engines, libgraphics | MIT | [`thirdparty/libgif/docs/COPYING`](thirdparty/libgif/docs/COPYING) |
+| giflib | 6.1.3 | engines, libgraphics | MIT | [`thirdparty/libgif/docs/COPYING`](thirdparty/libgif/docs/COPYING) |
 | libjpeg (IJG) | 9f | engines, libgraphics | IJG licence | "LEGAL ISSUES" in [`thirdparty/libjpeg/docs/README`](thirdparty/libjpeg/docs/README) |
 | libpng | 1.6.59 | engines, libgraphics | libpng licence | [`thirdparty/libpng/docs/LICENSE`](thirdparty/libpng/docs/LICENSE) |
 | zlib | 1.3.2 | engines, revZip, revXML | zlib licence | "Copyright notice" in [`thirdparty/libz/docs/README`](thirdparty/libz/docs/README) |
-| libzip | 1.12, with two changes (see [`thirdparty/libzip/ORIGIN`](thirdparty/libzip/ORIGIN)) | revZip, web engine | BSD 3-clause | [`thirdparty/libzip/docs/LICENSE`](thirdparty/libzip/docs/LICENSE) |
+| libzip | 1.12.1, with two changes (see [`thirdparty/libzip/ORIGIN`](thirdparty/libzip/ORIGIN)) | revZip, web engine | BSD 3-clause | [`thirdparty/libzip/docs/LICENSE`](thirdparty/libzip/docs/LICENSE) |
 | PCRE | 8.45 | engines | BSD | [`thirdparty/libpcre/docs/LICENCE`](thirdparty/libpcre/docs/LICENCE) |
 | Skia | revision `20471894`, with one change (see [`thirdparty/libskia/ORIGIN`](thirdparty/libskia/ORIGIN)) | engine, libgraphics | BSD 3-clause | [upstream](https://github.com/google/skia/blob/main/LICENSE); file headers in `thirdparty/libskia/` |
 | libxml2 | 2.15.4, with local changes and the HTTP and FTP clients of 2.14.6 and 2.13.9 (see [`thirdparty/libxml/ORIGIN`](thirdparty/libxml/ORIGIN)) | revXML, web engine | MIT | [`thirdparty/libxml/docs/COPYING`](thirdparty/libxml/docs/COPYING) |
@@ -105,7 +105,7 @@ licence text are in `thirdparty/`.
 | SQLite | 3.54.1 (with the change described in `thirdparty/libsqlite/ORIGIN`), and its regexp extension (`ext/misc/regexp.c`) | `dbsqlite.dll`, web engine | Public domain | header of `thirdparty/libsqlite/include/sqlite3.h`, [sqlite.org/copyright.html](https://www.sqlite.org/copyright.html) |
 | sqlitedataset | 0.1.0 | `dbsqlite.dll`, web engine | MIT | [`thirdparty/libsqlite/docs/LICENSE`](thirdparty/libsqlite/docs/LICENSE) |
 | MariaDB Connector/C | 3.4.11, with local changes (see [`thirdparty/libmysql/ORIGIN`](thirdparty/libmysql/ORIGIN)) | `dbmysql.dll` | GNU LGPL version 2.1 or later | [`thirdparty/libmysql/COPYING.LIB`](thirdparty/libmysql/COPYING.LIB) |
-| libpq (from PostgreSQL) | 17.11, with local changes (see [`thirdparty/libpq/ORIGIN`](thirdparty/libpq/ORIGIN)) | `dbpostgresql.dll` | PostgreSQL licence | [`thirdparty/libpq/COPYRIGHT`](thirdparty/libpq/COPYRIGHT) |
+| libpq (from PostgreSQL) | 17.12, with local changes (see [`thirdparty/libpq/ORIGIN`](thirdparty/libpq/ORIGIN)) | `dbpostgresql.dll` | PostgreSQL licence | [`thirdparty/libpq/COPYRIGHT`](thirdparty/libpq/COPYRIGHT) |
 
 Not used by the Windows build, although present in `thirdparty/`:
 FreeType 2.14.3 (with two later security fixes and two changes, see
@@ -403,7 +403,7 @@ libzip, OpenSSL (3.5.9's licence, the Apache License 2.0), PCRE,
 PostgreSQL, Skia, sqlitedataset, zlib, WebKit and the merg externals. It
 does not cover CEF/Chromium, ANGLE, SwiftShader, libffi, libxslt, MariaDB
 Connector/C or the components listed in this section; those are listed
-in this file. Its PostgreSQL notice is libpq 17.11's
+in this file. Its PostgreSQL notice is libpq 17.12's
 ([`thirdparty/libpq/COPYRIGHT`](thirdparty/libpq/COPYRIGHT)).
 
 ### The OXT-Beyond icon
@@ -822,7 +822,7 @@ from the build output. Everything in it is built from this repository:
 | --- | --- | --- |
 | `livecode-community-server` (`.exe` on Windows) | the server engine, the build's `server-community` | GPLv3 with the permission in [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md). It statically links the libraries listed under [Prebuilt libraries](#prebuilt-libraries) (OpenSSL 3.5.9, ICU 78.3 and, on Windows and Linux, libcurl 8.22.0; on macOS it uses the system's libcurl) and under [Libraries built from `thirdparty/`](#libraries-built-from-thirdparty) |
 | `externals/revdb`, `revxml`, `revzip` | revDB, revXML and revZip, the build's `server-*` libraries (on Windows, where the build makes no server copy of one, its desktop DLL) | GPLv3; revXML links libxml2 and libxslt, revZip libzip and zlib (see [Libraries built from `thirdparty/`](#libraries-built-from-thirdparty)) |
-| `drivers/dbsqlite`, `dbmysql`, `dbpostgresql`, `dbodbc` | revDB's database drivers, the same way | GPLv3; with SQLite (public domain), MariaDB Connector/C 3.4.11 (LGPL 2.1 or later), libpq 17.11 (PostgreSQL licence) and, on macOS and Linux, iODBC (LGPL 2 or BSD; the Windows driver uses the system's `odbc32.dll`), as listed in the sections above |
+| `drivers/dbsqlite`, `dbmysql`, `dbpostgresql`, `dbodbc` | revDB's database drivers, the same way | GPLv3; with SQLite (public domain), MariaDB Connector/C 3.4.11 (LGPL 2.1 or later), libpq 17.12 (PostgreSQL licence) and, on macOS and Linux, iODBC (LGPL 2 or BSD; the Windows driver uses the system's `odbc32.dll`), as listed in the sections above |
 | `README.txt` | how to set it up, from [`tools/oxt/server-readme.txt`](tools/oxt/server-readme.txt) | part of OXT-Beyond (GPLv3) |
 | `LICENSE`, `LICENSE-EXCEPTION.md`, `THIRD-PARTY-NOTICES.md`, `Open Source Licenses.txt` | the licence files and the third-party licence texts (`ide/Open Source Licenses.txt`) | as they say |
 
