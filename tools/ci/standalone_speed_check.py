@@ -34,8 +34,9 @@ together (revSBBeginShellBatch).
 This starts the installed IDE with tools/ci/standalone-speed-check
 .livecodescript (through tools/ci/ui_tour.py --script), which builds a
 one-button stack, with the builder's progress window on, for each of the
-three targets the IDE has an engine for: alone ("plain") and with
-revBrowser ("browser"). Before it starts, a folder of stand-ins for the
+three targets the IDE has an engine for: alone ("plain"), with 200
+buttons with scripts for its search for inclusions to read ("scripts"),
+and with revBrowser ("browser"). Before it starts, a folder of stand-ins for the
 commands the builder runs (STAND_INS) is put first in PATH; each writes
 its name into a log and runs the real one, so the commands each build
 starts are counted (macOS and Linux; the Windows builder runs none).
@@ -63,7 +64,7 @@ sys.path.insert(0, HERE)
 import ui_tour  # noqa: E402
 
 SCRIPT = os.path.join(HERE, 'standalone-speed-check.livecodescript')
-CASES = ('plain', 'browser')
+CASES = ('plain', 'scripts', 'browser')
 # the commands the builder starts through shell() on macOS and Linux
 # (revsblibrary, revsaveasstandalone): its copies' readlink, chmod, chown
 # and cp, the Mac standalone's xattr, codesign, lipo and mv, and the batch
@@ -159,10 +160,16 @@ def parse_results(lines):
 
 def slowest_steps(progress, total_ms, n=5):
     """The n steps that took longest: (ms, step), each until the next step
-    or the end of the build"""
+    or the end of the build. A step the builder names again and again
+    (it names "Auto detecting library inclusions..." for every object it
+    reads) is one step, until the next it names."""
+    runs = []
+    for ms, step in progress:
+        if not runs or runs[-1][1] != step:
+            runs.append((ms, step))
     spans = []
-    for i, (ms, step) in enumerate(progress):
-        end = progress[i + 1][0] if i + 1 < len(progress) else total_ms
+    for i, (ms, step) in enumerate(runs):
+        end = runs[i + 1][0] if i + 1 < len(runs) else total_ms
         if end is not None:
             spans.append((end - ms, step))
     return sorted(spans, reverse=True)[:n]

@@ -15,7 +15,8 @@
 # along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.
 
 """The standalone builder's batched shell commands (revsblibrary
-revSBBeginShellBatch) and its "Time taken" (revsaveasstandalone
+revSBBeginShellBatch), its search for inclusions (revCheckObject) and its
+"Time taken" (revsaveasstandalone
 revStandaloneBuildDuration), and tools/ci/standalone_speed_check.py, which
 times a build for Mac Intel, Windows and Linux 64 in the real IDE and
 counts the commands it starts (openxtalk.org, Richmond, 2026-11-29: such
@@ -77,6 +78,12 @@ def results(browser_ms, browser_files, step='ok'):
         'CASE plain end 1500',
         'FILES plain 40 60000000',
         'STEP plain ok',
+        'CASE scripts start',
+        'PROGRESS scripts 5 Auto detecting library inclusions...',
+        'PROGRESS scripts 400 Copying externals...',
+        'CASE scripts end 1900',
+        'FILES scripts 40 60000000',
+        'STEP scripts ok',
         'CASE browser start',
         'PROGRESS browser 10 Copying externals...',
         'PROGRESS browser %d Attaching engine...' % (browser_ms - 500),
@@ -152,6 +159,10 @@ class Report(unittest.TestCase):
         progress = [(0, 'a'), (100, 'b'), (1100, 'c')]
         self.assertEqual(ssc.slowest_steps(progress, 1300), [(1000, 'b'), (200, 'c'), (100, 'a')])
 
+    def test_a_step_named_for_every_object_is_one_step(self):
+        progress = [(0, 'a'), (10, 'search'), (20, 'search'), (900, 'search'), (1000, 'c')]
+        self.assertEqual(ssc.slowest_steps(progress, 1100), [(990, 'search'), (100, 'c'), (10, 'a')])
+
     @unittest.skipUnless(POSIX, 'the stand-ins are shell scripts')
     def test_a_stand_in_logs_its_name_and_runs_the_real_command(self):
         with tempfile.TemporaryDirectory() as d:
@@ -219,6 +230,59 @@ class Library(unittest.TestCase):
         m = re.search(r'^constant kSBShellBatchBytes = (\d+)$', self.lib, re.M)
         self.assertIsNotNone(m)
         self.assertLessEqual(int(m.group(1)), 65536)
+
+
+class SearchForInclusions(unittest.TestCase):
+    """The search for inclusions (revSmartChecking, revCheckObject): the
+    extensions asked for once a search, and only the libraries whose
+    finding is kept searched for"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lib = read(SBLIB)
+        cls.smart = handler(cls.lib, 'revSmartChecking')
+        cls.check = handler(cls.lib, 'revCheckObject')
+        cls.cache = handler(cls.lib, '__SBCacheSearchExtensions')
+
+    def test_the_extensions_are_asked_for_once_a_search(self):
+        self.assertIn('__SBCacheSearchExtensions', self.smart)
+        self.assertNotIn('revIDEExtensions(', self.check)
+        self.assertNotIn('revIDEExtensionLibraryHandlers(', self.check)
+        # and given up at its end, and when it stops at a locked script
+        self.assertGreaterEqual(self.smart.count('put false into sSBSearchCached'), 2)
+
+    def test_a_check_outside_a_search_asks_for_them_itself(self):
+        self.assertIn('if not sSBSearchCached then\n         __SBCacheSearchExtensions\n'
+                      '         put false into sSBSearchCached', self.check)
+
+    def test_a_handler_and_a_widget_are_looked_for_as_lineoffset_found_them(self):
+        # lineOffset(x, tScript) is not 0 exactly when tScript contains x,
+        # for an x with no line break, as a name has; an empty one, which
+        # lineOffset finds in no script, is left out
+        self.assertIn('if tScript contains tHandler then', self.check)
+        self.assertIn('if tScript contains tWidget then', self.check)
+        self.assertIn('if tWidget is empty or xWidgetKinds[tWidget] then', self.check)
+        self.assertIn('if tHandler is not empty then put tHandler & return after tHandlers', self.cache)
+
+    def test_only_the_libraries_whose_finding_is_kept_are_searched(self):
+        self.assertIn('if tLibrary is not among the items of kSBLibrariesKeptWhenFound then next repeat',
+                      self.cache)
+
+    def test_the_other_libraries_finding_was_never_kept(self):
+        # what lets them go unsearched: the extensions found by a search
+        # are the set revCheckObject keeps in xWidgetKinds (tExtensionIDs),
+        # written over xSettings["extensions"] once every object is read,
+        # and only a library of kSBLibrariesKeptWhenFound goes into it
+        loop = self.smart.index('repeat for each line tStackFile in pStackFilesList')
+        written = self.smart.index('put the keys of tExtensionIDs into tNewSettings["extensions"]')
+        self.assertLess(loop, written)
+        self.assertLess(written, self.smart.index('put tNewSettings into xSettings'))
+        self.assertIn('if tLibrary is among the items of kSBLibrariesKeptWhenFound then\n'
+                      '                  put true into xWidgetKinds[tLibrary]', self.check)
+        # and no pattern writes the extensions list itself
+        keys = set(re.findall(r'put "([^"]+)" into sPatternsA\[[^\]]+\]\["Key"\]', self.lib))
+        self.assertTrue(keys)
+        self.assertNotIn('extensions', keys)
 
 
 @unittest.skipUnless(POSIX, 'macOS and Linux run the shell commands')
@@ -330,6 +394,7 @@ class Workflows(unittest.TestCase):
         for case in ssc.CASES:
             self.assertIn(case, script)
         self.assertIn('put "Browser (CEF)" into tSet["scriptLibraries"]', script)
+        self.assertIn('if pCase is "scripts" then spAddScriptedButtons', script)
 
 
 if __name__ == '__main__':

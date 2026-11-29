@@ -11,6 +11,9 @@ script "oxt_standalone_speed"
 -- IDE has an engine for (64-bit Intel Mac, 64-bit Windows, 64-bit Linux):
 --
 --   plain    the stack alone ("Search for required inclusions")
+--   scripts  the same with kScriptedButtons buttons, each with a script,
+--            whose search for inclusions ("Auto detecting library
+--            inclusions...") looks at every script
 --   browser  with revBrowser ("Browser (CEF)"), whose CEF files the
 --            builder copies into each Windows and Linux standalone
 --
@@ -30,6 +33,10 @@ script "oxt_standalone_speed"
 -- in PATH). It only builds: nothing is run.
 
 local sStarted, sLog, sShellLog, sCase, sCaseStart, sDir
+
+-- (the buttons of the "scripts" case, and the lines of each one's script)
+constant kScriptedButtons = 200
+constant kScriptLines = 40
 
 on openStack
    if sStarted is not true and $OXT_TOUR_LOG is not empty then
@@ -85,7 +92,7 @@ on spRun
       spRecord "TARGETS" && tTargets
       if tTargets is empty then throw "the IDE has an engine for none of the targets"
       insert the script of me into front
-      repeat for each item tCase in "plain,browser"
+      repeat for each item tCase in "plain,scripts,browser"
          try
             spBuild tCase, tTargets
             spRecord "STEP" && tCase && "ok"
@@ -122,6 +129,7 @@ command spBuild pCase, pTargets
    create stack tStack
    set the defaultStack to tStack
    create button "Go"
+   if pCase is "scripts" then spAddScriptedButtons
    put tStack into tSet["name"]
    repeat for each item tTarget in revSBDesktopTargets()
       put tTarget is among the items of pTargets into tSet[tTarget]
@@ -168,6 +176,19 @@ command spBuild pCase, pTargets
    if tWarnings is not empty then spRecord "INFO warnings" && pCase & ":" && spJoin(tWarnings)
    if tCount is 0 then throw "the build wrote nothing into" && tOut
 end spBuild
+
+-- kScriptedButtons buttons on the default stack, each with a script of
+-- kScriptLines lines that names no library, widget or dialog
+command spAddScriptedButtons
+   local tScript
+   repeat kScriptLines div 3
+      put "on mouseUp" & return & "   put the long id of me into tTarget" & return & "end mouseUp" & return after tScript
+   end repeat
+   repeat kScriptedButtons
+      create button
+      set the script of it to tScript
+   end repeat
+end spAddScriptedButtons
 
 -- The files under pFolder and their bytes, not into packages' symbolic
 -- links

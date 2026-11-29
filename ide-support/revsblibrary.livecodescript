@@ -3134,6 +3134,43 @@ command revSBSearchForInclusions pStack, @xSettings
    revSmartChecking tStackFilesList, xSettings
 end revSBSearchForInclusions
 
+-- OXT-Beyond: the installed widgets, and the handlers of the libraries
+-- whose finding is kept, for one search for inclusions
+-- (revSmartChecking). For every object with a script, revCheckObject
+-- asked the IDE for the list of installed widgets and of installed
+-- libraries (revIDEExtensions, which walks every extension the IDE knows
+-- each time) and for each library's handlers, and looked for each
+-- handler in the script with lineOffset. OXT-Beyond has many more of
+-- them than LiveCode had (some 1,600 handlers in its 48 libraries, most
+-- of them the xTalk Suite's), so a stack with many scripts spent much of
+-- its build in "Auto detecting library inclusions..." (openxtalk.org,
+-- Richmond, 2026-11-29: a build for Mac Intel, Windows and Linux 64 at
+-- once takes a very long time): about 6 ms an object here. Yet a library
+-- found there goes into xSettings["extensions"], which revSmartChecking
+-- writes over at its end, so only the libraries of
+-- kSBLibrariesKeptWhenFound were ever included by it; the others' search
+-- changed nothing, and is left out. The lists are asked for once a
+-- search now, and each handler is looked for with "contains", which
+-- finds it in exactly the scripts lineOffset found it in (a handler's
+-- name is one line, and an empty one is found in none, as before), so
+-- the standalone gets the same inclusions.
+local sSBSearchWidgets, sSBSearchLibrariesA, sSBSearchCached = false
+
+private command __SBCacheSearchExtensions
+   local tLibrary, tHandler, tHandlers
+   put the keys of revIDEExtensions("widget","installed", false) into sSBSearchWidgets
+   put empty into sSBSearchLibrariesA
+   repeat for each key tLibrary in revIDEExtensions("library","installed", false)
+      if tLibrary is not among the items of kSBLibrariesKeptWhenFound then next repeat
+      put empty into tHandlers
+      repeat for each line tHandler in revIDEExtensionLibraryHandlers(tLibrary)
+         if tHandler is not empty then put tHandler & return after tHandlers
+      end repeat
+      put tHandlers into sSBSearchLibrariesA[tLibrary]
+   end repeat
+   put true into sSBSearchCached
+end __SBCacheSearchExtensions
+
 private command revSmartChecking pStackFilesList, @xSettings
    local tNewSettings
    put xSettings into tNewSettings
@@ -3169,6 +3206,12 @@ private command revSmartChecking pStackFilesList, @xSettings
    put xSettings["extensions"] into tExtensionIDs
    split tExtensionIDs by return as set
    
+   -- OXT-Beyond: the extensions once for the whole search (see
+   -- sSBSearchCached)
+   if tNewSettings["inclusions"] is "search" then
+      __SBCacheSearchExtensions
+   end if
+   
    repeat for each line tStackFile in pStackFilesList
       put the short name of stack tStackFile & return & the substacks of stack tStackFile into tStacksList
       repeat for each line tStack in tStacksList
@@ -3176,6 +3219,7 @@ private command revSmartChecking pStackFilesList, @xSettings
             # OK-2009-09-07 : Value of password and passkey properties changed, the above test no longer works
             if __ScriptIsLocked(tStack) then
                revStandaloneAddWarning "Could not auto-detect inclusions or security categories because stack is password protected"
+               put false into sSBSearchCached
                exit revSmartChecking
             end if
          end if
@@ -3194,6 +3238,10 @@ private command revSmartChecking pStackFilesList, @xSettings
          end repeat
       end repeat
    end repeat
+   
+   put false into sSBSearchCached
+   put empty into sSBSearchWidgets
+   put empty into sSBSearchLibrariesA
    
    put the keys of tExtensionIDs into tNewSettings["extensions"]
    -- Update the output settings
@@ -3291,13 +3339,20 @@ private command revCheckObject pObject,pUserLibraries, @xSettings, @xWidgetKinds
          end repeat
       end repeat
       
+      -- OXT-Beyond: the installed extensions as the search found them at
+      -- its start (sSBSearchCached), or asked for here as before
+      if not sSBSearchCached then
+         __SBCacheSearchExtensions
+         put false into sSBSearchCached
+      end if
+      
       -- Detect widgets created in script
-      repeat for each key tWidget in revIDEExtensions("widget","installed", false)
-         if xWidgetKinds[tWidget] then
+      repeat for each line tWidget in sSBSearchWidgets
+         if tWidget is empty or xWidgetKinds[tWidget] then
             next repeat
          end if
          
-         if lineOffset(tWidget, tScript) is not 0 then
+         if tScript contains tWidget then
             put true into xWidgetKinds[tWidget]
          end if
       end repeat
@@ -3312,14 +3367,14 @@ private command revCheckObject pObject,pUserLibraries, @xSettings, @xWidgetKinds
       -- that set and are kept; every other library is left as it was, so
       -- that the standalones of stacks made before get the inclusions
       -- they got before.
-      repeat for each key tLibrary in revIDEExtensions("library","installed", false) 
+      repeat for each key tLibrary in sSBSearchLibrariesA
          if tLibrary is among the lines of xSettings["extensions"] then
             next repeat
          end if
          
-         put revIDEExtensionLibraryHandlers(tLibrary) into tHandlers
+         put sSBSearchLibrariesA[tLibrary] into tHandlers
          repeat for each line tHandler in tHandlers
-            if lineOffset(tHandler, tScript) is not 0 then
+            if tScript contains tHandler then
                revSBAddInclusion tLibrary, "extensions", xSettings
                if tLibrary is among the items of kSBLibrariesKeptWhenFound then
                   put true into xWidgetKinds[tLibrary]
