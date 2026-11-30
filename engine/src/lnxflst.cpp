@@ -300,13 +300,30 @@ MCFontStruct *MCNewFontlist::getfont(MCNameRef p_family, uint2& p_size, uint2 p_
 //   name, a space and the face name ("DejaVu Sans Bold Oblique"); a textFont
 //   of such a name draws in that face (getfont, findface).
 
+// glib is weak-linked (linux.stubs binds only the calls it lists), so the
+// names are compared here rather than by g_ascii_strcasecmp: ASCII case
+// only, as Pango's own family lookup does.
+static bool lnx_names_equal_caseless(const char *p_left, const char *p_right)
+{
+	for (;; p_left++, p_right++)
+	{
+		char l = *p_left, r = *p_right;
+		if (l >= 'A' && l <= 'Z') l += 'a' - 'A';
+		if (r >= 'A' && r <= 'Z') r += 'a' - 'A';
+		if (l != r)
+			return false;
+		if (l == '\0')
+			return true;
+	}
+}
+
 // The face names a family's plain face goes by: a family lists it by the
 // family name alone.
 static bool lnx_face_is_regular(const char *p_face)
 {
 	static const char *s_regular[] = { "Regular", "Normal", "Book", "Roman", "Plain" };
 	for (uindex_t i = 0; i < sizeof(s_regular) / sizeof(s_regular[0]); i++)
-		if (g_ascii_strcasecmp(p_face, s_regular[i]) == 0)
+		if (lnx_names_equal_caseless(p_face, s_regular[i]))
 			return true;
 	return false;
 }
@@ -314,7 +331,7 @@ static bool lnx_face_is_regular(const char *p_face)
 PangoFontFamily *MCNewFontlist::findfamily(const char *p_name, PangoFontFamily **p_families, int p_count)
 {
 	for(int i = 0; i < p_count; i++)
-		if (g_ascii_strcasecmp(p_name, pango_font_family_get_name(p_families[i])) == 0)
+		if (lnx_names_equal_caseless(p_name, pango_font_family_get_name(p_families[i])))
 			return p_families[i];
 	return nil;
 }
@@ -337,8 +354,8 @@ PangoFontDescription *MCNewFontlist::findface(const char *p_name)
 	if (findfamily(p_name, t_families, t_family_count) == nil)
 	{
 		size_t t_length = strlen(p_name);
-		char *t_family = g_strdup(p_name);
-		for (size_t t_space = t_length; t_description == nil && t_space > 0; t_space--)
+		char *t_family = strdup(p_name);
+		for (size_t t_space = t_length; t_family != nil && t_description == nil && t_space > 0; t_space--)
 		{
 			if (p_name[t_space - 1] != ' ' || t_space >= t_length)
 				continue;
@@ -354,11 +371,11 @@ PangoFontDescription *MCNewFontlist::findface(const char *p_name)
 			pango_font_family_list_faces(t_match, &t_faces, &t_face_count);
 			for (int j = 0; t_description == nil && j < t_face_count; j++)
 				if (!pango_font_face_is_synthesized(t_faces[j]) &&
-					g_ascii_strcasecmp(t_face_name, pango_font_face_get_face_name(t_faces[j])) == 0)
+					lnx_names_equal_caseless(t_face_name, pango_font_face_get_face_name(t_faces[j])))
 					t_description = pango_font_face_describe(t_faces[j]);
 			g_free(t_faces);
 		}
-		g_free(t_family);
+		free(t_family);
 	}
 
 	g_free(t_families);
