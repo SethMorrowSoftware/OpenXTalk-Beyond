@@ -99,7 +99,9 @@ on TestBaselineMovesWithMarginScrollAndSize
    set the top of field "Probe" to the top of field "Probe" - 7
 
    -- a bigger font on the first line moves its baseline down, from the
-   -- same top, by more than the line below it
+   -- same top, by more than the line below it (a new field has a fixed
+   -- line height, where every line has the field's ascent)
+   set the fixedLineHeight of field "Probe" to false
    local tLine2Before
    put the formattedBaseline of line 2 of field "Probe" - the formattedTop of line 2 of field "Probe" into tLine2Before
    set the textSize of line 1 of field "Probe" to 40
