@@ -9983,6 +9983,18 @@ on tour_release_notes
       close stack tNew
       throw tFails
    end if
+   -- the index of releases, longer than the window shows: its last line
+   -- comes wholly into view at the end of the scroll, and the release
+   -- selected has its words in the middle of the hilite
+   try
+      tourIdxLastLine tNew, "Release Notes", "at the end of the scroll"
+      put tourSelectedLineMiddle(tNew, "Release Notes") into tFails
+   catch tFails
+   end try
+   if tFails is not empty then
+      close stack tNew
+      throw tFails
+   end if
    tourReleaseNotesSearch tNew
    close stack tNew
 end tour_release_notes
@@ -10904,6 +10916,35 @@ private command tourCsLastLine pWin, pWhen
    end if
 end tourCsLastLine
 
+-- The last line of pStack's index (a field "idx"), when the index is
+-- longer than the field shows, is wholly in view at the end of the
+-- scroll: none of it below the field's bottom. The field's scroll is put
+-- back after. A list that fits is recorded, not measured.
+command tourIdxLastLine pStack, pWhat, pWhen
+   local tScroll, tRect, tTop, tBottom
+   if there is not a field "idx" of stack pStack then
+      throw pWhat && "has no index"
+   end if
+   if the formattedHeight of field "idx" of stack pStack <= the height of field "idx" of stack pStack then
+      tourRecord "INFO" && pWhat & ": its index of" && the number of lines of field "idx" of stack pStack && \
+            "lines fits, with no scroll"
+      exit tourIdxLastLine
+   end if
+   put the vScroll of field "idx" of stack pStack into tScroll
+   set the vScroll of field "idx" of stack pStack to 30000
+   put the formattedRect of line -1 of field "idx" of stack pStack into tRect
+   put the top of field "idx" of stack pStack into tTop
+   put the bottom of field "idx" of stack pStack into tBottom
+   tourRecord "INFO" && pWhat & ": the last line of" && the number of lines of field "idx" of stack pStack && pWhen & ":" && \
+         item 2 of tRect && "to" && item 4 of tRect && "in the index's" && tTop && "to" && tBottom & ", scroll" && \
+         the vScroll of field "idx" of stack pStack
+   set the vScroll of field "idx" of stack pStack to tScroll
+   if item 2 of tRect < tTop or item 4 of tRect > tBottom then
+      throw "the last line of" && pWhat & "'s index is cut" && pWhen & ": its line is" && item 2 of tRect && "to" && \
+            item 4 of tRect && "and the index shows" && tTop && "to" && tBottom
+   end if
+end tourIdxLastLine
+
 -- The last line of the window's page, made longer than the page shows,
 -- is wholly in view at the end of the scroll: none of it below the page's
 -- bottom. The page's own text is put back after.
@@ -11502,6 +11543,18 @@ on tour_home_places
          if tourHubWait(tPlace, 8000) is not tPlace then throw "Home did not go to" && tPlace && "(smallest)"
          tourWait 700
          tourHubFits tPlace
+         -- the place's index, longer than the smallest window shows: its
+         -- last line comes wholly into view at the end of the scroll, and
+         -- the line selected has its words in the middle of the hilite
+         -- (bwmilby on the forum, 2026-11-30: the bottom item cut off by a
+         -- few pixels, as in Community Stacks before 0.2.8-dp.2.1)
+         if tPlace is not "home" then
+            tourIdxLastLine kHub, "Home at" && tPlace, "at the end of the scroll"
+            if the hilitedLine of field "idx" of stack kHub is not empty then
+               get tourSelectedLineMiddle(kHub, "Home at" && tPlace)
+               if it is not empty then throw it
+            end if
+         end if
          if tPlace is among the items of "home,academy" then tourShotStack kHub, "24g-hub-" & tPlace & "-smallest"
       end repeat
       set the rect of stack kHub to tRect
