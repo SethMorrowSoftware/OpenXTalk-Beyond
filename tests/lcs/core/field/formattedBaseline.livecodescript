@@ -35,12 +35,16 @@ private on __makeField pName
    set the text of field pName to "Ax line one" & return & "Ax line two" & return & "Ax line three"
 end __makeField
 
+-- the formatted rects and baselines of lines are those of a laid out field,
+-- so the stack is opened (unseen): a closed field gives 0 for all of them
 on TestSetup
    create stack "FormattedBaseline"
+   go invisible stack "FormattedBaseline"
    set the defaultStack to "FormattedBaseline"
 end TestSetup
 
 on TestTearDown
+   close stack "FormattedBaseline"
    delete stack "FormattedBaseline"
 end TestTearDown
 
@@ -88,7 +92,7 @@ on TestBaselineMovesWithMarginScrollAndSize
    put the formattedBaseline of line 1 of field "Probe" into tBefore
 
    set the topMargin of field "Probe" to the topMargin of field "Probe" + 10
-   TestAssert "10 more top margin puts the baseline 10 lower", \
+   TestAssert "a top margin 10 more puts the baseline 10 lower", \
          the formattedBaseline of line 1 of field "Probe" is tBefore + 10
    set the topMargin of field "Probe" to the topMargin of field "Probe" - 10
 

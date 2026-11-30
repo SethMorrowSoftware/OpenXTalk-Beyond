@@ -54,7 +54,7 @@ end __desktop
 
 on TestFontNamesFacesForm
    if not __desktop() then
-      TestSkip "fontNames(""faces"")", "no fonts listed on this platform"
+      TestSkip "the faces form of fontNames", "no fonts listed on this platform"
       exit TestFontNamesFacesForm
    end if
 
@@ -96,7 +96,7 @@ end TestFontNamesFacesForm
 
 on TestFontStylesFacesForm
    if not __desktop() then
-      TestSkip "fontStyles(..., ""faces"")", "no fonts listed on this platform"
+      TestSkip "the faces form of fontStyles", "no fonts listed on this platform"
       exit TestFontStylesFacesForm
    end if
 
@@ -104,7 +104,7 @@ on TestFontStylesFacesForm
    local tFamily
    put __familyWithFace("Bold") into tFamily
    if tFamily is empty then
-      TestSkip "fontStyles(..., ""faces"")", "no family here has a face named Bold"
+      TestSkip "the faces form of fontStyles", "no family here has a face named Bold"
       exit TestFontStylesFacesForm
    end if
    TestDiagnostic "family:" && tFamily & ", faces:" && fontStyles(tFamily, 0, "faces")
