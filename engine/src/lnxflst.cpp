@@ -39,6 +39,10 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include <pango/pangoft2.h>
 #include <glib.h>
 
+// OXT-Beyond: in Pango since 1.18, after the headers in thirdparty/headers
+//   (linked weakly, by linux.stubs, as the rest of Pango is)
+extern "C" gboolean pango_font_face_is_synthesized(PangoFontFace *face);
+
 ////////////////////////////////////////////////////////////////////////////////
 
 // IMPORTANT: Pango (like GTK) will call exit() on memory allocation failure.
