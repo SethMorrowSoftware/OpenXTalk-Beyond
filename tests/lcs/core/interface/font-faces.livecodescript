@@ -173,6 +173,35 @@ on TestWindowsGdiFamilyNames
    end if
 end TestWindowsGdiFamilyNames
 
+on TestLongFaceNamesDraw
+   if not __desktop() then
+      TestSkip "long face names", "no fonts listed on this platform"
+      exit TestLongFaceNamesDraw
+   end if
+
+   -- a Windows LOGFONT holds 31 characters of a name: a longer face name
+   -- (the IDE's "Source Code Pro ExtraLight Italic") is found by its GDI
+   -- family, and one that is no face takes the default font; neither may
+   -- leave the font without metrics
+   local tCount, tBroken
+   put 0 into tCount
+   put empty into tBroken
+   repeat for each line tName in fontNames("faces")
+      if the length of tName < 32 then next repeat
+      add 1 to tCount
+      if tCount > 20 then exit repeat
+      if __width(tName, "plain") is not an integer or __width(tName, "plain") <= 0 then
+         put tName & return after tBroken
+      end if
+   end repeat
+   put "No Such Font With A Name Much Longer Than Thirty One Characters" into tName
+   if __width(tName, "plain") is not an integer or __width(tName, "plain") <= 0 then
+      put tName & return after tBroken
+   end if
+   TestDiagnostic tCount && "long face names drawn"
+   TestAssert "every long name measures text:" && tBroken, tBroken is empty
+end TestLongFaceNamesDraw
+
 -- A family among the plain fontNames, with a face of the name given, whose
 -- family name and face name together are no family of their own
 private function __familyWithFace pFace

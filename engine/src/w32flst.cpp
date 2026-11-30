@@ -236,6 +236,12 @@ MCFontnode::MCFontnode(MCNameRef fname, uint2 &size, uint2 style, Boolean printe
 	LOGFONTW logfont;
 	memset(&logfont, 0, sizeof(LOGFONTW));
 
+	// OXT-Beyond: a face's name too long for a LOGFONT, found by its GDI
+	//   family (below)
+	bool t_long_face = false;
+	int32_t t_long_face_weight = 0;
+	bool t_long_face_italic = false;
+
     // Is the font name one of the special UI font names?
     if (MCNameIsEqualToCaseless(fname, MCN_font_usertext))
         set_facename_for_message_font(logfont);
@@ -267,7 +273,23 @@ MCFontnode::MCFontnode(MCNameRef fname, uint2 &size, uint2 style, Boolean printe
 
         // Copy the family name
         if (StringCchCopyW(logfont.lfFaceName, LF_FACESIZE, *t_fname_wstr) != S_OK)
-                return;
+        {
+            // OXT-Beyond: a name of LF_FACESIZE characters or more, such as
+            //   the face "Source Code Pro ExtraLight Italic" that
+            //   fontNames("faces") lists, is that face's GDI family, weight
+            //   and slant (MCGFontResolvePlatformFaceName). Before, the font
+            //   was left with no handle and no metrics; a long name that is
+            //   no face now takes the default font, as an unknown name does.
+            MCAutoStringRef t_gdi_family;
+            MCAutoStringRefAsWString t_gdi_family_wstr;
+            if (MCGFontResolvePlatformFaceName(t_name, weighttable[MCF_getweightint(style)], (style & FA_ITALIC) != 0,
+                                               &t_gdi_family, t_long_face_weight, t_long_face_italic) &&
+                t_gdi_family_wstr.Lock(*t_gdi_family) &&
+                StringCchCopyW(logfont.lfFaceName, LF_FACESIZE, *t_gdi_family_wstr) == S_OK)
+                t_long_face = true;
+            else
+                logfont.lfFaceName[0] = 0;
+        }
     }
 
 	// MW-2012-05-03: [[ Bug 10180 ]] Make sure the default charset for the font
@@ -287,6 +309,11 @@ MCFontnode::MCFontnode(MCNameRef fname, uint2 &size, uint2 style, Boolean printe
 	logfont.lfWeight = weighttable[MCF_getweightint(style)];
 	if (style & FA_ITALIC)
 		logfont.lfItalic = TRUE;
+	if (t_long_face)
+	{
+		logfont.lfWeight = t_long_face_weight;
+		logfont.lfItalic = t_long_face_italic ? TRUE : FALSE;
+	}
 	if (style & FA_OBLIQUE)
 		logfont.lfOrientation = 3600 - 150; /* 15 degree forward slant */
 	
@@ -314,8 +341,7 @@ MCFontnode::MCFontnode(MCNameRef fname, uint2 &size, uint2 style, Boolean printe
 		int32_t t_face_weight = 0;
 		bool t_face_italic = false;
 		MCAutoStringRef t_requested;
-		if (!printer &&
-			MCStringCreateWithWString(logfont.lfFaceName, &t_requested) &&
+		if (MCStringCreateWithWString(logfont.lfFaceName, &t_requested) &&
 			MCGFontResolvePlatformFaceName(*t_requested, logfont.lfWeight, logfont.lfItalic != 0, &t_gdi_family, t_face_weight, t_face_italic))
 		{
 			MCAutoStringRefAsWString t_gdi_family_wstr;
