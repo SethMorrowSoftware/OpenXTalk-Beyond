@@ -36,6 +36,8 @@ public:
 	virtual bool getfontnames(MCStringRef p_type, MCListRef& r_names) = 0;
 	virtual bool getfontsizes(MCStringRef p_fname, MCListRef& r_sizes) = 0;
 	virtual bool getfontstyles(MCStringRef p_fname, uint2 fsize, MCListRef& r_styles) = 0;
+	// OXT-Beyond: the names of a font's faces (fontStyles(name, size, "faces"))
+	virtual bool getfontfaces(MCStringRef p_fname, MCListRef& r_faces) = 0;
 	virtual bool getfontstructinfo(MCNameRef& r_name, uint2 &r_size, uint2 &r_style, Boolean &r_printer, MCFontStruct *p_font) = 0;
 	virtual void getfontreqs(MCFontStruct *f, MCNameRef& r_name, uint2& r_size, uint2& r_style) = 0;
 

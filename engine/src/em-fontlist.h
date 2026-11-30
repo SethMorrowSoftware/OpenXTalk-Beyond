@@ -39,6 +39,7 @@ public:
 	bool getfontstyles(MCStringRef p_fname,
 	                   uint16_t p_size,
 	                   MCListRef & r_styles);
+	bool getfontfaces(MCStringRef p_fname, MCListRef & r_faces);
 	bool getfontstructinfo(MCNameRef & r_name,
 	                       uint16_t & r_size,
 	                       uint16_t & r_style,

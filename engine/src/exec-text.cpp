@@ -108,6 +108,20 @@ void MCTextEvalFontStyles(MCExecContext& ctxt, MCStringRef p_font, integer_t p_s
 	ctxt . Throw();
 }
 
+// OXT-Beyond: fontStyles(fontName, fontSize, "faces"): the names of the
+//   faces of the font's family, as the platform names them
+void MCTextEvalFontFaces(MCExecContext& ctxt, MCStringRef p_font, MCStringRef& r_faces)
+{
+	MCAutoStringRef t_fontname;
+	MCAutoListRef t_face_list;
+	if (MCTextBaseFontName(p_font, &t_fontname) &&
+		MCdispatcher->getfontlist()->getfontfaces(*t_fontname, &t_face_list) &&
+		MCListCopyAsString(*t_face_list, r_faces))
+		return;
+
+	ctxt . Throw();
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 void MCTextEvalMeasureText(MCExecContext& ctxt, MCObject *p_obj, MCStringRef p_text, MCStringRef p_mode, bool p_unicode, MCStringRef& r_result)

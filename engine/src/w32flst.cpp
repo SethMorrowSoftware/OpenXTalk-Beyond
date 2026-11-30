@@ -303,6 +303,50 @@ MCFontnode::MCFontnode(MCNameRef fname, uint2 &size, uint2 style, Boolean printe
 	{
 		if (newfont != NULL)
 			DeleteObject(newfont);
+		newfont = NULL;
+
+		// OXT-Beyond: a name GDI does not know as a family but DirectWrite
+		//   knows as a face ("Segoe UI Semibold Italic", "Bahnschrift Light
+		//   Condensed") is that face's GDI family, weight and slant, so that
+		//   GDI's metrics, which lay the lines out, are the face's
+		//   (MCGFontResolvePlatformFaceName, libgraphics/src/directwrite-skia.cpp)
+		MCAutoStringRef t_gdi_family;
+		int32_t t_face_weight = 0;
+		bool t_face_italic = false;
+		MCAutoStringRef t_requested;
+		if (!printer &&
+			MCStringCreateWithWString(logfont.lfFaceName, &t_requested) &&
+			MCGFontResolvePlatformFaceName(*t_requested, logfont.lfWeight, logfont.lfItalic != 0, &t_gdi_family, t_face_weight, t_face_italic))
+		{
+			MCAutoStringRefAsWString t_gdi_family_wstr;
+			LOGFONTW t_face_logfont = logfont;
+			if (t_gdi_family_wstr.Lock(*t_gdi_family) &&
+				StringCchCopyW(t_face_logfont.lfFaceName, LF_FACESIZE, *t_gdi_family_wstr) == S_OK)
+			{
+				t_face_logfont.lfWeight = t_face_weight;
+				t_face_logfont.lfItalic = t_face_italic ? TRUE : FALSE;
+				newfont = CreateFontIndirectW(&t_face_logfont);
+				if (newfont != NULL)
+				{
+					SelectObject(hdc, newfont);
+					memset(t_testname, 0, LF_FACESIZE * sizeof(unichar_t));
+					GetTextFaceW(hdc, LF_FACESIZE, t_testname);
+					if (lstrcmpiW(t_testname, t_face_logfont.lfFaceName) == 0)
+						logfont = t_face_logfont;
+					else
+					{
+						DeleteObject(newfont);
+						newfont = NULL;
+					}
+				}
+			}
+		}
+	}
+
+	if (newfont == NULL || lstrcmpiW(t_testname, logfont.lfFaceName) != 0)
+	{
+		if (newfont != NULL)
+			DeleteObject(newfont);
 
 		mapfacename(logfont.lfFaceName, logfont.lfFaceName, printer == True);
 
@@ -412,6 +456,11 @@ static compare_t _MCFontListCompareNames(const MCValueRef *p_left, const MCValue
 	return MCStringCompareTo(MCStringRef(*p_left), MCStringRef(*p_right), kMCStringOptionCompareExact);
 }
 
+static compare_t _MCFontListCompareNamesCaseless(const MCValueRef *p_left, const MCValueRef *p_right)
+{
+	return MCStringCompareTo(MCStringRef(*p_left), MCStringRef(*p_right), kMCStringOptionCompareCaseless);
+}
+
 bool MCFontlist::getfontnames(MCStringRef p_type, MCListRef& r_names)
 {
 	if (MCnoui)
@@ -420,28 +469,66 @@ bool MCFontlist::getfontnames(MCStringRef p_type, MCListRef& r_names)
 		return true;
 	}
 
+	// OXT-Beyond: fontNames("faces"): every family and every face by the
+	//   names a textFont finds it by (its full name, its family and face
+	//   names, its GDI family), sorted, with no name twice. Any other type is
+	//   as it was (LiveCode bug 21804: the families alone)
+	bool t_faces = MCStringIsEqualToCString(p_type, "faces", kMCCompareCaseless);
+
 	MCAutoProperListRef t_names;
-	if (!MCGFontGetPlatformFontList(&t_names))
+	if (t_faces ? !MCGFontGetPlatformFaceList(&t_names) : !MCGFontGetPlatformFontList(&t_names))
 		return false;
 
 	MCAssert(MCProperListIsListOfType(*t_names, kMCValueTypeCodeString));
 	// sort list (of strings) alphabetically
-	if (!MCProperListSort(*t_names, false, _MCFontListCompareNames))
+	if (!MCProperListSort(*t_names, false, t_faces ? _MCFontListCompareNamesCaseless : _MCFontListCompareNames))
 		return false;
 
 	MCAutoListRef t_name_list;
 	if (!MCListCreateMutable('\n', &t_name_list))
 		return false;
 
+	MCStringRef t_last = nil;
 	uintptr_t t_index = 0;
 	MCValueRef t_element = nil;
 	while (MCProperListIterate(*t_names, t_index, t_element))
 	{
+		if (t_faces && t_last != nil && MCStringIsEqualTo(t_last, MCStringRef(t_element), kMCStringOptionCompareCaseless))
+			continue;
 		if (!MCListAppend(*t_name_list, t_element))
 			return false;
+		t_last = MCStringRef(t_element);
 	}
 
 	r_names = t_name_list.Take();
+	return true;
+}
+
+// OXT-Beyond: fontStyles(name, size, "faces"): the face names of the family
+//   (or of the face's family) as DirectWrite names them
+bool MCFontlist::getfontfaces(MCStringRef p_fname, MCListRef& r_faces)
+{
+	if (MCnoui)
+	{
+		r_faces = MCValueRetain(kMCEmptyList);
+		return true;
+	}
+
+	MCAutoProperListRef t_styles;
+	if (!MCGFontGetPlatformFaceStyles(p_fname, &t_styles))
+		return false;
+
+	MCAutoListRef t_list;
+	if (!MCListCreateMutable('\n', &t_list))
+		return false;
+
+	uintptr_t t_index = 0;
+	MCValueRef t_element = nil;
+	while (MCProperListIterate(*t_styles, t_index, t_element))
+		if (!MCListAppend(*t_list, t_element))
+			return false;
+
+	r_faces = t_list.Take();
 	return true;
 }
 
