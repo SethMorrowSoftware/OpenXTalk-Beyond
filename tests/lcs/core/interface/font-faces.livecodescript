@@ -30,22 +30,26 @@ they gave.
 
 constant kText = "The quick brown fox jumps over the lazy dog 0123456789"
 
-on TestSetup
-   create stack "FontFaces"
-   set the defaultStack to "FontFaces"
-   create field "Probe"
-   set the dontWrap of field "Probe" to true
-   set the textSize of field "Probe" to 20
-end TestSetup
-
 on TestTearDown
-   delete stack "FontFaces"
+   if there is a stack "FontFaces" then delete stack "FontFaces"
 end TestTearDown
 
+-- The width of kText in a font and style, as the field lays it out. The
+-- stack is made here, not in a TestSetup: the defaultStack a TestSetup
+-- sets does not last into the test.
 private function __width pFont, pStyle
+   if there is not a stack "FontFaces" then
+      create stack "FontFaces"
+      set the defaultStack to "FontFaces"
+      create field "Probe"
+      set the dontWrap of field "Probe" to true
+      set the textSize of field "Probe" to 20
+      set the text of field "Probe" to kText
+   end if
+   set the defaultStack to "FontFaces"
    set the textFont of field "Probe" to pFont
    set the textStyle of field "Probe" to pStyle
-   return measureText(kText, field "Probe")
+   return the formattedWidth of field "Probe"
 end __width
 
 private function __desktop

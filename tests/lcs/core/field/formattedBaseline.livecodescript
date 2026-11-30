@@ -27,6 +27,8 @@ name is kept (MCChunk::getformattedbaseline).
 */
 
 private on __makeField pName
+   if there is not a stack "FormattedBaseline" then create stack "FormattedBaseline"
+   set the defaultStack to "FormattedBaseline"
    create field pName
    set the rect of field pName to 20,20,320,220
    set the dontWrap of field pName to true
@@ -35,17 +37,12 @@ private on __makeField pName
    set the text of field pName to "Ax line one" & return & "Ax line two" & return & "Ax line three"
 end __makeField
 
--- the formatted rects and baselines of lines are those of a laid out field,
--- so the stack is opened (unseen): a closed field gives 0 for all of them
-on TestSetup
-   create stack "FormattedBaseline"
-   go invisible stack "FormattedBaseline"
-   set the defaultStack to "FormattedBaseline"
-end TestSetup
-
+-- The stack is created in each test, as formattedRect.livecodescript does:
+-- the defaultStack a TestSetup sets does not last into the test, so a field
+-- made there would go to the runner's own stack, which is not open, and a
+-- field that is not open gives 0 for every formatted position
 on TestTearDown
-   close stack "FormattedBaseline"
-   delete stack "FormattedBaseline"
+   if there is a stack "FormattedBaseline" then delete stack "FormattedBaseline"
 end TestTearDown
 
 on TestBaselineIsInsideItsLine
