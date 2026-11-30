@@ -714,9 +714,10 @@ class TheUnpackCheck(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-
-    def tearDown(self):
-        shutil.rmtree(self.tmp)
+        # A cleanup, not tearDown: cleanups run after tearDown, last added
+        # first, so the archive standalone() opens is closed before its
+        # folder goes (Windows will not delete a file that is open)
+        self.addCleanup(shutil.rmtree, self.tmp)
 
     def standalone(self):
         """standalone.zip of a made-up runtime, as --runtime makes it"""
