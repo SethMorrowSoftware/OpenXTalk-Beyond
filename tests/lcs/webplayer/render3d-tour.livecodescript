@@ -457,6 +457,47 @@ on TestSmoothEdges
    press "Smooth"
 end TestSmoothEdges
 
+-- The GPU switch (render3dxt 0.2.0 on). A render3dxt from before it has no
+-- GPU renderer: the switch stays dark and the tour draws as it did. With
+-- one, the switch asks for the graphics card ("auto"), is lit only while a
+-- real card draws (a server or a CI machine has none, or only a processor
+-- standing in for one, which auto refuses), and a picture comes either way
+on TestTheGpuSwitch
+   local tWas
+   if not needRenderer("the GPU switch") then
+      exit TestTheGpuSwitch
+   end if
+   press "Ex5"
+   tour "rtTestStep", 0.2
+   put st("gpu") into tWas
+   if st("renderer") is empty then
+      press "Gpu"
+      tour "rtTestStep", 0.2
+      TestAssert "a render3dxt without a GPU renderer: the switch stays dark", \
+            the hilite of button "Gpu" of stack kStack is false and st("gpu") is false
+      TestAssert "and the picture is drawn as before", the length of picture() is kViewW * kViewH * 4
+      exit TestTheGpuSwitch
+   end if
+   TestAssert "the switch is lit only while the graphics card draws", \
+         the hilite of button "Gpu" of stack kStack is (st("renderer") is "gpu")
+   press "Gpu"
+   tour "rtTestStep", 0.2
+   TestAssert "pressed, it asks the other way", st("gpu") is not tWas
+   TestAssert "and is still lit only while the card draws", \
+         the hilite of button "Gpu" of stack kStack is (st("renderer") is "gpu")
+   TestAssert "a picture is drawn", the length of picture() is kViewW * kViewH * 4
+   if st("gpu") is false then
+      TestAssert "off, the processor draws", st("renderer") is "cpu"
+   end if
+   press "Ex6"
+   tour "rtTestStep", 0.2
+   TestAssert "the next exhibit keeps it", st("gpu") is not tWas
+   press "Gpu"
+   tour "rtTestStep", 0.2
+   TestAssert "pressed again, it is as it was", st("gpu") is tWas
+   TestAssert "and a picture is drawn", the length of picture() is kViewW * kViewH * 4
+end TestTheGpuSwitch
+
 on TestTheCamera
    local tCamera
    if not needRenderer("the camera") then
