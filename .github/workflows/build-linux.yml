@@ -1708,6 +1708,34 @@ jobs:
           python3 tools/oxt/package_server.py --platform "linux-$ARCH" --bin-tar "$BIN_TAR" --out dist --sums \
             2>&1 | tee "$RUNNER_TEMP/logs/server-zip.log"
 
+      # The Core download: the staged layout without
+      # the other platforms' runtimes and the xTalk Suite extensions, with
+      # Extensions/XTALK-COMPONENTS.txt naming what the IDE's Components
+      # window can add (tools/oxt/components.py core), archived as
+      # <root>-linux-<arch>-core.tar.xz and added to SHA256SUMS. Only when
+      # the full package has everything a Core leaves out.
+      - name: Core package
+        id: core
+        timeout-minutes: 20
+        env:
+          NO_EXTERNAL_ASSETS: ${{ github.ref_type != 'tag' && !inputs.release && (inputs.no_external_assets == true || vars.OXT_NO_EXTERNAL_ASSETS == '1') }}
+          NO_XTALK_EXTENSIONS: ${{ github.ref_type != 'tag' && !inputs.release && (inputs.no_xtalk_extensions == true || vars.OXT_NO_XTALK_EXTENSIONS == '1') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          if [ "$NO_EXTERNAL_ASSETS" = true ] || [ "$NO_XTALK_EXTENSIONS" = true ]; then
+            echo "The full package leaves components out already; no Core package."
+            echo "made=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          stage=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["stage_dir"])' "$RUNNER_TEMP/stage-summary.json")
+          rm -rf "$RUNNER_TEMP/core-stage"
+          python3 tools/oxt/components.py core --platform "linux-$ARCH" --stage "$stage" \
+            --out "$RUNNER_TEMP/core-stage" --github-output 2>&1 | tee "$RUNNER_TEMP/logs/core-package.log"
+          core_stage="$RUNNER_TEMP/core-stage/$(basename "$stage")"
+          python3 tools/oxt/package_dist.py --platform "linux-$ARCH" --stage "$core_stage" --no-binaries \
+            --flavor core --out dist 2>&1 | tee -a "$RUNNER_TEMP/logs/core-package.log"
+          echo "package=dist/$(basename "$stage")-linux-$ARCH-core.tar.xz" >> "$GITHUB_OUTPUT"
+          echo "made=true" >> "$GITHUB_OUTPUT"
       # The AppImage: the tar.xz's program folder, unchanged, as one file
       # that runs where it is downloaded, <root>-linux-<arch>.AppImage, a
       # release file beside the tar.xz added to SHA256SUMS. The runtime in
@@ -2037,6 +2065,18 @@ jobs:
           python3 tools/ci/run_livecode_check.py smoke --package "$PACKAGE" --platform "linux-$ARCH" \
             --log "$RUNNER_TEMP/logs/smoke-test.log"
 
+      # The Core package, headless, as the full one: the engine, its
+      # externals and the IDE's libraries load without the xTalk Suite
+      # extensions and the other platforms' runtimes
+      - name: Smoke test (Core package, headless)
+        if: ${{ !cancelled() && steps.core.outputs.made == 'true' }}
+        timeout-minutes: 15
+        env:
+          PACKAGE: ${{ steps.core.outputs.package }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          python3 tools/ci/run_livecode_check.py smoke --package "$PACKAGE" --platform "linux-$ARCH" \
+            --log "$RUNNER_TEMP/logs/smoke-test-core.log"
       # The AppImage as a user gets it, headless (tools/ci/appimage_check.py):
       # an ELF program of the architecture with the AppImage mark; its
       # program folder, extracted by its own runtime, the same as the
