@@ -149,11 +149,16 @@ class TheTour(unittest.TestCase):
         self.assertIn('tourIdxLastLine kHub, "Home at" && tPlace, "at the end of the scroll"', smallest)
         self.assertIn('get tourSelectedLineMiddle(kHub, "Home at" && tPlace)', smallest)
         self.assertIn('if tPlace is not "home" then', smallest)
+        # the middle from a picture of the list as the place drew it, before
+        # the scroll moves it (on macOS a picture just after the scroll was
+        # put back caught the list mid-redraw: 4 points high, CI on #668)
+        self.assertLess(smallest.index('tourSelectedLineMiddle(kHub'), smallest.index('tourIdxLastLine kHub'))
 
     def test_the_tour_measures_release_notes(self):
         notes = handler(self.tour, 'tour_release_notes')
         self.assertIn('tourIdxLastLine tNew, "Release Notes", "at the end of the scroll"', notes)
         self.assertIn('put tourSelectedLineMiddle(tNew, "Release Notes") into tFails', notes)
+        self.assertLess(notes.index('tourSelectedLineMiddle(tNew'), notes.index('tourIdxLastLine tNew'))
 
     def test_the_last_line_check(self):
         last = code(handler(self.tour, 'tourIdxLastLine'))
@@ -162,6 +167,7 @@ class TheTour(unittest.TestCase):
         self.assertIn('if item 2 of tRect < tTop or item 4 of tRect > tBottom then\n      throw', last)
         # the scroll put back before a throw, so what follows sees the list as it was
         self.assertLess(last.index('set the vScroll of field "idx" of stack pStack to tScroll'), last.index('throw "the last line'))
+        self.assertIn('set the vScroll of field "idx" of stack pStack to tScroll\n   tourWait 300', last)
 
 
 if __name__ == '__main__':

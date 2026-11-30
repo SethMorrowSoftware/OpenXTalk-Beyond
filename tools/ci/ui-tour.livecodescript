@@ -9983,12 +9983,15 @@ on tour_release_notes
       close stack tNew
       throw tFails
    end if
-   -- the index of releases, longer than the window shows: its last line
-   -- comes wholly into view at the end of the scroll, and the release
-   -- selected has its words in the middle of the hilite
+   -- the index of releases, longer than the window shows: the release
+   -- selected has its words in the middle of the hilite (measured first,
+   -- while the list is as the window drew it), and the last line comes
+   -- wholly into view at the end of the scroll
    try
-      tourIdxLastLine tNew, "Release Notes", "at the end of the scroll"
       put tourSelectedLineMiddle(tNew, "Release Notes") into tFails
+      if tFails is empty then
+         tourIdxLastLine tNew, "Release Notes", "at the end of the scroll"
+      end if
    catch tFails
    end try
    if tFails is not empty then
@@ -10939,6 +10942,8 @@ command tourIdxLastLine pStack, pWhat, pWhen
          item 2 of tRect && "to" && item 4 of tRect && "in the index's" && tTop && "to" && tBottom & ", scroll" && \
          the vScroll of field "idx" of stack pStack
    set the vScroll of field "idx" of stack pStack to tScroll
+   -- (and a moment for the window to draw it, before what follows looks)
+   tourWait 300
    if item 2 of tRect < tTop or item 4 of tRect > tBottom then
       throw "the last line of" && pWhat & "'s index is cut" && pWhen & ": its line is" && item 2 of tRect && "to" && \
             item 4 of tRect && "and the index shows" && tTop && "to" && tBottom
@@ -11543,17 +11548,20 @@ on tour_home_places
          if tourHubWait(tPlace, 8000) is not tPlace then throw "Home did not go to" && tPlace && "(smallest)"
          tourWait 700
          tourHubFits tPlace
-         -- the place's index, longer than the smallest window shows: its
-         -- last line comes wholly into view at the end of the scroll, and
-         -- the line selected has its words in the middle of the hilite
+         -- the place's index, longer than the smallest window shows: the
+         -- line selected has its words in the middle of the hilite, and
+         -- the last line comes wholly into view at the end of the scroll
          -- (bwmilby on the forum, 2026-11-30: the bottom item cut off by a
-         -- few pixels, as in Community Stacks before 0.2.8-dp.2.1)
+         -- few pixels, as in Community Stacks before 0.2.8-dp.2.1). The
+         -- middle is measured first, from a picture of the screen, while
+         -- the list is as the place drew it: on macOS a picture taken just
+         -- after the scroll was put back could show the list mid-redraw
          if tPlace is not "home" then
-            tourIdxLastLine kHub, "Home at" && tPlace, "at the end of the scroll"
             if the hilitedLine of field "idx" of stack kHub is not empty then
                get tourSelectedLineMiddle(kHub, "Home at" && tPlace)
                if it is not empty then throw it
             end if
+            tourIdxLastLine kHub, "Home at" && tPlace, "at the end of the scroll"
          end if
          if tPlace is among the items of "home,academy" then tourShotStack kHub, "24g-hub-" & tPlace & "-smallest"
       end repeat
