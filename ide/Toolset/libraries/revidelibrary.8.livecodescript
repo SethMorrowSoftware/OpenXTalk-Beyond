@@ -9180,7 +9180,7 @@ on revIDEImportHyperCardFromDiskImage pImage, pStackPath
    put empty into tError
    repeat with i = the number of lines of pStackPath down to 1
       put __revIDEHyperCardImageName(line i of pStackPath) into tName
-      if there is a stack tName then
+      if __revIDEHyperCardNameTaken(tName) then
          put return & line i of pStackPath after tLeftOut
          next repeat
       end if
@@ -9209,6 +9209,16 @@ private function __revIDEHyperCardImageName pStackPath
    replace comma with "_" in tName
    return tName
 end __revIDEHyperCardImageName
+
+-- Whether a stack in memory has that name. "there is a stack" would also
+-- open a stack file of that name it found on disk
+private function __revIDEHyperCardNameTaken pName
+   local tStack
+   repeat for each line tStack in the mainStacks
+      if tStack is pName or pName is among the lines of the subStacks of stack tStack then return true
+   end repeat
+   return false
+end __revIDEHyperCardNameTaken
 
 -- Imports one stack for revIDEImportHyperCardFromDiskImage
 private command __revIDEImportHyperCardFromImage pImage, pStackPath

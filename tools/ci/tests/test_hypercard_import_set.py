@@ -30,6 +30,7 @@ class ImportSet(unittest.TestCase):
             text = f.read()
         self.several = handler(text, 'revIDEImportHyperCardFromDiskImage')
         self.one = handler(text, '__revIDEImportHyperCardFromImage')
+        self.taken = handler(text, '__revIDEHyperCardNameTaken')
         self.loop = self.several[self.several.index('repeat with i'):]
 
     def test_one_stack_goes_straight_to_the_import(self):
@@ -39,9 +40,14 @@ class ImportSet(unittest.TestCase):
                          r'^[^\n]*\n\s*__revIDEImportHyperCardFromImage pImage, pStackPath\n\s*return the result')
 
     def test_an_open_stack_of_that_name_is_left_out_before_the_import(self):
-        self.assertLess(self.loop.index('if there is a stack tName'),
+        self.assertLess(self.loop.index('if __revIDEHyperCardNameTaken(tName)'),
                         self.loop.index('__revIDEImportHyperCardFromImage'))
         self.assertIn('next repeat', self.loop)
+
+    def test_a_stack_file_on_disk_does_not_take_a_name(self):
+        self.assertNotIn('there is a stack', self.loop)
+        self.assertIn('the mainStacks', self.taken)
+        self.assertNotIn('there is a stack', self.taken)
 
     def test_the_first_is_imported_last_and_an_error_does_not_stop_the_rest(self):
         self.assertIn('down to 1', self.loop)

@@ -23,7 +23,8 @@ a check to run an engine with them (LD_LIBRARY_PATH).
 Issue #639: the IDE crashed on Ubuntu 26.04, in Pango 1.57, where the
 Pango of the CI runners (1.52, Ubuntu 24.04) did not. The packages are
 taken from snapshot.ubuntu.com at one moment, so they never change under
-the check, and each is held to its SHA-256. Their libraries need glibc
+the check, or from archive.ubuntu.com when that does not give them (it
+answered 503 for hours on 2026-11-30), and each is held to its SHA-256. Their libraries need glibc
 2.38 or later (Ubuntu 24.04's runners have 2.39). The folder gets the
 shared libraries of the packages, nothing else. Needs dpkg-deb.
 
@@ -40,6 +41,7 @@ import tempfile
 import urllib.request
 
 SNAPSHOT = 'https://snapshot.ubuntu.com/ubuntu/20261125T000000Z/pool/main/'
+ARCHIVE = 'https://archive.ubuntu.com/ubuntu/pool/main/'
 
 # (path under SNAPSHOT, SHA-256): Ubuntu 26.04's ("resolute") on 2026-11-25
 PACKAGES = (
@@ -65,12 +67,21 @@ SONAMES = ('libpango-1.0.so.0', 'libpangoft2-1.0.so.0', 'libpangocairo-1.0.so.0'
 
 
 def fetch(path, digest, work):
-    url = SNAPSHOT + path
-    with urllib.request.urlopen(url, timeout=120) as response:
-        data = response.read()
-    got = hashlib.sha256(data).hexdigest()
-    if got != digest:
-        raise RuntimeError('%s: SHA-256 %s, not %s' % (url, got, digest))
+    problems = []
+    for base in (SNAPSHOT, ARCHIVE):
+        url = base + path
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                data = response.read()
+        except OSError as e:
+            problems.append('%s: %s' % (url, e))
+            continue
+        got = hashlib.sha256(data).hexdigest()
+        if got == digest:
+            break
+        problems.append('%s: SHA-256 %s, not %s' % (url, got, digest))
+    else:
+        raise RuntimeError('; '.join(problems))
     deb = os.path.join(work, os.path.basename(path))
     with open(deb, 'wb') as f:
         f.write(data)
