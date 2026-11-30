@@ -117,6 +117,14 @@ on TestWholeEnvironmentVariable
    TestAssert "an environment variable is set", $OXT_WHOLE_VARIABLE_TEST is "first"
    put "-second" after $OXT_WHOLE_VARIABLE_TEST
    TestAssert "put after an environment variable", $OXT_WHOLE_VARIABLE_TEST is "first-second"
+end TestWholeEnvironmentVariable
+
+-- A child process sees a whole put into an environment variable: the
+-- variable is still brought up to date. (Android and the web have no shell.)
+on TestWholeEnvironmentVariableInAChild
+   TestSkipIfNot "shell"
+   put "first" into $OXT_WHOLE_VARIABLE_TEST
+   put "-second" after $OXT_WHOLE_VARIABLE_TEST
    local tShell
    if the platform is not "Win32" then
       put shell("printf %s " & quote & "$OXT_WHOLE_VARIABLE_TEST" & quote) into tShell
@@ -125,7 +133,7 @@ on TestWholeEnvironmentVariable
       put shell("echo %OXT_WHOLE_VARIABLE_TEST%") into tShell
       TestAssert "a child process sees it", word 1 of tShell is "first-second"
    end if
-end TestWholeEnvironmentVariable
+end TestWholeEnvironmentVariableInAChild
 
 on TestWholeMessageBox
    put "one" into msg

@@ -175,8 +175,10 @@ end TestEvaluationOrder
 -- A NAN in a stack whose hyperTalkCompatible is true is compared as text
 -- (MCLogicIsEqualTo); a NAN that is already a number on both sides still
 -- goes that way, not the direct route
-on TestNANByStack
-   local tStack, tValue
+-- The stack's script makes NANs two ways: "nan" + 0 with hyperTalkCompatible
+-- off, and 0/0 with it on (off, 0/0 is an error).
+private function nanStack
+   local tStack
    put "NANCompare" & the milliseconds into tStack
    create invisible stack tStack
    set the script of stack tStack to "function nanOff" & return \
@@ -188,13 +190,27 @@ on TestNANByStack
          & "local tA, tB" & return & "put 0/0 into tA" & return & "put 0/0 into tB" & return \
          & "return (tA = tB) & comma & ((-8)^(1/3) is " & quote & "NAN(037)" & quote & ")" & return \
          & "end nanOn"
+   return tStack
+end nanStack
+
+on TestNANByStack
+   local tStack, tValue
+   put nanStack() into tStack
    put value("nanOff()", stack tStack) into tValue
    TestAssert "off: two NANs are not equal", item 1 of tValue is "false"
    TestAssert "off: a NAN is not equal to itself", item 2 of tValue is "false"
    TestAssert "off: a NAN is not less than a NAN", item 3 of tValue is "false"
+   delete stack tStack
+end TestNANByStack
+
+-- OXT-Beyond's hyperTalkCompatible compares a NAN as its text; the fast
+-- comparison of two numbers leaves NANs to that.
+on TestNANByStackHyperTalkCompatible
+   local tStack, tValue
+   put nanStack() into tStack
    set the hyperTalkCompatible of stack tStack to true
    put value("nanOn()", stack tStack) into tValue
    TestAssert "on: two NANs made the same way are equal as text", item 1 of tValue is "true"
    TestAssert "on: a NAN is equal to its text", item 2 of tValue is "true"
    delete stack tStack
-end TestNANByStack
+end TestNANByStackHyperTalkCompatible
