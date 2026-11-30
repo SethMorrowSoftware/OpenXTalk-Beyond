@@ -124,6 +124,20 @@ class Render3dxtMemberTest(unittest.TestCase):
         for name in ('text_of', 'file_open', 'parse_float'):
             self.assertNotIn(name, names)
 
+    def test_the_web_engine_allows_webgl_2(self):
+        # its GPU renderer calls WebGL 2 (glFenceSync and the rest), which
+        # Emscripten leaves undefined unless the link allows WebGL 2; only
+        # the link that takes the suite's libraries sets it
+        text = read(JAVASCRIPTIFY)
+        m = re.search(r'^def link_command\(objects, output\):\n(.*?)^    command = ', text, re.M | re.S)
+        self.assertIsNotNone(m, 'no link_command')
+        block = m.group(1)
+        self.assertIn('if objects:', block)
+        after = block.split('if objects:', 1)[1]
+        self.assertRegex(after, r"link_settings\['MAX_WEBGL_VERSION'\] = 2")
+        # and not in the settings every link takes: the lean engine has none
+        self.assertNotIn('MAX_WEBGL_VERSION', text.split('def link_command', 1)[0])
+
     def test_a_web_standalone_that_uses_it_gets_that_engine(self):
         builder = read(BUILDER)
         self.assertIn(MODULE, builder_constant('kXTalkWebExtensions', builder))
