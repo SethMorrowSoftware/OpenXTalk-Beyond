@@ -361,23 +361,38 @@ mergeInto(LibraryManager.library, {
 		// go of.
 		_keysDownAs: {},
 
+		// No longer down, unless another key that is went down as the same
+		// (the keypad's 1 and the other one)
+		_dropKeyDown: function(code) {
+			for (var key in LiveCodeEvents._keysDownAs) {
+				if (LiveCodeEvents._keysDownAs[key] === code) {
+					return;
+				}
+			}
+			delete LiveCodeEvents._keysDown[code];
+		},
+
 		_trackKeyDown: function(e, code) {
 			// an on-screen keyboard may not say which key it was
 			var key = e.code && e.code != 'Unidentified' ? e.code : null;
 			var was = key !== null ? LiveCodeEvents._keysDownAs[key] : undefined;
 			if (e.type == 'keydown' && code !== 0) {
-				if (was !== undefined && was !== code) {
-					delete LiveCodeEvents._keysDown[was];
-				}
 				LiveCodeEvents._keysDown[code] = true;
 				if (key !== null) {
 					LiveCodeEvents._keysDownAs[key] = code;
 				}
+				if (was !== undefined && was !== code) {
+					LiveCodeEvents._dropKeyDown(was);
+				}
 			} else if (e.type == 'keyup') {
-				delete LiveCodeEvents._keysDown[code];
+				if (key === null) {
+					delete LiveCodeEvents._keysDown[code];
+					return;
+				}
+				delete LiveCodeEvents._keysDownAs[key];
+				LiveCodeEvents._dropKeyDown(code);
 				if (was !== undefined) {
-					delete LiveCodeEvents._keysDown[was];
-					delete LiveCodeEvents._keysDownAs[key];
+					LiveCodeEvents._dropKeyDown(was);
 				}
 			}
 		},
@@ -1060,6 +1075,11 @@ mergeInto(LibraryManager.library, {
 						LiveCodeEvents._commandKeysDown = {};
 						Object.keys(down).forEach(function(code) {
 							delete LiveCodeEvents._keysDown[code];
+							for (var key in LiveCodeEvents._keysDownAs) {
+								if (LiveCodeEvents._keysDownAs[key] === Number(code)) {
+									delete LiveCodeEvents._keysDownAs[key];
+								}
+							}
 							LiveCodeEvents._postKeyPress(down[code][0], mods, down[code][1], Number(code), kKeyStateUp);
 						});
 					}

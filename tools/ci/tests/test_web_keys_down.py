@@ -96,6 +96,19 @@ class KeysDown(unittest.TestCase):
         # Windows lets Shift go for the moment, and the 4 is an arrow
         self.assertEqual(self.down(('keydown', '4', 'Numpad4'), ('keyup', 'ArrowLeft', 'Numpad4')), [[52], []])
 
+    def test_two_keys_of_one_character(self):
+        one, two = ('keydown', '1', 'Numpad1'), ('keydown', '1', 'Digit1')
+        # one of them repeats with Shift: the other is still down
+        self.assertEqual(self.down(one, two, ('keydown', '!', 'Digit1', 'sr'), ('keyup', '!', 'Digit1', 's'),
+                                   ('keyup', '1', 'Numpad1')), [[49], [49], [33, 49], [49], []])
+        self.assertEqual(self.down(one, two, ('keyup', '1', 'Digit1'), ('keyup', '1', 'Numpad1')),
+                         [[49], [49], [49], []])
+
+    def test_after_cmd_another_key_comes_up(self):
+        # KeyB's own release is never heard; the next press and release of a b are
+        self.assertEqual(self.down(('mac',), ('keydown', 'b', 'KeyB', 'm'), ('keyup', 'Meta', 'MetaLeft'),
+                                   ('keydown', 'b', 'Other'), ('keyup', 'b', 'Other'))[-1], [])
+
     def test_one_that_comes_up_as_no_key_at_all(self):
         self.assertEqual(self.down(('keydown', 'e', 'KeyE'), ('keyup', 'Dead', 'KeyE')), [[101], []])
 
