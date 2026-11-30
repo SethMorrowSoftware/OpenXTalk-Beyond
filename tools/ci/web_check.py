@@ -141,7 +141,8 @@ Then:
    script clicks the button, types "abc" into the field, and calls the
    stack's handlers from the page (document.liveCode.findStackWithName):
    probeFromJS(21) must return 42, probeReport() "abc|abc|1", and
-   probeReport("keys"), with Shift held down, "down|65505". It taps the
+   probeReport("keys"), with Shift held down, "down|65505"; with w pressed,
+   and let go of while Shift is held, no key may stay down. It taps the
    button with a finger, which must be one more click (the browser makes
    up no mouse events of its own after the touch's), and drags a finger
    across the graphic, which must send it mouseDown, mouseMove and mouseUp
@@ -2528,6 +2529,20 @@ def run_browser(url, version, work, timeout, url_path=None, browser_widget=None,
                                     'and the keysDown: \'down|65505\'' % (keys,))
                 else:
                     lines.append('the shiftKey and the keysDown saw Shift held down')
+                # a letter let go of while Shift is held is let go of
+                page.keyboard.down('w')
+                page.keyboard.down('Shift')
+                page.keyboard.up('W')
+                page.keyboard.up('Shift')
+                # (and the field is as it was)
+                page.keyboard.press('Backspace')
+                page.wait_for_timeout(100)
+                keys = page.evaluate("document.liveCode.findStackWithName('%s').probeReport('keys-let-go')" % STACK_NAME)
+                if keys != 'up|':
+                    problems.append('probeReport("keys-let-go") returned %r with w let go of while Shift was held, and then '
+                                    'Shift, expected no key down: \'up|\'' % (keys,))
+                else:
+                    lines.append('the keysDown let go of w with Shift held')
                 # a touch: a tap on the button is one click (the browser makes up no mouse
                 # events of its own after the touch's), and a finger dragged across the
                 # graphic is the mouse with its button down
