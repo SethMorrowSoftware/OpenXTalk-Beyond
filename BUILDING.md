@@ -2317,10 +2317,10 @@ web builder does, and the script puts the rest together; the engine is
 folder. `--built <folder>` opens a probe standalone that is already built,
 and `--keep-serving` keeps the server running after the checks, to open
 the page in a browser of your own. The work folder (`--work`) gets the
-stack's screenshot and the IDE's lines. An IDE without CEF (Linux arm64)
-has no browser widget, so neither has what it builds: the check then
-accepts the probe's report that the widget is not there, but only when
-the IDE said so too.
+stack's screenshot and the IDE's lines. An IDE that has not loaded the
+browser widget (Linux arm64, which has no CEF, without WebKitGTK)
+builds standalones without it too: the check then accepts the probe's
+report that the widget is not there, but only when the IDE said so too.
 
 The jobs that make the packages run it on them (`--install`), and the
 Linux build's job "Web runtime check" on the web runtime alone
@@ -2906,8 +2906,9 @@ when `gh` fails, and checks the archive's SHA-256 either way. On
 runners on and off for an hour, which ended three of these jobs before
 any check ran. The unit tests take nearly all of the job's time, which
 has grown with them: 584 s for 1,716 tests in early November 2026, and
-4,147 tests in about 19 minutes on 1 December 2026, close to the job's
-limit of 20 minutes.
+4,147 tests in about 19 minutes on 1 December 2026, when the job's limit
+went from 20 minutes to 40 (and that of the same tests on macOS, in
+`ci-checks-other-os.yml`, from 30 to 60: they took 28 to 29 minutes there).
 
 It follows this guide:
 

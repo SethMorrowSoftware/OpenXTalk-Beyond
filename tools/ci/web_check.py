@@ -95,8 +95,9 @@ Then:
    (the samples the browser was given must be the clip's), a player that
    plays the clip's file, and a browser widget (its htmlText, a page of
    the site and "do ... in widget" each call a handler of its
-   javascriptHandlers). An IDE without CEF (Linux arm64)
-   has no browser widget, so neither has the standalone that it builds:
+   javascriptHandlers). An IDE that has not loaded the browser widget
+   (Linux arm64, which has no CEF, without WebKitGTK) builds standalones
+   without it too:
    the probe then writes "PROBE info browser-widget not loaded" instead of
    that check. With the IDE, the drawing library is named in the
    settings too: the probe compiles an SVG with drawingSvgCompile, which
