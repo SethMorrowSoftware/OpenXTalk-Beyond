@@ -69,6 +69,8 @@ end extensionFinalize
 
 Title: JSON Codec Library
 
+Summary: Turns JSON text into xTalk values and back, keeping arrays and objects apart.
+
 Author: OXT-Beyond contributors
 
 Type: library
