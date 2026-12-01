@@ -16,7 +16,11 @@ The upstream LiveCode instructions for other platforms are still in
 The engine build needs a legacy toolchain: the Visual Studio 2017 C++
 compiler (toolset v141, installed as an optional part of Visual Studio
 2022), Python 2.7 and Cygwin. That is what the engine's build files and
-the prebuilt third-party libraries were made for. Moving to current
+the prebuilt third-party libraries were made for. The exception is the
+browser's CEF code on Windows: CEF 156's headers need C++20, so
+revBrowser, `libbrowser-cef.dll`, the two CEF helper processes and
+CEF's wrapper library are built with Visual Studio 2022's own compiler
+(toolset v143) instead (section 2.1). Moving the engine to current
 tools is planned but has not been done yet. Packaging needs Python 3,
 and the installer needs Inno Setup 6.
 
@@ -90,7 +94,7 @@ long while. Later builds only rebuild what changed.
 
 | Tool | Version | Where |
 | --- | --- | --- |
-| Visual Studio 2022 (Build Tools or any edition) | with the v141 toolset, ATL, MFC and a Windows 10/11 SDK | default location |
+| Visual Studio 2022 (Build Tools or any edition) | with its own C++ build tools (v143), the v141 toolset, ATL, MFC and a Windows 10/11 SDK | default location |
 | Python | 2.7.18, 64-bit | `C:\Python27` |
 | Strawberry Perl | any recent 64-bit release | default location, on `PATH` |
 | Git for Windows | any recent release | default location |
@@ -104,28 +108,36 @@ You do not need the Microsoft Speech SDK 5.1 that the old upstream
 instructions mention, or the QuickTime SDK that `config.py` looks for.
 The old instructions also asked for the Windows 8.1 SDK, and the only
 earlier build of this code that is known to work (Tom Perry's) did
-compile against the Windows 8.1 SDK headers. This guide and CI use a
-Windows 10/11 SDK instead; a complete build with one has not been
-confirmed yet. If you get compile errors in Windows SDK headers, see
-[Troubleshooting](#8-troubleshooting).
+compile against the Windows 8.1 SDK headers. This guide and CI use
+Windows SDK 10.0.17763.0 instead, and CI builds every release with it;
+no other Windows 10/11 SDK is known to give a complete build
+(10.0.22621.0 fails). If you get compile errors in Windows SDK headers,
+see [Troubleshooting](#8-troubleshooting).
 
 ### 2.1 Visual Studio 2022 with the v141 toolset
 
-The generated projects use the VS 2017 C++ toolset (`v141`), and the
-prebuilt libraries were compiled with it. Visual Studio 2022 can install
-it as an optional component. You need these components:
+The generated projects use the VS 2017 C++ toolset (`v141`), which
+Visual Studio 2022 can install as an optional component, and the
+prebuilt libraries were compiled with it. The exceptions are the five
+projects that compile CEF 156's headers, which need C++20: revBrowser
+(`external-revbrowser`), `libbrowser-cef` (`libbrowser-cef.dll`), the
+helpers `libbrowser-cefprocess` and `revbrowser-cefprocess`, and CEF's
+wrapper library (`libcef_library_wrapper`). They are built with Visual
+Studio 2022's own toolset, `v143`, with `/std:c++20`, which is the
+`VC.Tools.x86.x64` component below. You need these components:
 
 | Component ID | What it is |
 | --- | --- |
-| `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` | current MSVC x64/x86 build tools (brings MSBuild and `vcvarsall.bat`) |
+| `Microsoft.VisualStudio.Component.VC.Tools.x86.x64` | current MSVC x64/x86 build tools (v143): they compile the browser's CEF code (above), and bring MSBuild and `vcvarsall.bat` |
 | `Microsoft.VisualStudio.Component.VC.v141.x86.x64` | MSVC v141 (VS 2017) x64/x86 build tools, version 14.16 |
 | `Microsoft.VisualStudio.Component.VC.v141.ATL` | ATL for v141 (the engine and revBrowser use ATL) |
 | `Microsoft.VisualStudio.Component.VC.v141.MFC` | MFC for v141 (revBrowser's resource file includes `afxres.h`) |
 | `Microsoft.VisualStudio.Component.Windows10SDK.17763` | Windows SDK 10.0.17763.0 |
 
-Another Windows 10 or 11 SDK can be used instead; see `WINSDK_VERSION`
-in [section 5](#5-build). (As noted above, no complete build with a
-Windows 10/11 SDK has been confirmed yet.) SDK 10.0.17763.0 is selected
+Another Windows 10 or 11 SDK can be selected instead with
+`WINSDK_VERSION` ([section 5](#5-build)), but CI builds only with
+10.0.17763.0, and 10.0.22621.0 fails (see
+[Troubleshooting](#8-troubleshooting)). SDK 10.0.17763.0 is selected
 because it supports the VS 2017-era v141 compiler and is much closer to
 the generated projects' original 10.0.14393.0 target than current SDKs.
 
@@ -325,7 +337,8 @@ Notes:
 
 - The solution file says "Visual Studio 2015". That is expected: this
   old copy of gyp only knows project formats up to 2015. The projects
-  themselves use the v141 toolset and build with Visual Studio 2022's
+  themselves use the v141 toolset, apart from the five CEF projects,
+  which use v143 (section 2.1), and they build with Visual Studio 2022's
   MSBuild.
 - Configuring also writes `debug_syms_inputs.txt` in the repository
   root (a list of the built programs, used by the debug-symbol build
@@ -604,10 +617,14 @@ The same checks by hand:
 
 ```bat
 findstr /M /C:"9.7.1-BeyondEngine" win-x86_64-bin\LiveCode-Community.exe
-findstr /M /C:"2025-11-28 17:28:25" win-x86_64-bin\dbsqlite.dll
+findstr /M /C:"2026-10-16 14:45:20" win-x86_64-bin\dbsqlite.dll
 ```
 
-Each command prints the file name if the text is found.
+Each command prints the file name if the text is found. The first text
+is `BUILD_SHORT_VERSION` from the `version` file; the second is the date
+and time that start `SQLITE_SOURCE_ID` in
+`thirdparty/libsqlite/include/sqlite3.h`. After a version or SQLite
+update, take them from there.
 
 ### Smoke test
 
@@ -2735,10 +2752,12 @@ installer does not offer it; Microsoft's
 does), then `set WINSDK_VERSION=8.1` and build again. Please also report
 the error in an issue.
 
-**MSB8020: "The build tools for v141 cannot be found".** The v141
+**MSB8020: "The build tools for v141 (or v143) cannot be found".** That
 toolset is not installed in the Visual Studio that `make.cmd` picked.
-Add the components from section 2.1, or point `VSINSTALLDIR` at the
-installation that has them.
+v141 is the `VC.v141.x86.x64` component, and v143 is Visual Studio
+2022's own `VC.Tools.x86.x64`; Visual Studio 2017 and 2019 do not have
+v143. Add the components from section 2.1, or point `VSINSTALLDIR` at
+the Visual Studio 2022 installation that has them.
 
 **`atlbase.h` or `afxres.h` not found.** The v141 ATL or MFC component
 is missing (section 2.1).
@@ -3434,7 +3453,7 @@ distributions or with other compilers.
    ```sh
    apt-get update
    apt-get install -y --no-install-recommends \
-     build-essential gcc g++ make perl bison flex gawk pkg-config \
+     build-essential gcc g++ g++-10 make perl bison flex gawk pkg-config \
      python2 python-is-python2 python3 openjdk-11-jdk-headless \
      git curl ca-certificates bzip2 xz-utils zip unzip file binutils \
      libx11-dev libxext-dev libxrender-dev libxft-dev libxinerama-dev \
@@ -3471,10 +3490,24 @@ distributions or with other compilers.
 
    ```sh
    export PREBUILT_LOCAL_DIR="$PWD/prebuilt/packaged" PREBUILT_SKIP_VERIFY=1
+   export CXX="$PWD/tools/cxx_by_std.sh" CXX_host="$PWD/tools/cxx_by_std.sh"
    make config-linux-x86_64
    make -C build-linux-x86_64/livecode LiveCode-all debug-symbols BUILDTYPE=Release -j"$(nproc)"
    make -C build-linux-x86_64/livecode default BUILDTYPE=Release -j"$(nproc)"
    ```
+
+   CEF 156's headers need C++20, which Ubuntu 20.04's GCC 9 does not
+   have. [`tools/cxx_by_std.sh`](tools/cxx_by_std.sh) hands the
+   browser's `-std=c++20` sources (libbrowser, revbrowser and the CEF
+   wrapper, on x86_64 only) to `g++-10`. Everything else, and every
+   link, goes to the usual compiler, so the binaries need no newer
+   libstdc++ than before (step 4 checks this). gyp writes the compiler
+   into the Makefiles exactly as it is given, and make runs it from
+   `build-linux-x86_64/livecode`, so set `CXX` and `CXX_host` to the
+   wrapper's absolute path, as above, before `make config-linux-*` (the
+   commands run from the clone's root, where step 2 leaves you). On
+   arm64 nothing takes `-std=c++20` and the wrapper changes nothing, but
+   the workflow sets it there too.
 
 4. **Check.** The workflow checks that the expected files are in
    `linux-x86_64-bin`, that no ELF file needs more than glibc 2.31 and
