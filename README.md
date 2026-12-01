@@ -164,6 +164,7 @@ every change, release by release.
 | Version | What it brings |
 | --- | --- |
 | [0.2.8-dp.3](#028-dp3-the-third-developer-preview-of-028) | The third developer preview of 0.2.8, with HyperXTalk's best in it: autocomplete with parameter hints in the Script Editor, the markdownText of fields, `move file ... to trash` and `show ... in finder`, language words as array keys, effects drawn on widgets and externals in folders of their own; the SVG Drawing widget; midixt built in, on the desktop and in the browser; the opt-in closeEndedProcesses; smaller downloads; and fixes for yellow-green graphics, the Mac File menu's stray Exit, Copy and Paste on the first press, a crash on Ubuntu 26.04, a UDP listener that spun a core, shell() spinning on Linux, and TorrentXT on Android 11 and later |
+| [0.2.8-dp.2.1](#028-dp21-seven-xtalk-suite-extensions-livecode-11s-arrays-and-beyond-beats) | A developer preview between 0.2.8-dp.2 and 0.2.8-dp.3: box3dxt, render3dxt, audioxt, xlsxt, gamepadxt, webpxt and barcodext built in, on the desktop and in the browser, with the Render3D Tour; LiveCode 11's kinds of array and the `as` operator; SQLite's math functions and REGEXP; Beyond Beats in the Stack Player; Android documents; private session files, safe session IDs and opt-in Secure and SameSite session cookies on the server; and fixes for a crash on Linux when the first browser opens on GNOME and other desktops, double-size WebKitGTK pages, the Message Box drawn twice, older stacks' white words in the dark appearance and stacks under Android 15's navigation bar |
 | [0.2.8-dp.2](#028-dp2-the-second-developer-preview-of-028) | The second developer preview of 0.2.8, again with stacks made for phones as its highlight: Ember Bricks, a brick breaker with an online duel that opens on a lobby; a Target menu for the API an Android app targets, and Android libraries with their own resources; the browser widget and revBrowser on Chromium 156; curlxt and tsNet's calls built in; MP4 on Windows with no codec to install; animated GIFs as browsers show them; the community's stacks in the File menu; about fifty more HyperCard externals that do their work; and the fixes for what 0.2.8-dp.1's testers reported: the Quick Start Guide's first lesson and its lessons in the dark, a build that stops and leaves the stack as it was, the keyboard left in the Linux backdrop, full screen that stays on an iPad, and four engine crashes |
 | [0.2.8-dp.1](#028-dp1-the-first-developer-preview-of-028) | The first developer preview of 0.2.8, with stacks made for phones as its highlight: new Android apps are built with OXT-Beyond's own Android engine, launcher icons can be adaptive and themed, an app with an .aar builds again, and Nova Rescue is flown by tilt; WebSockets, desktop-width fonts and a self-hosted bundle on the web; MySQL 8.4 and PostgreSQL's SCRAM logins; video on Linux without mplayer; Windows follows a switch between light and dark at once; and the dark appearance's last unreadable menus and dialogs |
 | [0.2.7](#027-make-it-so) | The stable release that the Bug Hunt's nineteen rounds made, with the last of the forum's finds squashed: the SVG icon picker, the Message Box's colours, the Extension Manager's icons and the Project Browser's Refresh arrows in the dark; ticks in a submenu, so File > Import Stack's HyperCard options show; the "menu" button style in the Inspector; Android apps that can be drawn edge to edge, a box to build them with OXT-Beyond's own Android engine, and no hang on a density change; the "Make It So" splash, installer and banner |
@@ -1844,6 +1845,127 @@ What a script can see:
 Known issues of this preview: those of 0.2.8-dp.2 below, bar the
 Android 15 navigation bar, which 0.2.8-dp.2.1 fixed. The Script
 Editor's autocomplete is new and off by default; a report is welcome.
+
+#### 0.2.8-dp.2.1: seven xTalk Suite extensions, LiveCode 11's arrays and Beyond Beats
+
+OXT-Beyond 0.2.8-dp.2.1 is a developer preview between 0.2.8-dp.2 and
+0.2.8-dp.3: seven more xTalk Suite extensions built in, the fixes for
+what was reported in 0.2.8-dp.2, and what else was ready by then.
+0.2.7 "Make It So" stays the stable release. Help > Check for Updates
+offers this preview to someone who runs an earlier 0.2.8 preview; on
+0.2.7 it says you are up to date.
+
+New:
+
+- **Seven more xTalk Suite extensions built in**, each linked into the
+  web engines too, so the web IDE, HTML5 standalones and the Stack
+  Player run them: box3dxt, 3D rigid-body physics through Box3D with a
+  small renderer (#606); render3dxt, a software 3D renderer of
+  textured, lit meshes that also draws what box3dxt simulates, with the
+  Render3D Tour, ten small 3D scenes, in the Stack Player and the Learn
+  palette (#607); audioxt, sound through miniaudio beside the engine's
+  own `play`, and the microphone (#611); xlsxt, Excel .xlsx workbooks
+  written and read (#618); gamepadxt, game controllers through SDL 3
+  (#612); webpxt, WebP pictures read and written (#614); and barcodext,
+  QR codes and barcodes read out of pictures and made (#614). All but
+  gamepadxt have Android libraries too.
+- **LiveCode 11's kinds of array.** A literal `[...]` is a sequence and
+  `{...}` a dictionary, and `is a sequence`, `is a dictionary`,
+  `is a numeric sequence`, `is strictly a sequence` and
+  `is strictly a dictionary` read the kind; the `as` operator converts
+  a value (`put 1 as an integer into tV`); `the sequencesAsLists` hands
+  sequences to LCB as Lists; and the JSON Codec 1.1.0 marks what
+  `jsonDecode` reads (#578).
+- **SQLite's math functions and REGEXP** (sqrt(), pow(), log() and the
+  rest, and regexpi() for a match that ignores case) in every SQLite
+  connection, on the web and Android too (#613).
+- **Beyond Beats**, a beat studio in the Stack Player grown from Beat
+  Box: a channel rack, a playlist, a piano roll, a mixer, the user's
+  own samples, and songs saved to a file and exported as WAV (#582).
+- **Android documents.** The Android Documents library opens Android's
+  own "Open document" screen and copies a document it gives into a
+  file, and a stack's `android,documentTypes` setting offers its app
+  for documents of those kinds (#569).
+- The Window menu lists the IDE's other open windows (#616); File >
+  Community Stacks offers Open and Run after Get a Copy (#617); the
+  Mobile Web library tells the card when the whole screen comes, goes
+  or is refused (#589); the online Dictionary opens at a word, and the
+  website plays stacks attached to forum posts in a box (#581).
+
+Fixed:
+
+- What was reported on the forum for 0.2.8-dp.2: on Linux the IDE no
+  longer ends with "Segmentation fault" when its first browser is made on
+  GNOME, Xfce, Cinnamon, Unity, Pantheon, Deepin, UKUI or COSMIC; pages
+  of the browser widget through WebKitGTK on a desktop scaled to 200%
+  are no longer drawn at double size; the Message Box is drawn once
+  when it opens; and the last line of a long page in File > Community
+  Stacks, Help > Release Notes and the About window comes wholly into
+  view. The browser's helper processes no longer end with "stack
+  smashing detected" (#604). A stack's blendLevel set twice before its
+  window is redrawn no longer leaves the window as it was (#615).
+- On Android 15 and newer a standalone no longer has the bottom of its
+  stack under the navigation bar (#584), and a permission in no
+  permission group, such as INTERNET, exists (#586).
+- In the dark appearance an older stack's words with no colour of their
+  own are black on the light colours it gives them, where they were
+  white (#608).
+- Twelve bugs from LiveCode Community: five crashes and seven wrong
+  results (tperry2x, richmond62) (#583).
+- `shrink` and `stretch` with no place play to and from the center on
+  every platform (#596); the navigation bar widget's editor is dark in
+  the dark appearance (#587); a long path in the IDE's dialogs is
+  broken onto lines that fit (#585).
+
+What a script can see:
+
+- The kinds of array, `as` and `the sequencesAsLists` are new syntax,
+  which failed to compile before; `sequence`, `dictionary`, `as` and
+  `sequencesAsLists` still work as names, and comparing arrays,
+  `arrayEncode` and saved stacks ignore the kind. `jsonDecode` marks
+  `[ ]` and `{ }`, and `jsonEncode` reads the marks only with the
+  option `marks` (#578).
+- On the server, `the sessionCookieSecure` and
+  `the sessionCookieSameSite` are new words of the language: a script
+  that used one of them as an undeclared variable's name must rename
+  it. Both are off by default, so the session cookie is as it was until
+  a script sets them. Session files are readable by the engine's user
+  alone on Linux and macOS, and `start session` with an ID that holds a
+  folder separator gets a new ID (#594).
+- A SQLite query that uses one of the new functions runs where it
+  failed with "no such function", and `PRAGMA function_list` lists
+  them; a stack that loads an extension of its own only after such a
+  query fails no longer loads it; a database whose views, indexes or
+  triggers use them needs them wherever it is opened, and earlier
+  versions have none (#613).
+- On Linux `shrink` and `stretch` with no place played to the bottom
+  and now play to the center (#596).
+- In the dark appearance, the effective foregroundColor of a field or
+  button with no text colour of its own, on a light background colour
+  that its stack, group or card gives it, is 0,0,0, where it was
+  255,255,255; nothing changes in the light appearance (#608).
+- `format` with `%d`, `%i`, `%u`, `%x`, `%X` or `%o` gives the right
+  number past 32 bits; `popup button` with the mouse over no stack
+  opens the menu, where it ended in error 583; on Linux `revCopyFile`,
+  `revCopyFolder`, `revMoveFolder` and `revDeleteFolder` work on a file
+  whose name has a `$`, a backtick, a double quote or a backslash; and
+  the five crashes give an empty value or an error result (#583).
+- On Android, `androidPermissionExists` is true for a permission in no
+  group, `androidHasPermission` answers for it and
+  `androidRequestPermission` asks for it (#586); on Android 15 and
+  newer a standalone is no longer told at launch that the keyboard
+  shows (#584).
+- After `mwStart` the card gets `fullScreenChanged` and
+  `fullScreenError`: a stack with handlers of those names is now sent
+  them (#589).
+- No other change is meant to be seen by a script.
+
+The runtimes that every package carries for the other platforms are
+rebuilt from this release's engine, with the Android runtime's Java
+layer and OXT-Beyond's own Android engine from the same source (#622).
+
+Known issues of this preview: those of 0.2.8-dp.2 below, bar the
+Android 15 navigation bar, which this preview fixes.
 
 #### 0.2.8-dp.2: the second developer preview of 0.2.8
 
