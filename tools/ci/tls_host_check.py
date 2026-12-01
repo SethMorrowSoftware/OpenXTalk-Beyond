@@ -155,8 +155,13 @@ def evaluate(result):
                        right is not None and right['READ'] == 'GREETING' and not right['ERROR'], repr(right)))
         checks.append(('%s, another host: reads nothing' % way,
                        wrong is not None and not wrong['READ'], repr(wrong)))
-        checks.append(('%s, another host: a socketError names the failed check' % way,
-                       wrong is not None and 'verification' in wrong['ERROR'].lower(), repr(wrong)))
+        # The refusal reaches the script as a socketError, or, when the
+        # handshake ended inside a blocking write, as that write's result
+        # (READ-THEN-WRITE on linux-arm64, CI 2026-11-30): either way it
+        # must name the failed check, not end in silence
+        checks.append(('%s, another host: the failed check is reported' % way,
+                       wrong is not None
+                       and 'verification' in (wrong['ERROR'] + ' ' + wrong['WRITE']).lower(), repr(wrong)))
     checks.append(('the engine quit when it was done', 'QUIT' in result, ''))
     return checks
 

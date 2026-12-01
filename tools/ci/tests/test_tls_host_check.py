@@ -71,9 +71,9 @@ class EvaluateTest(unittest.TestCase):
     def test_the_old_engine_fails(self):
         self.assertEqual(failed(OLD_ENGINE), [
             'EMPTY-THEN-READ, another host: reads nothing',
-            'EMPTY-THEN-READ, another host: a socketError names the failed check',
+            'EMPTY-THEN-READ, another host: the failed check is reported',
             'READ-THEN-WRITE, another host: reads nothing',
-            'READ-THEN-WRITE, another host: a socketError names the failed check',
+            'READ-THEN-WRITE, another host: the failed check is reported',
         ])
 
     def test_a_right_host_that_reads_nothing_fails_rather_than_passing_blind(self):
@@ -82,7 +82,16 @@ class EvaluateTest(unittest.TestCase):
 
     def test_a_refusal_without_an_error_fails(self):
         result = [line.replace('application verification failure', '') for line in NEW_ENGINE]
-        self.assertEqual(len([x for x in failed(result) if 'socketError' in x]), len(tls_host_check.WAYS))
+        self.assertEqual(len([x for x in failed(result) if 'is reported' in x]), len(tls_host_check.WAYS))
+
+    def test_a_refusal_reported_by_the_write_passes(self):
+        # What the fixed engine logged on linux-arm64: the handshake ended
+        # inside the blocking write, which returned the error
+        result = [line.replace('WRONG-READ-THEN-WRITE READ  ERROR application verification failure WRITE ',
+                               'WRONG-READ-THEN-WRITE READ  ERROR  WRITE application verification failure')
+                  for line in NEW_ENGINE]
+        self.assertNotEqual(result, NEW_ENGINE)
+        self.assertEqual(failed(result), [])
 
     def test_a_missing_case_fails(self):
         result = [line for line in NEW_ENGINE if not line.startswith('WRONG-READ-THEN-WRITE ')]

@@ -42,6 +42,9 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 --
 --   <RIGHT|WRONG>-<way> READ <line read> ERROR <socketError> WRITE <result>
 --
+-- A refusal may come as the socketError or as the result of a blocking
+-- write the handshake ended in; the Python script takes either.
+--
 -- and the Python script decides what passes.
 
 local sLog, sHost, sRead, sError, sDone
