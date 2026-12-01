@@ -28,7 +28,11 @@ from the image) is the Linux workflow's, on the real package.
 
 Needs mksquashfs and unsquashfs (squashfs-tools), and gpg for the
 signature tests; in CI (CI or GITHUB_ACTIONS set) a missing one fails
-instead of skipping, since a skipped test is not a passed one.
+instead of skipping, since a skipped test is not a passed one. The tests
+that make an image, run AppRun or check signatures are Linux's, where
+the AppImage is made and run (ci-checks.yml); ci-checks-other-os.yml's
+Windows and macOS runs skip them, as they skip other tests that need a
+Linux shell or tool.
 
   python3 -m unittest discover -s tools/ci/tests
 """
@@ -58,6 +62,8 @@ import release_assets  # noqa: E402
 import release_notes  # noqa: E402
 
 IN_CI = bool(os.environ.get('CI') or os.environ.get('GITHUB_ACTIONS'))
+LINUX = sys.platform.startswith('linux')
+linux_only = unittest.skipUnless(LINUX, 'the AppImage is made and run on Linux')
 VERSION = '9.8.7-dp.6'
 ROOT = 'OXT-Beyond-' + VERSION
 WORKFLOW = os.path.join(REPO, '.github', 'workflows', 'build-linux.yml')
@@ -183,6 +189,7 @@ class TestDesktopEntry(unittest.TestCase):
             pa.desktop_entry('[Desktop Entry]\nName=X\n', '1')
 
 
+@linux_only
 class TestAppRun(unittest.TestCase):
     """AppRun as the runtime starts it (APPDIR set, argv[0] the AppImage's)
     and by hand from an extracted image."""
@@ -235,6 +242,7 @@ class TestAppRun(unittest.TestCase):
             self.assertNotIn(word, text)
 
 
+@linux_only
 class TestPackage(unittest.TestCase):
     def setUp(self):
         need('mksquashfs', 'unsquashfs')
@@ -404,6 +412,7 @@ class TestRuntimePin(unittest.TestCase):
             pa.verify_signature = old
 
 
+@linux_only
 class TestSignature(unittest.TestCase):
     """verify_signature with a key made for the test: a good signature by
     the pinned key passes; a changed file, or a good signature by another
@@ -472,7 +481,9 @@ class TestCheck(unittest.TestCase):
         b = os.path.join(self.tmp, 'b')
         shutil.copytree(a, b, symlinks=True)
         self.assertEqual(appimage_check.compare_trees(a, b), [])
-        os.chmod(os.path.join(b, 'f'), 0o600)
+        # (Windows keeps no Unix modes: the mode line only elsewhere)
+        if os.name != 'nt':
+            os.chmod(os.path.join(b, 'f'), 0o600)
         with open(os.path.join(b, 'g'), 'wb') as f:
             f.write(b'X')
         os.remove(os.path.join(b, 'h'))
@@ -481,8 +492,11 @@ class TestCheck(unittest.TestCase):
         with open(os.path.join(b, 'new'), 'wb') as f:
             f.write(b'')
         problems = appimage_check.compare_trees(a, b)
-        self.assertEqual(problems, ['missing: h', 'not in the package: new', 'f: mode 600, not 644',
-                                    'g: other bytes', 'l: links to g, not f'])
+        want = ['missing: h', 'not in the package: new', 'f: mode 600, not 644', 'g: other bytes',
+                'l: links to g, not f']
+        if os.name == 'nt':
+            want.remove('f: mode 600, not 644')
+        self.assertEqual(problems, want)
 
     def probe(self, appdir, engine=None, appimage='/x/A.AppImage', done=True):
         lines = ['ENGINE %s' % (engine or '%s/%s' % (appdir, ROOT)), 'VERSION 9.7.1', 'PLATFORM Linux',
