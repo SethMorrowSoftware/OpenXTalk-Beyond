@@ -58,6 +58,6 @@ where it is.
 
 References: move file to trash (command), delete folder (command),
 revDeleteFolder (command), show in finder (command),
-defaultFolder (property), folder (keyword), command (glossary)
+defaultFolder (property), folder (glossary), command (glossary)
 
 Tags: file system

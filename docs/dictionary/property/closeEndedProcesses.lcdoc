@@ -62,4 +62,4 @@ it sets it each time it runs.
 References: openProcesses (function), openProcessIDs (function),
 open process (command), read from process (command),
 close process (command), kill (command), result (function),
-process (glossary)
+process (glossary), command (glossary), stack (object)
