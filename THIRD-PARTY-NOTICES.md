@@ -156,8 +156,8 @@ not been confirmed; see [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md).
 
 [HyperXTalk](https://github.com/emily-elizabeth/HyperXTalk), by
 Emily-Elizabeth Howard and contributors (docmeth02, Mark Wieder, Brian
-Milby, Paul McClernan, BerndN and others), is another fork of LiveCode
-Community, licensed under the GPLv3 (without LiveCode Ltd's ATL/OpenSSL
+Milby, Paul McClernan, BerndN, Stam Kapetanakis and others), is another
+fork of LiveCode Community, licensed under the GPLv3 (without LiveCode Ltd's ATL/OpenSSL
 permission; see [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)). Code
 adapted from it keeps its authors: each OXT-Beyond commit that takes code
 from HyperXTalk names the HyperXTalk commit and carries a
