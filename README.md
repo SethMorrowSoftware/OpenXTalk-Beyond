@@ -155,12 +155,6 @@ testers on the [OpenXTalk forums](https://openxtalk.org/forum/)
 reported. This is a young project; please read the notes below before
 you download it.
 
-Two changes in 0.2.6 can be seen by a script: on Linux a period typed
-while a handler runs no longer stops it (Control-period does, as on
-Windows), and `do ... in widget` and the other widget commands that
-crashed the engine for a widget whose extension is not loaded now do
-nothing.
-
 ### Release notes by version
 
 Each version's notes are under [The IDE](#the-ide), and the IDE's
@@ -205,9 +199,9 @@ every change, release by release.
 | [0.2.6-rc.2](#026-rc2-the-bridge-asks-before-every-run) | The bridge asks before every run |
 | [0.2.6-rc.1](#026-rc1-the-xtalk-mcp-bridge) | The xTalk MCP Bridge |
 
-Earlier versions, from 0.2.1 to 0.2.5, are described under
-[The IDE](#the-ide), and [HISTORY.md](HISTORY.md) tells the story up to
-0.0.1.
+Earlier versions, from 0.0.1 to 0.2.5, are described under
+[The IDE](#the-ide) too, and [HISTORY.md](HISTORY.md) tells the story up
+to 0.0.1.
 
 ### Before you download
 
@@ -218,12 +212,14 @@ Earlier versions, from 0.2.1 to 0.2.5, are described under
   (0.0.1 and 0.0.2 were for Windows only). From 0.2.4-rc.2 on there is
   a package for 64-bit ARM Linux too (a Raspberry Pi 3, 4 or 5 on a
   64-bit system; see [Linux (64-bit ARM)](#linux-64-bit-arm)), without
-  the browser widget. 32-bit Windows and Linux are built in CI but not
-  packaged, for their standalone runtimes.
+  revBrowser; its browser widget uses WebKitGTK from 0.2.8-dp.2 on, and
+  up to 0.2.8-dp.1 (0.2.7 included) it has no browser widget. 32-bit
+  Windows and Linux are built in CI but not packaged, for their
+  standalone runtimes.
 - **The default Android engines are still prebuilt ones.** Each package's
   engine, externals and tools are built from this repository (Windows
-  x86-64, macOS for Apple Silicon and Intel, Linux x86-64), and so are
-  the standalone runtimes that every package carries for Windows
+  x86-64, macOS for Apple Silicon and Intel, Linux x86-64 and arm64),
+  and so are the standalone runtimes that every package carries for Windows
   (x86-64 and x86) and Linux (x86-64 and x86): CI builds the 32-bit
   engines for them, and a release asset (`oxt-runtimes-0.2.8-dp.3.zip`)
   brings each platform's runtimes into the other packages. The web
@@ -259,8 +255,11 @@ Earlier versions, from 0.2.1 to 0.2.5, are described under
   source for every platform, and so are the image and pattern libraries
   the engine compiles in (zlib 1.3.2, libpng 1.6.59, giflib 6.1.3,
   libjpeg 9f, and PCRE 8.45, the last release of PCRE 1), and revXML's
-  libxml2 2.15.4 and libxslt 1.1.45, and revZip's libzip 1.12.1. The browser
-  widget and revBrowser use CEF 156 (Chromium 156, from 2026). Several
+  libxml2 2.15.4 and libxslt 1.1.45, and revZip's libzip 1.12.1. On
+  Windows and Linux x86-64 the browser widget and revBrowser use CEF 156
+  (Chromium 156, from 2026); macOS has no CEF (its browser widget and
+  revBrowser use the system's WebKit), and on 64-bit ARM Linux the
+  browser widget uses WebKitGTK and there is no revBrowser. Several
   libraries in `thirdparty/` (cairo among them) are years old; they
   have known vulnerabilities, and upgrading them is planned. See
   [SECURITY.md](SECURITY.md).
@@ -311,8 +310,8 @@ Earlier versions, from 0.2.1 to 0.2.5, are described under
   (Linux). The 32-bit Windows and Linux builds, made for their
   standalone runtimes, get the smoke test, the engine tests and the
   standalone check too. Every build on all three platforms also runs the
-  engine tests that LiveCode Community keeps in `tests/` (about 1,150:
-  xTalk Script, xTalk Builder, the xTalk Builder compiler and
+  engine tests in `tests/` (LiveCode Community's, and many more added
+  here: xTalk Script, xTalk Builder, the xTalk Builder compiler and
   the script parser)
   and compares the failures with a list of known ones (see
   [BUILDING.md](BUILDING.md#engine-tests)). CI also checks that the
@@ -324,11 +323,14 @@ Earlier versions, from 0.2.1 to 0.2.5, are described under
   the build (see [IDE screenshots](BUILDING.md#ide-screenshots)). The
   newest of each platform from `main` are on the
   [`ide-screenshots`](https://github.com/SethMorrowSoftware/OpenXTalk-Beyond/tree/ide-screenshots)
-  branch. The Linux package has been tried by hand on Kubuntu 24.04, and
-  the macOS package not yet.
+  branch. Testers on the [OpenXTalk forums](https://openxtalk.org/forum/)
+  use the Windows, macOS and Linux x86-64 packages on their own
+  computers and report what they find; each release's notes name the
+  fixes.
 - **Mac and Linux parts of the IDE.** Tom Perry's IDE also contains
-  parts for macOS and Linux only. They are shipped as they were; apart
-  from the IDE compile check they are not tested automatically.
+  parts for macOS and Linux only. The IDE compile check and the IDE
+  tour (the IDE's windows, light and dark, on every platform) exercise
+  them, though not every part of them.
 - **Legacy build toolchain.** Building on Windows needs the Visual
   Studio 2017 C++ toolset (v141, installed through Visual Studio 2022),
   Python 2.7 and Cygwin; the Linux build runs in an Ubuntu 20.04
@@ -365,6 +367,9 @@ version, for example `0.1.0`:
 | | `OXT-Beyond-<version>-linux-arm64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-arm64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | | `OXT-Beyond-<version>-linux-arm64.AppImage` | The same, as one file that runs where you save it (see [AppImage](#appimage)). After 0.2.8-dp.3; experimental. |
+| Web, on your own web server or computer | `OXT-Beyond-<version>-web-ide.zip` | The web IDE as a folder: run it on your own computer with its small server (double-click `Start Web IDE.bat` on Windows, or run `python3 serve.py` on macOS and Linux; it needs Python 3), or put its files on any web server (see [tools/web-ide](tools/web-ide/README.md)). From 0.2.7-rc.6.2; experimental. |
+| | `OXT-Beyond-<version>-web-player.zip` | The Stack Player: a web page that opens any stack, as a folder to put on a web server (a browser does not run it from a file on disk; see [tools/web-player](tools/web-player/README.md)). From 0.2.7-rc.3; experimental. |
+| | `OXT-Beyond-<version>-web-bundle.zip` | The web IDE and the Stack Player ready for your own web site, with compressed copies and the settings Apache, nginx, Caddy and GitHub Pages need. Put the two on two host names, as its `README.txt` says (see [tools/web-host](tools/web-host/README.md)). From 0.2.8-dp.1; experimental. |
 | Other xTalks' IDEs (LiveCode Community 9, HyperXTalk, OpenXTalk) | `OXT-Beyond-<version>-xtalk-assistant-plugin.lce`, `OXT-Beyond-<version>-mcp-bridge-plugin.lce` | The xTalk Assistant and the xTalk MCP Bridge as extension packages, to install with that IDE's Extension Manager (see [tools/plugins](tools/plugins/README.md)). OXT-Beyond has both built in. Experimental. |
 | All | `OXT-Beyond-<version>-xtalk-sources.zip` | Every file of the bundled xTalk Suite extensions as the release took it from their repositories, so that it can be rebuilt without them. |
 | All | `SHA256SUMS` | SHA-256 checksums of all the files above. |
@@ -376,17 +381,18 @@ The bundled xTalk Suite extensions need nothing newer than the IDE
 [Linux](#linux-x86-64). The release notes list each platform's
 requirements too.
 
-Releases whose tags do not start with `v`, such as `prebuilts-v1`,
-`runtimes-1.15`, `runtimes-0.2.5-rc.2`, `runtimes-0.2.7-rc.6.13`,
-`runtimes-0.2.7-rc.6.14`, `runtimes-0.2.7-rc.6.15`,
-`runtimes-0.2.7-rc.6.16b`, `runtimes-0.2.7-rc.6.17`,
-`runtimes-0.2.7-rc.6.18`, `runtimes-0.2.7-rc.6.18b`,
-`runtimes-0.2.7-rc.6.19`, `runtimes-0.2.7`,
-`runtimes-0.2.8-dp.1`, `runtimes-0.2.8-dp.2`,
-`runtimes-0.2.8-dp.2.1` and `runtimes-0.2.8-dp.3`, are not
-programs. They hold files that the build and the packager download: the
-prebuilt third-party libraries of earlier versions and the standalone
-runtimes for other platforms.
+Releases whose tags do not start with `v` are not OXT-Beyond releases.
+`prebuilts-v1` holds the prebuilt third-party libraries for 64-bit
+Windows that the Windows builds before 0.2.1-rc.3 downloaded.
+Each `runtimes-<label>` release, from `runtimes-1.15` (OpenXTalk Lite
+1.15's) to the newest, holds the standalone runtimes for the other
+platforms that the packager downloads (the one
+`tools/oxt/external-assets.json` pins). Each `web-<label>` pre-release,
+such as `web-2026.11.28`, holds `main`'s Stack Player and Linux x86-64
+engine between two releases, for the community stacks gallery (see
+[A web pre-release for the community gallery](BUILDING.md#a-web-pre-release-for-the-community-gallery)):
+its files are named after the version `main` had at that commit, but
+they are not that release's files.
 
 **Latest development build.** Every successful run of a build workflow
 uploads the same files as an artifact: open the workflow, pick a
@@ -400,8 +406,10 @@ successful run and download the artifact under *Artifacts*.
 
 You need to be signed in to GitHub to download artifacts, and they are
 deleted after 30 days. These builds pass the automatic checks, but
-nobody has tried them by hand. They have no xTalk sources zip, and
-their build number is the time they were built.
+nobody has tried them by hand. Of these, only the Windows builds of
+`main` have the xTalk sources zip (builds of pull requests, and the
+macOS and Linux builds, have none), and a build's number is the UTC
+time of its commit, as a release's is.
 
 ## Quick start
 
@@ -481,9 +489,9 @@ macOS 10.13 High Sierra, but on macOS 10.15 Catalina the IDE hung at
 launch (openxtalk.org p=26154, p=26182), and no Mac older than macOS 13
 was there to find out why: an Intel Mac below macOS 11 now gets macOS's
 own message that the app needs a newer macOS. The bundled xTalk Suite
-extensions (SodiumXT, TorrentXT, enetxt, DataChannelXT, Box2Dxt and
-CoinXT) have native libraries built for macOS 10.15 Catalina on Intel
-and macOS 11 on Apple Silicon, so they load wherever the IDE runs (from
+extensions with native code (all but OnionXT and NostrXT) have native
+libraries built for macOS 10.15 Catalina on Intel and macOS 11 on
+Apple Silicon, so they load wherever the IDE runs (from
 0.2.7-rc.1; up to 0.2.6 they needed macOS 15 Sequoia). No Mac older
 than macOS 15 has loaded them yet.
 
@@ -548,11 +556,7 @@ To remove OXT-Beyond, move `OXT-Beyond.app` to the Trash.
 - The macOS package does not include the Visual C++ runtime DLLs that
   the Windows packages put next to enetxt and Box2Dxt: a Windows
   standalone built on a Mac with either of them needs the Visual C++
-  Redistributable on the PC it runs on. It has no Windows x86-64
-  standalone runtime either.
-- The macOS packages are built and tested automatically (on macOS 15, on
-  both an Apple Silicon and an Intel runner) but have not been tried by
-  hand yet.
+  Redistributable on the PC it runs on.
 
 ### Linux (x86-64)
 
@@ -569,7 +573,8 @@ What it needs:
 - **64-bit x86 Linux with glibc 2.31 or newer** (Ubuntu 20.04, Debian 11,
   Fedora 32 or later) and an X11 desktop; on Wayland it runs through
   XWayland, which the usual desktops start by themselves. The IDE uses
-  GTK 2, as LiveCode and OpenXTalk Lite did: on Debian and Ubuntu
+  GTK 2, as LiveCode did (OpenXTalk Lite 1.14 and 1.15 had a GTK 3
+  build, and a GTK 2 one beside it): on Debian and Ubuntu
   `sudo apt install libgtk2.0-0` (`libgtk2.0-0t64` on Ubuntu 24.04 and
   Debian 13), on Fedora `sudo dnf install gtk2`. The launcher checks for
   every library the engine needs and names the missing ones with their
@@ -593,10 +598,17 @@ What it needs:
   desktop's scale.
 - **The browser widget and revBrowser** (CEF 156) also need NSS, ALSA and a
   few more X11 libraries (the `browser` lines of `linux/libraries.txt` in
-  the package). Without them the launcher turns the browser off
-  (`LIVECODE_USE_CEF=0`), says which ones are missing, and the IDE shows
-  the dictionary and other web pages in your web browser instead, and
-  leaves the browser widget out of the Tools palette.
+  the package). Without them the browser widget uses WebKitGTK instead,
+  when it is installed (`sudo apt install libwebkit2gtk-4.1-0` on Debian
+  and Ubuntu, or `libwebkit2gtk-4.0-37` where there is no 4.1, as on
+  Ubuntu 20.04): the launcher names the libraries CEF is missing, the
+  IDE still shows the dictionary and other web pages in its own windows
+  and has the browser widget in the Tools palette, and revBrowser, which
+  uses CEF alone, has no browser. With neither, the launcher turns the
+  browser off (`LIVECODE_USE_CEF=0`), says which libraries are missing,
+  and the IDE shows the dictionary and other web pages in your web
+  browser instead, and leaves the browser widget out of the Tools
+  palette.
 - **The bundled xTalk extensions need nothing newer than the IDE**
   (from 0.2.7-rc.1): their 64-bit libraries need glibc 2.28 at most and
   carry their own OpenSSL. Up to 0.2.6, SodiumXT needed glibc 2.33 and
@@ -793,8 +805,10 @@ planned (see [Known limitations and plans](#known-limitations-and-plans)).
 
 ### Updates
 
-*Help > Check for Updates* asks GitHub for the latest OXT-Beyond release.
-If it is newer than yours, OXT-Beyond shows an excerpt of its release
+*Help > Check for Updates* asks GitHub for the latest OXT-Beyond release:
+the latest stable release or, if you already run a pre-release (a
+release candidate or developer preview), the newest release of either
+kind. If it is newer than yours, OXT-Beyond shows an excerpt of its release
 notes and a button that opens the release page in your browser; you
 download and install the new version yourself. OXT-Beyond never
 downloads or installs anything by itself and never asks for
