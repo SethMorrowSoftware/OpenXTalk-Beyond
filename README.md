@@ -2579,7 +2579,7 @@ finds:
   when its menu's top level had none, so File > Import Stack's
   HyperCard options looked off whatever they were set to. Such a
   submenu now shows its ticks; every other menu, and macOS's menus, are
-  drawn as before (seth) (#425).
+  drawn as before (#425).
 - **Icons lost in the Mac's dark appearance.** The Extension Manager's
   icon for each extension was the colour of the dark selected row, and
   the Project Browser's Refresh arrows stayed black on the dark window.
@@ -2599,7 +2599,7 @@ finds:
   left for clicks, keys and your own stacks; their animations move as
   far in fewer frames. A computer that draws a frame in 16 milliseconds
   or less draws as many frames as before, and every page looks and
-  works as it did (seth) (#436).
+  works as it did (#436).
 - **Android apps boxed in by the bars.** A stack can be drawn edge to
   edge, as current Android apps are: tick **Edge to edge** on the
   Android card's Status Bar row, and on Android 11 and newer it fills
