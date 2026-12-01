@@ -29,7 +29,7 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 
 - [engine/installer-armv6-hf.link:187](engine/installer-armv6-hf.link#L187) FIXME: Why do we need it? When there is no .bss section, we don't
 - [engine/src/dispatch.cpp:1658](engine/src/dispatch.cpp#L1658) FIXME This is horrible
-- [engine/src/em-dc-mainloop.cpp:50](engine/src/em-dc-mainloop.cpp#L50) FIXME these functions are pretty much the same for every X_init()
+- [engine/src/em-dc-mainloop.cpp:51](engine/src/em-dc-mainloop.cpp#L51) FIXME these functions are pretty much the same for every X_init()
 - [engine/src/em-event.js:641](engine/src/em-event.js#L641) FIXME Maybe this should be done in the engine?
 - [engine/src/em-event.js:840](engine/src/em-event.js#L840) FIXME not supported
 - [engine/src/em-filehandle.cpp:130](engine/src/em-filehandle.cpp#L130) FIXME Figure out why this is needed
@@ -37,25 +37,25 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 - [engine/src/em-filehandle.cpp:214](engine/src/em-filehandle.cpp#L214) FIXME figure out why this is a success
 - [engine/src/em-main.cpp:89](engine/src/em-main.cpp#L89) FIXME should probably be UTF-8
 - [engine/src/em-main.cpp:112](engine/src/em-main.cpp#L112) FIXME should probably be UTF-8
-- [engine/src/em-preamble.js:61](engine/src/em-preamble.js#L61) FIXME Should this be moved into the engine?
-- [engine/src/em-preamble.js:85](engine/src/em-preamble.js#L85) FIXME Can we cache the capsule locally?
+- [engine/src/em-preamble.js:69](engine/src/em-preamble.js#L69) FIXME Should this be moved into the engine?
+- [engine/src/em-preamble.js:93](engine/src/em-preamble.js#L93) FIXME Can we cache the capsule locally?
 - [engine/src/em-standalone.js:47](engine/src/em-standalone.js#L47) FIXME maybe this needs a helper function in LiveCodeUtil
-- [engine/src/em-system.cpp:413](engine/src/em-system.cpp#L413) FIXME Implement CreateAlias() using symlink(2)
-- [engine/src/em-system.cpp:424](engine/src/em-system.cpp#L424) FIXME Implement ResolveAlias() using readlink(2)
-- [engine/src/em-system.cpp:434](engine/src/em-system.cpp#L434) FIXME use get_current_dir_name() once it's available in Emscripten's
-- [engine/src/em-system.cpp:530](engine/src/em-system.cpp#L530) FIXME use scandirat() once it's available in emscripten's libc
-- [engine/src/em-system.cpp:743](engine/src/em-system.cpp#L743) FIXME Implement GetFreeDiskSpace()
-- [engine/src/em-system.cpp:752](engine/src/em-system.cpp#L752) FIXME Implement GetDevices()
-- [engine/src/em-system.cpp:761](engine/src/em-system.cpp#L761) FIXME Implement GetDrives()
-- [engine/src/em-system.cpp:921](engine/src/em-system.cpp#L921) FIXME Implement OpenDevice()
-- [engine/src/em-system.cpp:974](engine/src/em-system.cpp#L974) FIXME Implement ResolvePath()
+- [engine/src/em-system.cpp:414](engine/src/em-system.cpp#L414) FIXME Implement CreateAlias() using symlink(2)
+- [engine/src/em-system.cpp:425](engine/src/em-system.cpp#L425) FIXME Implement ResolveAlias() using readlink(2)
+- [engine/src/em-system.cpp:435](engine/src/em-system.cpp#L435) FIXME use get_current_dir_name() once it's available in Emscripten's
+- [engine/src/em-system.cpp:531](engine/src/em-system.cpp#L531) FIXME use scandirat() once it's available in emscripten's libc
+- [engine/src/em-system.cpp:744](engine/src/em-system.cpp#L744) FIXME Implement GetFreeDiskSpace()
+- [engine/src/em-system.cpp:753](engine/src/em-system.cpp#L753) FIXME Implement GetDevices()
+- [engine/src/em-system.cpp:762](engine/src/em-system.cpp#L762) FIXME Implement GetDrives()
+- [engine/src/em-system.cpp:922](engine/src/em-system.cpp#L922) FIXME Implement OpenDevice()
+- [engine/src/em-system.cpp:975](engine/src/em-system.cpp#L975) FIXME Implement ResolvePath()
 - [engine/src/em-url.js:63](engine/src/em-url.js#L63) FIXME maybe this needs a helper function in LiveCodeUtil
 - [engine/src/em-url.js:307](engine/src/em-url.js#L307) FIXME this isn't quite correct; we don't correctly
-- [engine/src/funcs.h:1139](engine/src/funcs.h#L1139) class MCNativeCharToNum : public MCUnaryFunctionCtxt<MCStringRef, uinteger_t, MCStringsEvalNativeCharToNum, EE_CHARTONUM_BADSOURCE, PE_CHARTONUM_BADPARAM> //...
-- [engine/src/funcs.h:1154](engine/src/funcs.h#L1154) EE_NUMTOCHAR_BADSOURCE, PE_NUMTOCHAR_BADPARAM> // FIXME
-- [engine/src/funcs.h:1162](engine/src/funcs.h#L1162) EE_NUMTOCHAR_BADSOURCE, PE_NUMTOCHAR_BADPARAM> // FIXME
-- [engine/src/funcs.h:1595](engine/src/funcs.h#L1595) EE_CHARTONUM_BADSOURCE, PE_CHARTONUM_BADPARAM> // FIXME
-- [engine/src/globals.cpp:993](engine/src/globals.cpp#L993) FIXME use MCProperListRef
+- [engine/src/funcs.h:1141](engine/src/funcs.h#L1141) class MCNativeCharToNum : public MCUnaryFunctionCtxt<MCStringRef, uinteger_t, MCStringsEvalNativeCharToNum, EE_CHARTONUM_BADSOURCE, PE_CHARTONUM_BADPARAM> //...
+- [engine/src/funcs.h:1156](engine/src/funcs.h#L1156) EE_NUMTOCHAR_BADSOURCE, PE_NUMTOCHAR_BADPARAM> // FIXME
+- [engine/src/funcs.h:1164](engine/src/funcs.h#L1164) EE_NUMTOCHAR_BADSOURCE, PE_NUMTOCHAR_BADPARAM> // FIXME
+- [engine/src/funcs.h:1597](engine/src/funcs.h#L1597) EE_CHARTONUM_BADSOURCE, PE_CHARTONUM_BADPARAM> // FIXME
+- [engine/src/globals.cpp:994](engine/src/globals.cpp#L994) FIXME use MCProperListRef
 - [engine/src/mcsemaphore.h:61](engine/src/mcsemaphore.h#L61) FIXME mark as explicit
 - [engine/src/sysspec-url.cpp:345](engine/src/sysspec-url.cpp#L345) FIXME if wait() returns non-zero, cancel the URL
 - [engine/src/widget.lcb:922](engine/src/widget.lcb#L922) FIXME not actually implemented
@@ -67,7 +67,7 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 
 - [libfoundation/include/system-commandline.h:81](libfoundation/include/system-commandline.h#L81) FIXME support for getting the command filename isn't implemented
 - [libfoundation/src/foundation-handler.cpp:656](libfoundation/src/foundation-handler.cpp#L656) FIXME Should include information about arguments and return
-- [libfoundation/src/foundation-private.h:723](libfoundation/src/foundation-private.h#L723) define __MCAssertIsLocale(x)   MCAssert(nil != (x)) /* FIXME
+- [libfoundation/src/foundation-private.h:725](libfoundation/src/foundation-private.h#L725) define __MCAssertIsLocale(x)   MCAssert(nil != (x)) /* FIXME
 - [libfoundation/src/system-commandline.cpp:284](libfoundation/src/system-commandline.cpp#L284) return false; /* FIXME proper error
 - [libfoundation/src/system-file-w32.cpp:290](libfoundation/src/system-file-w32.cpp#L290) FIXME Remaining weaknesses:
 - [libfoundation/src/system-file-w32.cpp:488](libfoundation/src/system-file-w32.cpp#L488) FIXME[2017-04-20] there should be a "basename" function
@@ -124,7 +124,7 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 
 ### FIXME: ide (1)
 
-- [ide/Toolset/libraries/revidelibrary.8.livecodescript:14096](ide/Toolset/libraries/revidelibrary.8.livecodescript#L14096) FIXME There is some inconsistency in the guide's files that we
+- [ide/Toolset/libraries/revidelibrary.8.livecodescript:14169](ide/Toolset/libraries/revidelibrary.8.livecodescript#L14169) FIXME There is some inconsistency in the guide's files that we
 
 <a id="fixme-ide-support"></a>
 
@@ -160,7 +160,7 @@ Workarounds their authors were not happy with. 32 notes, by part of the reposito
 - [ide/Toolset/palettes/behaviors/revinspectorbehavior.livecodescript:47](ide/Toolset/palettes/behaviors/revinspectorbehavior.livecodescript#L47) HACK for stopping the gradient and effects palette getting stuck behind the inspector!!
 - [ide/Toolset/palettes/extension manager/revideextensionmanagerstorebehavior.livecodescript:29](ide/Toolset/palettes/extension%20manager/revideextensionmanagerstorebehavior.livecodescript#L29) Hack to get round bug 18946
 - [ide/Toolset/palettes/reverrordisplay.livecodescript:576](ide/Toolset/palettes/reverrordisplay.livecodescript#L576) attempting to highlight the appropriate line number. This is a total hack, but there doensn't seem
-- [ide/Toolset/palettes/script editor/behaviors/revsecommoneditorbehavior.livecodescript:3710](ide/Toolset/palettes/script%20editor/behaviors/revsecommoneditorbehavior.livecodescript#L3710) First wrap the script to the required width, this is a total hack as doing it properly would take quite a while.
+- [ide/Toolset/palettes/script editor/behaviors/revsecommoneditorbehavior.livecodescript:3709](ide/Toolset/palettes/script%20editor/behaviors/revsecommoneditorbehavior.livecodescript#L3709) First wrap the script to the required width, this is a total hack as doing it properly would take quite a while.
 - [ide/Toolset/palettes/script editor/behaviors/revseeditorbehavior.livecodescript:2259](ide/Toolset/palettes/script%20editor/behaviors/revseeditorbehavior.livecodescript#L2259) this is clearly a bit of a hack, but hopefully doing is this way will minimize the risk.
 - [ide/Toolset/palettes/script editor/behaviors/revsevariablespanebehavior.livecodescript:116](ide/Toolset/palettes/script%20editor/behaviors/revsevariablespanebehavior.livecodescript#L116) If the user chooses a large font, we need to increase the size of the template, for now we just hack this as
 
@@ -200,7 +200,7 @@ Workarounds their authors were not happy with. 32 notes, by part of the reposito
 ### HACK: ide-support (2)
 
 - [ide-support/revdeploylibraryemscripten.livecodescript:262](ide-support/revdeploylibraryemscripten.livecodescript#L262) It will only work if firefox is not already running (or we could try a nasty apple script hack but that susceptible to menu/shortcut changes).
-- [ide-support/revsaveasstandalone.livecodescript:1961](ide-support/revsaveasstandalone.livecodescript#L1961) For now however, I've added this hack to allow users to work around the issue themselves.
+- [ide-support/revsaveasstandalone.livecodescript:1968](ide-support/revsaveasstandalone.livecodescript#L1968) For now however, I've added this hack to allow users to work around the issue themselves.
 
 <a id="hack-tests"></a>
 
@@ -213,7 +213,7 @@ Workarounds their authors were not happy with. 32 notes, by part of the reposito
 
 ### HACK: extensions (1)
 
-- [extensions/extensions.gyp:213](extensions/extensions.gyp#L213) hack because gyp wants an output
+- [extensions/extensions.gyp:220](extensions/extensions.gyp#L220) hack because gyp wants an output
 
 ## TODO
 
@@ -313,7 +313,7 @@ Work left for later. 434 notes, by part of the repository:
 - [engine/src/lnxcursor.cpp:108](engine/src/lnxcursor.cpp#L108) TODO: do we need to do this?
 - [engine/src/lnxdcs.cpp:289](engine/src/lnxdcs.cpp#L289) TODO: equivalent in GDK?
 - [engine/src/lnxdcs.cpp:583](engine/src/lnxdcs.cpp#L583) TODO - We may need to do clipboard persistance here
-- [engine/src/lnxflst.cpp:47](engine/src/lnxflst.cpp#L47) TODO: We need to revise the situation periodically and implement
+- [engine/src/lnxflst.cpp:51](engine/src/lnxflst.cpp#L51) TODO: We need to revise the situation periodically and implement
 - [engine/src/lnxstack.cpp:304](engine/src/lnxstack.cpp#L304) TODO: initial input focus
 - [engine/src/lnxstack.cpp:356](engine/src/lnxstack.cpp#L356) TODO: is this just another way of ensuring on-top-ness?
 - [engine/src/lnxstack.cpp:378](engine/src/lnxstack.cpp#L378) TODO: input modality hints
@@ -408,7 +408,7 @@ Work left for later. 434 notes, by part of the repository:
 - [engine/src/paragraf.cpp:2441](engine/src/paragraf.cpp#L2441) TODO: find out if ICU break iterator makes this redundant
 - [engine/src/paragraf.cpp:2618](engine/src/paragraf.cpp#L2618) TODO: is this necessary with the ICU break iterator?
 - [engine/src/paragraf.cpp:2636](engine/src/paragraf.cpp#L2636) TODO: is this necessary with the ICU break iterator?
-- [engine/src/paragraf.h:889](engine/src/paragraf.h#L889) TODO: this should probably return a StringRef or a codepoint...
+- [engine/src/paragraf.h:892](engine/src/paragraf.h#L892) TODO: this should probably return a StringRef or a codepoint...
 - [engine/src/platform-recorder.cpp:50](engine/src/platform-recorder.cpp#L50) TODO - compression
 - [engine/src/platform.h:35](engine/src/platform.h#L35) COCOA-TODO: Remove external declaration.
 - [engine/src/platform.h:460](engine/src/platform.h#L460) COCOA-TODO: Do these key codes need to be mapped?
@@ -444,7 +444,7 @@ Work left for later. 434 notes, by part of the repository:
 - [engine/src/text-paragraph.cpp:556](engine/src/text-paragraph.cpp#L556) TODO: margins, padding, etc
 - [engine/src/text-paragraph.cpp:634](engine/src/text-paragraph.cpp#L634) TODO: implement
 - [engine/src/text-run.cpp:99](engine/src/text-run.cpp#L99) TODO: proper attributes
-- [engine/src/variable.h:155](engine/src/variable.h#L155) TODO: Make 'freed' a state of the variable.
+- [engine/src/variable.h:223](engine/src/variable.h#L223) TODO: Make 'freed' a state of the variable.
 - [engine/src/w32-clipboard.cpp:1233](engine/src/w32-clipboard.cpp#L1233) TODO: implement
 - [engine/src/w32-ds-player.cpp:1543](engine/src/w32-ds-player.cpp#L1543) TODO - implement offscreen property
 - [engine/src/w32-ds-player.cpp:1555](engine/src/w32-ds-player.cpp#L1555) TODO - implement mirror property
@@ -519,10 +519,10 @@ Work left for later. 434 notes, by part of the repository:
 - [libfoundation/src/foundation-pickle.cpp:294](libfoundation/src/foundation-pickle.cpp#L294) r_value = MCValueRetain(kMCMinusOne); // TODO - this needs to be real minus one
 - [libfoundation/src/foundation-pickle.cpp:626](libfoundation/src/foundation-pickle.cpp#L626) TODO: Write out record typeinfo.
 - [libfoundation/src/foundation-pickle.cpp:642](libfoundation/src/foundation-pickle.cpp#L642) TODO: Write out error typeinfo.
-- [libfoundation/src/foundation-private.h:740](libfoundation/src/foundation-private.h#L740) TODO[C++11] Obsolete this macro by using std::reverse from
+- [libfoundation/src/foundation-private.h:742](libfoundation/src/foundation-private.h#L742) TODO[C++11] Obsolete this macro by using std::reverse from
 - [libfoundation/src/foundation-string.cpp:1538](libfoundation/src/foundation-string.cpp#L1538) TODO[2017-03-29] This could be optimised by _not_ copying the
 - [libfoundation/src/foundation-string.cpp:3674](libfoundation/src/foundation-string.cpp#L3674) TODO: Implement properly, based on properties of the needle string.
-- [libfoundation/src/foundation-string.cpp:6087](libfoundation/src/foundation-string.cpp#L6087) TODO: Shrink the buffer if its too big.
+- [libfoundation/src/foundation-string.cpp:6096](libfoundation/src/foundation-string.cpp#L6096) TODO: Shrink the buffer if its too big.
 - [libfoundation/src/foundation-unicodechars.cpp:26](libfoundation/src/foundation-unicodechars.cpp#L26) TODO: use ICU
 - [libfoundation/src/foundation-unicodechars.cpp:53](libfoundation/src/foundation-unicodechars.cpp#L53) TODO: use ICU
 - [libfoundation/src/foundation-unicodechars.cpp:80](libfoundation/src/foundation-unicodechars.cpp#L80) TODO: use ICU
@@ -604,17 +604,17 @@ Work left for later. 434 notes, by part of the repository:
 ### TODO: tests (13)
 
 - [tests/_compilertestrunner.livecodescript:183](tests/_compilertestrunner.livecodescript#L183) TODO the marker position should come from the position
-- [tests/_testlib.livecodescript:739](tests/_testlib.livecodescript#L739) TODO: make externals tests work in standalone test builder
+- [tests/_testlib.livecodescript:752](tests/_testlib.livecodescript#L752) TODO: make externals tests work in standalone test builder
 - [tests/lcb/stdlib/char.lcb:277](tests/lcb/stdlib/char.lcb#L277) test diagnostic "TODO 'y' is not in 'xyz'"
 - [tests/lcb/stdlib/sort.lcb:42](tests/lcb/stdlib/sort.lcb#L42) TODO allow generation of *any* codepoint
 - [tests/lcb/stdlib/string.lcb:63](tests/lcb/stdlib/string.lcb#L63) test diagnostic "TODO test some Unicode corner cases"
 - [tests/lcb/stdlib/string.lcb:68](tests/lcb/stdlib/string.lcb#L68) test diagnostic "TODO test some Unicode corner cases"
 - [tests/lcb/stdlib/string.lcb:74](tests/lcb/stdlib/string.lcb#L74) test diagnostic "TODO case sensitivity options"
 - [tests/lcb/vm/foreign-invoke.lcb:123](tests/lcb/vm/foreign-invoke.lcb#L123) TODO
-- [tests/lcs/docs/validate-dictionary.livecodescript:242](tests/lcs/docs/validate-dictionary.livecodescript#L242) !TODO test associations are valid
-- [tests/lcs/docs/validate-dictionary.livecodescript:301](tests/lcs/docs/validate-dictionary.livecodescript#L301) TODO this should not be necessary if we fix all these docs but baby steps!!!
-- [tests/lcs/docs/validate-dictionary.livecodescript:310](tests/lcs/docs/validate-dictionary.livecodescript#L310) TODO this should not be necessary if we fix all these docs but baby steps!!!
-- [tests/lcs/docs/validate-dictionary.livecodescript:383](tests/lcs/docs/validate-dictionary.livecodescript#L383) !TODO parse all summaries and descriptions etc
+- [tests/lcs/docs/validate-dictionary.livecodescript:232](tests/lcs/docs/validate-dictionary.livecodescript#L232) !TODO test associations are valid
+- [tests/lcs/docs/validate-dictionary.livecodescript:291](tests/lcs/docs/validate-dictionary.livecodescript#L291) TODO this should not be necessary if we fix all these docs but baby steps!!!
+- [tests/lcs/docs/validate-dictionary.livecodescript:300](tests/lcs/docs/validate-dictionary.livecodescript#L300) TODO this should not be necessary if we fix all these docs but baby steps!!!
+- [tests/lcs/docs/validate-dictionary.livecodescript:373](tests/lcs/docs/validate-dictionary.livecodescript#L373) !TODO parse all summaries and descriptions etc
 - [tests/lcs/extensions/libraries/resourcestest/resourcestest.lcb:27](tests/lcs/extensions/libraries/resourcestest/resourcestest.lcb#L27) TODO: once we have 'the contents of resource file' or similar,
 
 <a id="todo-libgraphics"></a>
@@ -745,7 +745,7 @@ Work left for later. 434 notes, by part of the repository:
 
 ### TODO: extensions (1)
 
-- [extensions/script-libraries/drawing/drawing.livecodescript:2260](extensions/script-libraries/drawing/drawing.livecodescript#L2260) TODO: Handle unit in an appropriate way.
+- [extensions/script-libraries/drawing/drawing.livecodescript:2262](extensions/script-libraries/drawing/drawing.livecodescript#L2262) TODO: Handle unit in an appropriate way.
 
 <a id="todo-lcidlc"></a>
 
