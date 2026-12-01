@@ -1499,13 +1499,13 @@ python tools\ci\run_engine_tests.py --bin win-x86_64-bin
 interface:
 
 - `lcs`: each `on Test...` handler of the xTalk Script tests in
-  `tests/lcs` (about 850), in its own run of the build's standalone
+  `tests/lcs` (about 2,250), in its own run of the build's standalone
   engine with `-ui` (`tests/_testrunner.livecodescript invoke`) and a
   time limit (`--timeout`, 300 seconds). The xTalk Builder modules of
   `tests/` are compiled into `_tests/_build` first.
 - `ext`: the extensions' own xTalk Script tests, those of a folder
   named `tests` or `test` of an extension in `extensions/` (the JSON
-  library's, the widgets'...: about 80), run as those of `lcs` are and
+  library's, the widgets'...: about 270), run as those of `lcs` are and
   named by their path in `extensions/`. They load the extensions they
   test from the build's `packaged_extensions`. (LiveCode ran them with
   `extensions/Makefile`'s `extensions-check`, which no build here calls.)
@@ -1522,8 +1522,12 @@ the name `<suite>: <test>` must match, for example
 of N files at a time (the tests of one file one after the other); the
 files that use fixed ports, the clipboard or programs they start
 (`SERIAL_FILES` in the script) run one after the other. CI uses
-`--jobs 4`: about 25 seconds on Linux, and a few minutes on macOS, where
-one at a time took 12.
+`--jobs 4`. On 1 December 2026 all the suites (about 2,860 tests) took
+about 70 seconds on Linux x86-64, 80 on arm64 and two and a half minutes
+for 32-bit x86 in its container, and 6 to 9 minutes on an Apple silicon
+Mac and 17 to 21 on an Intel one. (When `--jobs` came, on 1 October
+2026, with about 1,170 tests, Linux took 24 seconds instead of 73 one at
+a time, and macOS 12 minutes one at a time.)
 
 Failed tests are compared with
 [`tools/ci/engine-tests-baseline.txt`](tools/ci/engine-tests-baseline.txt)
@@ -2879,16 +2883,31 @@ The dictionary and guides in `docs/` are built into the IDE, so changing
 them still starts the builds.
 
 "CI checks" ([`.github/workflows/ci-checks.yml`](.github/workflows/ci-checks.yml))
-runs on every pull request and push to `main` in a minute or two:
-[actionlint](https://github.com/rhysd/actionlint) on every workflow, and
-the unit tests of the CI scripts in `tools/ci/tests`
-(`python3 -m unittest discover -s tools/ci/tests`, which needs PyYAML).
+runs on every pull request and push to `main`, on one Linux runner, with
+nothing built:
+
+- [actionlint](https://github.com/rhysd/actionlint) on every workflow;
+- the unit tests of the CI scripts in `tools/ci/tests`
+  (`python3 -m unittest discover -s tools/ci/tests`, which needs PyYAML;
+  the AppImage tests also need squashfs-tools and gpg, and skip without
+  them except in CI, where they fail);
+- the changelog fragments (`tools/ci/changelog.py check`, see
+  [changelog/README.md](changelog/README.md));
+- the docs' branding (`tools/ci/doc_branding.py check`);
+- the modification notices (`tools/ci/modification_notices.py check`,
+  see [NOTICE-OF-MODIFICATIONS.md](NOTICE-OF-MODIFICATIONS.md));
+- and, as a warning only, how far the runtimes asset is behind
+  (`tools/ci/runtimes_provenance.py`).
+
 It downloads its pinned actionlint with `gh`, through GitHub's API, and
 from the release's web address (`github.com/.../releases/download`) only
 when `gh` fails, and checks the archive's SHA-256 either way. On
 9 November 2026 the web address answered `504 Gateway Time-out` to the
 runners on and off for an hour, which ended three of these jobs before
-any check ran.
+any check ran. The unit tests take nearly all of the job's time, which
+has grown with them: 584 s for 1,716 tests in early November 2026, and
+4,147 tests in about 19 minutes on 1 December 2026, close to the job's
+limit of 20 minutes.
 
 It follows this guide:
 
@@ -2953,7 +2972,7 @@ It follows this guide:
    makes an HTML5 standalone with the staged IDE and opens it in
    headless Chromium.
 
-It uploads four artifacts:
+It uploads six artifacts:
 
 - `OXT-Beyond-win-x86_64`: when every step succeeds, the files in
   `dist\` (the installer, the three zips, in release builds the xTalk
@@ -2963,6 +2982,10 @@ It uploads four artifacts:
   not zipped (uploaded with `archive: false`, so the artifact is the
   file and takes its name), for trying a build without downloading the
   whole set; kept for 14 days, and never part of a release;
+- `release-inventory-win-x86_64`: where every binary of the package came
+  from (`tools/ci/release_inventory.py`), kept for 30 days;
+- `ide-screenshots-win-x86_64`: the IDE tour's screenshots (see
+  [IDE screenshots](#ide-screenshots)), kept for 14 days;
 - `build-logs-win-x86_64`: `msbuild.log` and the logs of packaging, the
   smoke test, the standalone check, the IDE compile check, the engine
   tests and building and testing the installer, kept
@@ -3098,7 +3121,8 @@ preview installers and the release come from them: a merge waits for
 main's running build to finish, and of several waiting only the newest
 runs. The unit tests of the CI scripts run on Linux on every pull request
 (`ci-checks.yml`), and on Windows and macOS only when something under
-`tools/`, `util/` or `.github/` changes (`ci-checks-other-os.yml`).
+`tools/`, `util/`, `.github/workflows/` or `.github/actions/`, or
+`engine/src/async-core.*`, changes (`ci-checks-other-os.yml`).
 
 Those short jobs, each workflow's "Draft check" (Android engine's "What
 the change needs") and draft-status's "Platform builds status", can run on a
