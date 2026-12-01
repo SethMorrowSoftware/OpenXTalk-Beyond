@@ -11487,7 +11487,7 @@ end tour_home_ways_in
 -- whole as a switch of light and dark draws it, and fits the smallest
 -- window. Closed, Home leaves nothing waiting, and opens again afresh.
 on tour_home_places
-   local tPlace, tCounts, tCount, tPass, tError, tRect, tWant, tPending
+   local tPlace, tCounts, tCount, tPass, tError, tRect, tWant, tPending, tToolsHidden
    if tourHubFile() is empty then
       tourRecord "INFO home-places: this IDE has no Home window"
       exit tour_home_places
@@ -11543,6 +11543,16 @@ on tour_home_places
             item 1 of tRect + the minWidth of stack kHub, item 2 of tRect + the minHeight of stack kHub
       tourWait 800
       tourRecord "INFO home-places: smallest" && the width of stack kHub & "x" & the height of stack kHub
+      -- (the Tools palette away for the whole of the smallest window,
+      -- whose sidebar it stands over on a screen 1024 wide: hidden and
+      -- shown again for each place's picture of its selected line, on
+      -- macOS it was still on the screen for the third place's, the
+      -- Guides, and its pixels read as text 4 points high, CI on #668)
+      if there is a stack "revTools" and the mode of stack "revTools" is not 0 and the visible of stack "revTools" then
+         hide stack "revTools"
+         put true into tToolsHidden
+         tourWait 800
+      end if
       repeat for each item tPlace in "home,academy,howto,guides,examples"
          dispatch "lkAction" to stack kHub with "hub" && tPlace
          if tourHubWait(tPlace, 8000) is not tPlace then throw "Home did not go to" && tPlace && "(smallest)"
@@ -11569,6 +11579,7 @@ on tour_home_places
       tourWait 500
    catch tError
    end try
+   if tToolsHidden is true then tourToolsBack
    tourHubClose
    if tError is not empty then throw tError
    -- closed: nothing left waiting for it, and nothing in front

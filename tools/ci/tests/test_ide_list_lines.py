@@ -153,6 +153,10 @@ class TheTour(unittest.TestCase):
         # the scroll moves it (on macOS a picture just after the scroll was
         # put back caught the list mid-redraw: 4 points high, CI on #668)
         self.assertLess(smallest.index('tourSelectedLineMiddle(kHub'), smallest.index('tourIdxLastLine kHub'))
+        # the Tools palette, over the sidebar on a screen 1024 wide, away
+        # for the whole of the smallest window and back after, error or not
+        self.assertLess(smallest.index('hide stack "revTools"'), smallest.index('repeat for each item tPlace'))
+        self.assertIn('catch tError\n   end try\n   if tToolsHidden is true then tourToolsBack', places)
 
     def test_the_tour_measures_release_notes(self):
         notes = handler(self.tour, 'tour_release_notes')
