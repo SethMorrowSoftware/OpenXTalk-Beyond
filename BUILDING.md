@@ -1160,12 +1160,17 @@ own manifest, described next.
 
 OXT-Beyond ships the extensions of the
 [xTalk Suite](https://github.com/SethMorrowSoftware/xtalk-suite) built
-in (the [README](README.md#xtalk-suite-extensions) lists them): six xTalk
-Builder libraries with native code and nine xTalk Script libraries.
+in (the [README](README.md#xtalk-suite-extensions) lists them, and
+`python tools/oxt/xtalk_extensions.py list` prints them): fifteen xTalk
+Builder libraries with native code and twelve xTalk Script libraries,
+from seventeen members of the suite.
 They are neither kept in this repository nor copied into it.
 [`tools/oxt/xtalk-extensions.json`](tools/oxt/xtalk-extensions.json)
-pins each member repository (`SethMorrowSoftware/<repository>`) at a
-commit and lists the exact files taken from it, each with the SHA-256
+pins, for each member, the repository it is taken from at a commit: the
+member's own repository (`SethMorrowSoftware/<repository>`) for eight
+of them, and the suite's repository (`SethMorrowSoftware/xtalk-suite`,
+with the member's files under its folder, such as `curlxt/`) for the
+other nine. It lists the exact files taken, each with the SHA-256
 and size of its Git blob, and
 [`tools/oxt/xtalk_extensions.py`](tools/oxt/xtalk_extensions.py) fetches
 and builds them. `package.py` runs it with the build it packages, so a
@@ -1176,7 +1181,7 @@ package always has the pinned versions, compiled by its own
 | --- | --- |
 | `name`, `repository`, `commit` | The member, its `owner/repository` on GitHub and the full commit SHA-1. |
 | `version`, `version_from` | The member's version, and where `pin` reads it: a file and a regular expression (the `.lcb` metadata, or a version constant of a script library). |
-| `files` | Every file taken: its `path` in the repository, its `role` (`source`; `library` for the native libraries in `src/code/<platform-id>/`, every platform id the member builds for (the four Android ones among them); `code-manifest` for the member's `MANIFEST.sha256`; `licence`), the `sha256` and `size` of its Git blob and, for Windows libraries, `imports`, the DLLs it imports. A licence file may have a `name` to use in `licenses/`, `"extract": "leading-comment"` (only the comment at the top of the file is shipped: the RHash notice in SodiumXT's `sha3.c`, the trezor-crypto notices in CoinXT's `address.c` and `hasher.c`), or a `repository` and `commit` of its own (OpenSSL's licence text, for the two members that link OpenSSL). |
+| `files` | Every file taken: its `path` in the repository, its `role` (`source`; `library` for the native libraries in `src/code/<platform-id>/` (`<member>/src/code/<platform-id>/` for a member taken from the suite's repository), every platform id the member builds for (the four Android ones among them); `code-manifest` for the member's `MANIFEST.sha256`; `licence`), the `sha256` and `size` of its Git blob and, for Windows libraries, `imports`, the DLLs it imports. A licence file may have a `name` to use in `licenses/`, `"extract": "leading-comment"` (only the comment at the top of the file is shipped: the RHash notice in SodiumXT's `sha3.c`, the trezor-crypto notices in CoinXT's `address.c` and `hasher.c`), or a `repository` and `commit` of its own (OpenSSL's licence text, for the two members that link OpenSSL). |
 | `extensions` | What is made from the files: `kind` (`lcb` or `lcs`), `id`, `folder` in `Extensions\`, the `main` file, `probe` and `expect` (an expression and a regular expression its value must match, for the smoke test) and, for script libraries, `stack`, `title`, `author` and `requires`. |
 | `vc_runtime` (top level) | The Visual C++ runtime DLLs bundled with the libraries that need them (see below): `redist`, the redistributable folder they were pinned from, `file_version`, the DLLs' file version, and `files`, the `sha256` and `size` of each DLL per Windows platform id. |
 
@@ -1315,9 +1320,10 @@ redistributable, and the checks below fail.
 `-Root <installed layout>` reads the import tables of every DLL in
 `Extensions\*\code\*-win32` and fails if one imports a DLL that is
 neither a Windows system DLL (KERNEL32, USER32, ADVAPI32, WS2_32, WINMM,
-CRYPT32, bcrypt, IPHLPAPI, MSWSOCK, msvcrt, api-ms-win-crt-*) nor next to
-it; loading the libraries on a computer that has Visual Studio proves
-nothing. The [smoke test](#smoke-test) maps each LCB library's
+CRYPT32, bcrypt, IPHLPAPI, MSWSOCK, msvcrt, Secur32, SETUPAPI, ole32,
+SHELL32 and api-ms-win-crt-*: `SYSTEM_DLLS` in
+`tools/oxt/xtalk_extensions.py`) nor next to it; loading the libraries
+on a computer that has Visual Studio proves nothing. The [smoke test](#smoke-test) maps each LCB library's
 `code\x86_64-win32` files in `revLibraryMapping` as the IDE does, loads
 its `module.lcm`, checks the result and evaluates its probe
 (`sxVersion()`, `btLastError()`, `enLibraryVersion()`,
@@ -3722,7 +3728,9 @@ Emscripten (3.10). These are its steps:
    | --- | --- |
    | `standalone-community-<version>.js`, `.wasm` | The engine. `<version>` is `BUILD_SHORT_VERSION` in the file `version` (`9.7.1-BeyondEngine`), which is how the IDE's web builder asks for it. |
    | `standalone-community-<version>.html` | The page of a standalone, from `engine/rsrc/emscripten-html-template.html`. |
-   | `emscripten-standalone-template/` | The files every standalone gets: the font it draws text with. |
+   | `lean/standalone-community-<version>.js`, `.wasm`, `.html` | The same engine without the xTalk Suite's libraries, which the web builder gives a standalone that uses none of them. |
+   | `emscripten-standalone-template/` | The files every standalone gets: the two fonts it draws text with (Droid Sans, regular and bold). |
+   | `emscripten-desktop-fonts/` | The desktop fonts (Arimo, Tinos, Cousine), which the builder adds for the Web pane's "Desktop fonts". |
    | `emscripten-startup-template.livecodescript` | The template of a standalone's startup script. |
 
 3. **Check** it with the [web standalone check](#web-standalone-check),
@@ -3809,7 +3817,8 @@ a queue that `midiPoll` drains. TorrentXT and ENetXT need raw
 TCP and UDP sockets, which a page cannot open, and OnionXT a tor daemon
 reached over TCP, so none of them has a web build: a call to TorrentXT
 or ENetXT throws an error a script can catch, and OnionXT's script runs
-but cannot connect.
+but cannot connect. curlxt has no web build either: it is not among the
+`web_libraries`.
 
 ```sh
 python3 tools/web-ide/xtalk_web_libraries.py list            # the pins
