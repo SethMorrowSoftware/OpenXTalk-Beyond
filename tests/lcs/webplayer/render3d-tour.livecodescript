@@ -482,9 +482,17 @@ on TestTheGpuSwitch
    TestAssert "the switch is lit only while the graphics card draws", \
          the hilite of button "Gpu" of stack kStack is (st("renderer") is "gpu")
    -- since 1.2 the corner says GPU while the card draws, and the switch's
-   -- tooltip names the card, or says why none draws
+   -- tooltip names the card, or says why none draws. The corner shows the
+   -- pictures a second, and GPU beside them, only while the loop draws: a
+   -- stopped loop's corner says "at rest" (TestSetup stops it), so the
+   -- loop runs a moment first, turning, as the timing test lets it run
+   tour "rtSetSpin", true
+   tour "rtTestEnd"
+   wait 1200 milliseconds with messages
+   TestAssert "the corner counts pictures while the loop runs", fieldText("Fps") contains "fps"
    TestAssert "the corner says GPU exactly while the card draws", \
          (fieldText("Fps") contains "GPU") is (st("renderer") is "gpu")
+   tour "rtTestBegin"
    TestAssert "the switch's tooltip names the card or says why none draws", \
          the toolTip of button "Gpu" of stack kStack begins with "The graphics card is " \
          or the toolTip of button "Gpu" of stack kStack begins with "No "
