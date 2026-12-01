@@ -4,7 +4,7 @@ This guide builds OXT-Beyond for 64-bit Windows (x86_64) from source,
 packages it and makes its installer, using the same tools and commands
 as the project's CI build. OXT-Beyond is also built, packaged and
 released for macOS (one universal app for Apple Silicon and Intel) and
-Linux x86-64, by their CI workflows; [Building on Linux](#12-building-on-linux)
+Linux (x86-64 and arm64), by their CI workflows; [Building on Linux](#12-building-on-linux)
 and [Building on macOS](#13-building-on-macos) describe what those
 workflows do, and [Making a release](#10-making-a-release) how one tag
 releases all three. Every package also has the web engine, which runs
@@ -917,12 +917,14 @@ checks that `Installer/linux/libraries.txt` names every system library
 the package needs; run it where that list's packages are installed.
 `test_linux_package.py` tests the launcher with a stand-in engine and
 runs `install.sh` and `uninstall.sh` in scratch home folders (it never
-touches your own). The Linux workflow's "Package linux-x86_64" job does
-all of this on `ubuntu-24.04` (see [Continuous integration](#9-continuous-integration)).
+touches your own). The Linux workflow's "Package linux-x86_64" and
+"Package linux-arm64" jobs do all of this on `ubuntu-24.04` and
+`ubuntu-24.04-arm` (with `linux-arm64` in place of `linux-x86_64`; see
+[Continuous integration](#9-continuous-integration)).
 
 #### Linux AppImage
 
-The same job then makes the AppImage from the tested tar.xz, an extra
+The same jobs then make the AppImage from the tested tar.xz, an extra
 download beside it: `OXT-Beyond-<ver>-linux-<arch>.AppImage`, the
 program folder unchanged as one file that runs where it is saved. It
 needs `squashfs-tools` and `gpgv` (and `fuse3` to run it mounted):
@@ -2991,11 +2993,13 @@ prebuilt archives are pinned in the repository.
 
 The Linux workflow ([`.github/workflows/build-linux.yml`](.github/workflows/build-linux.yml),
 "Build (Linux)") builds x86-64 and arm64 in an Ubuntu 20.04 container
-(see [Building on Linux](#12-building-on-linux)). Its job "Package
-linux-x86_64" then makes and tests the [Linux package](#linux-package)
-on `ubuntu-24.04` (the [standalone check](#standalone-check) among the
-tests) and uploads it as the artifact `OXT-Beyond-linux-x86_64`; the
-header of the workflow file lists its steps. Its job "Build linux-x86"
+(see [Building on Linux](#12-building-on-linux)). Its jobs "Package
+linux-x86_64" and "Package linux-arm64" then make and test the
+[Linux package](#linux-package) of each architecture on `ubuntu-24.04`
+and `ubuntu-24.04-arm` (the [standalone check](#standalone-check) among
+the tests) and upload them as the artifacts `OXT-Beyond-linux-x86_64`
+and `OXT-Beyond-linux-arm64`; the header of the workflow file lists
+their steps. Its job "Build linux-x86"
 builds the 32-bit engine for its standalone runtime in a Debian 11 i386
 container (`tools/ci/i386-container.sh`: Ubuntu has no i386 images
 after 18.04, and Debian 11 has the same glibc 2.31 floor), checks it
@@ -3151,9 +3155,10 @@ it.
 2. Set `ide/.version` to the new version, for example `0.1.0`, or
    `0.1.0-beta.1` for a pre-release. Update the README's status and
    limitations if they changed. Leave `ide/.buildnumber` at `0`.
-   `ide/.codename` holds the release name ("Frankenstein" for 0.2.1,
-   "Bug Hunt" for 0.2.7's release candidates, "Make It So" for 0.2.7
-   and kept for 0.2.8-dp.1, 0.2.8-dp.2, 0.2.8-dp.2.1 and 0.2.8-dp.3),
+   `ide/.codename` holds the release name ("Frankenstein" for 0.2.1 to
+   0.2.7-rc.5, "Bug Hunt" for 0.2.7-rc.6 to 0.2.7-rc.6.19, "Make It So"
+   for 0.2.7 and kept for 0.2.8-dp.1, 0.2.8-dp.2, 0.2.8-dp.2.1 and
+   0.2.8-dp.3),
    which the About window shows and the GitHub release's title carries;
    change it for a release with a new name, together with its artwork
    (`Installer/oxt-beyond/branding/README.md`).
@@ -3210,7 +3215,8 @@ it.
      workflow, same build number, every asset and extension, and the
      xTalk sources zip), so that platform is **not built again**: publish
      takes its packages from that run. "Tag a release" tags only a commit
-     whose three builds passed, so its releases normally build nothing.
+     whose three builds passed, so its releases normally build no
+     platform again (only the Web IDE job below runs in every release).
    - **Windows**, **Linux** and **macOS**, for each platform with no such
      build of `main`, run `build-windows.yml`,
      `build-linux.yml` and `build-macos.yml` as reusable workflows, with
@@ -3218,23 +3224,40 @@ it.
      jobs show as "Windows / Build win-x86_64" and so on), as release
      builds: the external assets and xTalk Suite extensions are always
      included, and the Windows job writes the xTalk sources zip.
+   - **Web IDE** runs `web-ide.yml` as a reusable workflow with its input
+     `release` (its jobs show as "Web IDE / Web IDE engine" and so on).
+     It runs in every release, because no build of `main` makes it, and
+     starts once the Linux x86-64 package is there (this run's or
+     `main`'s build's). It builds this commit's web IDE engine, usually
+     taken from its cache, and zips the engine with that package's IDE
+     as the web IDE zip, the artifact `OXT-Beyond-web-ide`.
    - **Publish GitHub Release** runs only when every one of those jobs
-     passed (or was not needed). It downloads the package artifacts, from
-     this run or from `main`'s build,
+     passed (or was not needed). It downloads the platforms' package
+     artifacts, from this run or from `main`'s build
      (`OXT-Beyond-win-x86_64`, `OXT-Beyond-mac-universal`,
-     `OXT-Beyond-linux-x86_64`), checks each against its own
-     `SHA256SUMS` and against the release's list of files
+     `OXT-Beyond-linux-x86_64` and `OXT-Beyond-linux-arm64`), and this
+     run's web IDE zip (`OXT-Beyond-web-ide`). It builds the plugin
+     packages for other xTalks' IDEs (`tools/plugins`) and the web bundle
+     from the web IDE and Stack Player zips
+     (`tools/web-host/make_bundle.py`), checks each of these against its
+     own `SHA256SUMS` and against the release's list of files
      ([`tools/ci/release_assets.py`](tools/ci/release_assets.py)), and
      writes one `SHA256SUMS` over all of them. It writes the notes
      ([`tools/ci/release_notes.py`](tools/ci/release_notes.py)), creates
      the release "OXT-Beyond <version>" (followed by the release name
      of `ide/.codename` in quotes, for example
-     `OXT-Beyond 0.2.1-rc.8 “Frankenstein”`) as a **draft** with those notes
+     `OXT-Beyond 0.2.8-dp.3 “Make It So”`) as a **draft** with those notes
      followed by GitHub's generated list of changes since the previous
      release (the latest published release whose tag starts with `v`,
      not an asset's `runtimes-*` or `prebuilts-*` tag), uploads every file,
      checks what GitHub now holds (names, sizes and SHA-256), and only
      then **publishes** the draft.
+   - **Web pages**, once the release is published (never on a dry run),
+     starts `pages.yml` ("Web pages") on `main` with the tag. That
+     workflow puts the release's web IDE and Stack Player on the GitHub
+     Pages site. The release is out whatever this job does, so a failure
+     to start it is only a warning: run the "Web pages" workflow by hand
+     with the tag.
 
    A version with a pre-release part (anything after a `-`, such as
    `0.1.0-beta.1` or `0.1.0-rc.1`) becomes a pre-release; the update
@@ -3247,6 +3270,7 @@ it.
    | macOS universal | `mac-universal.dmg`, `mac-universal.zip`, `mac-universal-binaries.tar.xz`, `mac-universal-symbols.zip`, `mac-universal-server.zip` |
    | Linux x86-64 | `linux-x86_64.tar.xz`, `linux-x86_64-binaries.tar.xz`, `linux-x86_64-symbols.tar.xz`, `linux-x86_64-server.zip`, `linux-x86_64.AppImage` (and the same for `linux-arm64`) |
    | Other xTalks' IDEs | `xtalk-assistant-plugin.lce`, `mcp-bridge-plugin.lce` (built by the publish job, `tools/plugins`) |
+   | Web | `web-player.zip` (the Stack Player, made by the Linux x86-64 package job), `web-ide.zip` (the web IDE, made by the Web IDE job), `web-bundle.zip` (both, with their compressed copies and web server settings, to put on a web host; built by the publish job, `tools/web-host`) |
    | All | `xtalk-sources.zip`, and `SHA256SUMS` |
 
    Edit the notes afterwards if needed: say what changed and repeat the
@@ -3531,7 +3555,10 @@ distributions or with other compilers.
    second; the build's own tools, GENTLE among them, in neither), and
    the job "Package linux-x86_64" makes the package from them on
    `ubuntu-24.04`, whose glibc and OpenSSL 3 load every bundled xTalk
-   extension. Linux arm64 is built and checked, but not packaged.
+   extension. The job "Package linux-arm64" does the same for the arm64
+   build on `ubuntu-24.04-arm` (artifact `OXT-Beyond-linux-arm64`; it
+   has no CEF, so its browser widget uses WebKitGTK and the CEF checks
+   run on x86_64 only), and releases publish both.
 
 ## 13. Building on macOS
 
