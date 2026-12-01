@@ -90,7 +90,7 @@ OXT-Beyond {version} for Windows, macOS and Linux.{pre}
 Download from the release page, under Assets:
 - {windows_min}: {root}-win-x86_64-setup.exe
 - {mac_min}: {root}-mac-universal.dmg
-- {linux_min}: {root}-linux-x86_64.tar.xz (64-bit ARM: -linux-arm64.tar.xz)
+- {linux_min}: {root}-linux-x86_64.tar.xz or .AppImage (64-bit ARM: -linux-arm64.tar.xz or .AppImage)
 
 The Mac app is not notarized, so macOS blocks it until you allow it (see below).
 
@@ -144,6 +144,7 @@ Needs 64-bit x86 Linux with glibc 2.31 or later (Ubuntu 20.04, Debian 11, Fedora
 - `{root}-linux-x86_64-binaries.tar.xz`: the engine, externals and tools as built (`linux-x86_64-bin`), without debug symbols and the build's own tools, plus the licence files.
 - `{root}-linux-x86_64-symbols.tar.xz`: debug symbols (`.dbg` files) for the binaries.
 - `{root}-linux-x86_64-server.zip`: OXT-Beyond Server, the server engine that runs `.lc` pages on a web server (see *Server* below).
+- `{root}-linux-x86_64.AppImage`: the same program folder as the tar.xz, unchanged, as one file that runs where you save it, with nothing to extract or install. Make it executable and start it: `chmod +x {root}-linux-x86_64.AppImage`, then `./{root}-linux-x86_64.AppImage` (or tick *Allow executing file as program* in its properties and double-click it). It needs what the tar.xz needs, and FUSE, which most desktops have (where there is none, as in a container, add `--appimage-extract-and-run`); it needs no libfuse2. Its program folder is read-only, as in an install for all users on Windows. New after 0.2.8-dp.3 and experimental. For a menu entry and file types, use the tar.xz's `install.sh`, or a tool such as AppImageLauncher or Gear Lever.
 
 ## Linux (64-bit ARM)
 
@@ -153,6 +154,7 @@ For 64-bit ARM Linux with glibc 2.31 or later: a Raspberry Pi 3, 4 or 5 running 
 - `{root}-linux-arm64-binaries.tar.xz`: the engine, externals and tools as built (`linux-arm64-bin`), without debug symbols and the build's own tools, plus the licence files.
 - `{root}-linux-arm64-symbols.tar.xz`: debug symbols (`.dbg` files) for the binaries.
 - `{root}-linux-arm64-server.zip`: OXT-Beyond Server, the server engine that runs `.lc` pages on a web server (see *Server* below).
+- `{root}-linux-arm64.AppImage`: the program folder as one file that runs where you save it, as for x86-64.
 
 ## Plugins for other xTalks
 

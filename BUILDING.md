@@ -903,6 +903,38 @@ runs `install.sh` and `uninstall.sh` in scratch home folders (it never
 touches your own). The Linux workflow's "Package linux-x86_64" job does
 all of this on `ubuntu-24.04` (see [Continuous integration](#9-continuous-integration)).
 
+#### Linux AppImage
+
+The same job then makes the AppImage from the tested tar.xz, an extra
+download beside it: `OXT-Beyond-<ver>-linux-<arch>.AppImage`, the
+program folder unchanged as one file that runs where it is saved. It
+needs `squashfs-tools` and `gpgv` (and `fuse3` to run it mounted):
+
+```sh
+python3 tools/oxt/package_appimage.py --platform linux-x86_64 \
+    --package dist/OXT-Beyond-<ver>-linux-x86_64.tar.xz --out dist --sums
+python3 tools/ci/appimage_check.py --appimage dist/OXT-Beyond-<ver>-linux-x86_64.AppImage \
+    --install <folder>/OXT-Beyond-<ver> --fuse auto --smoke
+```
+
+Inside it, `AppRun` starts the program folder's own launcher
+`oxt-beyond`, so the AppImage checks the system's libraries and chooses
+the browser exactly as the tar.xz does; nothing of the build machine is
+bundled. In front of the image is the AppImage project's static type 2
+runtime (no libfuse2 needed), a tagged release pinned in
+[`tools/oxt/appimage/type2-runtime.json`](tools/oxt/appimage/type2-runtime.json)
+and checked against the project's signing key kept beside it; it is
+downloaded once into `prebuilt/fetched-assets/appimage-runtime` (or
+give `--runtime` and `--runtime-sig`). `appimage_check.py` compares the
+image's program folder with the tar.xz's file for file, runs the
+AppImage headless with `-ui` mounted (FUSE) and with
+`APPIMAGE_EXTRACT_AND_RUN=1`, and with `--smoke` runs the smoke test
+with the AppImage as the engine. CI also starts the IDE from it on a
+screen (`OXT_IDE_START_COMMAND` for `tools/ci/linux_ide_start.sh`). The
+image is read-only while it runs, as an install for all users is on
+Windows. What was taken from HyperXTalk's AppImage, and what is done
+differently, is in the module comment of `package_appimage.py`.
+
 ### macOS app
 
 The universal macOS app is made on a Mac (the job "Package
@@ -3194,7 +3226,7 @@ it.
    | --- | --- |
    | Windows x86-64 | `win-x86_64-setup.exe`, `win-x86_64-portable.zip`, `win-x86_64-binaries.zip`, `win-x86_64-symbols.zip`, `win-x86_64-server.zip` |
    | macOS universal | `mac-universal.dmg`, `mac-universal.zip`, `mac-universal-binaries.tar.xz`, `mac-universal-symbols.zip`, `mac-universal-server.zip` |
-   | Linux x86-64 | `linux-x86_64.tar.xz`, `linux-x86_64-binaries.tar.xz`, `linux-x86_64-symbols.tar.xz`, `linux-x86_64-server.zip` (and the same for `linux-arm64`) |
+   | Linux x86-64 | `linux-x86_64.tar.xz`, `linux-x86_64-binaries.tar.xz`, `linux-x86_64-symbols.tar.xz`, `linux-x86_64-server.zip`, `linux-x86_64.AppImage` (and the same for `linux-arm64`) |
    | Other xTalks' IDEs | `xtalk-assistant-plugin.lce`, `mcp-bridge-plugin.lce` (built by the publish job, `tools/plugins`) |
    | All | `xtalk-sources.zip`, and `SHA256SUMS` |
 

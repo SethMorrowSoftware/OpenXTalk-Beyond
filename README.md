@@ -359,10 +359,12 @@ version, for example `0.1.0`:
 | | `OXT-Beyond-<version>-linux-x86_64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-x86_64-bin`), without debug symbols and the build's own tools, and the licence files. |
 | | `OXT-Beyond-<version>-linux-x86_64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-x86_64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
+| | `OXT-Beyond-<version>-linux-x86_64.AppImage` | The same program folder as one file that runs where you save it, nothing to extract or install (see [AppImage](#appimage)). After 0.2.8-dp.3; experimental. |
 | 64-bit ARM Linux with glibc 2.31 or later (from 0.2.4-rc.2) | `OXT-Beyond-<version>-linux-arm64.tar.xz` | The same program folder for 64-bit ARM, such as a Raspberry Pi 3, 4 or 5 on a 64-bit system, whose browser widget uses WebKitGTK and which has no revBrowser (see [Linux (64-bit ARM)](#linux-64-bit-arm)). |
 | | `OXT-Beyond-<version>-linux-arm64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-arm64-bin`), as for x86-64. |
 | | `OXT-Beyond-<version>-linux-arm64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-arm64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
+| | `OXT-Beyond-<version>-linux-arm64.AppImage` | The same, as one file that runs where you save it (see [AppImage](#appimage)). After 0.2.8-dp.3; experimental. |
 | Other xTalks' IDEs (LiveCode Community 9, HyperXTalk, OpenXTalk) | `OXT-Beyond-<version>-xtalk-assistant-plugin.lce`, `OXT-Beyond-<version>-mcp-bridge-plugin.lce` | The xTalk Assistant and the xTalk MCP Bridge as extension packages, to install with that IDE's Extension Manager (see [tools/plugins](tools/plugins/README.md)). OXT-Beyond has both built in. Experimental. |
 | All | `OXT-Beyond-<version>-xtalk-sources.zip` | Every file of the bundled xTalk Suite extensions as the release took it from their repositories, so that it can be rebuilt without them. |
 | All | `SHA256SUMS` | SHA-256 checksums of all the files above. |
@@ -668,6 +670,30 @@ The Linux package does not include the Visual C++ runtime DLLs that the
 Windows packages put next to enetxt and Box2Dxt: a Windows standalone
 built on Linux with either of them needs the Visual C++ Redistributable
 on the PC it runs on.
+
+#### AppImage
+
+`OXT-Beyond-<version>-linux-x86_64.AppImage` (and `-linux-arm64.AppImage`)
+is the same program folder as the tar.xz, unchanged, in one file that
+runs where you save it, with nothing to extract or install:
+
+```sh
+chmod +x OXT-Beyond-<version>-linux-x86_64.AppImage
+./OXT-Beyond-<version>-linux-x86_64.AppImage
+```
+
+or tick *Allow executing file as program* in its properties and
+double-click it. It starts the same launcher, so it needs the same
+system libraries and names any that are missing. It also needs FUSE,
+which desktops have (it needs no `libfuse2`); where there is none, as in
+a container, run it with `--appimage-extract-and-run`. Its program folder
+is read-only while it runs, as in an install for all users on Windows,
+with the same limit: the built-in image libraries cannot be edited. For
+a menu entry and the file types, use the tar.xz's `install.sh` (above),
+or a tool such as AppImageLauncher or Gear Lever. `--appimage-extract` unpacks it into
+`squashfs-root/`. New after 0.2.8-dp.3, and experimental: CI runs it
+headless and starts its IDE on every build, but it is not yet tried on
+many desktops.
 
 ### Linux (64-bit ARM)
 
