@@ -476,10 +476,27 @@ on TestTheGpuSwitch
       TestAssert "a render3dxt without a GPU renderer: the switch stays dark", \
             the hilite of button "Gpu" of stack kStack is false and st("gpu") is false
       TestAssert "and the picture is drawn as before", the length of picture() is kViewW * kViewH * 4
+      TestAssert "and the corner does not say GPU", not (fieldText("Fps") contains "GPU")
       exit TestTheGpuSwitch
    end if
    TestAssert "the switch is lit only while the graphics card draws", \
          the hilite of button "Gpu" of stack kStack is (st("renderer") is "gpu")
+   -- since 1.2 the corner says GPU while the card draws, and the switch's
+   -- tooltip names the card, or says why none draws
+   TestAssert "the corner says GPU exactly while the card draws", \
+         (fieldText("Fps") contains "GPU") is (st("renderer") is "gpu")
+   TestAssert "the switch's tooltip names the card or says why none draws", \
+         the toolTip of button "Gpu" of stack kStack begins with "The graphics card is " \
+         or the toolTip of button "Gpu" of stack kStack begins with "No "
+   if st("renderer") is not "gpu" and st("gpu") is true then
+      -- asked for and not drawing: pressing it twice asks again, and the
+      -- words under the picture say why
+      press "Gpu"
+      press "Gpu"
+      tour "rtTestStep", 0.2
+      TestAssert "asked for with no card, the words say why", st("picked") begins with "No " \
+            and st("picked") contains "The processor draws."
+   end if
    press "Gpu"
    tour "rtTestStep", 0.2
    TestAssert "pressed, it asks the other way", st("gpu") is not tWas
