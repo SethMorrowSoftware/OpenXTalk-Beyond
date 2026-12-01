@@ -85,9 +85,12 @@ thing is built, packaged and tested in the open from this repository.
   Both can run on your own web site: the release's web bundle drops onto
   any web host, and the web host keeps your stacks on your own server
   ([tools/web-host](tools/web-host/README.md)).
-- **The xTalk Suite built in**: cryptography, BitTorrent, reliable UDP,
-  WebRTC, Tor, Bitcoin and Ethereum primitives, 2-D physics and Nostr,
-  as ready-to-use xTalk handlers (see
+- **The xTalk Suite built in**: cryptography, HTTP(S), FTP(S), SFTP, SCP
+  and SMTP (with tsNet's calls by name), BitTorrent, reliable UDP,
+  WebRTC, Tor, Bitcoin and Ethereum primitives, Nostr, 2-D and 3-D
+  physics, a 3-D renderer, sound, MIDI, game controllers, Excel
+  workbooks, WebP pictures, and QR codes and barcodes, as ready-to-use
+  xTalk handlers (see
   [xTalk Suite extensions](#xtalk-suite-extensions)).
 - **AI help that stays yours.** The xTalk Assistant writes, runs and
   debugs xTalk with the model you choose, a local one included, and the
@@ -5212,7 +5215,7 @@ repositories at pinned commits when OXT-Beyond is packaged (see
 | `org.openxtalk.library.gamepadxt` | gamepadxt: game controllers through SDL 3 (Xbox, PlayStation, Switch and most other pads in one button layout, plugged in and out while a stack runs, with rumble, lights and virtual pads made in software); also in the web engine, where it reads the browser's Gamepad API | [xtalk-suite, `gamepadxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/gamepadxt) |
 | `org.openxtalk.library.webpxt` | webpxt: WebP pictures read and written through libwebp, lossy and lossless, with transparency, and animations a frame at a time | [xtalk-suite, `webpxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/webpxt) |
 | `org.openxtalk.library.barcodext` | barcodext: QR codes and barcodes read out of pictures and made as pictures, SVG or rows of squares, through zxing-cpp | [xtalk-suite, `barcodext/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/barcodext) |
-| `org.openxtalk.library.renderthreed` | render3dxt: a software 3D renderer that draws textured, lit meshes (OBJ models, PNG, JPEG, BMP and TGA textures, lights, fog, a camera, picking) into a picture for an image, and draws what box3dxt simulates | [xtalk-suite, `render3dxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/render3dxt) |
+| `org.openxtalk.library.renderthreed` | render3dxt: a 3D renderer that draws textured, lit meshes (OBJ models, PNG, JPEG, BMP and TGA textures, lights, fog, a camera, picking) into a picture for an image, on the processor or, when a stack asks, on the graphics card (OpenGL, OpenGL ES on Android, WebGL 2 in a browser), and draws what box3dxt simulates | [xtalk-suite, `render3dxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/render3dxt) |
 | `org.openxtalk.library.midi` | midixt: realtime MIDI through RtMidi (the computer's MIDI ports listed, opened and sent to, and what arrives read by polling, with its timing; virtual ports on macOS and Linux); also in the web engine, where it uses the browser's Web MIDI | [xtalk-suite, `midixt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/midixt) |
 
 - The IDE loads them when it starts, like its other built-in
@@ -5269,6 +5272,14 @@ repositories at pinned commits when OXT-Beyond is packaged (see
   and Java code of its own. The standalone builder never adds the script
   libraries by itself: tick them in *Standalone Settings*, with the LCB libraries they
   need (for example `coinxt` with `org.openxtalk.library.coin`).
+- In the web engine (HTML5 standalones, the Stack Player and the web
+  IDE) SodiumXT, Box2Dxt, CoinXT, DataChannelXT (over the browser's
+  WebRTC), box3dxt, render3dxt, audioxt, xlsxt, gamepadxt (the
+  browser's Gamepad API), webpxt, barcodext and midixt (the browser's
+  Web MIDI) are linked in. TorrentXT and enetxt need sockets a page
+  cannot open, and a call to them throws an error a script can catch;
+  curlxt is not linked in; OnionXT's script runs but cannot reach a tor
+  daemon (see [BUILDING.md](BUILDING.md#14-building-the-web-engine)).
 - Both dictionaries have them: every public handler of their libraries
   has an entry in LiveCode's Dictionary, which reads it from the
   extension's source when the IDE loads the extension, and in the text
@@ -5316,7 +5327,9 @@ for macOS (his Apple Silicon working copy, as merged in
 - **OneCore voices.** revSpeech (text to speech) lists the Windows
   OneCore voices.
 - **No first-run licence dialog** in the development environment.
-- **SQLite 3.51.1** (was 3.34.0) for the SQLite database driver.
+- **SQLite 3.51.1** (was 3.34.0) for the SQLite database driver;
+  OXT-Beyond has since moved it to 3.51.3 (0.2.7-rc.6.18) and to 3.54.1
+  (0.2.8-dp.2).
 - **Version 9.7.1-BeyondEngine**, build 25923 (see the `version` file;
   9.7.1-OXT until 0.2.7-rc.6.12). The engine version is separate from the OXT-Beyond product version in
   `ide/.version`.
@@ -5352,8 +5365,9 @@ the touch screen's keyboard, drag and drop, sound, the player, the
 browser widget, printing, snapshots of the screen, `encrypt`, revXML,
 revZip, revDB with SQLite and revSpeech work, each in the browser's own
 way. What a browser does not
-let a page do (sockets, other programs, other externals) fails as it
-does on a desktop that cannot do it. The guide *Deploying Your
+let a page do (sockets other than WebSockets to `ws://` and `wss://`
+addresses, other programs, other externals) fails as it does on a
+desktop that cannot do it. The guide *Deploying Your
 Application* says what works, and how to put a standalone on a web
 site.
 
@@ -5380,7 +5394,7 @@ pages that use all of the above, revDB with SQLite, revXML and revZip
 ([`tools/ci/server_check.py`](tools/ci/server_check.py)). From
 0.2.7-rc.6.15 a second `require` of the same file no longer crashes the
 engine (LiveCode Community 9.6.3's server engine crashed there too).
-From 0.2.8 the session files and their index are private to the user
+From 0.2.8-dp.2.1 the session files and their index are private to the user
 the engine runs as (on Linux and macOS), a session ID that names a file
 outside the session folder is replaced by a new one, and two new
 properties, off by default, give the session cookie the attributes
@@ -5434,10 +5448,10 @@ describes.
 | `toolchain/` | The xTalk Builder compiler (`lc-compile`) and runner (`lc-run`). |
 | `extensions/` | Widgets and libraries written in xTalk Builder, and script libraries. |
 | `ide/` | The IDE: OpenXTalk Lite 1.15's IDE, with its history from Terry Little's .91 onwards (see [HISTORY.md](HISTORY.md)), and OXT-Beyond's changes. `ide/Extensions/` holds the extensions the IDE ships but this repository does not build. |
-| `ide-support/` | Eleven IDE libraries kept in the engine repository (the standalone builder and others); they are installed into `Toolset/libraries`. |
+| `ide-support/` | Nine IDE libraries kept in the engine repository (the standalone builders for the desktop, Android and HTML5, the Android and HTML5 deploy libraries, libURL and others); they are installed into `Toolset/libraries`. |
 | `docs/` | Dictionary, guides and release note fragments from LiveCode Community; development notes in `docs/development/`. |
 | `thirdparty/` | Third-party library sources, vendored from `livecode/livecode-thirdparty`. |
-| `prebuilt/` | Scripts that build the prebuilt third-party libraries from source (`build-libraries-windows.ps1` on Windows, `build-libraries.sh` on Linux and macOS) and fetch them for the build, with their versions and checksums; Windows' CEF 74 archive comes from the `prebuilts-v1` release. |
+| `prebuilt/` | Scripts that build the prebuilt third-party libraries from source (`build-libraries-windows.ps1` on Windows, `build-libraries.sh` on Linux and macOS) and fetch them for the build, with their versions and checksums. CEF is not compiled: Windows and Linux x86-64 repackage Spotify's binary distribution of the version in `prebuilt/versions/cef*`, checked against the SHA-1s in `prebuilt/cef-sha1sums`; the `prebuilts-v1` release keeps only the Windows x86-64 archives that builds before 0.2.1-rc.3 downloaded, and nothing is downloaded from it now. |
 | `config/`, `gyp/`, `config.py`, `make.cmd` | Build configuration: gyp generates the Visual Studio projects. |
 | `tools/oxt/` | Python tools that map an installed OpenXTalk Lite folder to the repository and back (`layout.py`), stage OXT-Beyond's installed layout (`package.py`), fetch the external assets listed in `external-assets.json`, pin, fetch and build the xTalk Suite extensions listed in `xtalk-extensions.json` (`xtalk_extensions.py`), and write the text dictionary's entries (`text_dictionary.py`). See [tools/oxt/README.md](tools/oxt/README.md). |
 | `Installer/oxt-beyond/` | The Inno Setup script of the installer, the scripts that make its images, and the icon's source art. |
@@ -5499,12 +5513,19 @@ Known limitations, in rough order of importance:
    [Where OXT-Beyond keeps your files](#where-oxt-beyond-keeps-your-files)).
    Plan: move them to OXT-Beyond's folders when the binary stacks are
    changed, and in the engine.
-9. Dark mode is Tom Perry's. On Windows it has the readability problems
-   OpenXTalk Lite 1.15 had (disabled labels drawn engraved, light
-   scrollbars, light native controls on dark windows). Linux is drawn
-   light. His macOS dark mode has been built and tested in CI but not yet
-   tried on a Mac. OXT-Beyond's own dark mode work continues in a
-   separate, experimental repository.
+9. Dark mode follows the system on Windows and macOS. On Windows,
+   check boxes, radio buttons, sliders, progress bars and field frames
+   are still drawn in Windows' light style on a dark window. On Linux
+   the engine and the IDE take the colours of the desktop's GTK theme,
+   dark with a dark theme, but `the systemAppearance` stays "light", so
+   on a dark theme a script that picks its colours by it, and the
+   header bar, navigation bar, segmented control, switch button and
+   tree view widgets, stay light, unless `the useDesktopAppearance` is
+   true: it then follows GNOME's light or dark setting, or a GTK theme
+   whose name says "dark". The IDE sets it from *Preferences >
+   Appearance* ("Follow the desktop's light or dark setting"); a
+   standalone sets it itself. Please report any window or control that
+   cannot be read in either appearance.
 10. The player depends on what the system can play. On Windows it opens
    a file with DirectShow, as it always has, and a file DirectShow cannot
    open, such as an MP4 (H.264 and AAC) without a third-party filter like
@@ -5526,11 +5547,13 @@ Known limitations, in rough order of importance:
    built-in image libraries still fail there: install for the current
    user only, or use the portable zip, if you need them. Plan: keep
    that state in the user's own folders too.
-12. HTML5 standalones are new. They are tested automatically in
-   Chromium, Firefox and WebKit (Safari's engine), but not yet on a
-   phone (the touch screen's keyboard is checked with a stand-in for a
-   phone's). A finger dragged across the stack, a file dropped from
-   outside the page and printing to paper are checked in Chromium only.
+12. HTML5 standalones are tested automatically in Chromium, Firefox and
+   WebKit (Safari's engine), on phones that Chromium and WebKit
+   emulate, and, for full screen, in Safari on Apple's iPad simulator,
+   but not on a real phone or tablet (the touch screen's keyboard is
+   checked with a stand-in for a phone's). A finger dragged across the
+   stack, a file dropped from outside the page and printing to paper
+   are checked in Chromium only.
    Two things differ between browsers. In Safari, a page of the stack's
    own site that a browser widget shows gets its `liveCode` object only
    once it has loaded, so a script that runs while the page loads cannot
