@@ -21,7 +21,7 @@ Associations: database library
 
 Introduced: 1.1
 
-OS: mac, windows, linux, android
+OS: mac, windows, linux, android, html5
 
 Platforms: desktop, server, mobile
 
@@ -210,6 +210,8 @@ Use the <revOpenDatabase> function to start working with a database.
 > Standalone Application Settings window, make sure the Database Support
 > checkbox is checked and the database drivers you are using are
 > selected in the list of database drivers.
+
+In a web standalone only the SQLite driver is available.
 
 >*Important:*  If you are using any of the MySQL or PostgreSQL SSL
 > connection options in a standalone application, make sure to select
