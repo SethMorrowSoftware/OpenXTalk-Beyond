@@ -764,6 +764,31 @@ package (Windows x86-64, macOS universal, Linux x86-64 and arm64) and run
 `tools/ci/server_check.py` on it: the engine as a CGI program on every
 platform, and through Apache on Linux.
 
+## The Linux AppImage (`package_appimage.py`)
+
+`package_appimage.py` writes `OXT-Beyond-<version>-linux-<arch>.AppImage`
+from the finished Linux tar.xz: its program folder, unchanged, as one file
+that runs where it is saved, an extra download beside the tar.xz:
+
+```sh
+python3 tools/oxt/package_appimage.py --platform linux-x86_64 \
+    --package dist/OXT-Beyond-<version>-linux-x86_64.tar.xz --out dist --sums
+```
+
+The AppDir holds the program folder, `AppRun` (which starts the folder's
+launcher `oxt-beyond`), the desktop entry without `TryExec` and with
+`X-AppImage-Version`, the icon and `.DirIcon`, and under `usr/share/` the
+desktop entry, icons and MIME types for tools that integrate AppImages.
+It is packed by `mksquashfs` (zstd, every file owned by root, the
+files' own dates: the same tar.xz gives the same AppImage) behind the
+AppImage project's static type 2 runtime, a tagged release pinned in
+`appimage/type2-runtime.json` whose detached signature must be good for
+the key kept in `appimage/type2-runtime-signing-key.asc` (gpgv). No
+system library is bundled. `tools/ci/appimage_check.py` checks the result
+headless against the tar.xz, and the Linux workflow's package job runs
+both for x86-64 and arm64. The module comment says what was taken from
+HyperXTalk's AppImage and what is done differently.
+
 ## External assets
 
 `external-assets.json` lists archives that packaging adds to the installed

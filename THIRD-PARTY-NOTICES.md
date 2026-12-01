@@ -830,6 +830,23 @@ from the build output. Everything in it is built from this repository:
 The scripts a server runs with it are not covered by the GPL: running a
 program on a web server is not distributing it.
 
+## The Linux AppImages
+
+`OXT-Beyond-<version>-linux-x86_64.AppImage` and
+`-linux-arm64.AppImage` (after 0.2.8-dp.3), written by
+[`tools/oxt/package_appimage.py`](tools/oxt/package_appimage.py), hold
+the program folder of the same version's tar.xz, unchanged (see
+[The Linux x86-64 package](#the-linux-x86-64-package)), with a few files
+of their own, and in front of it the AppImage runtime:
+
+| What | What it is | Licence |
+| --- | --- | --- |
+| The first part of the file, before the image | The AppImage project's type 2 runtime (`runtime-x86_64` or `runtime-aarch64`), the release pinned in [`tools/oxt/appimage/type2-runtime.json`](tools/oxt/appimage/type2-runtime.json), used as released (its signature is checked against the project's key, [`tools/oxt/appimage/type2-runtime-signing-key.asc`](tools/oxt/appimage/type2-runtime-signing-key.asc)). Source: <https://github.com/AppImage/type2-runtime> at the pinned commit. It is linked statically with musl libc, libfuse 3, squashfuse, zstd, zlib and mimalloc | The runtime: MIT. Inside it: musl (MIT), libfuse 3 (its library: GNU LGPL 2.1), squashfuse (BSD 2-clause), zstd (BSD 3-clause), zlib (zlib licence), mimalloc (MIT); their sources are those the pinned commit's build scripts name |
+| `AppRun`, `oxt-beyond.desktop`, `oxt-beyond.png`, `.DirIcon`, `usr/share/` | The AppImage's own files: the script that starts the program folder's launcher, and the package's desktop entry, icons and MIME types (`Installer/linux/`) | GPLv3; the icon as in [The OXT-Beyond icon](#the-oxt-beyond-icon) |
+
+The AppImages bundle no system library: they need what the tar.xz
+needs, from the user's distribution.
+
 ## The installer
 
 `OXT-Beyond-<version>-win-x86_64-setup.exe` is made with
