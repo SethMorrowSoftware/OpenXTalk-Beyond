@@ -951,7 +951,7 @@ code folder. The platform ID folder names are in the form:
 
     <architecture>-<platform>[-<options>]
 
-See the [platform ID](https://github.com/livecode/livecode/blob/develop/docs/development/platform-id.md)
+See the [platform ID](https://github.com/SethMorrowSoftware/OpenXTalk-Beyond/blob/main/docs/development/platform-id.md)
 specification for more details.
 
 ###### Dynamic Linking

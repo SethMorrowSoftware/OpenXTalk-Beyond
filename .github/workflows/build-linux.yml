@@ -80,8 +80,8 @@
 # manual run can leave them out (inputs below, or the repository variables
 # OXT_NO_EXTERNAL_ASSETS / OXT_NO_XTALK_EXTENSIONS set to 1), a release build
 # never does. The arm64 package has no CEF (the packages ship it for x86_64
-# only), so the browser checks run on x86_64 only; release.yml publishes
-# both packages.
+# only), so the CEF and revBrowser checks run on x86_64 only, and the
+# WebKitGTK browser checks on both; release.yml publishes both packages.
 #
 # Version: <ver> is the product version in ide/.version. A build of a tag
 # that starts with "v" fails straight away unless the tag is v<ver>, as in
@@ -93,7 +93,8 @@
 #
 # Releases: .github/workflows/release.yml calls this workflow (workflow_call)
 # for a tag that starts with "v" and for its dry runs, and publishes the
-# artifact OXT-Beyond-linux-x86_64 with the other platforms' packages; this
+# artifacts OXT-Beyond-linux-x86_64 and OXT-Beyond-linux-arm64 with the
+# other platforms' packages; this
 # workflow no longer runs on tags of its own. The input release makes a
 # called run build as for a release (external assets and xTalk Suite
 # extensions never left out) also for a dry run on a branch. The release
@@ -1259,7 +1260,7 @@ jobs:
   #
   # The arm64 package (Raspberry Pi 3/4/5 on a 64-bit OS, ARM servers) is
   # published beside the x86_64 one since 0.2.4-rc.2. It has no CEF (the packages ship it for x86_64 only), so the
-  # browser checks are the x86_64 leg's; its player check runs.
+  # CEF and revBrowser checks are the x86_64 leg's; its WebKitGTK browser checks and its player check run.
   package:
     name: Package linux-${{ matrix.arch }}
     needs: [gate, build, docs, web]

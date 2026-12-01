@@ -3197,13 +3197,9 @@ it.
    section of [CHANGELOG.md](CHANGELOG.md) with
    `python3 tools/ci/changelog.py fold`, which deletes them
    ([changelog/README.md](changelog/README.md)), then make that
-   section the version's, at the top of CHANGELOG.md, with one line per
-   commit since the previous release and the number of the pull request
-   that brought it in:
-   `git log --reverse --no-merges --format="- %s" v0.1.0..main` gives
-   the lines (with the previous release's tag), and
-   `git log --first-parent --merges --format="%h %s" v0.1.0..main` the
-   pull requests.
+   section the version's, at the top of CHANGELOG.md: one line per
+   change, each ending with the number of the pull request that made it,
+   in the order the pull requests were merged.
    Run `python3 tools/oxt/legacy_todo.py` so that
    [LEGACY-TODO.md](LEGACY-TODO.md) lists the notes, and their lines, of
    the code being released.

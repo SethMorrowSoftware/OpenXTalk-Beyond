@@ -5470,8 +5470,9 @@ Known limitations, in rough order of importance:
 1. Old third-party libraries with known vulnerabilities: several
    libraries in `thirdparty/` (cairo 1.9.4 among them). (OpenSSL, curl,
    ICU, zlib, libpng, giflib, libjpeg and PCRE are current from
-   0.2.1-rc.3 on, and from 0.2.8-dp.2 the browser is CEF 156, where it
-   was CEF 74, from 2019.) Chromium's security fixes arrive every few
+   0.2.1-rc.3 on, except in LiveCode 9.6.3's Android engines (item 2),
+   which carry OpenSSL 1.1.1g and ICU 58.2; and from 0.2.8-dp.2 the
+   browser is CEF 156, where it was CEF 74, from 2019.) Chromium's security fixes arrive every few
    weeks, and OXT-Beyond takes them only with a new CEF in a release
    (see [SECURITY.md](SECURITY.md)). Plan: update the rest too.
 2. The builder's default Android standalone engines are OpenXTalk Lite
@@ -5563,7 +5564,8 @@ Known limitations, in rough order of importance:
    `keyDown` messages.
 
 Done since 0.0.1: the extensions of the xTalk Suite are built in, taken
-from their own repositories at pinned commits (see
+from their repositories (a member's own, or the suite's) at pinned
+commits (see
 [xTalk Suite extensions](#xtalk-suite-extensions) and
 [BUILDING.md](BUILDING.md#xtalk-suite-extensions)). Their limitations:
 the native libraries are the members' prebuilt binaries, which
