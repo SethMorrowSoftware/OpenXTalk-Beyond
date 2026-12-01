@@ -166,8 +166,9 @@ set of recognized SSL option and their expected values are as follows:
     certificate is issued by a trusted CA and that the server host name
     matches that in the certificate.
 - **"sslcompression"**: A string specifying the any SSL compression to
-  use. If set to "1" (default), data sent over SSL connections will be
-  compressed. If set to "0", compression will be disabled. This parameter
+  use. If set to "1", data sent over SSL connections will be
+  compressed. If set to "0", compression will be disabled. The default is
+  "0" (it was "1" before OXT-Beyond 0.2.8-dp.1). This parameter
   is ignored if a connection without SSL is made. Compression uses CPU
   time, but can improve throughput if the network is the bottleneck.
   Disabling compression can improve response time and throughput if CPU
