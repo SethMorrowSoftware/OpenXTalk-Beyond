@@ -53,9 +53,10 @@ compiled: the Windows (x86-64 and x86) and Linux x86-64 workflows
 repackage Spotify's CEF binary distributions
 (`cef-builds.spotifycdn.com`), checked against the SHA-1 that Spotify
 publishes for each file (pinned in `prebuilt/cef-sha1sums`). Until
-0.2.1-rc.2, Windows used LiveCode Ltd's archive of the same CEF
-version, mirrored in the
-[`prebuilts-v1` release](https://github.com/SethMorrowSoftware/OpenXTalk-Beyond/releases/tag/prebuilts-v1).
+0.2.1-rc.2, Windows used LiveCode Ltd's archive of CEF 74.1.19 (64-bit
+only), mirrored in the
+[`prebuilts-v1` release](https://github.com/SethMorrowSoftware/OpenXTalk-Beyond/releases/tag/prebuilts-v1);
+the packages had CEF 74 until 0.2.8-dp.2 brought CEF 156.
 The licence texts of OpenSSL, curl and ICU are in the IDE's notice file
 (see [The IDE's own notice file](#the-ides-own-notice-file)), which the
 packages install.
@@ -73,8 +74,8 @@ packages install.
 | libcurl | 8.22.0 (headers in `thirdparty/libcurl/include`) | statically linked into the server engine on Windows and Linux (`server-community`, in the binaries archives, and `livecode-community-server` in the server zips) | curl licence (MIT/X style) | [`thirdparty/libcurl/COPYING`](thirdparty/libcurl/COPYING), also in `ide/Open Source Licenses.txt` |
 | ICU | 78.3 | statically linked into the engines and tools (through libfoundation), with a cut-down copy of its data | Unicode License V3, plus the older ICU licence and the third-party notices of its data (among them the word-break dictionaries the engines include) in the same file | in `ide/Open Source Licenses.txt`; [upstream](https://github.com/unicode-org/icu/blob/release-78.3/LICENSE) |
 
-CEF/Chromium 74 is old and no longer supported upstream. See
-[SECURITY.md](SECURITY.md).
+Chromium's security fixes arrive every few weeks, and OXT-Beyond takes
+them only with a new CEF in a release. See [SECURITY.md](SECURITY.md).
 
 ## Libraries built from `thirdparty/`
 
@@ -155,8 +156,8 @@ not been confirmed; see [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md).
 
 [HyperXTalk](https://github.com/emily-elizabeth/HyperXTalk), by
 Emily-Elizabeth Howard and contributors (docmeth02, Mark Wieder, Brian
-Milby, Paul McClernan, BerndN and others), is another fork of LiveCode
-Community, licensed under the GPLv3 (without LiveCode Ltd's ATL/OpenSSL
+Milby, Paul McClernan, BerndN, Stam Kapetanakis and others), is another
+fork of LiveCode Community, licensed under the GPLv3 (without LiveCode Ltd's ATL/OpenSSL
 permission; see [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)). Code
 adapted from it keeps its authors: each OXT-Beyond commit that takes code
 from HyperXTalk names the HyperXTalk commit and carries a
@@ -486,13 +487,15 @@ licences. A standalone that includes the external gets the library too.
 
 ## xTalk Suite extensions
 
-The packages include fifteen extensions of the xTalk Suite by Seth
-Morrow Software, in `Extensions/`: six LiveCode Builder libraries with
-native code and nine LiveCode Script libraries. They are not kept in
-this repository.
+The packages include twenty-seven extensions of the xTalk Suite by Seth
+Morrow Software, in `Extensions/`: fifteen LiveCode Builder libraries
+with native code and twelve LiveCode Script libraries. They are not
+kept in this repository.
 [`tools/oxt/xtalk_extensions.py`](tools/oxt/xtalk_extensions.py) takes
-them from their own repositories on GitHub
-(`SethMorrowSoftware/<repository>`) at the commits pinned in
+them from GitHub, from each member's own repository
+(`SethMorrowSoftware/<repository>`) or, for the members the table below
+gives as `xtalk-suite`, from the member's folder of
+`SethMorrowSoftware/xtalk-suite`, at the commits pinned in
 [`tools/oxt/xtalk-extensions.json`](tools/oxt/xtalk-extensions.json),
 checks every file against the SHA-256 recorded there, compiles the LCB
 sources with OXT-Beyond's `lc-compile`, gives the script libraries a
@@ -501,10 +504,12 @@ sources with OXT-Beyond's `lc-compile`, gives the script libraries a
 everything else unchanged. `Extensions/XTALK-EXTENSIONS.txt` lists each
 extension with its repository and commit. The native libraries
 (`code/<platform>/` in each LCB extension, for Windows x86-64 and x86,
-Linux x86-64 and x86, and macOS) are the prebuilt binaries committed to
-the member repositories, which build them from the sources there; this
-repository does not rebuild them. The source of each member's own code,
-including its native shim, is in its repository at the pinned commit.
+Linux x86-64, x86 and arm64, macOS (universal), and, for every member
+but gamepadxt and midixt, Android arm64, armv7, x86-64 and x86) are the
+prebuilt binaries committed to those repositories, which build them from
+the sources there; this repository does not rebuild them. The source of
+each member's own code, including its native shim, is in its repository
+at the pinned commit.
 
 Every extension folder has a `licenses/` folder with its member's
 licence files, which hold the full licence texts of the components
@@ -582,15 +587,27 @@ Notes:
   folder). You may instead delete them from the standalone's `Externals`
   folder and require the Microsoft Visual C++ Redistributable on the
   PCs that run it.
-- **The web IDE (experimental).** A web IDE built with the suite's web
-  libraries (`web_libraries` in `tools/oxt/xtalk-extensions.json`; see
-  "The xTalk Suite's libraries in the web IDE" in
-  [BUILDING.md](BUILDING.md)) links SodiumXT's, Box2Dxt's, CoinXT's and DataChannelXT's
-  `wasm32-emscripten` builds into its engine's `.wasm`, with the
-  components the table names for them, except that DataChannelXT's web
-  build contains no libdatachannel, libjuice, usrsctp or OpenSSL (it
-  uses the browser's WebRTC) and is DataChannelXT's own code alone. Their licence texts are the
-  same extensions' `licenses/` folders in the web IDE's `ide.zip`.
+- **The web engines.** A browser opens no native library, so the
+  `wasm32-emscripten` builds of twelve members (`web_libraries` in
+  `tools/oxt/xtalk-extensions.json`: SodiumXT, Box2Dxt, CoinXT,
+  DataChannelXT, box3dxt, render3dxt, audioxt, xlsxt, gamepadxt, webpxt,
+  barcodext and midixt; see "The xTalk Suite's libraries in the web IDE"
+  in [BUILDING.md](BUILDING.md)) are linked into both of OXT-Beyond's web
+  engines: the web IDE's (`development-community-<version>.wasm`, in the
+  web IDE's zip) and the web standalone engine
+  (`standalone-community-<version>.wasm`, in every package's web runtime;
+  see [The web runtime](#the-web-runtime)), which the Stack Player and
+  every HTML5 standalone that includes an extension using them get. Each
+  carries the components the table names for it, except that
+  DataChannelXT's and midixt's web builds are their own code alone, over
+  the browser's WebRTC and Web MIDI (no libdatachannel, libjuice, usrsctp,
+  plog, OpenSSL or RtMidi), and gamepadxt's is SDL's gamepad layer over
+  the browser's Gamepad API, without HIDAPI. The web runtime's `lean/`
+  folder has the same standalone engine without any of them, which the
+  builder gives an HTML5 standalone that uses none. Their licence texts
+  are the same extensions' `licenses/` folders, in `Extensions/` of every
+  package and in the web IDE's `ide.zip`; include them with an HTML5
+  standalone that gets the engine with the libraries.
 
 ### xTalk Suite demos
 
@@ -679,7 +696,9 @@ platform's package has the same files.
 | Where it ends up | What it is | Licence |
 | --- | --- | --- |
 | `standalone-community-<version>.wasm` and `.js` | The web engine, built from this repository, with revXML, revZip, revDB, revDB's SQLite driver and revSpeech linked into it, and these libraries built for the web: zlib, libpng, giflib, libjpeg, PCRE, Skia, libffi, libxml2, libxslt, libzip, SQLite and sqlitedataset (see [Libraries built from `thirdparty/`](#libraries-built-from-thirdparty)), OpenSSL 3.5.9 and ICU 78.3 (see [Prebuilt libraries](#prebuilt-libraries)), and FreeType 2.14.3 and HarfBuzz 0.9.28 from `thirdparty/`, which draw its text | GPLv3 with the permission in [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md); the libraries as listed in those sections; FreeType: the FreeType License or GPLv2, at your choice ([`thirdparty/libfreetype/docs/`](thirdparty/libfreetype/docs/)); HarfBuzz: the MIT-style licence in its file headers (`thirdparty/libharfbuzz/src/`) |
+| the same two files | From 0.2.7-rc.6.8, the xTalk Suite's web libraries, linked into the same engine (`engine/src/em-xtalk-web.cpp`): the `wasm32-emscripten` builds of the members in `web_libraries` of [`tools/oxt/xtalk-extensions.json`](tools/oxt/xtalk-extensions.json) (SodiumXT, Box2Dxt, CoinXT, DataChannelXT, box3dxt, render3dxt, audioxt, xlsxt, gamepadxt, webpxt, barcodext and midixt), each with its own code and the components that [xTalk Suite extensions](#xtalk-suite-extensions) lists for its native libraries, among them libsodium, trezor-crypto (with RHash's SHA-3), libsecp256k1 and SHA-2 by Aaron D. Gifford, Box2D, Box3D, miniaudio (with dr_wav, dr_flac and dr_mp3), libxlsxwriter with zlib 1.4 and Expat, SDL 3's gamepad layer (without HIDAPI), libwebp, zxing-cpp with its Zint backend and fonts, stb_image and fast_obj; DataChannelXT's and midixt's web builds hold only their own code (over the browser's WebRTC and Web MIDI). The Stack Player has this engine, and so does an HTML5 standalone that includes one of those extensions or a script library that calls them (or an LCB module that binds to one of the libraries), or whose `emscripten,xtalklibraries` setting is `always` | each as in [xTalk Suite extensions](#xtalk-suite-extensions); the texts are in the `licenses/` folders of those twelve extensions. The engine holds all twelve libraries whichever of them a standalone includes, and the builder copies none of those folders: include all twelve with a standalone that gets this engine |
 | the same two files | Emscripten's runtime: the JavaScript that Emscripten writes around the engine, and the system libraries that it links into it (its C library, based on musl; libc++ and libc++abi; compiler-rt; dlmalloc) | Emscripten: MIT or the University of Illinois/NCSA Open Source License, at your choice ([upstream](https://github.com/emscripten-core/emscripten/blob/6.0.12/LICENSE)); musl: MIT; libc++, libc++abi and compiler-rt: Apache License 2.0 with LLVM Exceptions; dlmalloc: public domain |
+| `lean/standalone-community-<version>.wasm`, `.js` and `.html` | From 0.2.7-rc.6.9, the same engine, Emscripten runtime and page without the xTalk Suite's libraries, which the builder gives every other HTML5 standalone (`getEngineFiles` in `ide-support/revsaveasemscriptenstandalone.livecodescript`) | as the web engine and Emscripten's runtime above, without the xTalk Suite's libraries; the page: GPLv3 |
 | `standalone-community-<version>.html`, `emscripten-startup-template.livecodescript` | A standalone's page and the template of its startup script, from `engine/rsrc/` | GPLv3 |
 | `emscripten-standalone-template/boot/standalone/DroidSansCombined.ttf` and `DroidSansCombined-Bold.ttf` | The two fonts that HTML5 standalones draw text with, plain and bold, made by [`tools/oxt/build_web_fonts.py`](tools/oxt/build_web_fonts.py) (from 0.2.7-rc.1; before, one file that came with LiveCode's HTML5 standalones, with no bold, whose licence field held Ascender Corporation's commercial licence): Droid Sans and Droid Sans Bold (builds 113 and 112, "Digitized data copyright © 2007, Google Corporation") and Droid Sans Fallback 2.55b from the Android Open Source Project, with about 400 symbols that the old file also drew (arrows, box drawing, circled numbers, maths) from DejaVu Sans 2.37 and Noto Sans CJK SC (2.004), each source taken from an Ubuntu 24.04 package and pinned by its SHA-256 in the script | The SIL Open Font License 1.1 ([text](https://openfontlicense.org/open-font-license-official-text/)), which Noto Sans CJK's glyphs bring to the files as a whole; the parts from Droid Sans and Droid Sans Fallback are also under the Apache License 2.0, which their files state ("Licensed under the Apache License, Version 2.0"), and DejaVu Sans' under the Bitstream Vera Fonts licence (DejaVu's changes are in the public domain). The licence field of each file says so. "Droid" is a trademark of Google. |
 | `emscripten-desktop-fonts/` (`Arimo-*.ttf`, `Tinos-*.ttf` and `Cousine-*.ttf`, plain, bold, italic and bold italic) | The desktop fonts that an HTML5 standalone gets when its Web pane's **Fonts** setting is **Desktop fonts** (from 0.2.8), and the Stack Player: Google's Croscore fonts Arimo, Tinos and Cousine ("Copyright 2010 Google Inc. All Rights Reserved."), from Ubuntu 24.04's `fonts-croscore` package (version 20201225-2), subset to Latin, Greek, Cyrillic and common symbols, without hinting, by [`tools/oxt/build_web_desktop_fonts.py`](tools/oxt/build_web_desktop_fonts.py), which pins each source by its SHA-256. The fonts declare no Reserved Font Name, so the subsets keep their names | The SIL Open Font License 1.1 ([text](https://openfontlicense.org/open-font-license-official-text/)), which the licence field of each file states. "Arimo", "Tinos" and "Cousine" are trademarks of Google Inc. |
@@ -780,15 +799,15 @@ job has a Visual Studio redistributable folder to take them from, until
 the other packages get them from the Windows build. The Windows
 libraries themselves (`code/x86_64-win32/`, `code/x86-win32/`) are there,
 and the package's `Extensions/XTALK-EXTENSIONS.txt` says that the
-runtime is not bundled. So a Windows standalone built on Linux that
-includes enetxt or Box2Dxt (a 32-bit one, as long as the package has
-only the Windows x86-32 runtime) needs the Visual C++ Redistributable on
-the PC it runs on.
+runtime is not bundled. So a Windows standalone, 32-bit or 64-bit,
+built on Linux that includes enetxt or Box2Dxt needs the Visual C++
+Redistributable on the PC it runs on.
 
 The package does not contain the system libraries that the engine and
 CEF load: GTK 2, GDK, GLib, Pango, cairo, FreeType, Fontconfig, X11 and
-its extensions, NSS, NSPR, ALSA, D-Bus, expat and the accessibility
-libraries (`linux/libraries.txt`, which the launcher checks). They come
+its extensions, NSS, NSPR, ALSA, D-Bus, expat, CUPS, GBM, xkbcommon,
+udev and the accessibility libraries (`linux/libraries.txt`, which the
+launcher checks). They come
 from the user's distribution, under their own licences. Where the table
 in [xTalk Suite extensions](#xtalk-suite-extensions) says so, the
 extensions' Linux libraries use the system's OpenSSL 3.
@@ -965,10 +984,13 @@ has been in the LiveCode Community tree since upstream. Its licence,
 - **Terry Little's Text To Image**, which said "Terry Little ©2013, All
   Rights Reserved" and granted no licence, is no longer shipped (since
   0.2.7-rc.6.12), and has no remaster until he agrees to one.
-- **The runtimes asset's Android files:** how Tom Perry built those
-  that differ from LiveCode's 9.6.3 files is not recorded. Building the
-  Android runtime from source would settle it (the other runtimes are
-  built from source from 0.2.1-rc.3 on).
+- **The runtimes asset's Android files from OpenXTalk Lite 1.15:** how
+  Tom Perry built those that differ from LiveCode's 9.6.3 files is not
+  recorded. OXT-Beyond's own Android engine (`Runtime/Android/Beyond`),
+  built from this repository, settles it for the stacks built with it
+  (from 0.2.8, a stack set up for Android for the first time); the
+  question remains for the 1.15 engines, which the builder still uses
+  for every other stack.
 - `extensions/libraries/iconsvg/` contains SVG path data for Font Awesome
   icons (its default "fontawesome" icon family). The Font Awesome version
   and the licence notice that should go with it are not recorded in the
@@ -988,7 +1010,7 @@ has been in the LiveCode Community tree since upstream. Its licence,
   under the GPLv3 has not been reviewed. Nor has the fact that this
   repository, like LiveCode Community before it, contains GENTLE's own
   source in `toolchain/gentle/`.
-- Chromium 74 bundles many components with their own notices. This file
+- Chromium 156 bundles many components with their own notices. This file
   does not reproduce them.
 - **The xTalk Suite extensions.** The Visual C++ runtime DLLs shipped
   with enetxt and Box2Dxt are there because those two members build with
