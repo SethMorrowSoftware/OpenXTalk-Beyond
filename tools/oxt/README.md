@@ -734,6 +734,22 @@ it is.
   6 until 0.2.8-dp.2.1: preset 9 makes that release's Linux package
   638 MB instead of 707 MB, and extracting it needs about 65 MiB of
   memory instead of 9 MiB).
+* **The macOS disk image** holds the identical files of the app's
+  runtimes (`Contents/Tools/Runtime`, 64 KiB or more, same content and
+  mode) once, as hard links, in the copy of the app that `write_dmg`
+  makes for the image (`link_identical_in_runtime`): about 90 MB of
+  0.2.8-dp.3's files, the CEF files the two Windows runtimes share and
+  CEF's `icudtl.dat`. The signed app in the stage, its zip and its
+  signature are not touched; a signature covers a file's bytes, which a
+  link keeps.
+* **The Windows installer** does the same with
+  [`installer_dedupe.py`](installer_dedupe.py), which
+  `tools/ci/build-installer.ps1` runs over the stage: each staged file
+  that is byte for byte an earlier one is installed from that one, so
+  the setup program stores it once, and the copies under `Runtime`
+  (which `[InstallDelete]` removes before every install) are replaced by
+  NTFS hard links once installed, about 500 MB with the runtime's CEF.
+  A drive that has no hard links keeps the copies.
 * **The macOS zip** is `ditto`'s own on macOS. Elsewhere (or with
   `OXT_PYTHON_ZIP=1`) it is written here, with folder entries, each
   file's Unix mode and symbolic links stored as links, as `ditto` writes
