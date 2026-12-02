@@ -1,3 +1,7 @@
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Brian Milby (2026); its Git history and CHANGELOG.md say what changed. */
+
 	var tRepoFolder, tIDEFolder;
 	
 	function guideExists(pGuideName){
