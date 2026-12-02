@@ -267,6 +267,25 @@ class WhatItCalls(unittest.TestCase):
         draws = tour[tour.index('function rtGpuDraws'):tour.index('end rtGpuDraws')]
         self.assertIn('line 3 of r3GpuInfo() is "hardware"', draws)
 
+    def test_it_says_which_draws_and_why(self):
+        # since 1.2: a dark switch alone could not tell a browser with no
+        # card from one whose card is a processor standing in for one
+        tour = tour_script()
+        words = tour[tour.index('function rtGpuWords'):tour.index('end rtGpuWords')]
+        self.assertLess(words.index('rtHasGpu()'), words.index('r3GpuInfo()'))
+        for said in ('No graphics card to draw on:', 'No real graphics card here:',
+                     'The graphics card is', 'has no GPU renderer'):
+            self.assertIn(said, words)
+        self.assertIn('r3LastError()', words)
+        name = tour[tour.index('function rtGpuName'):tour.index('end rtGpuName')]
+        self.assertIn('begins with "ANGLE ("', name)
+        look = tour[tour.index('command rtApplyLook'):tour.index('end rtApplyLook')]
+        self.assertIn('set the toolTip of button "Gpu" to rtGpuWords()', look)
+        gpu = tour[tour.index('command rtSetGpu'):tour.index('end rtSetGpu')]
+        self.assertIn('put rtGpuWords() && "The processor draws." into sPicked', gpu)
+        stats = tour[tour.index('command rtShowStats'):tour.index('end rtShowStats')]
+        self.assertRegex(stats, r'if the hilite of button "Gpu" is true then\n\s+put "   GPU" after tText')
+
     def test_the_paint_compression_is_put_back(self):
         tour = tour_script()
         show = tour[tour.index('command rtShow '):tour.index('end rtShow\n')]
