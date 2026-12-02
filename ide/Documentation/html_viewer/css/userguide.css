@@ -171,3 +171,24 @@ table thead:first-child tr:first-child td {
 	height: 100%;
 	overflow: scroll;
 }
+
+html, body {
+	height: 100%;
+	margin: 0;
+	padding: 0;                    /* moved to the scroller below */
+	overflow: hidden;
+	overscroll-behavior: none;
+}
+
+#lcdoc_scroller {
+	position: fixed;
+	top: 0; right: 0; bottom: 0; left: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 10px 15px;            /* what body used to have */
+}
+
+/* Sidebar: end at the window bottom (it starts at top:20px) and
+   don't chain scrolling out to the page */
+#lc_userguide_nav { height: calc(100% - 40px); }
+#nav_holder { overscroll-behavior: contain; }

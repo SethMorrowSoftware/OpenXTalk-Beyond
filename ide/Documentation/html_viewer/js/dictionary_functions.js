@@ -580,7 +580,7 @@
 
 		$("#table_list").html(tHTML);
 
-		$(window).scrollTop(0);
+		$("#lcdoc_scroller").scrollTop(0);
 		$("#table_container").scrollTop(0);
 	}
 
@@ -975,7 +975,7 @@
  			$(this).addClass("livecode");
     		hljs.highlightBlock(block);
  		});
-		window.scrollTo(0, 0);
+		$("#lcdoc_scroller").scrollTop(0);
 	}
 
 	var link_placeholder_regex;
@@ -1675,7 +1675,8 @@
 			tWindowHeight = $window.height();
 
 			var tWindowScroll;
-			tWindowScroll = $window.scrollTop();
+			// The document no longer scrolls, so pageY is already viewport-relative
+			tWindowScroll = 0;
 
 			var tHeaderMinHeight;
 			tHeaderMinHeight = parseInt($textarea.css('min-height'));
