@@ -71,10 +71,12 @@ jobs:
   checks:
     name: Workflows and CI scripts
     runs-on: ubuntu-24.04
-    # The unit tests alone took 584 s here in November 2026 (1716 tests),
-    # and a limit of 10 minutes cancelled a run whose tests had all
-    # passed: twice what they take, so a slower runner is not a failure
-    timeout-minutes: 20
+    # Twice what the unit tests take, so that a slower runner is not a
+    # failure. They took 584 s here in November 2026 (1716 tests), when a
+    # limit of 10 minutes cancelled a run whose tests had all passed, and
+    # 1134 s on 1 December (4147 tests), when the limit of 20 cancelled
+    # run 46695026868 before they had ended
+    timeout-minutes: 40
     steps:
       # (the whole history: the runtimes' provenance step looks back to
       # the commit the runtimes asset was built from, and the changelog
