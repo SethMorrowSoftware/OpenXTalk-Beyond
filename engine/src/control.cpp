@@ -49,6 +49,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "graphicscontext.h"
 #include "graphics_util.h"
 #include "widget.h"
+#include "graphic.h"
 
 #include "exec.h"
 
@@ -1148,6 +1149,9 @@ void MCControl::drawarrow(MCDC *dc, int2 x, int2 y, uint2 size,
 void MCControl::continuesize(int2 x, int2 y)
 {
 	MCRectangle newrect = rect;
+	// OXT-Beyond: the handles being dragged, before a drag past the other
+	// side swaps them (fliph, flipv below)
+	uint4 t_sizing = state;
 	if (state & CS_SIZEL)
 	{
 		int2 rx = newrect.x + newrect.width;
@@ -1260,6 +1264,35 @@ void MCControl::continuesize(int2 x, int2 y)
 		if (rect.y == newrect.y)
 			newrect.y += rect.height - newrect.height;
 		newrect.height += rect.y - newrect.y;
+	}
+
+	// OXT-Beyond: a graphic dragged smaller by hand keeps room for its
+	// line. A horizontal or vertical line's rect is as thick as its stroke,
+	// and a drag of a handle across it gave it no height (or width): the
+	// rect clips the stroke, so the line was not drawn at all and could
+	// not be found to be picked again (micmac, openxtalk.org p=27021). The
+	// graphic now stays as thick as its line needs (the rect the engine
+	// gives a line whose points are all on one row: its line size, its
+	// arrows, its caps), in the direction being dragged only. Setting the
+	// rect from a script is unchanged.
+	if (gettype() == CT_GRAPHIC)
+	{
+		MCRectangle t_min;
+		if (static_cast<MCGraphic *>(this) -> getminresize(t_min))
+		{
+			if ((t_sizing & (CS_SIZET | CS_SIZEB)) != 0 && newrect.height < t_min.height)
+			{
+				if ((t_sizing & CS_SIZET) != 0)
+					newrect.y = newrect.y + newrect.height - t_min.height;
+				newrect.height = t_min.height;
+			}
+			if ((t_sizing & (CS_SIZEL | CS_SIZER)) != 0 && newrect.width < t_min.width)
+			{
+				if ((t_sizing & CS_SIZEL) != 0)
+					newrect.x = newrect.x + newrect.width - t_min.width;
+				newrect.width = t_min.width;
+			}
+		}
 	}
 
 	// MW-2011-08-18: [[ Layers ]] Set the rect.
