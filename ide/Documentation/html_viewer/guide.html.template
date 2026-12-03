@@ -35,7 +35,10 @@
         </div>
     </div>
 	<div class="col-md-9" role="main">
-    	<div style="position:relative" id="documentation" style="position:relative">
+    	<!-- OXT-Beyond: not positioned (it was position:relative), so that
+    	the scroller is what the section list measures the headings from;
+    	css/userguide.css says why -->
+    	<div id="documentation">
     		<div id="lcdoc_guide_landing" style="display:none">
     			<h1>Guides</h1>
     			<ul id="lcdoc_landing_list"></ul>

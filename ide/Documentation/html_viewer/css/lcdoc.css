@@ -15,7 +15,27 @@ html, body {
 	-webkit-overflow-scrolling: touch;
 }
 
-#lcnavbar { z-index: 1100; }          /* above the scroller */
+#lcnavbar {
+	padding-left: 15px;
+	padding-right: 15px;
+	z-index: 1100;                    /* above the scroller */
+}
+
+/* OXT-Beyond: a printed page (Print to PDF in a browser, or the online
+   Dictionary printed) flows as it did before the scroller, so a long
+   entry prints on as many pages as it needs, not only the part on the
+   screen */
+@media print {
+	html, body {
+		height: auto;
+		overflow: visible;
+	}
+
+	#lcdoc_scroller {
+		position: static;
+		overflow: visible;
+	}
+}
 
 .lcdoc_parameterValue{ font-weight:bold}
 
