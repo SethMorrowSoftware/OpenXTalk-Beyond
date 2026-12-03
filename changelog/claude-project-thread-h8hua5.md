@@ -1,1 +1,0 @@
-- Graphics: a line squashed by dragging one of its handles across it keeps room for its stroke and stays drawn, where it lost all its height (or width) and vanished; setting the rect from a script is unchanged (thanks micmac) (#PRNUM)
