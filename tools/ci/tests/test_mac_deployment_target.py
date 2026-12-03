@@ -26,7 +26,8 @@ every binary records macOS 11.0 and SDK 11.0, as build-macos.yml's
 Verify step checks.
 
 Runs on any host with Python 3 (config.py is imported, not run: gyp needs
-Python 2); the platform.inc test needs bash.
+Python 2); the platform.inc test needs bash, and is skipped on
+Windows.
 """
 
 import importlib.util
@@ -142,7 +143,12 @@ class MacGypi(unittest.TestCase):
         self.assertEqual(flags.groups(), ('<(mac_deployment_target)', '<(mac_sdk_version)'))
 
 
-@unittest.skipIf(shutil.which('bash') is None, 'needs bash')
+# Not on Windows, as in test_android_engine.py: the bash there may be
+# WSL's, which runs in another system with another environment
+BASH = shutil.which('bash') if os.name != 'nt' else None
+
+
+@unittest.skipIf(BASH is None, 'needs bash (not on Windows)')
 class PlatformInc(unittest.TestCase):
 
     def osxmin(self, arch, target):
@@ -154,7 +160,7 @@ class PlatformInc(unittest.TestCase):
         env = {'PATH': os.environ.get('PATH', ''), 'ARCH': arch}
         if target is not None:
             env['OXT_MAC_DEPLOYMENT_TARGET'] = target
-        out = subprocess.run(['bash', '-c', inc[start:end] + '\necho "$OSXMIN"'],
+        out = subprocess.run([BASH, '-c', inc[start:end] + '\necho "$OSXMIN"'],
                              env=env, capture_output=True, text=True, check=True)
         return out.stdout.strip()
 
