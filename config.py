@@ -83,6 +83,11 @@ gyp options:
                     Compile LiveCode using the specified SDK in Xcode
   -Dhost_sdk=XCODE_HOST_SDK
                     Compile build tools using the specified SDK in Xcode
+  -Dmac_deployment_target=VERSION
+                    Oldest macOS the build runs on (default 11.0, what CI
+                    and releases build for). Same as setting
+                    OXT_MAC_DEPLOYMENT_TARGET; for a local build with an
+                    Xcode that refuses 11.0, such as Xcode 27 (12.0)
 
 All unrecognised options get passed directly to gyp.  If you don't specify
 a required option, config.py will try to guess a suitable value.
@@ -137,6 +142,7 @@ def process_env_options(opts):
         'AR', 'CC', 'CXX', 'LINK', 'OBJCOPY', 'OBJDUMP',
         'STRIP', 'JAVA_SDK', 'NODE_JS', 'BUILD_EDITION', 'CC_PREFIX', 'CROSS',
         'SYSROOT', 'AUX_SYSROOT', 'TRIPLE', 'MS_SPEECH_SDK5', 'QUICKTIME_SDK',
+        'OXT_MAC_DEPLOYMENT_TARGET',
         )
     for v in vars:
         opts[v] = os.getenv(v)
@@ -208,6 +214,7 @@ def process_arg_options(opts, args):
             '-Dperl': 'PERL',
             '-Dms_speech_sdk5': 'MS_SPEECH_SDK5',
             '-Dquicktime_sdk': 'QUICKTIME_SDK',
+            '-Dmac_deployment_target': 'OXT_MAC_DEPLOYMENT_TARGET',
             '-Gmsvs_version': 'WIN_MSVS_VERSION',
             '-Gandroid_ndk_version': 'ANDROID_NDK_VERSION',
         }
@@ -843,6 +850,36 @@ def configure_win(opts):
 
     exec_gyp(args + opts['GYP_OPTIONS'])
 
+# The oldest macOS that CI and releases build for (config/mac.gypi, where
+# it is the default). A build may raise it, never lower it.
+MAC_DEFAULT_DEPLOYMENT_TARGET = '11.0'
+
+def mac_deployment_args(opts):
+    # OXT-Beyond: OXT_MAC_DEPLOYMENT_TARGET (or -Dmac_deployment_target)
+    # raises the oldest macOS of a local build, for an Xcode that refuses
+    # 11.0: Xcode 27 makes a deployment target below macOS 12 a build
+    # error. Unset, nothing is passed and config/mac.gypi's 11.0 stands,
+    # as before. The SDK version that the binaries record rises with it,
+    # because the linker wants it no older than the minimum.
+    target = opts['OXT_MAC_DEPLOYMENT_TARGET']
+    if target is None or target == '':
+        return []
+    if re.match(r'^\d+(\.\d+){0,2}$', target) is None:
+        error("OXT_MAC_DEPLOYMENT_TARGET must be a macOS version such as "
+              "12.0, not '{}'".format(target))
+    wanted = tuple(int(n) for n in target.split('.'))
+    floor = tuple(int(n) for n in MAC_DEFAULT_DEPLOYMENT_TARGET.split('.'))
+    if wanted < floor:
+        error("OXT_MAC_DEPLOYMENT_TARGET {} is older than macOS {}, the "
+              "oldest OXT-Beyond supports".format(target,
+              MAC_DEFAULT_DEPLOYMENT_TARGET))
+    if '.' not in target:
+        target += '.0'
+    print('macOS deployment target {} (releases are built for {})'.format(
+          target, MAC_DEFAULT_DEPLOYMENT_TARGET))
+    return ['-Dmac_deployment_target=' + target,
+            '-Dmac_sdk_version=' + target]
+
 def configure_mac(opts):
     host_platform(opts)
     validate_target_arch(opts)
@@ -854,6 +891,7 @@ def configure_mac(opts):
                                   '-Dhost_sdk=' + opts['XCODE_HOST_SDK'],
                                   '-Dtarget_arch=' + opts['TARGET_ARCH'],
                                   '-Djavahome=' + opts['JAVA_SDK']]
+    args += mac_deployment_args(opts)
     exec_gyp(args + opts['GYP_OPTIONS'])
 
 def configure(args):
