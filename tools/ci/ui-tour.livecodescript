@@ -5459,9 +5459,14 @@ end tour_inspector_graphic
 -- such a line is as thick as its stroke, and a drag of the bottom handle
 -- over the top one gave it no height at all: the rect clipped the stroke
 -- away and the line could no longer be seen or clicked (micmac,
--- openxtalk.org p=27021; MCControl::continuesize)
+-- openxtalk.org p=27021; MCControl::end). Then the same with the
+-- centered on (resizing from the middle), for a line 20 pixels thick and
+-- a button, the handle dragged past the middle in one move: the height
+-- went below nothing and wrapped round to about 65,500 pixels
+-- (MCControl::continuesize); now the control closes up at its middle,
+-- and the line keeps its stroke there.
 on tour_graphic_line_thin
-   local tStack, tDefault, tLine, tRect, tMid, tError, tShot
+   local tStack, tDefault, tLine, tRect, tMid, tError, tShot, tCentered, tCentre
    put "OXT Tour Lines" into tStack
    put the defaultStack into tDefault
    lock messages
@@ -5477,9 +5482,15 @@ on tour_graphic_line_thin
    set the points of it to "60,100" & return & "300,100"
    create graphic "Down"
    set the points of it to "340,40" & return & "340,260"
+   set the lineSize of the templateGraphic to 20
+   create graphic "Thick"
+   set the points of it to "60,200" & return & "300,200"
    reset the templateGraphic
+   create button "Middle"
+   set the rect of it to "60,240,200,270"
    unlock messages
    go stack tStack
+   put the centered into tCentered
    try
       choose pointer tool
       -- the horizontal one: its bottom handle dragged up past its top
@@ -5500,10 +5511,37 @@ on tour_graphic_line_thin
       tourWait 300
       tourRecord "INFO graphic-line-thin: down" && tRect && "->" && the rect of tLine && "points" && tourJoin(the points of tLine)
       if the width of tLine < 2 then throw "a line squashed by its handle is" && the width of tLine && "pixels wide, " & the rect of tLine & ": its stroke is clipped away"
-      -- each still drawn: a dark pixel inside its rect
+      -- with the centered on, the thick line's bottom handle dragged past
+      -- its middle in one move: no taller than it was, about the same
+      -- middle, and its stroke kept
+      set the centered to true
+      put the long id of graphic "Thick" of card 1 of stack tStack into tLine
+      select tLine
+      put the rect of tLine into tRect
+      put (item 1 of tRect + item 3 of tRect) div 2 into tMid
+      put (item 2 of tRect + item 4 of tRect) div 2 into tCentre
+      drag from tMid, item 4 of tRect to tMid, item 2 of tRect - 6
+      tourWait 300
+      tourRecord "INFO graphic-line-thin: thick, centered" && tRect && "->" && the rect of tLine && "points" && tourJoin(the points of tLine)
+      if the height of tLine > item 4 of tRect - item 2 of tRect then throw "a line resized from its middle past it is" && the height of tLine && "pixels high, " & the rect of tLine & ", from" && tRect
+      if the height of tLine < 20 then throw "a 20-pixel line resized from its middle past it is" && the height of tLine && "pixels high, " & the rect of tLine & ": its stroke is clipped"
+      if abs((item 2 of the rect of tLine + item 4 of the rect of tLine) div 2 - tCentre) > 2 then throw "a line resized from its middle moved its middle from" && tCentre & ":" && the rect of tLine
+      -- and a button, which keeps no stroke: closed up at its middle
+      put the long id of button "Middle" of card 1 of stack tStack into tLine
+      select tLine
+      put the rect of tLine into tRect
+      put (item 1 of tRect + item 3 of tRect) div 2 into tMid
+      put (item 2 of tRect + item 4 of tRect) div 2 into tCentre
+      drag from tMid, item 4 of tRect to tMid, item 2 of tRect - 6
+      tourWait 300
+      tourRecord "INFO graphic-line-thin: button, centered" && tRect && "->" && the rect of tLine
+      if the height of tLine > item 4 of tRect - item 2 of tRect then throw "a button resized from its middle past it is" && the height of tLine && "pixels high, " & the rect of tLine & ", from" && tRect
+      if abs((item 2 of the rect of tLine + item 4 of the rect of tLine) div 2 - tCentre) > 2 then throw "a button resized from its middle moved its middle from" && tCentre & ":" && the rect of tLine
+      set the centered to tCentered
+      -- each line still drawn: a dark pixel inside its rect
       select empty
       tourWait 300
-      repeat for each item tShot in "Across,Down"
+      repeat for each item tShot in "Across,Down,Thick"
          if not tourLineDrawn(the long id of graphic tShot of card 1 of stack tStack, tStack) then
             throw "the line" && quote & tShot & quote && "squashed by its handle is not drawn: no dark pixel in its rect" && the rect of graphic tShot of card 1 of stack tStack
          end if
@@ -5511,6 +5549,7 @@ on tour_graphic_line_thin
       tourShotStack tStack, "07-graphic-line-thin"
    catch tError
    end try
+   set the centered to tCentered
    choose browse tool
    choose pointer tool
    delete stack tStack

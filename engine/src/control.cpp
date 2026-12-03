@@ -1149,9 +1149,6 @@ void MCControl::drawarrow(MCDC *dc, int2 x, int2 y, uint2 size,
 void MCControl::continuesize(int2 x, int2 y)
 {
 	MCRectangle newrect = rect;
-	// OXT-Beyond: the handles being dragged, before a drag past the other
-	// side swaps them (fliph, flipv below)
-	uint4 t_sizing = state;
 	if (state & CS_SIZEL)
 	{
 		int2 rx = newrect.x + newrect.width;
@@ -1258,41 +1255,37 @@ void MCControl::continuesize(int2 x, int2 y)
 		}
 	if (MCcentered)
 	{
+		// OXT-Beyond: the same sums in whole numbers with a sign. A handle
+		// dragged past the middle in one move (a fast drag across a small
+		// control) made the width or height less than nothing, which wrapped
+		// round to about 65,500 pixels; the control now closes up at its
+		// middle there, and a drag on from it grows it the other way, as a
+		// drag past the other side does without the centered.
+		int4 t_x, t_y, t_width, t_height;
+		t_x = newrect.x;
+		t_width = newrect.width;
 		if (rect.x == newrect.x)
-			newrect.x += rect.width - newrect.width;
-		newrect.width += rect.x - newrect.x;
-		if (rect.y == newrect.y)
-			newrect.y += rect.height - newrect.height;
-		newrect.height += rect.y - newrect.y;
-	}
-
-	// OXT-Beyond: a graphic dragged smaller by hand keeps room for its
-	// line. A horizontal or vertical line's rect is as thick as its stroke,
-	// and a drag of a handle across it gave it no height (or width): the
-	// rect clips the stroke, so the line was not drawn at all and could
-	// not be found to be picked again (micmac, openxtalk.org p=27021). The
-	// graphic now stays as thick as its line needs (the rect the engine
-	// gives a line whose points are all on one row: its line size, its
-	// arrows, its caps), in the direction being dragged only. Setting the
-	// rect from a script is unchanged.
-	if (gettype() == CT_GRAPHIC)
-	{
-		MCRectangle t_min;
-		if (static_cast<MCGraphic *>(this) -> getminresize(t_min))
+			t_x += rect.width - newrect.width;
+		t_width += rect.x - t_x;
+		if (t_width < 0)
 		{
-			if ((t_sizing & (CS_SIZET | CS_SIZEB)) != 0 && newrect.height < t_min.height)
-			{
-				if ((t_sizing & CS_SIZET) != 0)
-					newrect.y = newrect.y + newrect.height - t_min.height;
-				newrect.height = t_min.height;
-			}
-			if ((t_sizing & (CS_SIZEL | CS_SIZER)) != 0 && newrect.width < t_min.width)
-			{
-				if ((t_sizing & CS_SIZEL) != 0)
-					newrect.x = newrect.x + newrect.width - t_min.width;
-				newrect.width = t_min.width;
-			}
+			t_x = rect.x + rect.width / 2;
+			t_width = 0;
 		}
+		t_y = newrect.y;
+		t_height = newrect.height;
+		if (rect.y == newrect.y)
+			t_y += rect.height - newrect.height;
+		t_height += rect.y - t_y;
+		if (t_height < 0)
+		{
+			t_y = rect.y + rect.height / 2;
+			t_height = 0;
+		}
+		newrect.x = t_x;
+		newrect.width = t_width;
+		newrect.y = t_y;
+		newrect.height = t_height;
 	}
 
 	// MW-2011-08-18: [[ Layers ]] Set the rect.
@@ -1416,6 +1409,41 @@ void MCControl::start(Boolean canclone)
 //   mouseUp, the new parameter controls this (default 'true').
 void MCControl::end(bool p_send_mouse_up, bool p_release)
 {
+	// OXT-Beyond: a graphic resized by hand keeps room for its line. A
+	// horizontal or vertical line's rect is as thick as its stroke, and a
+	// drag of a handle across it left it with no height (or width): the
+	// rect clips the stroke, so the line was not drawn at all and could not
+	// be found to be picked again (micmac, openxtalk.org p=27021). When the
+	// drag ends, a graphic thinner than its line needs (the rect the engine
+	// gives a line whose points are all on one row: its line size, its
+	// arrows, its caps) grows to that, about its own middle, in a direction
+	// that was being dragged only, and before resizeControl is sent. The
+	// drag itself is unchanged (its handles, shift, the centered, a drag
+	// past the other side), and so is setting the rect from a script.
+	if ((state & CS_SIZE) != 0 && gettype() == CT_GRAPHIC)
+	{
+		MCRectangle t_min;
+		if (static_cast<MCGraphic *>(this) -> getminresize(t_min))
+		{
+			MCRectangle t_rect = rect;
+			if ((state & (CS_SIZET | CS_SIZEB)) != 0 && t_rect.height < t_min.height)
+			{
+				t_rect.y -= (t_min.height - t_rect.height) / 2;
+				t_rect.height = t_min.height;
+			}
+			if ((state & (CS_SIZEL | CS_SIZER)) != 0 && t_rect.width < t_min.width)
+			{
+				t_rect.x -= (t_min.width - t_rect.width) / 2;
+				t_rect.width = t_min.width;
+			}
+			if (!MCU_equal_rect(t_rect, rect))
+			{
+				layer_setrect(t_rect, true);
+				resizeparent();
+			}
+		}
+	}
+
 	uint4 oldstate = state;
 	state &= ~(CS_MOVE | CS_SIZE | CS_CREATE);
 	if (oldstate & CS_MOVE)

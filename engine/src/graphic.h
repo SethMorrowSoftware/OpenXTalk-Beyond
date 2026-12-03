@@ -147,7 +147,8 @@ public:
 	void setpoint(uint4 i, int2 x, int2 y, bool redraw = true);
 	MCRectangle getminrect();
 	// OXT-Beyond: the smallest size a drag of a handle leaves the graphic
-	// (MCControl::continuesize): false when it needs none (no line)
+	// when the drag ends (MCControl::end): false when it needs none (no
+	// line)
 	bool getminresize(MCRectangle &r_min);
 	void setgradientrect(MCGradientFill *p_gradient, const MCRectangle &nrect);
 
