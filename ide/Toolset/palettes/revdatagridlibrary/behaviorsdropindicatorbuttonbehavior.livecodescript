@@ -2,6 +2,7 @@
 --> all handlers
 
 on resizeControl
+    local theParentRect, theRect
     if the target is not me then pass resizeControl
     
     put the rect of group "dgListMask" of the dgControl of me into theParentRect

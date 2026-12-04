@@ -3,6 +3,7 @@
 
 
 on LayoutControl pControlRect
+    local theLoc, theArrowWidth
     -- Position all of the controls within the header
     put the loc of me into theLoc
     set the margins of field 1 of me to the dgProps["header margins"] of the dgControl of me

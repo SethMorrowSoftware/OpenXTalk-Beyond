@@ -143,6 +143,7 @@ on popupMenu
 end popupMenu
 
 on menuPick pObject
+  local tDefaultFilename
   local tAction
   
   set the itemdelimiter to "|"

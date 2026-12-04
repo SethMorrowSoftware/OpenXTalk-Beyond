@@ -16,6 +16,7 @@ end extensionFinalize
 local lPaused
 
 on moveStack
+   local tAdd
    -- PM-2015-07-30: [[ Bug 14465 ]] Rulers position not updated when moving stack
    revPartCalculateRulers
   if lPaused then pass moveStack
@@ -117,6 +118,7 @@ on revCheckClose
 end revCheckClose
 
 on mouseMove x,y
+  local tVSubtract, tHSubtract
   local tOldDefaultStack
   if lPaused then pass mouseMove
   put the defaultStack into tOldDefaultStack
@@ -152,7 +154,7 @@ on mouseDown
 end mouseDown
 
 on selectedObjectChanged
-  send mouseMove && the mouseLoc to me
+  send "mouseMove" && the mouseLoc to me
   pass selectedObjectChanged
 end selectedObjectChanged
 
@@ -162,5 +164,5 @@ on arrowKey
 end arrowKey
 
 on revNudgeRulers
-  send mouseMove && the mouseLoc to me
+  send "mouseMove" && the mouseLoc to me
 end revNudgeRulers

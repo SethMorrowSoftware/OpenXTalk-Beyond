@@ -415,13 +415,14 @@ on revInternal__openStack
    -- calling late inits
    revInternal__setSplashStatus "IDE loaded.."
    --
-   send tdelayClosingSplash to me in 3 ticks
+   send "tdelayClosingSplash" to me in 3 ticks
    -- OXT-Beyond: what is due when, for a start-up that never closes its
    -- splash (the IDE screenshots on macOS once waited in vain for it)
    revInternal__Log "Message", "Pending at" && the long seconds & ":" & return & the pendingMessages
 end revInternal__openStack
    
 on tdelayClosingSplash
+   local tStackName
    revInternal__Log "Message", "Closing the splash..."
    -- Now the home stack has loaded, we can allow interrupts..
    set the allowInterrupts to true
@@ -446,11 +447,11 @@ on tdelayClosingSplash
    revInternal__setSplashStatus "Restoring list of recently used fonts..."
    if the cRecentFontsList of stack "revPreferences" is not empty then 
       set the cFreqFonts of stack "revMenubar" to the cRecentFontsList of stack "revPreferences" -- load recent fonts at IDE launch
-      if there is a stack "revMenuBar" then send setupTextMenu to stack "revMenubar" in 10 milliseconds -- refresh recent fonts
+      if there is a stack "revMenuBar" then send "setupTextMenu" to stack "revMenubar" in 10 milliseconds -- refresh recent fonts
    end if
    -- set the default cursor (27-4-24)
-   send tUpdBrowseCursors to me in 3 seconds -- don't call too early (will crash!)
-   send tCloseSplashFully to me in 500 milliseconds
+   send "tUpdBrowseCursors" to me in 3 seconds -- don't call too early (will crash!)
+   send "tCloseSplashFully" to me in 500 milliseconds
 end tdelayClosingSplash
 
 on tCloseSplashFully
@@ -1315,7 +1316,7 @@ function revInternal__CheckFileAssociations
       -- Do Linux file associations
       if the platform contains "linux" then
          if revIDEGetPreference("cDontShowFileAssociationsDialog") is not true then
-            send delayedLinuxAssoc to me in 8 seconds
+            send "delayedLinuxAssoc" to me in 8 seconds
          end if
       end if
    end if
@@ -2247,7 +2248,7 @@ command revInternal__InitialiseMessageBox
    if the platform is among the items of "MacOS,Win32" then
       set the style of stack "Message Box" to "palette"
    else
-      set the style of stack "Message Box" to toplevel -- tperry (21-12-23)
+      set the style of stack "Message Box" to "toplevel" -- tperry (21-12-23)
    end if
    dispatch "ideInitialiseMessageBox" to stack "Message Box"
    

@@ -535,6 +535,7 @@ end revCloseUpdate
 -- **Bookmark Entry** Editing Handlers
 
 on mouseDown pWhich
+   local tNewInspector, tFixDistros, tStacksToFix, tStFixCount, tStackThat, tTool
    if pWhich is 1 then
       -- hook for stack inspector (tperry 10-5-24) -- not detected properly on all platforms otherwise
       put "Properties" into tNewInspector
@@ -544,7 +545,7 @@ on mouseDown pWhich
                -- properties inspector exists, and is visible
                if the current tool contains "pointer" then -- and if pointer tool is chosen
                   set the isStackInspecting of stack tNewInspector to true
-                  send ideNewSelectedObj to stack tNewInspector
+                  send "ideNewSelectedObj" to stack tNewInspector
                end if
             end if
          end if
@@ -567,7 +568,7 @@ on mouseDown pWhich
                add 1 to tStFixCount
                put item tStFixCount of tStacksToFix into tStackThat
                if there is a stack tStackThat then -- the inspector is active
-                  if the style of stack tStackThat is not modeless then set the style of stack tStackThat to modeless -- fix it
+                  if the style of stack tStackThat is not "modeless" then set the style of stack tStackThat to "modeless" -- fix it
                end if
             end repeat
             --

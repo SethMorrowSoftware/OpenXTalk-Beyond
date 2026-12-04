@@ -48,15 +48,15 @@ before openStack
    -- tperry 17-1-2026 (not very elegant, but it works to combat the bug)
    if the name of this stack contains "revPropertyPopup" then
       if there is a stack "revPropertyInspector 1" then
-         send gluetoLeft to me in 10 milliseconds
+         send "gluetoLeft" to me in 10 milliseconds
          -- we have to send this with a delay for it to work
       end if
    end if
    revIDEPopDefaultFolder
    put true into sStackIsInFront
    
-   if the platform is "linux" then send tFixUpInspector to me in 1 millisecond
-   send hFixPropertyPopup to me in 1 millisecond
+   if the platform is "linux" then send "tFixUpInspector" to me in 1 millisecond
+   send "hFixPropertyPopup" to me in 1 millisecond
    
    updateInspector
 end openStack
@@ -380,7 +380,7 @@ on inspectorLayoutGroups pGroupList, pForceHeight
    if tvScrollChanged then resizeInspector
    
    -- reset the effects palette between uses (tperry 10-1-2025)
-   send hFixPropertyPopup to this stack in 1 millisecond
+   send "hFixPropertyPopup" to this stack in 1 millisecond
    unlock screen
 end inspectorLayoutGroups
 
@@ -656,7 +656,7 @@ on inspectorChanged
  
 
    unlock screen
-   send hFixPropertyWithClose to this stack in 1 millisecond
+   send "hFixPropertyWithClose" to this stack in 1 millisecond
 end inspectorChanged
 
 # Sent when the user changes the section
@@ -672,7 +672,7 @@ on inspectorSectionChanged pSection
    
    inspectorChanged
    
-   send hFixPropertyWithClose to this stack in 1 millisecond
+   send "hFixPropertyWithClose" to this stack in 1 millisecond
 end inspectorSectionChanged
 
 on updateFocusedEditor
@@ -836,6 +836,7 @@ on tFixUpInspector
 end tFixUpInspector
 
 on hFixPropertyPopup
+   local tTryDestroyAndCloseStack
    -- this resets the property popup stack between uses
    local tFXCount
    local fxNames
@@ -854,6 +855,7 @@ end hFixPropertyPopup
 
 
 on hFixPropertyWithClose
+   local tTryDestroyAndCloseStack
    lock screen
    lock messages
    -- this resets the property popup stack between uses & CLOSES
@@ -881,6 +883,7 @@ on hFixPropertyWithClose
 end hFixPropertyWithClose
 
 on updateInspector
+   local tColValue
    
    -- should this be coloured?
    -- we attempt to set the card backgroundcolor (requested by Richmond 10-3-2025)

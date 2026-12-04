@@ -1027,11 +1027,11 @@ command seColorizationLoadScheme pScheme, @pPreferencesArray
          -- alternate method for loading custom schemes
          local sFilePath
          if the platform contains "win" then
-            put specialFolderPath(0x001a) & "/" & xtalk & "/Preferences/" into sFilePath
+            put specialFolderPath(0x001a) & "/" & "xtalk" & "/Preferences/" into sFilePath
             create folder sFilePath
          end if
          if the platform contains "mac" then
-            put specialFolderPath("Preferences") & "/" & xtalk & "/Preferences/" into sFilePath
+            put specialFolderPath("Preferences") & "/" & "xtalk" & "/Preferences/" into sFilePath
             create folder sFilePath
          end if
          if the platform contains "lin" then
@@ -1287,7 +1287,7 @@ command revSEFormat pScript
 end revSEFormat
 
 command revSEColorizeField pField, pStart, pEnd
-   send pFixupMacElements to stack "revseutilities" in 10 milliseconds
+   send "pFixupMacElements" to stack "revseutilities" in 10 milliseconds
    
    if pStart is empty then
       put 1 into pStart
