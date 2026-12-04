@@ -8,7 +8,7 @@
 #   python3 tools/ci/run_livecode_check.py compile --repo-layout --bin <build> --update-baseline
 # Generated from the repository checkout (layout.py assemble) with the Linux x86_64 development engine
 # and packaged extensions of 0.2.8-dp.3 (engine 9.7.1-BeyondEngine, build 25923):
-# 340 script(s), 1646 problem(s).
+# 100 script(s), 385 problem(s).
 Extensions/community.openxtalk.plugin.oxtlite/OXTLiteFunctions.livecodescript | stack "community.openxtalk.plugin.oxtlite" | 3
 Toolset/libraries/revidelibrary.8.livecodescript | stack "revidelibrary" | 3
 Toolset/libraries/revreshapelibrary.livecodescript | stack "revreshapelibrary" | 3
@@ -20,163 +20,47 @@ Toolset/palettes/inspector/revinspectortemplate.livecodescript | stack "revInspe
 Toolset/palettes/revdatagridlibrary/behaviorsheaderbuttonbehavior.livecodescript | stack "RevDataGridLibraryBehaviorsHeaderButtonBehavior" | 1
 Toolset/palettes/standalone settings/revstandalonesettingsmacbehavior.livecodescript | stack "revStandaloneSettingsMacBehavior" | 1
 Toolset/palettes/tools/revtools.livecodescript | stack "revTools" | 18
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > field "Controls" (id 1037) | 1
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > button "Control Popup" (id 1196) | 3
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > button "Control tabs popup" (id 1198) | 4
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "common menus" (id 1606) > button "Card Popup" (id 1195) | 4
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "common menus" (id 1606) > button "Card Tabs Popup" (id 1197) | 4
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "common menus" (id 1606) > button "Stack Popup" (id 1607) | 7
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "common menus" (id 1606) > button "Audioclip Popup" (id 1608) | 1
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "common menus" (id 1606) > button "VideoClip Popup" (id 1609) | 1
-Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "Card Tabs" (id 1642) | 24
-Plugins/App Browser.livecode | stack "App Browser" > card "Audioclips" (id 1580) | 20
-Plugins/App Browser.livecode | stack "App Browser" > card "Audioclips" (id 1580) > field "AudioClips" (id 1615) | 8
-Plugins/App Browser.livecode | stack "App Browser" > card "Audioclips" (id 1580) > button "Audioclip tabs popup" (id 1623) | 4
-Plugins/App Browser.livecode | stack "App Browser" > card "Audioclips" (id 1580) > group "Audioclip Tabs" (id 3893) | 19
-Plugins/App Browser.livecode | stack "App Browser" > card "VideoClips" (id 1581) | 20
-Plugins/App Browser.livecode | stack "App Browser" > card "VideoClips" (id 1581) > button "Videoclip tabs popup" (id 4148) | 4
-Plugins/App Browser.livecode | stack "App Browser" > card "VideoClips" (id 1581) > field "Videoclips" (id 4164) | 8
-Plugins/App Browser.livecode | stack "App Browser" > card "VideoClips" (id 1581) > group "Videoclip Tabs" (id 4159) | 19
-Plugins/Quick Dictionary.livecode | stack "Quick Dictionary" > card (id 1002) | 5
-Plugins/Quick Dictionary.livecode | stack "Quick Dictionary" > card (id 1002) > button "AutoSearch" (id 16433) | 2
+Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "common menus" (id 1606) > button "Stack Popup" (id 1607) | 2
+Plugins/App Browser.livecode | stack "App Browser" > card "Cards and Controls" (id 1002) > group "Card Tabs" (id 1642) | 2
+Plugins/App Browser.livecode | stack "App Browser" > card "Audioclips" (id 1580) | 1
+Plugins/App Browser.livecode | stack "App Browser" > card "Audioclips" (id 1580) > group "Audioclip Tabs" (id 3893) | 1
+Plugins/App Browser.livecode | stack "App Browser" > card "VideoClips" (id 1581) | 1
+Plugins/App Browser.livecode | stack "App Browser" > card "VideoClips" (id 1581) > group "Videoclip Tabs" (id 4159) | 1
+Plugins/Quick Dictionary.livecode | stack "Quick Dictionary" > card (id 1002) | 1
 Plugins/Quick Dictionary.livecode | stack "Quick Dictionary" > card (id 1002) > group "risultati" (id 32677) | 12
-Plugins/Quick Dictionary.livecode | stack "Quick Dictionary" > card (id 1002) > image "flip-down" (id 35929) | 5
-Plugins/Quick Dictionary.livecode | stack "Quick Dictionary" > card (id 1002) > image "flip-up" (id 35930) | 2
-Plugins/Report Builder.livecode | stack "Report Builder" > card (id 1002) | 2
-Plugins/Report Builder.livecode | stack "Report Builder" > card (id 1002) > group "Preview Scale" (id 1030) > scrollbar "scalescroll" (id 1031) | 3
-Plugins/Report Builder.livecode | stack "Report Builder" > substack "Report" | 5
-Plugins/Report Builder.livecode | stack "Report Builder" > substack "Report" > card (id 1002) > button "resizer" (id 1016) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" | 15
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card "id 1002" (id 1002) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card "id 1002" (id 1002) > group "sharedbits" (id 1012) > field "buildfield" (id 1006) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card "id 1002" (id 1002) > group "sharedbits" (id 1012) > field "ttext" (id 1007) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card "id 1002" (id 1002) > button "Release Notes" (id 1011) | 2
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "GPLv3" (id 1014) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "bsdiff License" (id 1017) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "curl License" (id 1018) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "FreeType License" (id 1019) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "GifLib License" (id 1020) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "Mozilla License" (id 1021) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "iODBC License" (id 1022) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "JpegLib License" (id 1023) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "Accreditations" (id 1024) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "LibBZip2 License" (id 1025) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "LibPNG License" (id 1026) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "LibXML2 License" (id 1027) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "LibZip License" (id 1028) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "OpenSSL License" (id 1029) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "PCRE License" (id 1030) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "BSD License" (id 1031) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "PostgresSQL License" (id 1032) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "Skia License" (id 1033) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "SQLite Dataset" (id 1034) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "zLib License" (id 1035) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "Webkit License" (id 1036) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "Blur License" (id 1037) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "mergAES License" (id 1038) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "mergDropbox License" (id 1039) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "mergGoogle License" (id 1040) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "mergNIC License" (id 1041) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "mergReader mergSettings" (id 1042) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "JDK License" (id 1043) | 1
-Toolset/palettes/about.oxtstack | stack "aboutstack" > card (id 1013) > group "licbtns" (id 1015) > button "Android SDK" (id 1044) | 1
-Toolset/palettes/cautionUponOpening.oxtstack | stack "cautionUponOpening" > card (id 1002) > button "Continue to open" (id 1003) | 2
-Toolset/palettes/cautionUponOpening.oxtstack | stack "cautionUponOpening" > card (id 1002) > button "Peek" (id 1005) | 2
-Toolset/palettes/community.linuxfileassociations.oxtstack | stack "community.LinuxFileAssociations" | 3
-Toolset/palettes/community.linuxfileassociations.oxtstack | stack "community.LinuxFileAssociations" > card (id 1002) > button "Add" (id 1008) | 2
-Toolset/palettes/inspector/editors/com.livecode.pi.decorations.livecode | stack "com.livecode.pi.decorations" > substack "revTitleBarSelector" > card (id 1002) > group "decorations" (id 1011) | 3
-Toolset/palettes/inspector/editors/com.livecode.pi.distribute.livecode | stack "com.livecode.pi.distribute" > card (id 1002) > group "template" (id 1007) > group "controls" (id 1008) > button "Distribute Vertical" (id 1003) | 11
-Toolset/palettes/inspector/editors/com.livecode.pi.distribute.livecode | stack "com.livecode.pi.distribute" > card (id 1002) > group "template" (id 1007) > group "controls" (id 1008) > button "Distribute Horizontal" (id 1005) | 11
-Toolset/palettes/message box/revmessagebox.8.rev | stack "Message Box" | 5
+Toolset/palettes/community.linuxfileassociations.oxtstack | stack "community.LinuxFileAssociations" | 1
+Toolset/palettes/inspector/editors/com.livecode.pi.decorations.livecode | stack "com.livecode.pi.decorations" > substack "revTitleBarSelector" > card (id 1002) > group "decorations" (id 1011) | 1
+Toolset/palettes/inspector/editors/com.livecode.pi.distribute.livecode | stack "com.livecode.pi.distribute" > card (id 1002) > group "template" (id 1007) > group "controls" (id 1008) > button "Distribute Vertical" (id 1003) | 2
+Toolset/palettes/inspector/editors/com.livecode.pi.distribute.livecode | stack "com.livecode.pi.distribute" > card (id 1002) > group "template" (id 1007) > group "controls" (id 1008) > button "Distribute Horizontal" (id 1005) | 2
 Toolset/palettes/message box/revmessagebox.8.rev | stack "Message Box" > card "Single Line" (id 1002) > group "fields" (id 1090) > field "results" (id 1088) | 1
-Toolset/palettes/message box/revmessagebox.8.rev | stack "Message Box" > card "Stacks in Use" (id 9525) | 1
-Toolset/palettes/message box/revmessagebox.8.rev | stack "Message Box" > card "Global Properties" (id 2525) > group "controls" (id 2535) > field "contents" (id 2532) | 3
-Toolset/palettes/message box/revmessagebox.8.rev | stack "Message Box" > card "Global Variables" (id 2526) > group "controls" (id 2704) > field "filter" (id 2700) | 1
-Toolset/palettes/message box/revmessagebox.8.rev | stack "Message Box" > card "templates" (id 10773) > button "frontScriptsRow Behavior" (id 26750) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" | 6
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "First" (id 1003) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Prev" (id 1006) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Next" (id 1008) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Last" (id 1009) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Start" (id 1010) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Back 1" (id 1011) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Forward 1" (id 1012) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Finish" (id 1013) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "New Card" (id 1027) | 1
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Delete Card" (id 1028) | 4
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Clone Card" (id 1029) | 2
-Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Show All" (id 1030) | 2
-Toolset/palettes/project browser/revideprojectbrowser.livecode | stack "revIDEProjectBrowser" | 5
-Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > button "offsetLockButton" (id 1016) | 2
-Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > button "scaleLockButton" (id 1027) | 2
-Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > field "hOffset" (id 1042) | 2
-Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > field "vOffset" (id 1043) | 2
-Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > field "hScale" (id 1044) | 2
-Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > field "vScale" (id 1045) | 2
-Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > button "OK" (id 1041) | 26
-Toolset/palettes/revCore.8.livecode | stack "revCore" > card (id 1002) > button "tip_display_behavior" (id 1008) | 2
-Toolset/palettes/revCore.8.livecode | stack "revCore" > substack "revDataViewControl" > card (id 1002) > button "DataView Behavior" (id 1003) | 104
-Toolset/palettes/revCore.8.livecode | stack "revCore" > substack "revDataViewControl" > card (id 1002) > button "Test" (id 1008) | 2
+Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" | 1
+Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Clone Card" (id 1029) | 1
+Toolset/palettes/navigatorIDE.oxtstack | stack "Card Navigator" > card (id 1002) > group "navbtns" (id 1016) > button "Show All" (id 1030) | 1
+Toolset/palettes/project browser/revideprojectbrowser.livecode | stack "revIDEProjectBrowser" | 1
+Toolset/palettes/replicate.oxtstack | stack "revReplicate" > card (id 1002) > button "OK" (id 1041) | 3
+Toolset/palettes/revCore.8.livecode | stack "revCore" > substack "revDataViewControl" > card (id 1002) > button "DataView Behavior" (id 1003) | 95
+Toolset/palettes/revCore.8.livecode | stack "revCore" > substack "revDataViewControl" > card (id 1002) > button "Test" (id 1008) | 1
 Toolset/palettes/revCore.8.livecode | stack "revCore" > substack "revDataViewControl" > card (id 1002) > button "Field Editor Behavior" (id 1015) | 1
-Toolset/palettes/revCore.8.livecode | stack "revCore" > substack "revDataViewControl" > card (id 1002) > button "Field Editor Front Script" (id 1018) | 2
-Toolset/palettes/revCore.8.livecode | stack "revCore" > substack "revDataViewControl" > card (id 1002) > button "Drop Indicator Behavior" (id 1019) | 2
-Toolset/palettes/revaddlibrarystack.livecode | stack "revAddLibraryStack" > card (id 1002) | 1
-Toolset/palettes/revaddlibrarystack.livecode | stack "revAddLibraryStack" > card (id 1002) > button "Stack" (id 1005) | 3
-Toolset/palettes/revanswerdialog.rev | stack "Answer Dialog" | 2
-Toolset/palettes/revanswerdialog.rev | stack "Answer Dialog" > card (id 1002) | 3
-Toolset/palettes/revaskdialog.rev | stack "Ask Dialog" > card (id 1002) | 1
-Toolset/palettes/revfileselector.rev | stack "File Selector" > card "File Selector Card" (id 1002) | 1
-Toolset/palettes/revfileselector.rev | stack "File Selector" > card "File Selector Card" (id 1002) > button "Save" (id 1012) | 1
-Toolset/palettes/reviconchooser.rev | stack "revIconChooser" > card (id 1002) > group "Select an icon" (id 1063) > scrollbar "iconchooserscrollbar" (id 1004) | 4
-Toolset/palettes/reviconchooser.rev | stack "revIconChooser" > card (id 1002) > button "library chooser" (id 1064) | 4
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) | 6
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > field "objects list" (id 1137) | 6
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > button "library chooser" (id 1138) | 1
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > button "New" (id 1141) | 4
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > button "Delete" (id 1142) | 3
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > field "description" (id 1144) | 2
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > group "Buttons" (id 1167) > button "Add Selected" (id 1154) | 3
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > group "Buttons" (id 1167) > button "Delete1" (id 1156) | 2
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) | 6
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > group "Images In Library" (id 1063) > scrollbar (id 1066) | 5
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > button "library chooser" (id 1064) | 4
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > button "New..." (id 1117) | 3
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > button "Delete..." (id 1118) | 3
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > group "Buttons" (id 1165) > button "Import Selected" (id 1122) | 7
-Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > group "Buttons" (id 1165) > button "Delete...1" (id 1127) | 3
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) | 92
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menubar" (id 3260) > field "Menubar" (id 4856) | 2
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menubar" (id 3260) > button "Delete" (id 4898) | 3
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > button "New Menu" (id 4874) | 8
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > button "Delete Menu" (id 4878) | 5
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > field "Menu Name" (id 4877) | 10
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > button "Move Menu Up" (id 4875) | 3
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > button "Move Menu Down" (id 4876) | 3
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > field "Menu Buttons" (id 4872) | 5
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > group "Menu Button Controls" (id 4879) > button "Menu Mnemonic" (id 4884) | 2
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > group "Menu Button Controls" (id 4879) > button "Menu Mnemonic Letter" (id 4880) | 5
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > group "Menu Button Controls" (id 4879) > button "Auto Script" (id 4882) | 29
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > button "Delete Item" (id 4851) | 17
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > field "Item Name" (id 4847) | 16
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > button "Reduce Item Nesting" (id 4853) | 16
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > button "Increase Item Nesting" (id 4854) | 10
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > button "Move Item Up" (id 4849) | 26
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > button "Move Item Down" (id 4848) | 28
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > field "Menu Items" (id 4837) | 43
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > scrollbar "Menu Items" (id 4838) | 2
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > group "Foldout Triangles" (id 4839) | 16
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Item Controls" (id 3265) > button "Item Mnemonic" (id 4866) | 7
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Item Controls" (id 3265) > field "Shortcut" (id 4864) | 11
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Item Controls" (id 3265) > button "Item Mnemonic Letter" (id 4862) | 14
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Item Controls" (id 3265) > button "Item Tagged" (id 8002) | 11
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Item Insert" (id 1199) | 5
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Insert" (id 1200) | 4
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > field "Menubar" (id 8126) | 2
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > substack "revNewMenu" > card (id 1002) > button "Open Stacks" (id 1003) | 2
-Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > substack "revMenuDialog" > card (id 1002) > button "Open Stacks" (id 1010) | 2
-Toolset/palettes/revmessagewatcher.rev | stack "revMessageWatcher" > card (id 1002) > field "Messages" (id 1003) | 1
+Toolset/palettes/revaddlibrarystack.livecode | stack "revAddLibraryStack" > card (id 1002) > button "Stack" (id 1005) | 1
+Toolset/palettes/reviconchooser.rev | stack "revIconChooser" > card (id 1002) > button "library chooser" (id 1064) | 2
+Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) | 2
+Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > field "objects list" (id 1137) | 1
+Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Objects" (id 1150) > group "Buttons" (id 1167) > button "Add Selected" (id 1154) | 1
+Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) | 2
+Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > group "Images In Library" (id 1063) > scrollbar (id 1066) | 1
+Toolset/palettes/revimagelibrary.rev | stack "revImageLibrary" > card "Images" (id 1002) > group "Buttons" (id 1165) > button "Import Selected" (id 1122) | 1
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) | 17
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > field "Menu Name" (id 4877) | 1
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Button Menus:" (id 3224) > group "Menu Button Controls" (id 4879) > button "Auto Script" (id 4882) | 7
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > button "Delete Item" (id 4851) | 1
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > field "Item Name" (id 4847) | 8
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > button "Move Item Up" (id 4849) | 5
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > field "Menu Items" (id 4837) | 22
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Items:" (id 3226) > group "Foldout Triangles" (id 4839) | 4
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Item Controls" (id 3265) > button "Item Mnemonic Letter" (id 4862) | 1
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Item Controls" (id 3265) > button "Item Tagged" (id 8002) | 1
+Toolset/palettes/revmenumanager.rev | stack "revMenuManager" > card "Menu Manager" (id 1002) > group "Menu Insert" (id 1200) | 1
 Toolset/palettes/revmobiledeployer.rev | stack "LiveCodeAppDeployer" > card (id 1002) | 1
-Toolset/palettes/revonline.rev | stack "revOnline" > card "main" (id 1002) > group "menubar" (id 36055) > field "controls" (id 517893) | 1
 Toolset/palettes/revpagesetup.rev | stack "Page Setup" > card "Print Setup Card" (id 1001) > group "Packing" (id 1110) > button "scrollbar widget 3" (id 1158) | 1
 Toolset/palettes/revpagesetup.rev | stack "Page Setup" > card "Print Setup Card" (id 1001) > group "Margins" (id 1135) > button "Little Arrows" (id 1162) | 1
 Toolset/palettes/revpagesetup.rev | stack "Page Setup" > card "Print Setup Card" (id 1001) > group "Margins" (id 1135) > button "Little Arrows" (id 1164) | 1
@@ -184,168 +68,44 @@ Toolset/palettes/revpagesetup.rev | stack "Page Setup" > card "Print Setup Card"
 Toolset/palettes/revpagesetup.rev | stack "Page Setup" > card "Print Setup Card" (id 1001) > group "Margins" (id 1135) > button "Little Arrows" (id 1166) | 1
 Toolset/palettes/revpagesetup.rev | stack "Page Setup" > card "Print Setup Card" (id 1001) > group "Margins" (id 1135) > button "Little Arrows" (id 1167) | 1
 Toolset/palettes/revpagesetup.rev | stack "Page Setup" > card "Print Setup Card" (id 1001) > group "Margins" (id 1135) > button "Little Arrows" (id 1168) | 1
-Toolset/palettes/revplugineditor.rev | stack "revPlugInEditor" > card (id 1002) > field "Message List" (id 1074) | 1
-Toolset/palettes/revplugineditor.rev | stack "revPlugInEditor" > card (id 1002) > group "Open plugin:" (id 1076) > group "Load:" (id 1027) | 1
-Toolset/palettes/revplugineditor.rev | stack "revPlugInEditor" > card (id 1002) > group "Open plugin:" (id 1076) > group "Open as:" (id 1010) | 1
-Toolset/palettes/revplugineditor.rev | stack "revPlugInEditor" > card (id 1002) > button "list" (id 1004) | 1
-Toolset/palettes/revplugineditor.rev | stack "revPlugInEditor" > card (id 1002) > button "Include in Plug-ins menu" (id 1098) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "General" (id 1002) > group "Navigation" (id 1003) > field "Menu" (id 1349) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "General" (id 1002) > group "General" (id 1016) > button "Show Revolution Stacks" (id 1017) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "General" (id 1002) > group "General" (id 1016) > group (id 1029) > button "Image Editor..." (id 1031) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Files & Memory" (id 1007) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Files & Memory" (id 1007) > button "ismac" (id 1525) | 7
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Files & Memory" (id 1007) > button "developerTools" (id 1526) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Files & Memory" (id 1007) > button "customStackIcon" (id 1527) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Files & Memory" (id 1007) > button "useGallery" (id 1528) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > group "Appearance" (id 1062) > graphic "Backdrop Swatch" (id 1074) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > group "Appearance" (id 1062) > graphic "Selection Handle Swatch" (id 1075) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > group "Appearance" (id 1062) > button "hypertext color" (id 1079) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > group "Appearance" (id 1062) > graphic "Help Hilite Swatch" (id 1080) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > group "Appearance" (id 1062) > graphic "Tool Selector Swatch" (id 1380) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > group "Appearance" (id 1062) > button "tHandBtn" (id 1467) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > group "Appearance" (id 1062) > button "tArrowBtn" (id 1468) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) > button "G-" (id 1375) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Object Sizes" (id 1009) > group "Object Sizes" (id 1104) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > button "Colorization Scheme" (id 1156) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > button "Background Color" (id 1160) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > graphic "Background Swatch" (id 1163) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > button "Debug Background Color" (id 1172) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > graphic "Debug Background Swatch" (id 1173) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > button "editorsList" (id 1505) | 11
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "UI Tweaks" (id 1512) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "UI Tweaks" (id 1512) > graphic "Inspector Sections Swatch" (id 1515) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "UI Tweaks" (id 1512) > button "inspectorBkgnd" (id 1520) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "UI Tweaks" (id 1512) > graphic "InspectorBkgnd Swatch" (id 1521) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "App Browser" (id 1013) > field "object type" (id 1215) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Extras" (id 1402) > button "ScreenSharedMemory" (id 1461) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Mobile Support" (id 1254) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Compatibility" (id 1015) | 8
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Compatibility" (id 1015) > group "Compatibility Options" (id 1247) > button "disPlayerLin" (id 1248) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Compatibility" (id 1015) > group "Compatibility Options" (id 1247) > button "cMenuBarOffset" (id 1413) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Compatibility" (id 1015) > group "Compatibility Options" (id 1247) > field "tweakL" (id 1418) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Compatibility" (id 1015) > group "Compatibility Options" (id 1247) > field "tweakR" (id 1419) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Compatibility" (id 1015) > group "depbit" (id 1496) > button "test" (id 1498) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Compatibility" (id 1015) > group "depbit" (id 1496) > button "Success" (id 1499) | 3
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Automatic Updates" (id 1404) | 18
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Automatic Updates" (id 1404) > button "checknow" (id 1412) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Automatic Updates" (id 1404) > button "relNotes" (id 1483) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Troubleshooting" (id 1439) > group (id 1442) > button "MsgboxSysWin" (id 1433) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Troubleshooting" (id 1439) > group (id 1442) > button "MsgboxTopLevel" (id 1441) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Troubleshooting" (id 1439) > button "Reset" (id 1452) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Debug Properties" (id 1473) | 3
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Debug Properties" (id 1473) > group "propgroup" (id 1474) > field "fPREFFS" (id 1475) | 15
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Debug Properties" (id 1473) > group "propgroup" (id 1474) > field "search" (id 1476) | 9
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Debug Properties" (id 1473) > field "suggestions" (id 1479) | 9
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "CustomScriptCol" | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "CustomScriptCol" > card (id 1002) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "CustomScriptCol" > card (id 1002) > group (id 1009) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "CustomScriptCol" > card (id 1002) > group (id 1009) > button "update" (id 1005) | 11
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "CustomScriptCol" > card (id 1002) > graphic "cSwatch" (id 1012) | 4
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "CustomScriptCol" > card (id 1002) > graphic "bkgndSwatch" (id 1015) | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "RecentStacksAsGallery" | 2
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "RecentStacksAsGallery" > card (id 1002) | 40
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "RecentStacksAsGallery" > card (id 1002) > button "test" (id 1004) | 1
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "RecentStacksAsGallery" > card (id 1002) > button "scriptTemplate" (id 6259) | 4
-Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "RecentStacksAsGallery" > card (id 1002) > button "Refresh" (id 12021) | 1
-Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > button "offsetLockButton" (id 1016) | 2
-Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > button "scaleLockButton" (id 1027) | 2
-Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > field "hOffset" (id 1042) | 2
-Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > field "vOffset" (id 1043) | 2
-Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > field "hScale" (id 1044) | 2
-Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > field "vScale" (id 1045) | 2
-Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > button "OK" (id 1041) | 26
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Appearance" (id 1008) | 1
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > button "Colorization Scheme" (id 1156) | 1
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Script Editor" (id 1010) > group "Script Editor" (id 1142) > button "editorsList" (id 1505) | 7
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "App Browser" (id 1013) > field "object type" (id 1215) | 1
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Automatic Updates" (id 1404) | 5
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > card "Debug Properties" (id 1473) > group "propgroup" (id 1474) > field "fPREFFS" (id 1475) | 3
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "CustomScriptCol" > card (id 1002) > group (id 1009) > button "update" (id 1005) | 1
+Toolset/palettes/revpreferencesgui.rev | stack "revPreferencesGUI" > substack "RecentStacksAsGallery" > card (id 1002) | 2
+Toolset/palettes/revreplicate.rev | stack "revReplicate" > card (id 1002) > button "OK" (id 1041) | 3
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Textmenu:populatingwithcontent" (id 82654) > group "mainContent" (id 82665) > group (id 579841) > group "Example" (id 577029) > button "Populate Menu..." (id 579838) | 2
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Displayingacountdown(blocking)" (id 80200) > group "mainContent" (id 80210) > group (id 584268) > group "Example" (id 577045) > button "Example" (id 579891) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Checkwhetheradirectoryordriveiswrite-protected" (id 102543) > group "mainContent" (id 102554) > group (id 579899) > group "Example" (id 577047) > button "Check a directory..." (id 579897) | 1
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "FindingCommonLinesInTwoContainers" (id 113650) > group "mainContent" (id 113665) > group (id 579835) > group "Example" (id 577027) > button "Common Lines" (id 579827) | 2
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "FindingLinesThatAreNotCommonToTwoContainers" (id 113667) > group "mainContent" (id 113683) > group (id 579836) > group "Example" (id 577028) > button "Uncommon Lines" (id 579833) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "ListingAllTheHandlersInAScript" (id 113685) > group "mainContent" (id 113705) > group "listinghandlers" (id 113700) > group "Example" (id 580795) > button "List the handlers" (id 580797) | 3
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "ListingAllTheUniqueWordsInAPieceOfText" (id 113707) > group "mainContent" (id 113722) > group (id 584238) > group "Example" (id 584232) > button "Choose..." (id 584233) | 2
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "RemovingBoldTextStylesFromAField" (id 113724) > group "mainContent" (id 113740) > group (id 584245) > group "Example" (id 577013) > button "Remove Bold" (id 579720) | 1
+Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "ListingAllTheHandlersInAScript" (id 113685) > group "mainContent" (id 113705) > group "listinghandlers" (id 113700) > group "Example" (id 580795) > button "List the handlers" (id 580797) | 1
+Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "ListingAllTheUniqueWordsInAPieceOfText" (id 113707) > group "mainContent" (id 113722) > group (id 584238) > group "Example" (id 584232) > button "Choose..." (id 584233) | 1
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "ReversingText" (id 113742) > group "mainContent" (id 113755) > group (id 584246) > group "Example" (id 577014) > button "Reverse It!" (id 579726) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Searchingforanopenwindowbytitle" (id 98013) > group "mainContent" (id 98023) > group (id 584262) > group "Example" (id 577037) > button "Find the stack labeled..." (id 579867) | 2
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Gettingthedimensionsofapicturefile" (id 80339) > group "mainContent" (id 80351) > group (id 579813) > group "Example" (id 577024) > button "Choose a picture file..." (id 579809) | 3
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Repeatingastringoftext" (id 109229) > group "mainContent" (id 109247) > group (id 578850) > group "Example" (id 578841) > button "Generate String" (id 578842) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Replacingatextstyleinafield" (id 109249) > group "mainContent" (id 109265) > group (id 584231) > group "Example" (id 577011) > button "Change underline to italic" (id 578853) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Shiftingselectedtexttotherightorleft" (id 80409) > group "mainContent" (id 80420) > group (id 571866) > group "Example" (id 578784) > field "Example Text" (id 578785) | 3
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Truncatingtexttoaspecificpixelwidth" (id 80422) > group "mainContent" (id 80435) > group (id 584248) > group "Example" (id 577016) > button "Truncate to fit in:" (id 579735) | 1
+Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Shiftingselectedtexttotherightorleft" (id 80409) > group "mainContent" (id 80420) > group (id 571866) > group "Example" (id 578784) > field "Example Text" (id 578785) | 1
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Insertinglinebreakstohardwraptext" (id 80438) > group "mainContent" (id 80450) > group (id 578797) > group "Example" (id 578792) > button "Wrap to:" (id 578796) | 1
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "InsertingSomeTextBeforeEachLineinaField" (id 100240) > group "mainContent" (id 100260) > group (id 578809) > group "Example" (id 578803) > button "Add prefix:" (id 578806) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "TextMenu:UpdatingCheckmarks" (id 100262) > group "mainContent" (id 100272) > group (id 584257) > group "Example" (id 577031) | 2
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "TextMenu:UpdatingCheckmarks" (id 100262) > group "mainContent" (id 100272) > group (id 584257) > group "Example" (id 577031) > button "Text" (id 579846) | 5
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Textmenu:handlingchoices" (id 100349) > group "mainContent" (id 100360) > group (id 579844) > group "Example" (id 577030) | 2
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Textmenu:handlingchoices" (id 100349) > group "mainContent" (id 100360) > group (id 579844) > group "Example" (id 577030) > button "Text" (id 579843) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Updatingamenuwithalistofopenwindows" (id 100278) > group "mainContent" (id 100298) > group (id 584259) > group "Example" (id 577034) > group "Menubar" (id 579854) | 3
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Placingachecknexttoamenuitem" (id 100316) > group "mainContent" (id 100328) > group (id 584258) > group "Example" (id 577032) > button "Sample" (id 579847) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Respondingtoachoiceinawindowmenu" (id 100301) > group "mainContent" (id 100314) > group (id 584260) > group "Example" (id 577035) > group "Menubar" (id 579858) | 3
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Respondingtoachoiceinawindowmenu" (id 100301) > group "mainContent" (id 100314) > group (id 584260) > group "Example" (id 577035) > group "Menubar" (id 579858) > button "Window" (id 579859) | 1
-Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "FittingaPrintouttothePage" (id 77973) > group "mainContent" (id 77984) > group (id 579880) > group "Example" (id 577042) > button "Print Card" (id 579877) | 2
+Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Updatingamenuwithalistofopenwindows" (id 100278) > group "mainContent" (id 100298) > group (id 584259) > group "Example" (id 577034) > group "Menubar" (id 579854) | 2
+Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Respondingtoachoiceinawindowmenu" (id 100301) > group "mainContent" (id 100314) > group (id 584260) > group "Example" (id 577035) > group "Menubar" (id 579858) | 2
 Toolset/palettes/revresourcecenter.rev | stack "revResourceCenter" > card "Printingallthefieldsonacard" (id 78001) > group "mainContent" (id 78015) > group (id 579890) > group "Example" (id 577044) > button "Print This Card" (id 579884) | 1
-Toolset/palettes/revrotate.livecode | stack "revRotate" > card (id 1002) > button "scrollbar widget" (id 1004) | 1
-Toolset/palettes/revsaving.livecode | stack "revSaving" > card (id 1001) | 13
-Toolset/palettes/revsearch.rev | stack "revSearch" > card (id 1002) > button "New Button" (id 1148) | 1
-Toolset/palettes/revsearch.rev | stack "revSearch" > card (id 1002) > group "Tabs" (id 1160) | 1
-Toolset/palettes/revsearch.rev | stack "revSearch" > card (id 1002) > group "Specific Stack" (id 1364) > button (id 1296) | 1
-Toolset/palettes/revsearch.rev | stack "revSearch" > card (id 1002) > button "Type Resize" (id 1374) | 1
-Toolset/palettes/revsearch.rev | stack "revSearch" > card (id 1002) > button "Name Resize" (id 1375) | 1
-Toolset/palettes/revsearch.rev | stack "revSearch" > card (id 1002) > button "Card Resize" (id 1376) | 1
+Toolset/palettes/revsaving.livecode | stack "revSaving" > card (id 1001) | 2
 Toolset/palettes/revsearch.rev | stack "revSearch" > substack "revObjectProperties" > card (id 1002) > group "Object Properties to Search In:" (id 1029) > button "specific property selector" (id 1035) | 11
-Toolset/palettes/revvariablewatcher.rev | stack "revVariableWatcher" > card "home" (id 1002) > field "Watched" (id 1026) | 5
-Toolset/palettes/revvariablewatcher.rev | stack "revVariableWatcher" > card "home" (id 1002) > button "Execution Contexts" (id 1033) | 2
-Toolset/palettes/revvariablewatcher.rev | stack "revVariableWatcher" > card "home" (id 1002) > button "script" (id 1059) | 2
-Toolset/palettes/script editor/revscripteditor.8.rev | stack "revNewScriptEditor" > substack "revSETemplate" > card "Main" (id 1002) | 1
-Toolset/palettes/script editor/revscripteditor.8.rev | stack "revNewScriptEditor" > substack "revNewScriptEditor 1" > card "Main" (id 1002) | 1
-Toolset/palettes/splash/revSplash.livecode | stack "revSplash" | 4
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "General" (id 1002) > group "cards" (id 1010) | 3
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Copy Files" (id 1027) > field "files" (id 1048) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Copy Files" (id 1027) > button "Add File..." (id 1051) | 2
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Copy Files" (id 1027) > button "Remove Entry" (id 1052) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Stacks" (id 1013) > group "Basic Options" (id 2037) > button "Add Stack File..." (id 1234) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "Flavors" (id 1086) | 3
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "Flavors" (id 1086) > button "MacOSX x86-32" (id 1369) | 2
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "Flavors" (id 1086) > button "MacOSX x86-64" (id 4195) | 2
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "Flavors" (id 1086) > button "MacOS-IntelArmUniversal" (id 32754) | 2
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "OSX" (id 1221) > button "Use None1" (id 1104) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "OSX" (id 1221) > group "choose" (id 1284) > button "Use None2" (id 1106) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "OSX" (id 1221) > group "choose" (id 1284) > button "Choose..." (id 1107) | 5
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "OSX" (id 1221) > button "Use None3" (id 1288) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Windows" (id 1016) > group "Windows" (id 1169) > button "Use None" (id 1137) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Windows" (id 1016) > group "Windows" (id 1169) > button "Use None2" (id 1140) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "iOS" (id 1641) | 2
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "iOS" (id 1641) > group "Requirement" (id 30344) > group (id 29881) > field "urlwhitelist" (id 30333) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "iOS" (id 1641) > group "iOS Settings" (id 30345) | 1
+Toolset/palettes/revvariablewatcher.rev | stack "revVariableWatcher" > card "home" (id 1002) > button "Execution Contexts" (id 1033) | 1
+Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Copy Files" (id 1027) > button "Add File..." (id 1051) | 1
+Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "OS X" (id 1015) > group "OSX" (id 1221) > group "choose" (id 1284) > button "Choose..." (id 1107) | 1
 Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Android" (id 2060) | 2
 Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Android" (id 2060) > group "Android Settings" (id 2072) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > card "Emscripten" (id 3757) > group "emscriptenLicenseTip" (id 3821) > button "emscriptenBuyLicenseButton" (id 3818) | 1
-Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > substack "revErrorReport" > card (id 1002) | 4
-Toolset/palettes/tools/revBrushpopup.livecode | stack "revBrushpopup" | 3
-Toolset/palettes/tools/revBrushpopup.livecode | stack "revBrushpopup" > card "Brushes Card" (id 1001) | 1
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" | 2
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) | 20
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > button "Save" (id 1010) | 2
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > group "colGroup" (id 1021) > button "twoCol" (id 1019) | 2
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > group "colGroup" (id 1021) > button "threeCol" (id 1020) | 2
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > group "colGroup" (id 1021) > button "fourCol" (id 1022) | 2
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > group "colGroup" (id 1021) > button "eightCol" (id 1025) | 2
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > group "colGroup" (id 1021) > button "sixteenCol" (id 1026) | 2
-Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > group "colGroup" (id 1021) > button "otherCol" (id 1028) | 4
-Toolset/palettes/updates/ReleaseNotes.oxtstack | stack "ReleaseNotes" | 13
-Toolset/palettes/updates/ReleaseNotes.oxtstack | stack "ReleaseNotes" > card (id 1002) > button "Close" (id 1006) | 1
-Toolset/palettes/updates/updates.livecode | stack "updater" | 4
-Toolset/palettes/updates/updates.livecode | stack "updater" > card (id 1002) | 65
-Toolset/palettes/updates/updates.livecode | stack "updater" > card (id 1002) > button "tBtnDo" (id 1005) | 11
-Toolset/palettes/updates/updates.livecode | stack "updater" > card (id 1002) > button "miniIcon" (id 1018) | 2
-Toolset/palettes/updates/updates.livecode | stack "updater" > card (id 1002) > button "whatschanged" (id 1009) | 4
-Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" | 12
-Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > button "miniIcon" (id 1003) | 2
-Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "ClickList" (id 1009) | 12
-Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "tLayout" (id 1013) | 33
+Toolset/palettes/standalone settings/revstandalonesettings.8.rev | stack "revStandaloneSettings" > substack "revErrorReport" > card (id 1002) | 1
+Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) | 1
+Toolset/palettes/tools/toolsPopupOptions.oxtstack | stack "toolsPopupOptions" > card (id 1002) > group "colGroup" (id 1021) > button "otherCol" (id 1028) | 1
+Toolset/palettes/updates/updates.livecode | stack "updater" > card (id 1002) | 24
+Toolset/palettes/updates/updates.livecode | stack "updater" > card (id 1002) > button "tBtnDo" (id 1005) | 2
+Toolset/palettes/updates/updates.livecode | stack "updater" > card (id 1002) > button "miniIcon" (id 1018) | 1
+Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > button "miniIcon" (id 1003) | 1
+Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "tLayout" (id 1013) | 9
 Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "tActualContent" (id 1016) | 3
-Toolset/palettes/userguides/allguides.oxtstack | stack "allguides" > card "Release Notes" (id 1620) | 2
-Toolset/palettes/userguides/userguides.oxtstack | stack "userguides" | 12
-Toolset/palettes/userguides/userguides.oxtstack | stack "userguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > button "miniIcon" (id 1003) | 2
-Toolset/palettes/userguides/userguides.oxtstack | stack "userguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "ClickList" (id 1009) | 12
-Toolset/palettes/userguides/userguides.oxtstack | stack "userguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "tLayout" (id 1013) | 33
+Toolset/palettes/userguides/userguides.oxtstack | stack "userguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > button "miniIcon" (id 1003) | 1
+Toolset/palettes/userguides/userguides.oxtstack | stack "userguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "tLayout" (id 1013) | 9
 Toolset/palettes/userguides/userguides.oxtstack | stack "userguides" > card "Contents" (id 1002) > group "ttitle" (id 1006) > field "tActualContent" (id 1016) | 3
