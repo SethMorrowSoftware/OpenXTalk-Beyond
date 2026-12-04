@@ -1089,6 +1089,11 @@ class CxxLibrary(unittest.TestCase):
         self.assertNotIn('libc++_shared.so', ae.SYSTEM_LIBRARIES)
         self.assertIn('never libc++_shared.so', read('tools', 'ci', 'android_engine.py'))
 
+    # config/android.gypi reads the linker with `<!(echo ${ANDROID_FUSE_LD:-bfd})`,
+    # which only a POSIX shell expands, and the Android engine is built only
+    # on Linux and macOS. (Before gyp was Python 3's this test skipped itself
+    # wherever there was no Python 2, which the Windows runners have not.)
+    @unittest.skipIf(os.name == 'nt', "android.gypi's linker needs a POSIX shell")
     def test_gyp_says_the_same(self):
         """gyp itself, on a loadable module and a static library given the
         settings as config/android.gypi gives them (its linker variable
