@@ -350,6 +350,17 @@ end editorConflicts
 
 on editorFinalize
    if there is a stack popupStackName()  then
+      -- OXT-Beyond: a popup's name holds only its property, so with two
+      -- inspectors open the one found can be the other inspector's; it is
+      -- left alone while the editor it reports to is not this one and
+      -- still exists (the rows inside the "inspector" group are finalized
+      -- now, which reach this for every editor of a rebuilt inspector)
+      local tPopupTarget
+      put the editorTarget of stack popupStackName() into tPopupTarget
+      if tPopupTarget is not empty and tPopupTarget is not the long id of me \
+            and exists(tPopupTarget) then
+         exit editorFinalize
+      end if
       -- OXT-Beyond, from HyperXTalk (Stam Kapetanakis): the editor is going
       -- away because the inspector is showing something else, so the
       -- selection is left as it now is. An editor whose editorPopupFollows
