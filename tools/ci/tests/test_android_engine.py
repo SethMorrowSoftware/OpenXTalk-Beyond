@@ -1092,7 +1092,8 @@ class CxxLibrary(unittest.TestCase):
     # config/android.gypi reads the linker with `<!(echo ${ANDROID_FUSE_LD:-bfd})`,
     # which only a POSIX shell expands, and the Android engine is built only
     # on Linux and macOS. (Before gyp was Python 3's this test skipped itself
-    # wherever there was no Python 2, which the Windows runners have not.)
+    # wherever there was no Python 2, which the Windows and macOS runners
+    # have not, so it ran on Linux alone.)
     @unittest.skipIf(os.name == 'nt', "android.gypi's linker needs a POSIX shell")
     def test_gyp_says_the_same(self):
         """gyp itself, on a loadable module and a static library given the
@@ -1125,7 +1126,11 @@ class CxxLibrary(unittest.TestCase):
                 env.pop('CXX_STD', None)
                 out = 'out-' + linker
                 subprocess.run([sys.executable, '-c', run, os.path.join(REPO, 'gyp', 'pylib'),
-                                '--depth=.', '-f', 'make', '--generator-output=' + out, 't.gyp'],
+                                # make-linux, as config.py gives an Android build:
+                                # plain make takes its flavor from the host, and
+                                # on a Mac writes a Mac's link flags.
+                                '--depth=.', '-f', 'make-linux', '--generator-output=' + out,
+                                't.gyp'],
                                cwd=tmp, env=env, check=True, stdout=subprocess.DEVNULL)
 
                 def ldflags(target):
