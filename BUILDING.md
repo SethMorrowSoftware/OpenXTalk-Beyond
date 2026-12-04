@@ -3609,8 +3609,10 @@ have been run on those runners only.
 
 1. **Tools:** Xcode 16.4 (`sudo xcode-select -s /Applications/Xcode_16.4.app`)
    with its macOS SDK; a JDK, for its headers only (`JAVA_SDK` names its
-   home folder, which has `include/`); and Python 3.8 or later as
-   `python3` (the runner's), for gyp and `config.py`, the checks and
+   home folder, which has `include/`); Python 2.7.18 first on `PATH` as
+   `python` and `python2` (the workflow builds it with `pyenv install
+   2.7.18` and links it into a folder of its own), for gyp and
+   `config.py`; and Python 3 (the system's), for the checks and
    packaging.
 
 2. **Prebuilt libraries**, built from the pinned sources as on Linux
