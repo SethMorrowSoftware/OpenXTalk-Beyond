@@ -15,7 +15,7 @@ The upstream LiveCode instructions for other platforms are still in
 
 The engine build needs a legacy toolchain: the Visual Studio 2017 C++
 compiler (toolset v141, installed as an optional part of Visual Studio
-2022), Python 2.7 and Cygwin. That is what the engine's build files and
+2022) and Cygwin. That is what the engine's build files and
 the prebuilt third-party libraries were made for. The exception is the
 browser's CEF code on Windows: CEF 156's headers need C++20, so
 revBrowser, `libbrowser-cef.dll`, the two CEF helper processes and
@@ -58,8 +58,7 @@ Once the tools in section 2 are installed, a build is (in `cmd.exe`):
 git clone --recurse-submodules https://github.com/SethMorrowSoftware/OpenXTalk-Beyond.git C:\src\OpenXTalk-Beyond
 cd /d C:\src\OpenXTalk-Beyond
 powershell -ExecutionPolicy Bypass -File prebuilt\build-libraries-windows.ps1
-set PATH=C:\Python27;%PATH%
-C:\Python27\python.exe config.py --platform win-x86_64
+python config.py --platform win-x86_64
 cd build-win-x86_64
 cmd /c ..\make.cmd
 cd ..
@@ -95,7 +94,7 @@ long while. Later builds only rebuild what changed.
 | Tool | Version | Where |
 | --- | --- | --- |
 | Visual Studio 2022 (Build Tools or any edition) | with its own C++ build tools (v143), the v141 toolset, ATL, MFC and a Windows 10/11 SDK | default location |
-| Python | 2.7.18, 64-bit | `C:\Python27` |
+| Python | 3.8 or later, 64-bit | default location, on `PATH` as `python` |
 | Strawberry Perl | any recent 64-bit release | default location, on `PATH` |
 | Git for Windows | any recent release | default location |
 | Cygwin | 64-bit, with flex, bison, make and a few other packages | `C:\cygwin64`, **not** on `PATH` |
@@ -184,21 +183,20 @@ Microsoft documents the component IDs in
 and the installer options in
 [Use command-line parameters to install Visual Studio](https://learn.microsoft.com/en-us/visualstudio/install/use-command-line-parameters-to-install-visual-studio?view=vs-2022).
 
-### 2.2 Python 2.7
+### 2.2 Python 3
 
-`config.py` and the bundled copy of gyp only run on Python 2. Install
-Python 2.7.18 (64-bit) into `C:\Python27`. It is end of life, but
-python.org still hosts the installer:
-[python-2.7.18.amd64.msi](https://www.python.org/ftp/python/2.7.18/python-2.7.18.amd64.msi)
-([release page](https://www.python.org/downloads/release/python-2718/)).
+`config.py` and the bundled copy of gyp need Python 3.8 or later. Install
+a current 64-bit Python 3 from
+[python.org](https://www.python.org/downloads/windows/) and let the
+installer put it on `PATH`, so that `python` runs it: one build step
+(`util/remove_matching.py`) runs `python` too.
 
-```bat
-msiexec /i python-2.7.18.amd64.msi /qb ALLUSERS=1 TARGETDIR=C:\Python27
-```
-
-You do not have to add it to your system `PATH` (which could upset other
-Python software): run `config.py` with `C:\Python27\python.exe`, as
-shown in [section 4](#4-configure). Python 3 can stay installed.
+Until December 2026 they needed Python 2.7 in `C:\Python27`. The gyp
+they run was moved to Python 3 from the work
+[HyperXTalk](https://github.com/emily-elizabeth/HyperXTalk) did on the
+same copy of gyp (see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md#code-adapted-from-hyperxtalk));
+a `C:\Python27` left from then is no longer used and can be removed.
 
 ### 2.3 Strawberry Perl
 
@@ -271,8 +269,8 @@ C:\cygwin64\bin\bison.exe --version
 The packaging tools in `tools/oxt/` are Python 3 scripts that use only
 the standard library. Install a current Python 3 from
 [python.org](https://www.python.org/downloads/windows/) (the installer's
-`py` launcher is enough). It does not replace Python 2.7, which
-`config.py` still needs: `tools\ci\package-windows.ps1` looks for
+`py` launcher is enough); it is the one `config.py` runs on (section
+2.2). `tools\ci\package-windows.ps1` looks for
 `py -3`, then `python3`, then a `python` that is Python 3.8 or later, or
 uses the interpreter you give it with `-Python`. Packaging downloads the
 [xTalk Suite extensions](#xtalk-suite-extensions) from `github.com` and
@@ -317,21 +315,16 @@ Configuring runs gyp, which writes Visual Studio project files into
 
 ```bat
 cd /d C:\src\OpenXTalk-Beyond
-set PATH=C:\Python27;%PATH%
-C:\Python27\python.exe config.py --platform win-x86_64
+python config.py --platform win-x86_64
 ```
 
-The `set PATH` line only affects this command prompt. It makes `python`
-mean Python 2.7 here, which is also how CI runs the build (one build
-step runs `python`). Keep using the same prompt for the build.
+`python` must be the Python 3 of section 2.2, which is also how CI runs
+the build (one build step runs `python`).
 
 Double-clicking `configure.bat` does the same thing interactively and
-waits for a key press at the end. It uses `C:\Python27\python.exe` if it
-exists; set `PYTHON` to use a Python 2.7 installed somewhere else. If
-`PYTHON` is set but is not Python 2 (other tools, such as node-gyp, use
-the same variable for Python 3), `configure.bat` uses
-`C:\Python27\python.exe` instead, or stops with an error if that does
-not exist.
+waits for a key press at the end. It uses the `python` on `PATH`; set
+`PYTHON` to use another python.exe. It stops with an error if that is
+not Python 3.8 or later.
 
 Notes:
 
@@ -400,8 +393,8 @@ repository root, whichever build type you choose, so a Debug build
 replaces the Release files there.
 
 [`tools/ci/build-windows.ps1`](tools/ci/build-windows.ps1) runs the
-configure and build steps with a checked tool setup (Python 2.7 first on
-`PATH`, a native Perl, Cygwin through `CYGPATH`, and no other
+configure and build steps with a checked tool setup (a Python 3.8 or
+later first on `PATH`, a native Perl, Cygwin through `CYGPATH`, and no other
 `cygpath.exe` on `PATH`). CI uses it, and you can too:
 
 ```bat
@@ -485,7 +478,7 @@ of whatever links them and the legacy provider (the older ciphers that
 `encrypt` offers) is built in; ICU is compiled with `/std:c++17`, which
 ICU 75 and later need. Thirdparty is compiled by the engine's own build
 files (`config.py` and the msbuild target `thirdparty-prebuilts`,
-through `tools\ci\build-windows.ps1`), so it also needs Python 2.7, and
+through `tools\ci\build-windows.ps1`), so it also needs Python 3, and
 it uses the folder `build-win-x86_64`, which the engine build then
 reuses.
 
@@ -2741,10 +2734,10 @@ plain `bash` typed in `cmd.exe` usually starts
 run shell commands by hand (such as the manual fetch in section 6), call
 Cygwin's bash by its full path, `C:\cygwin64\bin\bash.exe`.
 
-**Python errors while configuring**, such as
-`SyntaxError: Missing parentheses in call to 'print'` or a syntax error
-at `except OSError, e:`. That is Python 3 running Python 2 code. Run
-`C:\Python27\python.exe config.py ...` (or set `PYTHON` for
+**Python errors while configuring**, such as `config.py and gyp need
+Python 3.8 or later`, or a syntax error in gyp. That is an old Python,
+often a Python 2.7 left first on `PATH` (or in `PYTHON`) from before gyp
+moved to Python 3. Run `config.py` with a Python 3 (or set `PYTHON` for
 `configure.bat`).
 
 **MSB8036: "The Windows SDK version 8.1 was not found"** (or another
@@ -2834,8 +2827,7 @@ tampered with. Report it; do not update the manifest to match a file
 you have not checked.
 
 **`package-windows.ps1` finds no Python 3.** Install Python 3 (section
-2.6) or pass `-Python C:\path\to\python.exe`. Python 2.7 is not enough
-for packaging.
+2.6) or pass `-Python C:\path\to\python.exe`.
 
 **`build-installer.ps1` cannot find `ISCC.exe`.** Install Inno Setup 6.3
 or later (section 2.7) or pass `-Iscc C:\path\to\ISCC.exe`. The automatic
@@ -2910,6 +2902,24 @@ has grown with them: 584 s for 1,716 tests in early November 2026, and
 went from 20 minutes to 40 (and that of the same tests on macOS, in
 `ci-checks-other-os.yml`, from 30 to 60: they took 28 to 29 minutes there).
 
+"gyp output compare" ([`.github/workflows/gyp-compare.yml`](.github/workflows/gyp-compare.yml))
+runs on a pull request that changes gyp itself (`gyp/`, `config.py`,
+`config.sh`): it writes the projects of all twelve platforms on one
+Linux machine with the base branch's gyp and with the pull request's
+([`tools/ci/gyp_compare.py`](tools/ci/gyp_compare.py)), and fails when
+they differ in more than the order of lines or words, or when the new
+gyp writes different projects from one run to the next. It proved the
+move of gyp from Python 2.7 to Python 3 (December 2026), and its
+artifact holds both sets of projects. Locally, from the root of the
+tree:
+
+```sh
+python3 tools/ci/gyp_compare.py generate --python python3 --out /tmp/gyp-a
+# ... change gyp ...
+python3 tools/ci/gyp_compare.py generate --python python3 --out /tmp/gyp-b
+python3 tools/ci/gyp_compare.py diff /tmp/gyp-a /tmp/gyp-b
+```
+
 It follows this guide:
 
 1. It reads the product version from `ide/.version` (a tag build fails
@@ -2923,7 +2933,8 @@ It follows this guide:
    `tools/oxt/ide-stack-patches` is applied to the binary IDE stacks (see
    [Working on the IDE](#11-working-on-the-ide)).
 3. It adds the v141 components to the runner's Visual Studio 2022 with
-   `tools/ci/install-vs-components.ps1` and installs Python 2.7 and
+   `tools/ci/install-vs-components.ps1`, checks that the image's Python
+   is Python 3.8 or later (gyp and `config.py` run on it) and installs
    Cygwin. The files the Visual Studio installer adds are cached
    (`tools/ci/vs-toolset-cache.ps1`), keyed on the runner image, which
    saves the installer's five minutes: the job "Build win-x86" of main's
@@ -3492,9 +3503,9 @@ build's `debian:bullseye`) through Google's mirror of Docker Hub,
 `mirror.gcr.io/library/...`: the same images, without Docker Hub's pull
 limit for GitHub's shared runners. It caches the packages of step 1
 (main's builds save them once a month) and, in the package jobs, the
-runtime libraries' packages (one entry per runner image). Ubuntu 20.04 is the newest Ubuntu that
-still ships Python 2.7, which gyp and `config.py` need, and its glibc
-2.31 is the oldest the binaries need. These are the workflow's steps,
+runtime libraries' packages (one entry per runner image). Ubuntu 20.04's
+glibc 2.31 is the oldest the binaries need, and its Python 3.8 runs gyp
+and `config.py`. These are the workflow's steps,
 written for x86_64 (use `arm64` instead of `x86_64` for the other
 build); they have been run in that container only, not on other
 distributions or with other compilers.
@@ -3505,7 +3516,7 @@ distributions or with other compilers.
    apt-get update
    apt-get install -y --no-install-recommends \
      build-essential gcc g++ g++-10 make perl bison flex gawk pkg-config \
-     python2 python-is-python2 python3 openjdk-11-jdk-headless \
+     python3 openjdk-11-jdk-headless \
      git curl ca-certificates bzip2 xz-utils zip unzip file binutils \
      libx11-dev libxext-dev libxrender-dev libxft-dev libxinerama-dev \
      libxv-dev libxcursor-dev libfreetype6-dev libfontconfig1-dev \
@@ -3598,10 +3609,8 @@ have been run on those runners only.
 
 1. **Tools:** Xcode 16.4 (`sudo xcode-select -s /Applications/Xcode_16.4.app`)
    with its macOS SDK; a JDK, for its headers only (`JAVA_SDK` names its
-   home folder, which has `include/`); Python 2.7.18 first on `PATH` as
-   `python` and `python2` (the workflow builds it with `pyenv install
-   2.7.18` and links it into a folder of its own), for gyp and
-   `config.py`; and Python 3 (the system's), for the checks and
+   home folder, which has `include/`); and Python 3.8 or later as
+   `python3` (the runner's), for gyp and `config.py`, the checks and
    packaging.
 
 2. **Prebuilt libraries**, built from the pinned sources as on Linux
@@ -3700,9 +3709,8 @@ secures (`MCSSL_CRYPTO` in
 It is built on Linux by
 [`tools/ci/build-web.sh`](tools/ci/build-web.sh), which the job "Web" of
 every build workflow ([`.github/workflows/web.yml`](.github/workflows/web.yml))
-runs in an `ubuntu:22.04` container: the newest Ubuntu that has both the
-Python 2.7 that gyp and `config.py` need and a Python 3 new enough for
-Emscripten (3.10). These are its steps:
+runs in an `ubuntu:22.04` container, whose Python 3.10 is new enough for
+Emscripten and runs gyp and `config.py` too. These are its steps:
 
 1. **Tools** (as root in the container): the compilers and tools of the
    Linux build, without its libraries, and the Emscripten SDK of the
@@ -3712,8 +3720,7 @@ Emscripten (3.10). These are its steps:
    apt-get update
    apt-get install -y --no-install-recommends \
      build-essential gcc g++ make perl bison flex gawk pkg-config \
-     python2 python3 git curl ca-certificates bzip2 xz-utils zstd zip unzip file
-   ln -sf /usr/bin/python2 /usr/local/bin/python
+     python3 git curl ca-certificates bzip2 xz-utils zstd zip unzip file
    version=$(head -n 1 config/emscripten-version)
    git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git /opt/emsdk
    /opt/emsdk/emsdk install "$version"
@@ -3721,8 +3728,7 @@ Emscripten (3.10). These are its steps:
    source /opt/emsdk/emsdk_env.sh
    ```
 
-   (Ubuntu 22.04 has no `python-is-python2`, so `python` is linked by
-   hand. A tag can be moved, so `web.yml` checks that the tag is the
+   (A tag can be moved, so `web.yml` checks that the tag is the
    commit it pins in `EMSDK_COMMIT`; a new Emscripten version needs
    both.)
 
@@ -3914,8 +3920,8 @@ python3 tools/ci/android_engine.py check android-runtime --abi arm64-v8a
 python3 tools/ci/android_java.py jni --classes android-runtime/Classes --runtime android-runtime
 ```
 
-It needs Linux x86_64 with the tools of a Linux build (Python 2.7 as
-`python` among them), a JDK, and the SDK with the NDK of
+It needs Linux x86_64 with the tools of a Linux build (Python 3.8 or
+later as `python3` among them), a JDK, and the SDK with the NDK of
 [`config/android-ndk-version`](config/android-ndk-version). The NDK's own
 toolchain builds everything: Clang with the lowest Android in its target
 (API 21, Android 5.0, the lowest a current NDK builds for), the LLVM
