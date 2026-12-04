@@ -3605,15 +3605,21 @@ The macOS engine is built by the workflow
 natively for each architecture: arm64 on `macos-15`, x86_64 on
 `macos-15-intel`. The steps below are the workflow's, for one
 architecture (`ARCH` is `arm64` or `x86_64`, the machine's own); they
-have been run on those runners only.
+have been run on those runners only. A contributor built locally with
+Xcode 27.2 on Apple Silicon (bwmilby, openxtalk.org, December 2026) by
+raising the oldest macOS to 12.0 by hand; [A newer Xcode](#a-newer-xcode)
+does that with one setting, which has not been run on a Mac yet.
 
 1. **Tools:** Xcode 16.4 (`sudo xcode-select -s /Applications/Xcode_16.4.app`)
-   with its macOS SDK; a JDK, for its headers only (`JAVA_SDK` names its
-   home folder, which has `include/`); Python 2.7.18 first on `PATH` as
-   `python` and `python2` (the workflow builds it with `pyenv install
-   2.7.18` and links it into a folder of its own), for gyp and
-   `config.py`; and Python 3 (the system's), for the checks and
-   packaging.
+   with its macOS SDK, which releases are built with (a newer Xcode
+   builds a local engine: see [A newer Xcode](#a-newer-xcode)); a JDK,
+   for its headers only (`JAVA_SDK` names its
+   home folder, which has `include/`); and Python 3.8 or later (the
+   system's, or Homebrew's), for gyp, `config.py`, the checks and
+   packaging. Until December 2026 gyp needed Python 2.7.18 first on
+   `PATH`; it now runs on Python 3 (see [Python 3](#22-python-3)), so
+   a Python 2 installed for it, with pyenv or otherwise, is no longer
+   needed.
 
 2. **Prebuilt libraries**, built from the pinned sources as on Linux
    (OpenSSL and ICU, then the Thirdparty set; there is no CEF on macOS,
@@ -3650,6 +3656,34 @@ have been run on those runners only.
    `LiveCode-Community.app` (the development engine) and
    `Standalone-Community.app`.
 
+   The Makefile's targets do the same, once the prebuilt libraries are
+   in `prebuilt/packaged` (step 2), which the build takes them from by
+   itself: `MODE=release` builds `Release`, as CI does (without it they
+   build `Debug`, into `_build/mac/Debug`, which CI never builds), and
+   `make all-mac MODE=release` runs the three in turn. CI does not run
+   these targets, so they have not been run on a Mac since they were
+   written for it:
+
+   ```sh
+   make config-mac
+   make compile-mac MODE=release
+   make sign-mac MODE=release
+   ```
+
+   **Sign the output before running anything in it.** The build strips
+   every binary after Xcode has signed it
+   ([`tools/extract-debug-symbols.sh`](tools/extract-debug-symbols.sh)),
+   so the signatures no longer match, and on Apple Silicon macOS kills
+   the engine as it starts. `make sign-mac` runs
+   [`tools/ci/sign_mac_app.py`](tools/ci/sign_mac_app.py), which signs
+   it all again ad hoc, as the workflow's packaging does:
+
+   ```sh
+   python3 tools/ci/sign_mac_app.py _build/mac/Release
+   ```
+
+   Sign again after every build: the next build strips them again.
+
 4. **Check.** The workflow checks the expected files, the architecture
    of the engines and that they link nothing outside the system, that
    every Mach-O file
@@ -3667,6 +3701,39 @@ have been run on those runners only.
    build's own tools, GENTLE among them, in neither), and the job
    "Package mac-universal" joins the two architectures into one
    universal app, as described in [macOS app](#macos-app).
+
+### A newer Xcode
+
+Xcode 27 refuses to build for a macOS older than 12 (a deployment target
+below 12.0 is a build error), so with it the steps above, which build
+for macOS 11, fail. For a local build, set the oldest macOS of the build
+in the environment before step 2, and keep it set through step 3:
+
+```sh
+export OXT_MAC_DEPLOYMENT_TARGET=12.0
+```
+
+The prebuilt libraries
+([`prebuilt/scripts/platform.inc`](prebuilt/scripts/platform.inc)) and
+`config.py` read it; `config.py` then passes `-Dmac_deployment_target`
+and `-Dmac_sdk_version` to gyp, so that
+[`config/mac.gypi`](config/mac.gypi) builds every target for it and the
+binaries record it as their SDK version too (the linker wants that no
+older than the minimum). `./config.sh --platform mac
+-Dmac_deployment_target=12.0` is the same for the engine alone; the
+prebuilt libraries read only the variable. A version older than 11.0, or
+anything that is not a version, is refused. Prebuilt libraries already
+built for 11.0 have to be built again: delete `prebuilt/packaged`,
+`prebuilt/fetched` and `prebuilt/unpacked` first.
+
+Such a build runs on macOS 12 and later only, and is not a release: CI
+sets nothing, builds with Xcode 16.4 for macOS 11, and its Verify step
+(`tools/ci/check_macho_floor.py`) fails on any file that records another
+minimum or SDK. To run that check on a 12.0 build, give it 12.0:
+`python3 tools/ci/check_macho_floor.py _build/mac/Release --arch arm64
+--minos arm64=12.0 --sdk 12.0`. Run `./config.sh` again after
+changing the variable: the Xcode project holds the value it was made
+with.
 
 ## 14. Building the web engine
 
