@@ -40,7 +40,11 @@ generate  runs `PYTHON config.py --platform P` from the root of the tree
 
 diff      compares OLD and NEW. A file that differs only in the order of
           its lines, or of the words on a line, is listed as order-only;
-          any other difference, or a file in only one set, fails. With
+          any other difference, or a file in only one set, fails. A line
+          continued with a backslash is one line here (a make list
+          written one word to a line), and a semicolon is a word of its
+          own (`mkdir -p a b;` and `mkdir -p b a;` are the same words),
+          so the two kinds of order can mix in one file. With
           --exact an order-only difference fails too (for two Python 3
           runs, which must agree byte for byte).
 """
@@ -48,6 +52,7 @@ diff      compares OLD and NEW. A file that differs only in the order of
 import argparse
 import difflib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -170,12 +175,36 @@ def read_lines(path):
         return f.read().decode('utf-8', 'replace').splitlines()
 
 
+def logical_lines(lines):
+    """Lines with their backslash continuations joined: gyp's make
+    generator writes a long list one word to a line, so a word that moves
+    in the list moves between lines."""
+    joined, pending = [], ''
+    for line in lines:
+        if line.endswith('\\'):
+            pending += line[:-1] + ' '
+            continue
+        joined.append(pending + line)
+        pending = ''
+    if pending:
+        joined.append(pending)
+    return joined
+
+
+WORD = re.compile(r'[^\s;]+|;')
+
+
+def words(line):
+    return sorted(WORD.findall(line))
+
+
 def classify(old_lines, new_lines):
     if sorted(old_lines) == sorted(new_lines):
         return 'line order'
-    if len(old_lines) == len(new_lines) and \
-       sorted(sorted(l.split()) for l in old_lines) == \
-       sorted(sorted(l.split()) for l in new_lines):
+    old_logical, new_logical = logical_lines(old_lines), logical_lines(new_lines)
+    if len(old_logical) == len(new_logical) and \
+       sorted(words(l) for l in old_logical) == \
+       sorted(words(l) for l in new_logical):
         return 'word order'
     return None
 
