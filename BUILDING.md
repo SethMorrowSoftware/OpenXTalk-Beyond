@@ -3614,25 +3614,12 @@ does that with one setting, which has not been run on a Mac yet.
    with its macOS SDK, which releases are built with (a newer Xcode
    builds a local engine: see [A newer Xcode](#a-newer-xcode)); a JDK,
    for its headers only (`JAVA_SDK` names its
-   home folder, which has `include/`); Python 2.7.18 first on `PATH` as
-   `python` and `python2` (the workflow builds it with `pyenv install
-   2.7.18` and links it into a folder of its own), for gyp and
-   `config.py`; and Python 3 (the system's), for the checks and
-   packaging.
-
-   With [pyenv](https://github.com/pyenv/pyenv) (`brew install pyenv`),
-   a local build can do the same:
-
-   ```sh
-   pyenv install 2.7.18
-   mkdir -p ~/py2bin
-   ln -sf ~/.pyenv/versions/2.7.18/bin/python2.7 ~/py2bin/python
-   ln -sf ~/.pyenv/versions/2.7.18/bin/python2.7 ~/py2bin/python2
-   export PATH="$HOME/py2bin:$PATH"
-   ```
-
-   (Only `python` and `python2` go first: `python3` stays the
-   system's.)
+   home folder, which has `include/`); and Python 3.8 or later (the
+   system's, or Homebrew's), for gyp, `config.py`, the checks and
+   packaging. Until December 2026 gyp needed Python 2.7.18 first on
+   `PATH`; it now runs on Python 3 (see [Python 3](#22-python-3)), so
+   a Python 2 installed for it, with pyenv or otherwise, is no longer
+   needed.
 
 2. **Prebuilt libraries**, built from the pinned sources as on Linux
    (OpenSSL and ICU, then the Thirdparty set; there is no CEF on macOS,
