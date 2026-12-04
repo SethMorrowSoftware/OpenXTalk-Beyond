@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # Copyright (C) 2017 LiveCode Ltd.
 #
 # This file is part of LiveCode.
@@ -20,6 +20,16 @@
 # Seth Morrow (2026); its Git history and CHANGELOG.md say what changed.
 
 import sys
+
+# gyp, which this runs, moved to Python 3 in December 2026 (from the
+# work HyperXTalk did on the same copy of gyp); it no longer runs on 2.7.
+if sys.version_info < (3, 8):
+    sys.stderr.write('config.py and gyp need Python 3.8 or later; this is '
+                     'Python %d.%d (%s)\n' % (sys.version_info[0],
+                                              sys.version_info[1],
+                                              sys.executable))
+    sys.exit(1)
+
 import platform
 import re
 import os
@@ -264,7 +274,7 @@ def host_platform(opts):
     opts['HOST_PLATFORM'] = guess_platform()
 
 def guess_xcode_arch(target_sdk):
-    sdk, ver = re.match('^([^\d]*)(\d*)', target_sdk).groups()
+    sdk, ver = re.match(r'^([^\d]*)(\d*)', target_sdk).groups()
     if sdk == 'macosx':
         # Build for the machine's own architecture (Apple Silicon or Intel)
         machine = platform.machine()
@@ -334,7 +344,8 @@ def guess_java_home(platform):
         try:
             javac_str = '/bin/javac'
             javac_path = subprocess.check_output(['/usr/bin/env',
-                         'readlink', '-f', '/usr' + javac_str]).strip()
+                         'readlink', '-f', '/usr' + javac_str],
+                         universal_newlines=True).strip()
             if (os.path.isfile(javac_path) and
                 javac_path.endswith(javac_str)):
                 return javac_path[:-len(javac_str)]
@@ -345,7 +356,8 @@ def guess_java_home(platform):
     # More guesses
     try:
         if os.path.isfile('/usr/libexec/java_home'):
-            return subprocess.check_output('/usr/libexec/java_home').strip()
+            return subprocess.check_output('/usr/libexec/java_home',
+                                           universal_newlines=True).strip()
     except subprocess.CalledProcessError as e:
         print(e)
         pass
@@ -784,7 +796,7 @@ def export_opts(opts, names):
 
 def gyp_define_args(opts, names):
     return ['-D{}={}'.format(key, opts[value])
-            for key, value in names.iteritems()
+            for key, value in names.items()
             if opts[value] is not None]
 
 def configure_linux(opts):
