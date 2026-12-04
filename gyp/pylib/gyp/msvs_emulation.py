@@ -100,9 +100,9 @@ def _DoRemapping(element, map):
     if not callable(map):
       map = map.get # Assume it's a dict, otherwise a callable to do the remap.
     if isinstance(element, list) or isinstance(element, tuple):
-      element = [_f for _f in [list(map(elem)) for elem in element] if _f]
+      element = [_f for _f in [map(elem) for elem in element] if _f]
     else:
-      element = list(map(element))
+      element = map(element)
   return element
 
 

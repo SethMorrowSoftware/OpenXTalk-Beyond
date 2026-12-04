@@ -153,10 +153,10 @@ class MacTool(object):
     fd.close()
 
     # Insert synthesized key/value pairs (e.g. BuildMachineOSBuild).
-    plist = plistlib.readPlistFromString(lines)
+    plist = plistlib.loads(lines.encode('utf-8'))
     if keys:
       plist = dict(list(plist.items()) + list(json.loads(keys[0]).items()))
-    lines = plistlib.writePlistToString(plist)
+    lines = plistlib.dumps(plist).decode('utf-8')
 
     # Go through all the environment variables and replace them as variables in
     # the file.
@@ -204,7 +204,8 @@ class MacTool(object):
 
   def _WritePkgInfo(self, info_plist):
     """This writes the PkgInfo file from the data stored in Info.plist."""
-    plist = plistlib.readPlist(info_plist)
+    with open(info_plist, 'rb') as f:
+      plist = plistlib.load(f)
     if not plist:
       return
 
@@ -355,7 +356,8 @@ class MacTool(object):
     for path in inputs:
       plist = self._LoadPlistMaybeBinary(path)
       self._MergePlist(merged_plist, plist)
-    plistlib.writePlist(merged_plist, output)
+    with open(output, 'wb') as f:
+      plistlib.dump(merged_plist, f)
 
   def ExecCodeSignBundle(self, key, resource_rules, entitlements, provisioning):
     """Code sign a bundle.
@@ -509,7 +511,7 @@ class MacTool(object):
   def _LoadPlistMaybeBinary(self, plist_path):
     """Loads into a memory a plist possibly encoded in binary format.
 
-    This is a wrapper around plistlib.readPlist that tries to convert the
+    This is a wrapper around plistlib.load that tries to convert the
     plist to the XML format if it can't be parsed (assuming that it is in
     the binary format).
 
@@ -523,13 +525,15 @@ class MacTool(object):
       # First, try to read the file using plistlib that only supports XML,
       # and if an exception is raised, convert a temporary copy to XML and
       # load that copy.
-      return plistlib.readPlist(plist_path)
+      with open(plist_path, 'rb') as f:
+        return plistlib.load(f)
     except:
       pass
     with tempfile.NamedTemporaryFile() as temp:
       shutil.copy2(plist_path, temp.name)
       subprocess.check_call(['plutil', '-convert', 'xml1', temp.name])
-      return plistlib.readPlist(temp.name)
+      with open(temp.name, 'rb') as f:
+        return plistlib.load(f)
 
   def _GetSubstitutions(self, bundle_identifier, app_identifier_prefix):
     """Constructs a dictionary of variable substitutions for Entitlements.plist.
@@ -589,7 +593,8 @@ class MacTool(object):
       for key in overrides:
         if key not in data:
           data[key] = overrides[key]
-    plistlib.writePlist(data, target_path)
+    with open(target_path, 'wb') as f:
+      plistlib.dump(data, f)
     return target_path
 
   def _ExpandVariables(self, data, substitutions):
