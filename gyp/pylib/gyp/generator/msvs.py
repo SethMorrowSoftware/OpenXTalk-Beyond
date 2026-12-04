@@ -116,7 +116,8 @@ def _GetDomainAndUserName():
     username = os.environ.get('USERNAME')
     if not domain or not username:
       call = subprocess.Popen(['net', 'config', 'Workstation'],
-                              stdout=subprocess.PIPE)
+                              stdout=subprocess.PIPE,
+                              universal_newlines=True)
       config = call.communicate()[0]
       username_re = re.compile(r'^User name\s+(\S+)', re.MULTILINE)
       username_match = username_re.search(config)
@@ -430,7 +431,7 @@ def _AddCustomBuildToolForMSVS(p, spec, primary_input,
        'CommandLine': cmd,
       })
   # Add to the properties of primary input for each config.
-  for config_name, c_data in spec['configurations'].items():
+  for config_name, c_data in list(spec['configurations'].items()):
     p.AddFileConfig(_FixPath(primary_input),
                     _ConfigFullName(config_name, c_data), tools=[tool])
 
@@ -851,7 +852,7 @@ def _FilterActionsFromExcluded(excluded_sources, actions_to_add):
   Returns:
     excluded_sources with files that have actions attached removed.
   """
-  must_keep = OrderedSet(_FixPaths(actions_to_add.keys()))
+  must_keep = OrderedSet(_FixPaths(list(actions_to_add.keys())))
   return [s for s in excluded_sources if s not in must_keep]
 
 
@@ -950,7 +951,7 @@ def _ValidateSourcesForMSVSProject(spec, version):
     basenames.setdefault(basename, []).append(source)
 
   error = ''
-  for basename, files in basenames.items():
+  for basename, files in list(basenames.items()):
     if len(files) > 1:
       error += '  %s: %s\n' % (basename, ' '.join(files))
 
@@ -982,7 +983,7 @@ def _GenerateMSVSProject(project, options, version, generator_flags):
   relative_path_of_gyp_file = gyp.common.RelativePath(gyp_path, project_dir)
 
   config_type = _GetMSVSConfigurationType(spec, project.build_file)
-  for config_name, config in spec['configurations'].items():
+  for config_name, config in list(spec['configurations'].items()):
     _AddConfigurationToMSVSProject(p, spec, config_type, config_name, config)
 
   # MSVC08 and prior version cannot handle duplicate basenames in the same
@@ -1348,10 +1349,10 @@ def _ConvertToolsToExpectedForm(tools):
     A list of Tool objects.
   """
   tool_list = []
-  for tool, settings in tools.items():
+  for tool, settings in list(tools.items()):
     # Collapse settings with lists.
     settings_fixed = {}
-    for setting, value in settings.items():
+    for setting, value in list(settings.items()):
       if type(value) == list:
         if ((tool == 'VCLinkerTool' and
              setting == 'AdditionalDependencies') or
@@ -1526,7 +1527,7 @@ def _IdlFilesHandledNonNatively(spec, sources):
 def _GetPrecompileRelatedFiles(spec):
   # Gather a list of precompiled header related sources.
   precompiled_related = []
-  for _, config in spec['configurations'].items():
+  for _, config in list(spec['configurations'].items()):
     for k in precomp_keys:
       f = config.get(k)
       if f:
@@ -1537,7 +1538,7 @@ def _GetPrecompileRelatedFiles(spec):
 def _ExcludeFilesFromBeingBuilt(p, spec, excluded_sources, excluded_idl,
                                 list_excluded):
   exclusions = _GetExcludedFilesFromBuild(spec, excluded_sources, excluded_idl)
-  for file_name, excluded_configs in exclusions.items():
+  for file_name, excluded_configs in list(exclusions.items()):
     if (not list_excluded and
             len(excluded_configs) == len(spec['configurations'])):
       # If we're not listing excluded files, then they won't appear in the
@@ -1554,7 +1555,7 @@ def _GetExcludedFilesFromBuild(spec, excluded_sources, excluded_idl):
   # Exclude excluded sources from being built.
   for f in excluded_sources:
     excluded_configs = []
-    for config_name, config in spec['configurations'].items():
+    for config_name, config in list(spec['configurations'].items()):
       precomped = [_FixPath(config.get(i, '')) for i in precomp_keys]
       # Don't do this for ones that are precompiled header related.
       if f not in precomped:
@@ -1564,7 +1565,7 @@ def _GetExcludedFilesFromBuild(spec, excluded_sources, excluded_idl):
   # Exclude them now.
   for f in excluded_idl:
     excluded_configs = []
-    for config_name, config in spec['configurations'].items():
+    for config_name, config in list(spec['configurations'].items()):
       excluded_configs.append((config_name, config))
     exclusions[f] = excluded_configs
   return exclusions
@@ -1573,7 +1574,7 @@ def _GetExcludedFilesFromBuild(spec, excluded_sources, excluded_idl):
 def _AddToolFilesToMSVS(p, spec):
   # Add in tool files (rules).
   tool_files = OrderedSet()
-  for _, config in spec['configurations'].items():
+  for _, config in list(spec['configurations'].items()):
     for f in config.get('msvs_tool_files', []):
       tool_files.add(f)
   for f in tool_files:
@@ -1586,7 +1587,7 @@ def _HandlePreCompiledHeaders(p, sources, spec):
   # kind (i.e. C vs. C++) as the precompiled header source stub needs
   # to have use of precompiled headers disabled.
   extensions_excluded_from_precompile = []
-  for config_name, config in spec['configurations'].items():
+  for config_name, config in list(spec['configurations'].items()):
     source = config.get('msvs_precompiled_source')
     if source:
       source = _FixPath(source)
@@ -1607,7 +1608,7 @@ def _HandlePreCompiledHeaders(p, sources, spec):
       else:
         basename, extension = os.path.splitext(source)
         if extension in extensions_excluded_from_precompile:
-          for config_name, config in spec['configurations'].items():
+          for config_name, config in list(spec['configurations'].items()):
             tool = MSVSProject.Tool('VCCLCompilerTool',
                                     {'UsePrecompiledHeader': '0',
                                      'ForcedIncludeFiles': '$(NOINHERIT)'})
@@ -1658,7 +1659,7 @@ def _WriteMSVSUserFile(project_path, version, spec):
     return  # Nothing to add
   # Write out the user file.
   user_file = _CreateMSVSUserFile(project_path, version, spec)
-  for config_name, c_data in spec['configurations'].items():
+  for config_name, c_data in list(spec['configurations'].items()):
     user_file.AddDebugSettings(_ConfigFullName(config_name, c_data),
                                action, environment, working_directory)
   user_file.WriteIfChanged()
@@ -1709,7 +1710,7 @@ def _GetPathDict(root, path):
 def _DictsToFolders(base_path, bucket, flat):
   # Convert to folders recursively.
   children = []
-  for folder, contents in bucket.items():
+  for folder, contents in list(bucket.items()):
     if type(contents) == dict:
       folder_children = _DictsToFolders(os.path.join(base_path, folder),
                                         contents, flat)
@@ -1781,7 +1782,7 @@ def _GetPlatformOverridesOfProject(spec):
   # Prepare a dict indicating which project configurations are used for which
   # solution configurations for this target.
   config_platform_overrides = {}
-  for config_name, c in spec['configurations'].items():
+  for config_name, c in list(spec['configurations'].items()):
     config_fullname = _ConfigFullName(config_name, c)
     platform = c.get('msvs_target_platform', _ConfigPlatform(c))
     fixed_config_fullname = '%s|%s' % (
@@ -1831,7 +1832,7 @@ def _CreateProjectObjects(target_list, target_dicts, options, msvs_version):
     projects[qualified_target] = obj
   # Set all the dependencies, but not if we are using an external builder like
   # ninja
-  for project in projects.values():
+  for project in list(projects.values()):
     if not project.spec.get('msvs_external_builder'):
       deps = project.spec.get('dependencies', [])
       deps = [projects[d] for d in deps]
@@ -1920,7 +1921,7 @@ def PerformBuild(data, configurations, params):
   msvs_version = params['msvs_version']
   devenv = os.path.join(msvs_version.path, 'Common7', 'IDE', 'devenv.com')
 
-  for build_file, build_file_dict in data.items():
+  for build_file, build_file_dict in list(data.items()):
     (build_file_root, build_file_ext) = os.path.splitext(build_file)
     if build_file_ext != '.gyp':
       continue
@@ -1969,9 +1970,10 @@ def GenerateOutput(target_list, target_dicts, data, params):
   configs = set()
   for qualified_target in target_list:
     spec = target_dicts[qualified_target]
-    for config_name, config in spec['configurations'].items():
+    for config_name, config in list(spec['configurations'].items()):
       configs.add(_ConfigFullName(config_name, config))
-  configs = list(configs)
+  # Sorted: a set's order changes from run to run under Python 3.
+  configs = sorted(configs)
 
   # Figure out all the projects that will be generated and their guids
   project_objects = _CreateProjectObjects(target_list, target_dicts, options,
@@ -1979,7 +1981,7 @@ def GenerateOutput(target_list, target_dicts, data, params):
 
   # Generate each project.
   missing_sources = []
-  for project in project_objects.values():
+  for project in list(project_objects.values()):
     fixpath_prefix = project.fixpath_prefix
     missing_sources.extend(_GenerateProject(project, options, msvs_version,
                                             generator_flags))
@@ -2008,7 +2010,7 @@ def GenerateOutput(target_list, target_dicts, data, params):
 
   if missing_sources:
     error_message = "Missing input files:\n" + \
-                    '\n'.join(set(missing_sources))
+                    '\n'.join(sorted(set(missing_sources)))
     if generator_flags.get('msvs_error_on_missing_sources', False):
       raise GypError(error_message)
     else:
@@ -2645,7 +2647,7 @@ def _GetMSBuildGlobalProperties(spec, guid, gyp_file_name):
 
 def _GetMSBuildConfigurationDetails(spec, build_file):
   properties = {}
-  for name, settings in spec['configurations'].items():
+  for name, settings in list(spec['configurations'].items()):
     msbuild_attributes = _GetMSBuildAttributes(spec, settings, build_file)
     condition = _GetConfigurationCondition(name, settings)
     character_set = msbuild_attributes.get('CharacterSet')
@@ -2696,7 +2698,7 @@ def _GetMSBuildPropertySheets(configurations):
     ]
   else:
     sheets = []
-    for condition, props in additional_props.items():
+    for condition, props in list(additional_props.items()):
       import_group = [
         'ImportGroup',
         {'Label': 'PropertySheets',
@@ -2904,7 +2906,7 @@ def _GetMSBuildPropertyGroup(spec, label, properties):
                         if v in properties and v != node]))
     return edges
   properties_ordered = gyp.common.TopologicallySorted(
-      properties.keys(), GetEdges)
+      list(properties.keys()), GetEdges)
   # Walk properties in the reverse of a topological sort on
   # user_of_variable -> used_variable as this ensures variables are
   # defined before they are used.
@@ -3135,7 +3137,7 @@ def _AddSources2(spec, sources, exclusions, grouped_sources,
                            {'Condition': condition},
                            'true'])
         # Add precompile if needed
-        for config_name, configuration in spec['configurations'].items():
+        for config_name, configuration in list(spec['configurations'].items()):
           precompiled_source = configuration.get('msvs_precompiled_source', '')
           if precompiled_source != '':
             precompiled_source = _FixPath(precompiled_source)
@@ -3181,7 +3183,7 @@ def _GetMSBuildProjectReferences(project):
           ['Project', guid],
           ['ReferenceOutputAssembly', 'false']
           ]
-      for config in dependency.spec.get('configurations', {}).values():
+      for config in list(dependency.spec.get('configurations', {}).values()):
         # If it's disabled in any config, turn it off in the reference.
         if config.get('msvs_2010_disable_uldi_when_referenced', 0):
           project_ref.append(['UseLibraryDependencyInputs', 'false'])
@@ -3247,7 +3249,7 @@ def _GenerateMSBuildProject(project, options, version, generator_flags):
                               extension_to_rule_name)
   missing_sources = _VerifySourcesExist(sources, project_dir)
 
-  for configuration in configurations.values():
+  for configuration in list(configurations.values()):
     _FinalizeMSBuildSettings(spec, configuration)
 
   # Add attributes to root element
@@ -3372,7 +3374,7 @@ def _GenerateActionsForMSBuild(spec, actions_to_add):
   """
   sources_handled_by_action = OrderedSet()
   actions_spec = []
-  for primary_input, actions in actions_to_add.items():
+  for primary_input, actions in list(actions_to_add.items()):
     inputs = OrderedSet()
     outputs = OrderedSet()
     descriptions = []

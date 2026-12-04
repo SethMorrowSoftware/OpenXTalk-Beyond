@@ -119,7 +119,7 @@ def WriteXmlIfChanged(content, path, encoding='utf-8', pretty=False,
 
   # Get the old content
   try:
-    f = open(path, 'r')
+    f = open(path, 'r', encoding=encoding)
     existing = f.read()
     f.close()
   except:
@@ -127,7 +127,7 @@ def WriteXmlIfChanged(content, path, encoding='utf-8', pretty=False,
 
   # It has changed, write it
   if existing != xml_string:
-    f = open(path, 'w')
+    f = open(path, 'w', encoding=encoding)
     f.write(xml_string)
     f.close()
 

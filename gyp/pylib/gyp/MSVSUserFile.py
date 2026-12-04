@@ -91,7 +91,7 @@ class Writer(object):
 
     if environment and isinstance(environment, dict):
       env_list = ['%s="%s"' % (key, val)
-                  for (key,val) in environment.items()]
+                  for (key,val) in list(environment.items())]
       environment = ' '.join(env_list)
     else:
       environment = ''

@@ -34,6 +34,7 @@ import signal
 import string
 import subprocess
 import gyp.common
+from functools import reduce
 
 generator_default_variables = {
   'EXECUTABLE_PREFIX': '',
@@ -240,7 +241,7 @@ def StringToCMakeTargetName(a):
   Invalid for make: ':'
   Invalid for unknown reasons but cause failures: '.'
   """
-  return a.translate(string.maketrans(' /():.', '______'))
+  return a.translate(str.maketrans(' /():.', '______'))
 
 
 def WriteActions(target_name, actions, extra_sources, extra_deps,
@@ -275,7 +276,7 @@ def WriteActions(target_name, actions, extra_sources, extra_deps,
     dirs = set(dir for dir in (os.path.dirname(o) for o in outputs) if dir)
 
     if int(action.get('process_outputs_as_sources', False)):
-      extra_sources.extend(zip(cmake_outputs, outputs))
+      extra_sources.extend(list(zip(cmake_outputs, outputs)))
 
     # add_custom_command
     output.write('add_custom_command(OUTPUT ')

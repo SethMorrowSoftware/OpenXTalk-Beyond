@@ -183,7 +183,7 @@ class XcodeProject(object):
     # the tree tree view for UI display.
     # Any values set globally are applied to all configurations, then any
     # per-configuration values are applied.
-    for xck, xcv in self.build_file_dict.get('xcode_settings', {}).items():
+    for xck, xcv in list(self.build_file_dict.get('xcode_settings', {}).items()):
       xccl.SetBuildSetting(xck, xcv)
     if 'xcode_config_file' in self.build_file_dict:
       config_ref = self.project.AddOrGetFileInRootGroup(
@@ -196,8 +196,8 @@ class XcodeProject(object):
             build_file_configurations.get(config_name, {})
         if build_file_configuration_named:
           xcc = xccl.ConfigurationNamed(config_name)
-          for xck, xcv in build_file_configuration_named.get('xcode_settings',
-                                                             {}).items():
+          for xck, xcv in list(build_file_configuration_named.get('xcode_settings',
+                                                             {}).items()):
             xcc.SetBuildSetting(xck, xcv)
           if 'xcode_config_file' in build_file_configuration_named:
             config_ref = self.project.AddOrGetFileInRootGroup(
@@ -273,7 +273,7 @@ class XcodeProject(object):
           script = script + "\n".join(
             ['export %s="%s"' %
              (key, gyp.xcodeproj_file.ConvertVariablesToShellSyntax(val))
-             for (key, val) in command.get('environment').items()]) + "\n"
+             for (key, val) in list(command.get('environment').items())]) + "\n"
 
         # Some test end up using sockets, files on disk, etc. and can get
         # confused if more then one test runs at a time.  The generator
@@ -444,7 +444,7 @@ sys.exit(subprocess.call(sys.argv[1:]))" """
                          dir=self.path)
 
     try:
-      output_file = os.fdopen(output_fd, 'w')
+      output_file = os.fdopen(output_fd, 'w', encoding='utf-8')
 
       self.project_file.Print(output_file)
       output_file.close()
@@ -566,7 +566,7 @@ def EscapeXcodeDefine(s):
 def PerformBuild(data, configurations, params):
   options = params['options']
 
-  for build_file, build_file_dict in data.items():
+  for build_file, build_file_dict in list(data.items()):
     (build_file_root, build_file_ext) = os.path.splitext(build_file)
     if build_file_ext != '.gyp':
       continue
@@ -596,7 +596,7 @@ def GenerateOutput(target_list, target_dicts, data, params):
   skip_excluded_files = \
       not generator_flags.get('xcode_list_excluded_files', True)
   xcode_projects = {}
-  for build_file, build_file_dict in data.items():
+  for build_file, build_file_dict in list(data.items()):
     (build_file_root, build_file_ext) = os.path.splitext(build_file)
     if build_file_ext != '.gyp':
       continue
@@ -968,7 +968,7 @@ def GenerateOutput(target_list, target_dicts, data, params):
                                      makefile_name)
         # TODO(mark): try/close?  Write to a temporary file and swap it only
         # if it's got changes?
-        makefile = open(makefile_path, 'w')
+        makefile = open(makefile_path, 'w', encoding='utf-8')
 
         # make will build the first target in the makefile by default.  By
         # convention, it's called "all".  List all (or at least one)
@@ -1261,7 +1261,7 @@ exit 1
           if xcbc_support:
             xcbc_support.AppendBuildSetting('GCC_PREPROCESSOR_DEFINITIONS', set_define)
       if 'xcode_settings' in configuration:
-        for xck, xcv in configuration['xcode_settings'].items():
+        for xck, xcv in list(configuration['xcode_settings'].items()):
           xcbc.SetBuildSetting(xck, xcv)
           if xcbc_support:
             xcbc_support.SetBuildSetting(xck, xcv)
@@ -1273,7 +1273,7 @@ exit 1
           xcbc_support.SetBaseConfiguration(config_ref)
 
   build_files = []
-  for build_file, build_file_dict in data.items():
+  for build_file, build_file_dict in list(data.items()):
     if build_file.endswith('.gyp'):
       build_files.append(build_file)
 

@@ -654,7 +654,7 @@ def _ValidateSourcesForOSX(spec, all_sources):
     basenames.setdefault(basename, []).append(source)
 
   error = ''
-  for basename, files in basenames.items():
+  for basename, files in list(basenames.items()):
     if len(files) > 1:
       error += '  %s: %s\n' % (basename, ' '.join(files))
 
@@ -721,7 +721,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
     """
     gyp.common.EnsureDirExists(output_filename)
 
-    self.fp = open(output_filename, 'w')
+    self.fp = open(output_filename, 'w', encoding='utf-8')
 
     self.fp.write(header)
 
@@ -802,10 +802,11 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
           gyp.xcode_emulation.MacPrefixHeader(
               self.xcode_settings, lambda p: Sourceify(self.Absolutify(p)),
               self.Pchify))
-      sources = filter(Compilable, all_sources)
+      sources = list(filter(Compilable, all_sources))
       if sources:
         self.WriteLn(SHARED_HEADER_SUFFIX_RULES_COMMENT1)
-        extensions = set([os.path.splitext(s)[1] for s in sources])
+        # Sorted: a set's order changes from run to run under Python 3.
+        extensions = sorted(set([os.path.splitext(s)[1] for s in sources]))
         for ext in extensions:
           if ext in self.suffix_rules_srcdir:
             self.WriteLn(self.suffix_rules_srcdir[ext])
@@ -853,7 +854,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
       build_dir: build output directory, relative to the sub-project
     """
     gyp.common.EnsureDirExists(output_filename)
-    self.fp = open(output_filename, 'w')
+    self.fp = open(output_filename, 'w', encoding='utf-8')
     self.fp.write(header)
     # For consistency with other builders, put sub-project build output in the
     # sub-project dir (see test/subdirectory/gyptest-subdir-all.py).
@@ -909,7 +910,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
       else:
         self.WriteLn('quiet_cmd_%s = ACTION %s $@' % (name, name))
       if len(dirs) > 0:
-        command = 'mkdir -p %s' % ' '.join(dirs) + '; ' + command
+        command = 'mkdir -p %s' % ' '.join(sorted(dirs)) + '; ' + command
 
       cd_action = 'cd %s; ' % Sourceify(self.path or '.')
 
@@ -955,7 +956,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
       outputs = [gyp.xcode_emulation.ExpandEnvVars(o, env) for o in outputs]
       inputs = [gyp.xcode_emulation.ExpandEnvVars(i, env) for i in inputs]
 
-      self.WriteDoCmd(outputs, list(map(Sourceify, map(self.Absolutify, inputs))),
+      self.WriteDoCmd(outputs, list(map(Sourceify, list(map(self.Absolutify, inputs)))),
                       part_of_all=part_of_all, command=name)
 
       # Stuff the outputs in a variable so we can refer to them later.
@@ -1004,8 +1005,8 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
           extra_sources += outputs
         if int(rule.get('process_outputs_as_mac_bundle_resources', False)):
           extra_mac_bundle_resources += outputs
-        inputs = list(map(Sourceify, map(self.Absolutify, [rule_source] +
-                                    rule.get('inputs', []))))
+        inputs = list(map(Sourceify, list(map(self.Absolutify, [rule_source] +
+                                    rule.get('inputs', [])))))
         actions = ['$(call do_cmd,%s_%d)' % (name, count)]
 
         if name == 'resources_grit':
@@ -1045,7 +1046,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
                   for ac in rule['action']]
         mkdirs = ''
         if len(dirs) > 0:
-          mkdirs = 'mkdir -p %s; ' % ' '.join(dirs)
+          mkdirs = 'mkdir -p %s; ' % ' '.join(sorted(dirs))
         cd_action = 'cd %s; ' % Sourceify(self.path or '.')
 
         # action, cd_action, and mkdirs get written to a toplevel variable
@@ -1138,7 +1139,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
 
     for output, res in gyp.xcode_emulation.GetMacBundleResources(
         generator_default_variables['PRODUCT_DIR'], self.xcode_settings,
-        list(map(Sourceify, map(self.Absolutify, resources)))):
+        list(map(Sourceify, list(map(self.Absolutify, resources))))):
       _, ext = os.path.splitext(output)
       if ext != '.xcassets':
         # Make does not supports '.xcassets' emulation.
@@ -1218,11 +1219,11 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
         self.WriteList(cflags_objcc, 'CFLAGS_OBJCC_%s' % configname)
       includes = config.get('include_dirs')
       if includes:
-        includes = list(map(Sourceify, map(self.Absolutify, includes)))
+        includes = list(map(Sourceify, list(map(self.Absolutify, includes))))
       self.WriteList(includes, 'INCS_%s' % configname, prefix='-I')
 
-    compilable = filter(Compilable, sources)
-    objs = list(map(self.Objectify, map(self.Absolutify, map(Target, compilable))))
+    compilable = list(filter(Compilable, sources))
+    objs = list(map(self.Objectify, list(map(self.Absolutify, list(map(Target, compilable))))))
     self.WriteList(objs, 'OBJS')
 
     for obj in objs:
@@ -1294,7 +1295,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
 
     # If there are any object files in our input file list, link them into our
     # output.
-    extra_link_deps += filter(Linkable, sources)
+    extra_link_deps += list(filter(Linkable, sources))
 
     self.WriteLn()
 
@@ -1483,7 +1484,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
             ldflags.append(r'-Wl,-rpath-link=\$(builddir)/lib.%s/' %
                            self.toolset)
         library_dirs = config.get('library_dirs', [])
-        library_dirs = list(map(Sourceify, map(self.Absolutify, library_dirs)))
+        library_dirs = list(map(Sourceify, list(map(self.Absolutify, library_dirs))))
         ldflags += [('-L%s' % library_dir) for library_dir in library_dirs]
         self.WriteList(ldflags, 'LDFLAGS_%s' % configname)
         if self.flavor == 'mac':
@@ -1818,7 +1819,7 @@ $(obj).$(TOOLSET)/$(TARGET)/%%.o: $(obj)/%%%s FORCE_DO_CMD
           default_cpp_ext = ext
     self.WriteLn('LOCAL_CPP_EXTENSION := ' + default_cpp_ext)
 
-    self.WriteList(list(map(self.Absolutify, filter(Compilable, all_sources))),
+    self.WriteList(list(map(self.Absolutify, list(filter(Compilable, all_sources)))),
                    'LOCAL_SRC_FILES')
 
     # Filter out those which do not match prefix and suffix and produce
@@ -1959,7 +1960,7 @@ def WriteAutoRegenerationRule(params, root_makefile, makefile_name,
       "%(makefile_name)s: %(deps)s\n"
       "\t$(call do_cmd,regen_makefile)\n\n" % {
           'makefile_name': makefile_name,
-          'deps': ' '.join(map(Sourceify, build_files)),
+          'deps': ' '.join(map(Sourceify, sorted(build_files))),
           'cmd': gyp.common.EncodePOSIXShellList(
                      [gyp_binary, '-fmake'] +
                      gyp.RegenerateFlags(options) +
@@ -2109,7 +2110,7 @@ def GenerateOutput(target_list, target_dicts, data, params):
   header_params['make_global_settings'] = make_global_settings
 
   gyp.common.EnsureDirExists(makefile_path)
-  root_makefile = open(makefile_path, 'w')
+  root_makefile = open(makefile_path, 'w', encoding='utf-8')
   root_makefile.write(SHARED_HEADER % header_params)
   # Currently any versions have the same effect, but in future the behavior
   # could be different.
@@ -2118,7 +2119,7 @@ def GenerateOutput(target_list, target_dicts, data, params):
         '# Define LOCAL_PATH for build of Android applications.\n'
         'LOCAL_PATH := $(call my-dir)\n'
         '\n')
-  for toolset in toolsets:
+  for toolset in sorted(toolsets):
     root_makefile.write('TOOLSET := %s\n' % toolset)
     WriteRootHeaderSuffixRules(root_makefile)
 
