@@ -4781,7 +4781,7 @@ function revIDEPaletteToStackName pPalette
       case "plugin preferences"
          return "revPlugInEditor"
       case "about"
-         if there is a stack "revMenubar" then send tOpenAbout to stack "revMenubar" in 1 tick -- don't make a palette, just open
+         if there is a stack "revMenubar" then send "mbOpenAbout" to stack "revMenubar" in 1 tick -- don't make a palette, just open
          break
       case "dictionary"
       case "guide"
@@ -11808,7 +11808,7 @@ on revIDEToggleToolbar pWhich
    -- respect the new OXT Lite icon spacing (tperry 30-11-23)
    -- move location of dictionary button (tperry)
    set the topleft of cd btn "Dictionary" of card 1 of wd "revMenuBar" to the left of cd btn "errors" of cd 1 of wd "revMenuBar" + 80, the top of cd btn "errors" of cd 1 of wd "revMenuBar"
-   send tMenuBar_AdjustWDSize to stack "revMenuBar"
+   send "mbAdjustWindowSize" to stack "revMenuBar"
    set the left of group "toolbar" of stack "revMenubar" to the left of stack "revMenubar" +12 -- position toolbar group to the right-hand edge of wd (tperry)   
 end revIDEToggleToolbar
 

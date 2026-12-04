@@ -95,7 +95,7 @@ class TestOwnersCleared(unittest.TestCase):
 
     def test_the_edit_menu_opens_the_stack_that_was_patched(self):
         opens = code(handler(read('ide', 'Toolset', 'palettes', 'menubar', 'revmenubar.livecodescript'),
-                             'tOpenReplicate'))
+                             'mbOpenReplicate'))
         self.assertIn('& "replicate.oxtstack" into tFilePath', opens)
         self.assertIn('modal stack tFilePath', opens)
         self.assertIn(PALETTES + 'replicate.oxtstack', [stack for stack, _ in CLEARED.values()])

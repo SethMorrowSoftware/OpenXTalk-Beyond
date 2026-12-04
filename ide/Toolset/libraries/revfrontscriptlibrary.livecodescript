@@ -218,8 +218,8 @@ on resumeStack
    end repeat
    
    -- this is to fix a bug reported by overclockedmind 24-4-24 (tperry)
-   if not (the pendingmessages contains "hSwitchedBack") then send hSwitchedBack to stack "revMenubar" in 1 tick
-   if there is a stack "revMenubar" then send hFixUpRestoreState to stack "revMenubar"
+   if not (the pendingmessages contains "mbSwitchedBack") then send "mbSwitchedBack" to stack "revMenubar" in 1 tick
+   if there is a stack "revMenubar" then send "mbFixUpRestoreState" to stack "revMenubar"
    
    if not gREVSuppressMessages or (gREVSuppressMessages and revOKTarget()) then pass resumeStack
 end resumeStack
@@ -235,7 +235,7 @@ on suspendStack
    
    global gREVScriptEdit, gREVBuildingPaletteExemption
    -- this is to fix a bug reported by overclockedmind 24-4-24 (tperry)
-   if not (the pendingmessages contains "hSwitchedAway") then send hSwitchedAway to stack "revMenubar" in 2 ticks
+   if not (the pendingmessages contains "mbSwitchedAway") then send "mbSwitchedAway" to stack "revMenubar" in 2 ticks
    
    --suspendStack sent during the palette building process
    --it doesn't count then for selecting the background

@@ -20,7 +20,7 @@ on preOpenStack
    set the behavior of stack "revSETemplate" of me to the long id of stack revIDEScriptEditorBehavior("stack")
    send "setBehaviors" to stack "revSETemplate" of me
    -- conditional datagrid stacks (tperry 4-13-24)
-   if the cDisableDataGrid of stack "revPreferences" is true then send hConditionalDataGrid to stack "revMenubar" in 1 ticks
+   if the cDisableDataGrid of stack "revPreferences" is true then send "mbConditionalDataGrid" to stack "revMenubar" in 1 ticks
 end preOpenStack
 
 # Because all script editors are substacks of this stack, we should delete them here

@@ -1244,9 +1244,9 @@ on mouseDown pButton
 end mouseDown
 
 on mouseEnter
-   if not (the pendingmessages contains "hConditionalDataGrid") then
+   if not (the pendingmessages contains "mbConditionalDataGrid") then
       if the cDisableDataGrid of stack "revPreferences" is true then
-         send hConditionalDataGrid to stack "revMenubar" in 1 ticks
+         send "mbConditionalDataGrid" to stack "revMenubar" in 1 ticks
       end if
    end if
    --

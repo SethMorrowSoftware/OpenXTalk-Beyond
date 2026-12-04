@@ -441,7 +441,7 @@ on tdelayClosingSplash
    end if
    
    -- just check menubar is all good
-   if there is a stack "revMenuBar" then send tMenuBar_AdjustWDSize to stack "revMenubar" -- fix annoying revMenubar dragger if turned off (5/4/24 --tperry)
+   if there is a stack "revMenuBar" then send "mbAdjustWindowSize" to stack "revMenubar" -- fix annoying revMenubar dragger if turned off (5/4/24 --tperry)
    
    revInternal__setSplashStatus "Restoring list of recently used fonts..."
    if the cRecentFontsList of stack "revPreferences" is not empty then 
@@ -483,7 +483,7 @@ on tCloseSplashFully
    -- switched that on in it (cHomeAtStartup): the IDE opened nothing at
    -- startup before Home came to the desktop
    if not revEnvironmentIsWeb() and revIDEGetPreference("cHomeAtStartup") is true and there is a stack "revMenubar" then
-      send "tOpenHome" to stack "revMenubar" in 200 milliseconds
+      send "mbOpenHome" to stack "revMenubar" in 200 milliseconds
    end if
    
    revInternal__Log "End"
