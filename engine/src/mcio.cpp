@@ -1020,9 +1020,13 @@ IO_stat IO_read_valueref_new(MCValueRef& r_value, IO_handle p_stream)
 					t_key = nil;
 					t_stat = IO_read_nameref_new(t_key, p_stream, true);
 					
+					// OXT-Beyond: Only when the key was read. The element's read
+					//   status replaced the key's, so a damaged key went on to be
+					//   stored as nil (a crash in MCValueHash).
 					MCValueRef t_element;
 					t_element = nil;
-					t_stat = IO_read_valueref_new(t_element, p_stream);
+					if (t_stat == IO_NORMAL)
+						t_stat = IO_read_valueref_new(t_element, p_stream);
 					if (t_stat == IO_NORMAL &&
 						!MCArrayStoreValue(t_mutable_array, true, t_key, t_element))
 						t_stat = IO_ERROR;

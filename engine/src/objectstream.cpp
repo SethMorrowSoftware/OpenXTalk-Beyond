@@ -58,6 +58,20 @@ IO_stat MCObjectInputStream::Mark(void)
 	return IO_NORMAL;
 }
 
+// OXT-Beyond: m_bound - m_frontier bytes are read from the file but not yet
+//   from this stream; the file is at their end. Some file handles answer 0
+//   for a size they do not know, so 0 is "not known" here too.
+uint64_t MCObjectInputStream::GetFileRemaining(void)
+{
+	int64_t t_size, t_place;
+	t_size = MCS_fsize(m_stream);
+	t_place = MCS_tell(m_stream);
+	if (t_size <= 0 || t_place < 0 || t_place > t_size)
+		return UINT64_MAX;
+
+	return uint64_t(t_size - t_place) + (m_bound - m_frontier);
+}
+
 IO_stat MCObjectInputStream::Skip(uint32_t p_length)
 {
 	// Take into account the current frontier
