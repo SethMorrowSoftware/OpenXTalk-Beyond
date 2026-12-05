@@ -324,7 +324,7 @@ def compile_all(jobs, units):
     return failures
 
 
-def main(argv=None):
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--build', default=os.path.join(REPO, 'build-foundation-tests'),
                         help='the build folder (default: build-foundation-tests in the checkout)')
@@ -334,6 +334,15 @@ def main(argv=None):
     parser.add_argument('--sources', action='store_true',
                         help='print the files that would be compiled, and build nothing')
     args = parser.parse_args(argv)
+    # The test program runs in the build folder, so a relative folder would
+    # name another place from there: it is made absolute here, against the
+    # folder the script was started in (the workflow gives a relative one)
+    args.build = os.path.abspath(args.build)
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
 
     try:
         variables = linux_variables()

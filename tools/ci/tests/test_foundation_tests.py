@@ -136,6 +136,19 @@ class RealGyp(unittest.TestCase):
         self.assertIn('libcpptest/src/gtest_main.cpp', listed)
 
 
+class Arguments(unittest.TestCase):
+    def test_a_relative_build_folder_is_made_absolute(self):
+        # The test program runs with the build folder as its working
+        # folder: from there, the relative path the workflow gives named a
+        # program that was not there (the lane's first run in CI)
+        args = foundation_tests.parse_args(['--build', 'build-foundation-tests'])
+        self.assertTrue(os.path.isabs(args.build))
+        self.assertEqual(args.build, os.path.abspath('build-foundation-tests'))
+
+    def test_the_default_build_folder_is_in_the_checkout(self):
+        self.assertEqual(foundation_tests.parse_args([]).build, os.path.join(REPO, 'build-foundation-tests'))
+
+
 class Conditions(unittest.TestCase):
     """gyp's conditions and list filters, as gyp's input.py applies them."""
 
