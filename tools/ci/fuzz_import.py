@@ -35,11 +35,21 @@ it, or saying so itself ("exiting on signal N", or "Got SIGIOT" for an
 abort), as its signal handler ends it (engine/src/dsklnx.cpp). It is a HANG
 when the engine has not ended after --timeout seconds, and has still not
 ended when the case is run again with four times as long (a case that then
-ends was only slow, and is counted as that). A crash is run once more, to
-say whether it repeats. Every finding is kept in --out: the file that
+ends was only slow, and is counted as that). It is a BAD EXIT when the
+engine ends with any exit status but 0 on its own: the loader quits with 0
+whatever the file, so the engine stopped short of it (as one that cannot
+start does, exit status 127 when a library it needs is missing, which must
+never count as a case that passed). A crash or a bad exit is run once more,
+to say whether it repeats. Every finding is kept in --out: the file that
 caused it (for a resource fork, the fork; the stack beside it is the seed's
 own), and a .txt with its seed file, how the engine ended and what it
-printed. Each engine has --memory GiB of address space (2 by default), so
+printed. Each case is written into a folder of its own, emptied first: the
+importer reads a bare stack's resource fork from beside it
+(MCHcstak::readsidecarresources), so a fork an earlier case left there
+would be read with the next stack, and a crash it caused kept without it.
+Before the workers start, the engine is run once on a picture that is not
+changed, and must run the loader to its end: if it does not, the fuzzing
+cannot run. Each engine has --memory GiB of address space (2 by default), so
 that a file that asks for more memory than that is refused by the engine
 when its allocation fails, as on a smaller machine, rather than the system
 ending some process to make room (and a crash then is a fault in how the
@@ -47,7 +57,7 @@ engine copes). The run's seed (--seed, else a new one) is printed: with it
 and a case's worker and number, the case can be made again. Each worker stops at
 the end of --minutes, or after --cases cases. Exit status 0 when nothing
 was found, 1 when something was, 2 when the fuzzing cannot run (no engine,
-no loader, no seeds).
+an engine that does not run the loader, no loader, no seeds).
 
 Fuzzing in this way found the four crash causes of HyperCard import fixed
 in OXT-Beyond #694 (December 2026): a style length of 1, a button with no
@@ -58,7 +68,11 @@ XPM wrote past its buffer at the end of a file, an RLE BMP with no colour
 table looked its colours up in none, the GIF reader was told it had read
 what it asked for at the end of a file (it hung or crashed), and the RLE
 compressor the engine keeps pictures in overran its buffer for a picture
-over 524,256 pixels wide (tests/lcs-input-files/damaged-images).
+over 524,256 pixels wide, read its planes of bits through nil when there
+was no memory for them (a BMP 67 million pixels high, with the engine
+given 2 GiB), and wrote them far past their buffer when they were more
+than 4 GB between them, which a BMP of 120 bytes can ask for
+(tests/lcs-input-files/damaged-images, engine/test/test_irle.cpp).
 The fuzz workflow (.github/workflows/fuzz.yml) runs it every night on
 main's newest Linux build. Only the Python 3 standard library is used.
 """
@@ -115,9 +129,20 @@ INTERESTING = (b'\x00\x00\x00\x00', b'\xff\xff\xff\xff', b'\x7f\xff\xff\xff', b'
 
 CRASH_WORDS = ('exiting on signal', 'Got SIGIOT')
 
+# How a case can end that is a finding: kept, and failing the run
+FINDINGS = ('crash', 'exit', 'hang')
+
+# The picture the engine is run on before the workers start (one of
+# made_images, so in every checkout), which it must read to the end
+CHECK_IMAGE = 'made/binary.pbm'
+
 # Findings kept on disk (all are counted): enough to see each fault, not
 # so many that one common fault fills the runner's disk
 KEEP = 40
+
+# What a report says the run again of a crash or a bad exit did: (when it
+# ended otherwise, when it ended the same)
+AGAIN = {'crash': ('it did not crash', 'the same'), 'exit': ('it did not end so', 'the same')}
 
 
 def _bmp(width, height, bits, pixels, palette=b'', compression=0):
@@ -219,8 +244,14 @@ def mutate(rng, data):
 
 
 def write_case(folder, kind, seed_name, data, stacks):
-    """Writes a case into folder: its file for the engine to open (the
-    returned path), and for a resource fork the stack it is beside."""
+    """Writes a case into folder, made empty first, so that it holds only
+    this case: its file for the engine to open (the returned path), and for
+    a resource fork the stack it is beside. (The importer reads a bare
+    stack's fork from beside it, MCHcstak::readsidecarresources: one an
+    earlier case left would be read with this one's stack.)"""
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    os.makedirs(folder)
     if kind == 'stack':
         ending = os.path.splitext(seed_name)[1]
         path = os.path.join(folder, 'case' + ending)
@@ -235,11 +266,7 @@ def write_case(folder, kind, seed_name, data, stacks):
     path = os.path.join(folder, 'case.stack')
     with open(path, 'wb') as f:
         f.write(stacks[ADDCOLOR_STACK if 'AddColor' in seed_name else FORK_STACK])
-    rsrc = path + '.rsrc'
-    double = os.path.join(folder, '._case.stack')
-    sidecar, other = (double, rsrc) if seed_name.endswith('.appledouble') else (rsrc, double)
-    if os.path.exists(other):
-        os.remove(other)
+    sidecar = os.path.join(folder, '._case.stack') if seed_name.endswith('.appledouble') else path + '.rsrc'
     with open(sidecar, 'wb') as f:
         f.write(data)
     return path
@@ -258,7 +285,8 @@ def engine_command(engine, loader, kind, path, memory=0):
 
 def run_case(engine, loader, kind, path, timeout, env, cwd, memory=0):
     """(how it ended, exit status or None, what it printed): 'crash' when
-    it ended on a signal, 'hang' when it ran past timeout, else 'ok'."""
+    it ended on a signal, 'hang' when it ran past timeout, 'exit' when it
+    ended with a status but 0 (which the loader never gives), else 'ok'."""
     try:
         r = subprocess.run(engine_command(engine, loader, kind, path, memory), stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
@@ -268,7 +296,26 @@ def run_case(engine, loader, kind, path, timeout, env, cwd, memory=0):
     out = r.stdout.decode('latin-1')
     if r.returncode < 0 or any(w in out for w in CRASH_WORDS):
         return 'crash', r.returncode, out
+    if r.returncode != 0:
+        return 'exit', r.returncode, out
     return 'ok', r.returncode, out
+
+
+def check_engine(engine, loader, folder, timeout, memory=0):
+    """None when the engine runs the loader to its end on a picture that
+    is not changed (it ends with exit status 0, having written what the
+    picture's import gave), else why not, with what it printed."""
+    home = os.path.join(folder, 'home')
+    os.makedirs(home, exist_ok=True)
+    path = write_case(os.path.join(folder, 'case'), 'image', CHECK_IMAGE, dict(made_images())[CHECK_IMAGE], {})
+    result, status, output = run_case(engine, loader, 'image', path, timeout, dict(os.environ, HOME=home), folder,
+                                      memory)
+    if result == 'ok' and any(line.startswith('result') for line in output.splitlines()):
+        return None
+    how = {'ok': 'it ended without running the loader', 'crash': 'it crashed',
+           'exit': 'it could not start, or stopped short', 'hang': 'it had not ended after %g s' % timeout}[result]
+    return ('the engine did not run the loader on %s: %s (exit status %s); it printed:\n%s'
+            % (CHECK_IMAGE, how, status, output[-3000:].rstrip() or '(nothing)'))
 
 
 class Fuzzer:
@@ -280,7 +327,7 @@ class Fuzzer:
         self.work, self.memory = work, memory
         self.stacks = {name: data for name, data in found['stack'] if name in (FORK_STACK, ADDCOLOR_STACK)}
         self.lock = threading.Lock()
-        self.counts = {kind: {'cases': 0, 'crash': 0, 'hang': 0, 'slow': 0} for kind in kinds}
+        self.counts = {kind: {'cases': 0, 'crash': 0, 'exit': 0, 'hang': 0, 'slow': 0} for kind in kinds}
         self.findings = []
         self.errors = []
 
@@ -295,6 +342,7 @@ class Fuzzer:
         rng = random.Random('%s:%d' % (self.seed, index))
         folder = os.path.join(self.work, 'w%d' % index)
         home = os.path.join(folder, 'home')
+        cases = os.path.join(folder, 'case')
         os.makedirs(home)
         # Its own home, so that nothing the engine writes there (its
         # preferences) is shared between workers or left in the runner's
@@ -305,7 +353,7 @@ class Fuzzer:
             kind = rng.choice(self.kinds)
             seed_name, seed_data = rng.choice(self.seeds[kind])
             data = mutate(rng, seed_data)
-            path = write_case(folder, kind, seed_name, data, self.stacks)
+            path = write_case(cases, kind, seed_name, data, self.stacks)
             result, status, output = run_case(self.engine, self.loader, kind, path, self.timeout, env, folder,
                                               self.memory)
             again = None
@@ -314,14 +362,16 @@ class Fuzzer:
                                                   env, folder, self.memory)
                 if result == 'ok':
                     result = 'slow'
-            elif result == 'crash':
+                elif result != 'hang':
+                    again = 'hang'                       # (this was the second run: the first had no end)
+            elif result in ('crash', 'exit'):
                 again = run_case(self.engine, self.loader, kind, path, self.timeout * 4, env, folder,
                                  self.memory)[0]
             with self.lock:
                 self.counts[kind]['cases'] += 1
                 if result != 'ok':
                     self.counts[kind][result] += 1
-                if result in ('crash', 'hang'):
+                if result in FINDINGS:
                     self.keep(index, number, kind, seed_name, data, result, status, output, again)
 
     def keep(self, index, number, kind, seed_name, data, result, status, output, again):
@@ -340,8 +390,11 @@ class Fuzzer:
                 f.write('the engine had not ended after %g s, nor after %g s\n'
                         % (self.timeout, self.timeout * 4))
             else:
-                f.write('the engine ended on a signal (exit status %s); run again: %s\n'
-                        % (status, 'the same' if again == 'crash' else 'it did not crash'))
+                f.write('%s; %s\n' % (
+                    'the engine ended on a signal (exit status %s)' % status if result == 'crash' else
+                    'the engine ended with exit status %s, which the loader never gives' % status,
+                    'that was the second run: the first had not ended after %g s' % self.timeout
+                    if again == 'hang' else 'run again: %s' % AGAIN[result][again == result]))
             if kind == 'fork':
                 f.write('the file is the resource fork; the stack beside it was %s\n'
                         % (ADDCOLOR_STACK if 'AddColor' in seed_name else FORK_STACK))
@@ -352,12 +405,14 @@ class Fuzzer:
         lines = []
         for kind in self.kinds:
             c = self.counts[kind]
-            lines.append('%-5s %6d cases, %d crashes, %d hangs, %d slow' % (kind, c['cases'], c['crash'],
-                                                                         c['hang'], c['slow']))
+            lines.append('%-5s %6d cases, %d crashes, %d bad exits, %d hangs, %d slow'
+                         % (kind, c['cases'], c['crash'], c['exit'], c['hang'], c['slow']))
         for name, kind, seed_name, result, status, again in self.findings:
             how = 'no end' if result == 'hang' else 'exit status %s, %s' % (
-                status, 'repeats' if again == 'crash' else 'did not repeat')
-            lines.append('FOUND %s: %s from %s (%s)' % (name, result, seed_name, how))
+                status, 'repeats' if again == result else 'after a run with no end' if again == 'hang'
+                else 'did not repeat')
+            lines.append('FOUND %s: %s from %s (%s)' % (name, 'bad exit' if result == 'exit' else result,
+                                                         seed_name, how))
         if len(self.findings) > KEEP:
             lines.append('(the first %d findings are kept in the output folder)' % KEEP)
         return lines
@@ -410,13 +465,20 @@ def main(argv=None):
     seed = args.seed or '%x' % random.SystemRandom().getrandbits(48)
     os.makedirs(args.out, exist_ok=True)
     work = tempfile.mkdtemp(prefix='oxt-fuzz-')
-    print('fuzz_import: run seed %s, %d workers, %s, %s' % (
-        seed, args.jobs, '%g minutes' % args.minutes if args.cases is None else 'at most %d cases each and %g minutes'
-        % (args.cases, args.minutes), ', '.join('%d %s seeds' % (len(found[k]), k) for k in args.kinds)))
-    sys.stdout.flush()
-    fuzzer = Fuzzer(engine, os.path.abspath(args.loader), found, args.kinds, os.path.abspath(args.out), seed,
-                    args.timeout, time.time() + args.minutes * 60, args.cases, work, args.memory)
+    loader = os.path.abspath(args.loader)
     try:
+        # (four times a case's time: it is the first engine the runner starts)
+        why = check_engine(engine, loader, os.path.join(work, 'check'), args.timeout * 4, args.memory)
+        if why:
+            print('fuzz_import: %s' % why, file=sys.stderr)
+            return 2
+        print('fuzz_import: run seed %s, %d workers, %s, %s' % (
+            seed, args.jobs, '%g minutes' % args.minutes if args.cases is None
+            else 'at most %d cases each and %g minutes' % (args.cases, args.minutes),
+            ', '.join('%d %s seeds' % (len(found[k]), k) for k in args.kinds)))
+        sys.stdout.flush()
+        fuzzer = Fuzzer(engine, loader, found, args.kinds, os.path.abspath(args.out), seed, args.timeout,
+                        time.time() + args.minutes * 60, args.cases, work, args.memory)
         threads = [threading.Thread(target=fuzzer.worker, args=(i,)) for i in range(args.jobs)]
         for t in threads:
             t.start()
@@ -439,7 +501,7 @@ def main(argv=None):
     if fuzzer.findings:
         for name, kind, seed_name, result, status, again in fuzzer.findings[:KEEP]:
             print('::error::fuzzing found a %s: %s, from %s (the file and its report are in the findings)'
-                  % (result, name, seed_name))
+                  % ('bad exit' if result == 'exit' else result, name, seed_name))
         return 1
     return 0
 
