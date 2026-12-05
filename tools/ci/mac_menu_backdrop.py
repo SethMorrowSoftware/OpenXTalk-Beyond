@@ -234,27 +234,28 @@ def all_windows():
     return windows
 
 
-def in_front_of(windows, pid, other):
+def in_front_of(windows, pid, other, names=('IDE', 'Finder')):
     """Whether every window of the normal layer, 0, of the process pid
     (the backdrop included) is in front of every window of that layer of
-    the process other, and the order as text. None when either has no
-    such window, or there is no list."""
+    the process other, and the order as text, each window named after
+    its process by names (pid's, other's). None when either has no such
+    window, or there is no list."""
     if windows is None:
         return None, 'no window list'
-    names, ours, theirs = [], [], []
+    order, ours, theirs = [], [], []
     for owner, number, layer, x, y, w, h, title in windows:
         if layer != 0 or w == 0 or h == 0 or owner not in (pid, other):
             continue
-        name = '%s%s' % ('IDE ' if owner == pid else 'Finder ', title or '#%d %dx%d at %d,%d' % (number, w, h, x, y))
-        names.append(name)
-        (ours if owner == pid else theirs).append(len(names) - 1)
-    text = ' > '.join(names)
+        name = '%s %s' % (names[0] if owner == pid else names[1], title or '#%d %dx%d at %d,%d' % (number, w, h, x, y))
+        order.append(name)
+        (ours if owner == pid else theirs).append(len(order) - 1)
+    text = ' > '.join(order)
     if not ours or not theirs:
-        return None, 'no window of %s: %s' % ('the IDE' if not ours else 'the Finder', text)
-    behind = [names[i] for i in ours if i > min(theirs)]
+        return None, 'no window of the %s: %s' % (names[0] if not ours else names[1], text)
+    behind = [order[i] for i in ours if i > min(theirs)]
     if behind:
-        return False, 'BEHIND the Finder\'s window: %s; the order: %s' % (', '.join(behind), text)
-    return True, 'every window of the IDE is in front of the Finder\'s: ' + text
+        return False, 'BEHIND the %s\'s window: %s; the order: %s' % (names[1], ', '.join(behind), text)
+    return True, 'every window of the %s is in front of the %s\'s: %s' % (names[0], names[1], text)
 
 
 def finder_pid():
@@ -637,7 +638,7 @@ def main(argv=None):
                 raise_unproven.append(name)
                 return
             log('%.3f the active app: %s' % (time.time(), frontmost()))
-            before, said = in_front_of(all_windows(), finder, pid)
+            before, said = in_front_of(all_windows(), finder, pid, ('Finder', 'IDE'))
             log('%s, before the click: %s' % (name, said))
             run.screen('%s-finder' % name)
             proven = before is True

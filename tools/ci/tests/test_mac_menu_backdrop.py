@@ -161,8 +161,10 @@ class InFrontOf(unittest.TestCase):
 
     def test_the_other_way_round(self):
         # before the click: the Finder's window in front of the IDE's
-        front, text = mb.in_front_of([F_WINDOW, I_TOOLS, I_MENUBAR, I_BACKDROP], FINDER, IDE)
+        front, text = mb.in_front_of([F_WINDOW, I_TOOLS, I_MENUBAR, I_BACKDROP], FINDER, IDE, ('Finder', 'IDE'))
         self.assertIs(front, True)
+        self.assertEqual(text, "every window of the Finder is in front of the IDE's: Finder Applications > "
+                               "IDE OXT-Beyond > IDE #38 1024x768 at 0,0")
 
     def test_other_layers_and_apps_do_not_count(self):
         front, text = mb.in_front_of([OTHER, I_TOOLS, I_MENUBAR, I_BACKDROP, F_WINDOW, F_DESKTOP,
@@ -176,6 +178,11 @@ class InFrontOf(unittest.TestCase):
         front, text = mb.in_front_of([I_MENUBAR, I_BACKDROP, F_DESKTOP], IDE, FINDER)
         self.assertIsNone(front)
         self.assertTrue(text.startswith('no window of the Finder: '), text)
+
+    def test_no_ide_window(self):
+        front, text = mb.in_front_of([F_WINDOW], IDE, FINDER)
+        self.assertIsNone(front)
+        self.assertTrue(text.startswith('no window of the IDE: '), text)
 
     def test_no_list(self):
         self.assertEqual(mb.in_front_of(None, IDE, FINDER), (None, 'no window list'))
