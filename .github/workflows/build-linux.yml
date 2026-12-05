@@ -777,7 +777,9 @@ jobs:
       # or write past their buffers (a long JPEG cut short, and BMP pixels
       # past their colours, did so on 0.2.8-dp.4 without crashing), and the
       # RLE test keeps an image whose compression read a byte past its
-      # buffer there.
+      # buffer there. Replacing text in a field asked the field's lines about
+      # blocks of text the replacement had freed (an invalid read on dp.4,
+      # found by an ASan build).
       - name: Memory check (valgrind)
         if: matrix.arch == 'x86_64'
         timeout-minutes: 30
@@ -797,7 +799,8 @@ jobs:
             core/graphics/damaged-images.livecodescript:TestVeryWideBMPLoads \
             core/graphics/damaged-images.livecodescript:TestGIFWithItsLastBlockTooLongIsRefused \
             core/graphics/damaged-images.livecodescript:TestGIFEndingInAnExtensionIsRefused \
-            core/graphics/rle-images.livecodescript:TestRLEImageEndingInALoneByteKeepsItsPixels
+            core/graphics/rle-images.livecodescript:TestRLEImageEndingInALoneByteKeepsItsPixels \
+            core/field/replace-in-field.livecodescript:TestReplaceInField
 
       # The C++ tests on googletest (libcpptest): libFoundation's
       # (libfoundation/test) and the engine's (engine/test: the lexer's
