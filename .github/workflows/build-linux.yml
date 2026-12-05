@@ -782,6 +782,23 @@ jobs:
             core/execution/handler-frames.livecodescript:TestLocalsMadeWhileRunning \
             core/execution/handler-frames.livecodescript:TestBigFrame
 
+      # The C++ tests on googletest (libcpptest): libFoundation's
+      # (libfoundation/test) and the engine's (engine/test: the lexer's
+      # tables, the colour table, paths, numbers as text, operator new),
+      # linked into each kind of engine (standalone, server, development,
+      # installer). The build's "check" target builds and runs them all
+      # (util/run-tests.pl, a TAP log each in out/Release); LiveCode's own
+      # CI ran it on Linux, but no workflow here did, and googletest is a
+      # submodule the checkout above leaves out. libFoundation's tests also
+      # run under the sanitizers on every change to it
+      # (foundation-tests.yml); this runs them with the release flags, and
+      # the engine's with them.
+      - name: C++ unit tests
+        timeout-minutes: 20
+        run: |
+          git submodule update --init libcpptest/googletest
+          make -C build-linux-"$ARCH"/livecode check BUILDTYPE=Release -j"$(nproc)"
+
       # What the runtimes asset (oxt-runtimes-<label>, made by runtimes.yml
       # with make_runtimes_asset.py --builds) takes from this build, checked
       # as --builds checks it, from the tarball that runtimes.yml takes: a
@@ -812,6 +829,7 @@ jobs:
             ide-compile-check.log
             engine-tests.log
             memcheck.log
+            build-linux-*/livecode/out/Release/test-*.log
           if-no-files-found: ignore
           retention-days: 14
 
