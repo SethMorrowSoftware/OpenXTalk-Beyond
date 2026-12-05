@@ -445,6 +445,12 @@ IO_stat IO_read_string_legacy_full(char *&r_string, uint32_t &r_length, IO_handl
 		if (stat != IO_NORMAL)
 			return stat;
 
+		// OXT-Beyond: That byte is the string's nul in a file the engine
+		//   wrote. A damaged file can make it something else, and a reader
+		//   that goes to the nul (strlen, strtok) then ran on past the end.
+		if (p_includes_null)
+			(*t_string)[t_length] = '\0';
+
 		if (MCtranslatechars && p_translate)
 		{
 #ifdef __MACROMAN__
