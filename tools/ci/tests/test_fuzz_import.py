@@ -46,6 +46,7 @@ import fuzz_import  # noqa: E402
 WORKFLOW = os.path.join(ROOT, '.github', 'workflows', 'fuzz.yml')
 
 POSIX = os.name == 'posix'
+LINUX = sys.platform.startswith('linux')
 
 # A stand-in for the standalone engine, called as the fuzzer calls it
 # (-ui LOADER KIND PATH): it crashes, hangs or ends as the case's file says,
@@ -252,6 +253,7 @@ class RunCase(unittest.TestCase):
         self.assertEqual((result, status), ('exit', 127))
         self.assertIn('error while loading shared libraries', out)
 
+    @unittest.skipUnless(LINUX, 'only Linux limits address space')
     def test_an_engine_gets_the_address_space_it_is_given(self):
         path = os.path.join(self.folder, 'case.picture')
         with open(path, 'wb') as f:
@@ -263,6 +265,25 @@ class RunCase(unittest.TestCase):
         # (and, with none, the shell is not there at all)
         self.assertEqual(fuzz_import.engine_command('e', 'l', 'image', 'p'), ['e', '-ui', 'l', 'image', 'p'])
 
+    def test_the_limit_is_set_on_linux_only(self):
+        # macOS's shell refuses ulimit -v, and so would run no engine at all
+        limited = fuzz_import.engine_command('e', 'l', 'image', 'p', 2, 'linux')
+        self.assertEqual(limited, ['/bin/sh', '-c', 'ulimit -v 2097152 && exec "$@"', 'engine',
+                                   'e', '-ui', 'l', 'image', 'p'])
+        self.assertEqual(fuzz_import.engine_command('e', 'l', 'image', 'p', 2, 'darwin'),
+                         ['e', '-ui', 'l', 'image', 'p'])
+        self.assertEqual(fuzz_import.engine_command('e', 'l', 'image', 'p', 0, 'linux'),
+                         ['e', '-ui', 'l', 'image', 'p'])
+
+    def test_a_case_runs_with_a_limit_asked_for_on_any_system(self):
+        # (on a Mac without one, rather than the shell refusing to start it)
+        path = os.path.join(self.folder, 'case.picture')
+        with open(path, 'wb') as f:
+            f.write(b'fine')
+        result = fuzz_import.run_case(self.engine, 'loader', 'image', path, 10, dict(os.environ), self.folder, 2)
+        self.assertEqual(result, ('ok', 0, 'result\n'))
+
+    @unittest.skipUnless(LINUX, 'only Linux limits address space')
     def test_a_crash_through_the_limiting_shell_is_still_a_crash(self):
         path = os.path.join(self.folder, 'case.picture')
         with open(path, 'wb') as f:

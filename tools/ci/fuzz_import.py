@@ -51,11 +51,11 @@ importer reads a bare stack's resource fork from beside it
 would be read with the next stack, and a crash it caused kept without it.
 Before the workers start, the engine is run once on a picture that is not
 changed, and must run the loader to its end: if it does not, the fuzzing
-cannot run. Each engine has --memory GiB of address space (2 by default), so
-that a file that asks for more memory than that is refused by the engine
-when its allocation fails, as on a smaller machine, rather than the system
-ending some process to make room (and a crash then is a fault in how the
-engine copes). The run's seed (--seed, else a new one) is printed: with it
+cannot run. Each engine has --memory GiB of address space (2 by default;
+on Linux, as macOS has no such limit), so that a file that asks for more
+memory than that is refused by the engine when its allocation fails, as on
+a smaller machine, rather than the system ending some process to make room
+(and a crash then is a fault in how the engine copes). The run's seed (--seed, else a new one) is printed: with it
 and a case's worker and number, the case can be made again. Each worker stops at
 the end of --minutes, or after --cases cases. Exit status 0 when nothing
 was found, 1 when something was, 2 when the fuzzing cannot run (no engine,
@@ -311,13 +311,16 @@ def write_case(folder, kind, seed_name, data, stacks):
     return path
 
 
-def engine_command(engine, loader, kind, path, memory=0):
+def engine_command(engine, loader, kind, path, memory=0, platform=sys.platform):
     """The command that runs one case: the engine with no UI and the loader,
     with at most memory GiB of address space when memory is above 0 (set
     by a shell that then becomes the engine: preexec_fn is not safe with
-    the workers' threads)."""
+    the workers' threads). On Linux only, the fuzzer's own platform: macOS
+    has no such limit (its shell's ulimit -v says "cannot modify limit"
+    and runs nothing), so there, as when this script's tests run on a Mac,
+    the engine runs without one."""
     command = [engine, '-ui', loader, kind, path]
-    if memory > 0:
+    if memory > 0 and platform.startswith('linux'):
         command = ['/bin/sh', '-c', 'ulimit -v %d && exec "$@"' % int(memory * 1024 * 1024), 'engine'] + command
     return command
 
@@ -469,7 +472,7 @@ def parse_args(argv):
     ap.add_argument('--timeout', type=float, default=15.0, help='seconds before a case is a hang')
     ap.add_argument('--kinds', default=','.join(KINDS), help='the kinds of case: stack, fork, image, oxtstack')
     ap.add_argument('--memory', type=float, default=2.0,
-                    help='GiB of address space for each engine (0: no limit)')
+                    help='GiB of address space for each engine (0: no limit; Linux only)')
     ap.add_argument('--repo', default=REPO, help='the checkout with the seed files')
     ap.add_argument('--loader', default=LOADER, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
