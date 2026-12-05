@@ -41,6 +41,9 @@ public:
 
     virtual Parse_stat parse(MCScriptPoint &, Boolean the);
     virtual void eval_ctxt(MCExecContext &ctxt, MCExecValue &r_value);
+
+	// OXT-Beyond: the compiled tier (operator.cpp)
+	virtual bool compile(MCExpressionCompiler& p_compiler, bool p_truth);
 };
 
 // OXT-Beyond: a literal array, as in LiveCode 10: a sequence,

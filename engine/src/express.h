@@ -14,6 +14,10 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Seth Morrow (2026); its Git history and CHANGELOG.md say what changed. */
+
 //
 // MCExpression class declarations
 //
@@ -25,6 +29,9 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #ifndef __MC_EXEC__
 #include "exec.h"
 #endif
+
+// OXT-Beyond: the compiled tier (operator.h)
+class MCExpressionCompiler;
 
 class MCExpression
 {
@@ -62,6 +69,16 @@ public:
 	// left and right hand side of an variable mutation command share the
 	// same variable. It is designed to be used at parse-time, not exec-time.
 	virtual MCVarref *getrootvarref(void);
+	
+	// OXT-Beyond: the compiled tier (globals.h, MCcompiledexpressions;
+	// operator.cpp). Add to p_compiler the instructions that work out what
+	// eval_ctxt gives, as a number, or as true or false when p_truth is
+	// true, while the values they meet are ones they take, and return true;
+	// or return false, as here, for an expression the tier does not compile.
+	virtual bool compile(MCExpressionCompiler& p_compiler, bool p_truth)
+	{
+		return false;
+	}
 	
 	//////////
 	
