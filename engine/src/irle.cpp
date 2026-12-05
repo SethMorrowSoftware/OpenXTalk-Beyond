@@ -267,7 +267,17 @@ uint32_t MCImagePlaneStride(uint32_t p_width)
 bool rle_split_planes(MCImageIndexedBitmap *p_src, uindex_t t_first_plane, uindex_t p_plane_count, uint8_t *&r_planes, uindex_t &r_plane_stride)
 {
 	r_plane_stride = MCImagePlaneStride(p_src->width);
-	uindex_t t_plane_size = r_plane_stride * p_src->height;
+
+	// OXT-Beyond: the size of the planes is 32-bit, and those of a tall,
+	// narrow picture (a BMP one pixel wide and 600 million tall, which run
+	// length encoding makes a file of a few bytes) are more than 4 GB
+	// between them: the size wrapped round to a small buffer, which every
+	// plane after the first was then written far past. Refuse them, as
+	// MCImageBitmapCreate refuses a bitmap of more than 4 GB.
+	uint64_t t_plane_size_64 = uint64_t(r_plane_stride) * p_src->height;
+	if (p_plane_count != 0 && t_plane_size_64 > (UINT32_MAX - 1) / p_plane_count)
+		return false;
+	uindex_t t_plane_size = uindex_t(t_plane_size_64);
 
 	// OXT-Beyond: one byte more, zeroed, for rle_run_encode to read past the
 	// last plane.
@@ -401,7 +411,10 @@ bool MCImageCompressRLE(MCImageIndexedBitmap *p_indexed, MCImageCompressedBitmap
 			MCMemoryDeleteArray(t_planes);
 
 			// move transparency plane to mask
-			if (t_has_transparency)
+			// OXT-Beyond: only when the planes were made. When there was no
+			// memory for them (a picture of hundreds of millions of pixels on
+			// a smaller machine), there are none, and this read through nil.
+			if (t_success && t_has_transparency)
 			{
 				t_compressed->mask = t_compressed->planes[p_indexed->transparent_index];
 				t_compressed->mask_size = t_compressed->plane_sizes[p_indexed->transparent_index];
@@ -466,7 +479,10 @@ bool MCImageCompressRLE(MCImageIndexedBitmap *p_indexed, MCImageCompressedBitmap
 			}
 			MCMemoryDeleteArray(t_data);
 
-			if (t_has_transparency)
+			// OXT-Beyond: only when the colours were encoded; this set
+			// t_success again, so a picture whose colours there was no memory
+			// for came back as compressed, with no data.
+			if (t_success && t_has_transparency)
 			{
 				// extract transparency plane & encode
 				uint8_t *t_mask_plane = nil;

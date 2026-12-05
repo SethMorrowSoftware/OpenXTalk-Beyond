@@ -117,6 +117,13 @@ class DamagedImages(unittest.TestCase):
         # over 524,256 pixels, a row of bits of 65,536 bytes or more
         self.assertEqual((wide[1], wide[2], wide[4], wide[5]), (524292, 2, 8, 1))
         self.assertGreaterEqual(((wide[1] + 7) // 8 + 3) & ~3, 65536)
+        tall = header('very-tall.bmp')
+        # its planes of bits (a row of 4 bytes each), one for each of its 8
+        # colours and one for transparency, more than 4 GB between them,
+        # though no bitmap of it is (4 bytes a pixel)
+        self.assertEqual((tall[1], tall[2], tall[4], tall[5], tall[9]), (1, 120000000, 8, 1, 8))
+        self.assertGreater(4 * tall[2] * 9, 2 ** 32)
+        self.assertLess(4 * tall[1] * tall[2], 2 ** 32)
 
     def test_the_gifs_are_tiny_gif_cut_or_changed(self):
         tiny = read(os.path.join(os.path.dirname(FOLDER), 'tiny.gif'))

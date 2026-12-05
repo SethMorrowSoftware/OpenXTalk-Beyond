@@ -64,6 +64,11 @@ def bmp(width, height, colours, rows, colour_count=None, bits=8, rle=None):
     return header + info + table + pixels
 
 
+# Eight colours, told apart
+EIGHT = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0), (255, 0, 255), (0, 255, 255), (128, 0, 0),
+         (0, 128, 0)]
+
+
 def files():
     # 300 colours, the first four of them told apart; pixels 0 1 / 2 3
     many = [(200, 10, 20), (30, 180, 40), (50, 60, 170), (250, 250, 5)]
@@ -91,6 +96,13 @@ def files():
         # and 3 red, each followed by the end of its line, then the end
         'very-wide.bmp': bmp(524292, 2, [(255, 0, 0), (0, 0, 255)], [], bits=8,
                              rle=b'\x02\x01\x00\x00\x03\x00\x00\x01'),
+        # 1 pixel wide and 120 million high, of 8 colours: its bottom 8 rows
+        # a pixel of each colour, each followed by the end of its line, then
+        # the end (the rest of its pixels are not set). The engine keeps it
+        # as a plane of bits for each colour and one for transparency, 9 of
+        # 480,000,000 bytes, more than 4 GB between them
+        'very-tall.bmp': bmp(1, 120000000, EIGHT, [], bits=8,
+                             rle=b''.join(bytes((1, colour, 0, 0)) for colour in range(8)) + b'\x00\x01'),
         # its pixels' last block says 16 bytes follow, and 1 does
         'last-block-too-long.gif': gif[:-2] + b'\x10;',
         # it ends at the start of its first extension

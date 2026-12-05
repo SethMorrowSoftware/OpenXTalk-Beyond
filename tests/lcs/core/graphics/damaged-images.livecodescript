@@ -158,6 +158,23 @@ on TestVeryWideBMPLoads
    TestAssert "a BMP 524,292 pixels wide loads", tOutcome is "4x2 0,0,0 0,0,0 0,0,0 0,0,0"
 end TestVeryWideBMPLoads
 
+on TestVeryTallBMPIsNotTaken
+   -- it crashed: the compressor keeps a picture of 8 colours or fewer as a
+   -- plane of bits for each colour (and one for transparency), and this
+   -- one's 9 planes, 1 pixel wide and 120 million high, are more than 4 GB
+   -- between them. The size of the planes wrapped round to 25 MB, which the
+   -- planes were then written far past. Planes of more than 4 GB are refused
+   -- now, as a bitmap of more than 4 GB always was, and the image does not
+   -- take the picture, as with any data the engine cannot keep
+   local tCompression, tOutcome
+   put the paintCompression into tCompression
+   set the paintCompression to "rle"
+   put _Outcome("very-tall.bmp") into tOutcome
+   set the paintCompression to tCompression
+   TestDiagnostic tOutcome
+   TestAssert "a BMP 120 million pixels high is not taken", tOutcome is "not taken"
+end TestVeryTallBMPIsNotTaken
+
 on TestGIFWithItsLastBlockTooLongIsRefused
    -- it hung: at the end of the file the GIF reader was told it had read
    -- what it asked for, so it read the same 16 bytes of nothing for ever

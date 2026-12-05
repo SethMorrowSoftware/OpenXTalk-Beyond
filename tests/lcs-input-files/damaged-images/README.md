@@ -20,6 +20,7 @@ the script.
 | `pixels-past-its-colours.bmp` | a 2 x 2 BMP of 8 bits a pixel with two colours, and two pixels (5 and 200) that name neither | loaded, reading those two from past the end of its colour table of two (valgrind reports it; what lay there was 0) |
 | `rle-without-colours.bmp` | a 2 x 2 RLE8 BMP whose header says 12 bits a pixel, so it has no colour table, and two colours | crashed: its pixels' colours were looked up in the table that was not there |
 | `very-wide.bmp` | a whole RLE8 BMP of two colours, 524,292 pixels wide and 2 high: a run of 2 blue and one of 3 red | crashed: the engine keeps it RLE-compressed (the default `paintCompression`), and the compressor kept the length of each colour's rows of bits, 65,540 bytes, in 16 bits, so it copied them into a buffer made for rows of 4 |
+| `very-tall.bmp` | a whole RLE8 BMP of eight colours, 1 pixel wide and 120,000,000 high: a pixel of each colour in its bottom 8 rows, and the rest not set | crashed (signal 11): the engine keeps it as a plane of bits for each colour and one for transparency, 9 of 480,000,000 bytes, and the compressor's 32-bit size for them wrapped round to 25 MB, so it wrote the planes far past the end of that |
 | `last-block-too-long.gif` | `../tiny.gif` with the length of its pixels' last block (0, the end of them) made 16, though 1 byte follows | hung: at the end of the file the GIF reader was told it had what it asked for, and read the same 16 bytes of nothing for ever |
 | `ends-in-an-extension.gif` | the first 20 bytes of `../tiny.gif`: it ends where its first extension starts | crashed or hung: what the reader's buffers held before was taken for the extension |
 | `ends-after-its-pixels.gif` | `../tiny.gif` without its last 2 bytes: its pixels' blocks are whole, but the empty block after them and the GIF's end are missing | not read: the size was not known and `the imageData` failed |
@@ -40,5 +41,6 @@ the file gives 0; an RLE BMP with no colour table has no colours, and the
 pixels an RLE BMP does not set are 0 (they were whatever the new bitmap's
 memory held). `300-colours.bmp` loads as before. `very-wide.bmp` loads; its
 width is 4, as an image's width over 65,535 has always been the rest of it
-over 65,536. The GIF reader is told how much was read, so a GIF cut short
+over 65,536. `very-tall.bmp` is not taken: planes of more than 4 GB are
+refused, as a bitmap of more than 4 GB always was. The GIF reader is told how much was read, so a GIF cut short
 anywhere is refused as `ends-after-its-pixels.gif` was before.

@@ -1018,6 +1018,7 @@
             'test/test_path.cpp',
 			'test/test_numbertext.cpp',
 			'test/test_ctype.cpp',
+			'test/test_irle.cpp',
 		],
 	},
 	
