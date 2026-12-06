@@ -169,6 +169,8 @@ class Reports(unittest.TestCase):
 # Windows' find ahead of its own)
 POSIX = unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'the step runs in bash on Linux')
 
+BROWSER_FILES = "Put the build's browser files where the build looks for them"
+
 
 class Workflow(unittest.TestCase):
     def setUp(self):
@@ -225,36 +227,59 @@ class Workflow(unittest.TestCase):
         save = self.steps['Save prebuilt libraries to the cache']
         self.assertIn("github.ref == 'refs/heads/main'", save['if'])
 
-    def test_the_browsers_files_are_stood_in_for_before_the_build(self):
-        # The lane's first run stopped on chrome-sandbox: the standalone
-        # target copies CEF's files (prebuilt/libcef.gyp), and the lane
-        # fetches no CEF
+    def test_the_build_takes_the_browsers_files_from_the_downloaded_build(self):
+        # The lane's first run stopped on chrome-sandbox, and with empty
+        # files in their place its second could not link the browser's
+        # helper: the standalone target links libbrowser-cefprocess against
+        # CEF and copies CEF's files (prebuilt/libcef.gyp), and the lane
+        # builds and fetches no CEF. They come from the build it downloads.
         names = [s['name'] for s in self.job['steps']]
-        self.assertLess(names.index("Stand in for the browser's files"),
-                        names.index('Build the standalone engine with ASan'))
+        order = ['Download the build', 'Unpack the build', BROWSER_FILES, 'Configure',
+                 'Build the standalone engine with ASan', "Put the ASan engine in the build's bin folder"]
+        self.assertEqual([n for n in names if n in order], order)
+        self.assertIn('tar -xJf', self.steps['Unpack the build']['run'])
+        # unpacked once
+        self.assertNotIn('tar ', self.steps["Put the ASan engine in the build's bin folder"]['run'])
 
-    @POSIX
-    def test_empty_files_stand_in_for_every_browser_file_the_build_copies(self):
-        stand_in = "Stand in for the browser's files"
+    def _browser_files(self):
         with open(os.path.join(ROOT, 'prebuilt', 'libcef.gyp'), encoding='utf-8') as f:
             wanted = re.findall(r"'lib/linux/<\(target_arch\)/CEF/([^']*)'", f.read())
         self.assertIn('chrome-sandbox', wanted)
+        self.assertIn('libcef.so', wanted)
         self.assertIn('locales/en-US.pak', wanted)
+        return wanted
+
+    def _run_browser_files_step(self, root, leave_out=None):
+        os.makedirs(os.path.join(root, 'prebuilt'))
+        shutil.copy(os.path.join(ROOT, 'prebuilt', 'libcef.gyp'), os.path.join(root, 'prebuilt'))
+        build = os.path.join(root, 'linux-x86_64-bin', 'Externals', 'CEF')
+        for name in self._browser_files():
+            if name == leave_out:
+                continue
+            os.makedirs(os.path.dirname(os.path.join(build, name)), exist_ok=True)
+            with open(os.path.join(build, name), 'w', encoding='utf-8') as f:
+                f.write(name)
+        return subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c',
+                               self.steps[BROWSER_FILES]['run']],
+                              cwd=root, env=dict(os.environ, ARCH='x86_64'), capture_output=True, text=True)
+
+    @POSIX
+    def test_every_browser_file_the_build_copies_is_linked_from_the_downloaded_build(self):
         with tempfile.TemporaryDirectory() as root:
-            os.makedirs(os.path.join(root, 'prebuilt'))
-            shutil.copy(os.path.join(ROOT, 'prebuilt', 'libcef.gyp'), os.path.join(root, 'prebuilt'))
-            cef = os.path.join(root, 'prebuilt', 'lib', 'linux', 'x86_64', 'CEF')
-            # a real file already there keeps what it holds
-            os.makedirs(cef)
-            with open(os.path.join(cef, 'libcef.so'), 'w', encoding='utf-8') as f:
-                f.write('real')
-            subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', self.steps[stand_in]['run']],
-                           cwd=root, env=dict(os.environ, ARCH='x86_64'), check=True, capture_output=True)
-            for name in wanted:
-                self.assertTrue(os.path.isfile(os.path.join(cef, name)), name)
-            with open(os.path.join(cef, 'libcef.so'), encoding='utf-8') as f:
-                self.assertEqual(f.read(), 'real')
-            self.assertEqual(os.path.getsize(os.path.join(cef, 'chrome-sandbox')), 0)
+            p = self._run_browser_files_step(root)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            for name in self._browser_files():
+                linked = os.path.join(root, 'prebuilt', 'lib', 'linux', 'x86_64', 'CEF', name)
+                # linked, not copied: CEF is most of a gigabyte
+                self.assertTrue(os.path.samefile(
+                    linked, os.path.join(root, 'linux-x86_64-bin', 'Externals', 'CEF', name)), name)
+
+    @POSIX
+    def test_a_browser_file_the_downloaded_build_lacks_fails_the_step_by_its_name(self):
+        with tempfile.TemporaryDirectory() as root:
+            p = self._run_browser_files_step(root, leave_out='locales/en-US.pak')
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn('::error::the build has no Externals/CEF/locales/en-US.pak', p.stdout)
 
     def test_the_engine_is_copied_into_the_bin_folder_not_linked(self):
         run = self.steps['Put the ASan engine in the build\'s bin folder']['run']
