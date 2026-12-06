@@ -91,6 +91,17 @@ class Seeds(unittest.TestCase):
             self.assertIn(rel, names['image'])
             self.assertTrue(os.path.isfile(os.path.join(ROOT, rel)), rel)
         self.assertIn('made/indexed.bmp', names['image'])
+        # the engine's own stack files, of the formats before 7.0 and after,
+        # and the damaged ones its tests open
+        for rel in fuzz_import.OXT_STACK_FILES:
+            self.assertIn(rel, names['oxtstack'])
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, rel)), rel)
+        self.assertTrue(any(n.endswith('.rev') for n in names['oxtstack']))
+        self.assertTrue(any(n.endswith('.livecode') for n in names['oxtstack']))
+        damaged = [n for n in names['oxtstack'] if n.startswith('damaged-stacks/')]
+        self.assertTrue(any(n.endswith('.livecode') for n in damaged), damaged)
+        self.assertTrue(any(n.endswith('.rev') for n in damaged), damaged)
+        self.assertNotIn('damaged-stacks/README.md', damaged)
 
     def test_a_folder_beside_the_stacks_is_not_a_seed(self):
         work = tempfile.mkdtemp()
@@ -150,6 +161,13 @@ class WriteCase(unittest.TestCase):
         path = fuzz_import.write_case(self.folder, 'stack', 'forks/Test.hqx', b'data', self.stacks)
         self.assertEqual(os.path.basename(path), 'case.hqx')
         self.assertEqual(self.read('case.hqx'), b'data')
+        # (the engine's own stack files too: it tells their formats apart by
+        # what they hold, but the ending is the seed's)
+        path = fuzz_import.write_case(self.folder, 'oxtstack', 'engine/library_test.livecode', b'own',
+                                      self.stacks)
+        self.assertEqual(os.path.basename(path), 'case.livecode')
+        self.assertEqual(os.listdir(self.folder), ['case.livecode'])
+        self.assertEqual(self.read('case.livecode'), b'own')
 
     def test_a_fork_goes_beside_its_stack_and_the_other_kind_goes(self):
         path = fuzz_import.write_case(self.folder, 'fork', 'forks/Names.rsrc', b'fork', self.stacks)
