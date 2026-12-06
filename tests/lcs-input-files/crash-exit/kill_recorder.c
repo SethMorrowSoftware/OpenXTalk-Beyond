@@ -34,6 +34,16 @@ Preloaded into an engine by tests/lcs/core/engine/crashexit.livecodescript
    does this, which the engine has by then and the process it opened
    (this library is preloaded into that one too) never does.
 
+With OXT_KILL_RECORDER=term in the environment it does another thing at
+that moment instead of 2 (TestTermWhileQuittingEndsQuietly): it writes
+"TERM NOW" and raises SIGTERM, a request to end that comes while the
+engine is already ending, as a desktop that logs out sends one to a
+program that is quitting. The engine's handler used to send
+shutDownRequest to the default stack then, which was gone: it crashed,
+and that crash is what made 0.2.8-rc.1's crash handler run in the browser
+check (the check ends the engine with a TERM once it is done, and the
+engine was sometimes still deleting the browser's files).
+
 Only the C library is used; the lines are written with write(), which is
 safe in a signal handler and at exit.
 */
@@ -44,11 +54,18 @@ safe in a signal handler and at exit.
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
 
 static volatile sig_atomic_t s_kill_called = 0;
+
+static int term_mode(void)
+{
+	const char *mode = getenv("OXT_KILL_RECORDER");
+	return mode != NULL && strcmp(mode, "term") == 0;
+}
 
 static int is_child(pid_t pid)
 {
@@ -99,8 +116,17 @@ int kill(pid_t pid, int sig)
 __attribute__((destructor)) static void crash_at_exit(void)
 {
 	static const char message[] = "CRASH NOW\n";
+	static const char term_message[] = "TERM NOW\n";
 	if (!s_kill_called)
 		return;
+	if (term_mode())
+	{
+		if (write(2, term_message, sizeof(term_message) - 1) < 0)
+		{
+		}
+		raise(SIGTERM);
+		return;
+	}
 	if (write(2, message, sizeof(message) - 1) < 0)
 	{
 	}

@@ -578,19 +578,35 @@ static void handle_signal(int sig)
         MCsiguser2++;
         break;
     case SIGTERM:
-        switch (MCdefaultstackptr->getcard()->message(MCM_shut_down_request))
-        {
-        case ES_NORMAL:
+        // OXT-Beyond: a TERM that comes while the engine is already ending
+        // (X_close has started) changes nothing: the engine goes on ending.
+        // The handler used to send shutDownRequest to the default stack
+        // here whatever state the engine was in, and once the stacks were
+        // gone that was a crash inside the handler. The browser check found
+        // it: it ends its standalone with a TERM when it is done, and the
+        // standalone was sometimes still deleting the browser's files as
+        // it quit. A desktop logging out sends a TERM to a program that is
+        // quitting in the same way.
+        if (MCengineclosing)
             return;
-        case ES_NOT_HANDLED:
-            if (handler.getpass())
+        // Before there is a default stack (the engine is starting) there
+        // is nothing to ask: the TERM ends the engine, below
+        if (MCdefaultstackptr)
+        {
+            switch (MCdefaultstackptr->getcard()->message(MCM_shut_down_request))
             {
-                MCdefaultstackptr->getcard()->message(MCM_shut_down);
-                MCquit = True; //set MC quit flag, to invoke quitting
+            case ES_NORMAL:
                 return;
+            case ES_NOT_HANDLED:
+                if (handler.getpass())
+                {
+                    MCdefaultstackptr->getcard()->message(MCM_shut_down);
+                    MCquit = True; //set MC quit flag, to invoke quitting
+                    return;
+                }
+            default:
+                break;
             }
-        default:
-            break;
         }
         {
             // A TERM that shutDownRequest does not take ends the engine as

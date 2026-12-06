@@ -48,6 +48,9 @@ machine it ran on (and three CI runners before it). _crashafterquit
 lcs-input-files/crash-exit/kill_recorder.c, preloaded, crashes the engine
 as it ends, writes every kill() the engine asks for and sends none but
 those for the engine's own children.
+
+What crashed that standalone was a SIGTERM that came while it was already
+ending (the check ends it with one): TestTermWhileQuittingEndsQuietly.
 */
 
 private command _RequireLinuxEngine
@@ -189,6 +192,45 @@ private function _BuildKillRecorder
    return tLibrary
 end _BuildKillRecorder
 
+-- Runs _crashafterquit.livecodescript in an engine of its own, with -ui
+-- and the kill recorder pRecorder preloaded in pMode ("term" for a SIGTERM
+-- as the engine ends, empty for a crash there). Returns an array: the
+-- engine's exit "status", its "output", the "child" the script opened,
+-- how many "kills" the engine asked for and the "others" among them that
+-- were not for that child.
+private function _RunAfterQuit pRecorder, pMode
+   local tEnginePath, tStack, tOutput, tResult, tLine
+   set the itemDelimiter to ":"
+   put item 2 to -1 of the address into tEnginePath
+   put the effective filename of me into tStack
+   set the itemDelimiter to slash
+   put "_crashafterquit.livecodescript" into item -1 of tStack
+   put shell(format("timeout -k 5 60 env OXT_KILL_RECORDER=%s LD_PRELOAD=\"%s\" \"%s\" -ui \"%s\"", \
+         pMode, pRecorder, tEnginePath, tStack)) into tOutput
+   put the result into tResult["status"]
+   if tResult["status"] is empty then
+      put 0 into tResult["status"]
+   end if
+   TestDiagnostic "after quit (" & pMode & "): status" && tResult["status"] & "," && \
+         "output:" && tOutput
+   put tOutput into tResult["output"]
+   put 0 into tResult["kills"]
+   repeat for each line tLine in tOutput
+      if word 1 of tLine is "CHILD" then
+         put word 2 of tLine into tResult["child"]
+      end if
+   end repeat
+   repeat for each line tLine in tOutput
+      if word 1 of tLine is "KILL" then
+         add 1 to tResult["kills"]
+         if word 2 of tLine is not tResult["child"] then
+            put word 2 of tLine & space after tResult["others"]
+         end if
+      end if
+   end repeat
+   return tResult
+end _RunAfterQuit
+
 on TestCrashAfterQuitKillsNothing
    _RequireLinuxEngine
 
@@ -200,40 +242,47 @@ on TestCrashAfterQuitKillsNothing
       exit TestCrashAfterQuitKillsNothing
    end if
 
-   local tEnginePath, tStack, tOutput, tStatus
-   set the itemDelimiter to ":"
-   put item 2 to -1 of the address into tEnginePath
-   put the effective filename of me into tStack
-   set the itemDelimiter to slash
-   put "_crashafterquit.livecodescript" into item -1 of tStack
-   put shell(format("timeout -k 5 60 env LD_PRELOAD=\"%s\" \"%s\" -ui \"%s\"", \
-         tRecorder, tEnginePath, tStack)) into tOutput
-   put the result into tStatus
-   if tStatus is empty then
-      put 0 into tStatus
-   end if
-   TestDiagnostic "a crash after quit: status" && tStatus & "," && "output:" && tOutput
+   local tResult
+   put _RunAfterQuit(tRecorder, empty) into tResult
    delete file tRecorder
 
-   -- The process the script opened, which the engine kills as it quits
-   local tChild, tLine, tKills, tOthers
-   repeat for each line tLine in tOutput
-      if word 1 of tLine is "CHILD" then
-         put word 2 of tLine into tChild
-      else if word 1 of tLine is "KILL" then
-         add 1 to tKills
-         if word 2 of tLine is not tChild then
-            put word 2 of tLine & space after tOthers
-         end if
-      end if
-   end repeat
-
-   TestAssert "the script's process was opened", tChild is an integer and tChild > 0
-   TestAssert "the engine crashed after it had quit", tOutput contains "CRASH NOW"
-   TestAssert "the crash is reported as any other", tOutput contains "exiting on signal 11"
-   TestAssert "the engine ends with a crash's status, 255", tStatus is 255
-   TestAssert "quitting killed the script's process", tKills >= 1
-   TestAssert "nothing but the script's process was sent a signal (" & tOthers & ")", \
-         tOthers is empty
-   TestAssert "and that process once", tKills is 1
+   TestAssert "the script's process was opened", \
+         tResult["child"] is an integer and tResult["child"] > 0
+   TestAssert "the engine crashed after it had quit", tResult["output"] contains "CRASH NOW"
+   TestAssert "the crash is reported as any other", \
+         tResult["output"] contains "exiting on signal 11"
+   TestAssert "the engine ends with a crash's status, 255", tResult["status"] is 255
+   TestAssert "nothing but the script's process was sent a signal (" & tResult["others"] & ")", \
+         tResult["others"] is empty
+   TestAssert "and that process once, as the engine quit", tResult["kills"] is 1
 end TestCrashAfterQuitKillsNothing
+
+-- A SIGTERM that comes while the engine is already ending changes nothing:
+-- the engine ends as the script's quit said. Its handler used to send
+-- shutDownRequest to the default stack then, which was gone, and crashed.
+on TestTermWhileQuittingEndsQuietly
+   _RequireLinuxEngine
+
+   local tRecorder
+   put _BuildKillRecorder() into tRecorder
+   if tRecorder is empty then
+      TestSkip "a SIGTERM while the engine quits", \
+            "there is no C compiler (cc) to build the kill recorder with"
+      exit TestTermWhileQuittingEndsQuietly
+   end if
+
+   local tResult
+   put _RunAfterQuit(tRecorder, "term") into tResult
+   delete file tRecorder
+
+   TestAssert "the script's process was opened", \
+         tResult["child"] is an integer and tResult["child"] > 0
+   TestAssert "the SIGTERM came after the engine had quit", \
+         tResult["output"] contains "TERM NOW"
+   TestAssert "the engine ends with the status the script quit with, 0", \
+         tResult["status"] is 0
+   TestAssert "it did not crash", "exiting on signal" is not in tResult["output"]
+   TestAssert "nothing but the script's process was sent a signal (" & tResult["others"] & ")", \
+         tResult["others"] is empty
+   TestAssert "and that process once, as the engine quit", tResult["kills"] is 1
+end TestTermWhileQuittingEndsQuietly

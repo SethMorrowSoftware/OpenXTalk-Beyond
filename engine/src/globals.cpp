@@ -249,6 +249,7 @@ real8 MCsockettimeout = 10.0;
 real8 MCmaxwait = 60.0;
 uint2 MCnfiles;
 uint2 MCnprocesses;
+bool MCengineclosing = false;
 uint2 MCnsockets;
 MCStack **MCusing;
 uint2 MCnusing;
@@ -649,6 +650,7 @@ void X_clear_globals(void)
 	MCmaxwait = 60.0;
 	MCnfiles = 0;
 	MCnprocesses = 0;
+	MCengineclosing = false;
 	MCnsockets = 0;
 	MCusing = nil;
 	MCnusing = 0;
@@ -1284,6 +1286,10 @@ bool X_open(int argc, MCStringRef argv[], MCStringRef envp[])
 
 int X_close(void)
 {
+	// OXT-Beyond: from here on the stacks are being taken apart; a signal
+	// that comes now must not send them a message (see globals.h)
+	MCengineclosing = true;
+
     // MW-2012-02-23: [[ FontRefs ]] Finalize the font module.
     MCFontFinalize();
     
