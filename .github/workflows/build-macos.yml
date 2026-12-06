@@ -899,10 +899,19 @@ jobs:
       - name: Check that the app is universal
         run: python3 tools/ci/merge_universal.py --check "$APP"
 
+      # A pull request's disk image is LZFSE (--dmg-fast): written in about
+      # a minute where LZMA takes about 9, for the test jobs to install
+      # from; a push to main, a run by hand and a release (release.yml calls
+      # this workflow from its own push or run by hand) write LZMA, the
+      # image people download (tools/oxt/package_dist.py)
       - name: Write the disk image and the archives
+        env:
+          DMG_FAST: ${{ github.event_name == 'pull_request' && '--dmg-fast' || '' }}
         run: |
+          # (unquoted: empty is no argument)
+          # shellcheck disable=SC2086
           python3 tools/oxt/package_dist.py --summary "$RUNNER_TEMP/package-summary.json" \
-            --bin "$MAC/universal/Release" --out "$RUNNER_TEMP/dist" --dmg 2>&1 | tee "$LOGS/package-dist.log"
+            --bin "$MAC/universal/Release" --out "$RUNNER_TEMP/dist" --dmg $DMG_FAST 2>&1 | tee "$LOGS/package-dist.log"
           ls -l "$RUNNER_TEMP/dist"
 
       # OXT-Beyond Server: the merged build's server engine (universal,
