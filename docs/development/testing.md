@@ -310,7 +310,7 @@ What each option is for:
 | --- | --- |
 | `--param asan-instrument-allocas=0` (GCC) | libffi calls a foreign handler on a stack it takes with `alloca`. With that `alloca` checked, the handler's locals lie in its red zone, and ASan reports every write to them. |
 | `detect_stack_use_after_return=0` | The engine measures how deep it has recursed by the addresses of its locals, which this check moves off the stack. Every handler would then end with a recursion error. |
-| `alloc_dealloc_mismatch=0` | `MCAutoPointer<char>` frees with `delete` what `malloc` gave, in some 47 places. It is harmless with glibc. The build's own tools do it too, so the build needs the option as well. |
+| `alloc_dealloc_mismatch=0` | Some 25 places in the engine and its externals still free memory with a function that did not make it (`delete` for what `malloc` made, `free` for what `new[]` made). It is harmless with glibc. The 47 places where `MCAutoPointer<char>` freed with `delete` what `malloc` made, the build's own tools among them, now use `MCAutoMallocPointer`; until the rest are fixed, the build and the run keep the option. |
 | `allocator_may_return_null=1` | A HyperCard import test gives an engine less memory than a picture needs. The engine must see the allocation fail, rather than ASan ending it. |
 | `verify_asan_link_order=0` | The crash-exit tests preload a library into the engines they start. |
 | `detect_leaks=0` | The engine does not free everything when it quits. |

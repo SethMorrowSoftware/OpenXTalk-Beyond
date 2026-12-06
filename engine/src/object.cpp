@@ -2769,7 +2769,7 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
 	{
 		if (MCnoui)
 		{
-            MCAutoPointer<char> t_mccmd;
+            MCAutoMallocPointer<char> t_mccmd;
             if (!MCStringConvertToCString(MCcmd, &t_mccmd))
                 return ES_ERROR;
             
@@ -2780,7 +2780,7 @@ Exec_stat MCObject::message(MCNameRef mess, MCParameter *paramptr, Boolean chang
             if (!names(P_NAME, &t_object))
                 return ES_ERROR;
             
-            MCAutoPointer<char> t_object_name;
+            MCAutoMallocPointer<char> t_object_name;
             if (!MCStringConvertToCString((MCStringRef)*t_object, &t_object_name))
                 return ES_ERROR;
             

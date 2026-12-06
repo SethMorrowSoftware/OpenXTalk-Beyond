@@ -522,13 +522,13 @@ IO_stat MCObjectOutputStream::WriteStringRefNew(MCStringRef p_value, bool p_supp
 		IO_stat t_stat;
 		uint32_t t_length;
 		t_length = MCStringGetLength(p_value);
-		MCAutoPointer<char> t_value;
+		MCAutoMallocPointer<char> t_value;
 		/* UNCHECKED */ MCStringConvertToCString(p_value, &t_value);
 		t_stat = Write(*t_value, t_length + 1);
 		return t_stat;
 	}
 	
-	MCAutoPointer<char> t_utf8_string;
+	MCAutoMallocPointer<char> t_utf8_string;
 	uindex_t t_utf8_string_length;
 	if (!MCStringConvertToUTF8(p_value, &t_utf8_string, t_utf8_string_length))
 		return IO_ERROR;

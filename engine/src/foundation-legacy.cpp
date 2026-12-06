@@ -1578,7 +1578,7 @@ static bool save_array_to_handle(void *p_context, MCArrayRef p_array, MCNameRef 
 
 	if (t_stat == IO_NORMAL)
 	{
-		MCAutoPointer<char> t_key_string;
+		MCAutoMallocPointer<char> t_key_string;
         
         // SN-2015-04-23: [[ Bug 15258 ]] We don't want to nativise the string,
         //  but rather to get a C-String copy of it.
@@ -1616,7 +1616,7 @@ static bool save_array_to_handle(void *p_context, MCArrayRef p_array, MCNameRef 
 		
         // SN-2015-04-23: [[ Bug 15258 ]] We don't want to nativise the string,
         //  but rather to get a C-String copy of it.
-        MCAutoPointer<char_t> t_c_string;
+        MCAutoMallocPointer<char_t> t_c_string;
         uindex_t t_length;
         
         // SN-2015-06-03: [[ Bug 15455 ]] The length can be different from a
