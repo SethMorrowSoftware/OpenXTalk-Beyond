@@ -96,10 +96,31 @@
 name: Build (macOS)
 
 on:
-  # No tags here: release.yml builds them (see the header)
-  push:
+  # No tags here: release.yml builds them (see the header). No pushes to
+  # main either, since December 2026: mac-nightly.yml starts this workflow
+  # on main every night (workflow_dispatch) when main has changed since
+  # its last macOS build in a file this build uses (one that paths-ignore
+  # below does not list), tag-release.yml starts it for the commit it tags
+  # when that has none, and anyone may start it by hand. GitHub runs five
+  # macOS jobs of the account at a time, and a build of each merge tested
+  # again what the pull request's own build had passed while pull requests
+  # waited hours for a Mac (tools/ci/mac_nightly.py).
+  #
+  # DRAFT PULL REQUESTS (2026-11-06). A draft runs none of this workflow's
+  # jobs but the first, `gate`, which asks GitHub whether the pull request
+  # is a draft now; every other job needs it and its `if:` ends in
+  # `needs.gate.outputs.build != 'false'`. Marking the pull request ready
+  # (ready_for_review, below) starts the whole run on its newest commit. A
+  # draft is work in progress whose commits land minutes apart, and each
+  # one used to start this full build only for the next to cancel it (26
+  # of 52 builds on 2026-11-06 00:38-02:15 UTC). CI checks still run on
+  # every draft commit. A dispatch and a call from release.yml have no
+  # pull request, so the gate says build there without asking.
+  # tools/ci/tests/test_draft_builds.py holds every job to it.
+  pull_request:
     branches: [ main ]
-    paths-ignore: &build-paths-ignore
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
       # Nothing that goes into this platform's build, packages or checks:
       # the Markdown files at the top of the repository, the changelog
       # fragments (changelog), GitHub's issue and pull request forms,
@@ -147,6 +168,8 @@ on:
       - '.github/workflows/asan.yml'
       - 'tools/ci/asan_reports.py'
       - 'tools/ci/run_ci_tests.py'
+      - '.github/workflows/mac-nightly.yml'
+      - 'tools/ci/mac_nightly.py'
       - 'tools/ci/ide_screenshots_branch.py'
       - 'tools/ci/release_assets.py'
       - 'tools/ci/release_notes.py'
@@ -187,21 +210,6 @@ on:
       - 'tools/ci/window_frame_check.py'
       - 'tools/ci/dark-switch-check.livecodescript'
       - 'tools/ci/dark_switch_check.py'
-  # DRAFT PULL REQUESTS (2026-11-06). A draft runs none of this workflow's
-  # jobs but the first, `gate`, which asks GitHub whether the pull request
-  # is a draft now; every other job needs it and its `if:` ends in
-  # `needs.gate.outputs.build != 'false'`. Marking the pull request ready
-  # (ready_for_review, below) starts the whole run on its newest commit. A
-  # draft is work in progress whose commits land minutes apart, and each
-  # one used to start this full build only for the next to cancel it (26
-  # of 52 builds on 2026-11-06 00:38-02:15 UTC). CI checks still run on
-  # every draft commit. A push, a dispatch and a call from release.yml
-  # have no pull request, so the gate says build there without asking.
-  # tools/ci/tests/test_draft_builds.py holds every job to it.
-  pull_request:
-    branches: [ main ]
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: *build-paths-ignore
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -238,7 +246,9 @@ concurrency:
   # main with no finished build for an hour or more. Now the running main
   # build finishes, and GitHub keeps only the NEWEST waiting one behind it
   # (a third push replaces the second while it waits), so a burst still
-  # costs at most two builds. Tag builds always run to completion.
+  # costs at most two builds. Tag builds always run to completion. (Since
+  # December 2026 a push to main starts no macOS build: mac-nightly.yml
+  # and tag-release.yml start them, by hand, and the same holds for those.)
   # tools/ci/tests/test_build_paths.py holds it.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
@@ -305,8 +315,9 @@ jobs:
   # its name or, renamed, its old name) leaves them out: the Linux build's
   # tour still opens the IDE's windows and fails on their script errors,
   # and the Mac test jobs still run the everyday IDE tasks. Anything else
-  # takes them: a push, a run by hand, a release, and a pull request whose
-  # files GitHub did not list in full (it lists 3000 at most).
+  # takes them: a run by hand (main's nightly build among them), a
+  # release, and a pull request whose files GitHub did not list in full
+  # (it lists 3000 at most).
   # tools/ci/tests/test_mac_ide_changes.py runs the step and holds the
   # paths to files that exist.
   mac-ide:
@@ -972,9 +983,10 @@ jobs:
 
       # A pull request's disk image is LZFSE (--dmg-fast): written in about
       # a minute where LZMA takes about 9, for the test jobs to install
-      # from; a push to main, a run by hand and a release (release.yml calls
-      # this workflow from its own push or run by hand) write LZMA, the
-      # image people download (tools/oxt/package_dist.py)
+      # from; main's builds (by hand, the nightly one among them) and a
+      # release (release.yml calls this workflow from its own push or run
+      # by hand) write LZMA, the image people download
+      # (tools/oxt/package_dist.py)
       - name: Write the disk image and the archives
         env:
           DMG_FAST: ${{ github.event_name == 'pull_request' && '--dmg-fast' || '' }}
@@ -1448,7 +1460,7 @@ jobs:
       # For a person to look through: a page with each window light and
       # dark side by side (tools/ci/ui_tour_page.py), uploaded with the
       # snapshots and the tour's lines as an artifact of their own, which
-      # the job summary links; after a push to main, ide-screenshots.yml
+      # the job summary links; after a build of main, ide-screenshots.yml
       # puts the newest of each platform on the branch ide-screenshots
       - name: IDE screenshots, review page
         if: ${{ !cancelled() }}
