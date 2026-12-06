@@ -165,6 +165,11 @@ class Reports(unittest.TestCase):
             self.assertIn('heap-use-after-free in MCBlock::GetRange', f.read())
 
 
+# The steps run in bash on Linux (Windows' bash is WSL's, or Git's with
+# Windows' find ahead of its own)
+POSIX = unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'the step runs in bash on Linux')
+
+
 class Workflow(unittest.TestCase):
     def setUp(self):
         with open(WORKFLOW, encoding='utf-8') as f:
@@ -220,13 +225,17 @@ class Workflow(unittest.TestCase):
         save = self.steps['Save prebuilt libraries to the cache']
         self.assertIn("github.ref == 'refs/heads/main'", save['if'])
 
-    def test_empty_files_stand_in_for_every_browser_file_the_build_copies(self):
+    def test_the_browsers_files_are_stood_in_for_before_the_build(self):
         # The lane's first run stopped on chrome-sandbox: the standalone
         # target copies CEF's files (prebuilt/libcef.gyp), and the lane
         # fetches no CEF
         names = [s['name'] for s in self.job['steps']]
+        self.assertLess(names.index("Stand in for the browser's files"),
+                        names.index('Build the standalone engine with ASan'))
+
+    @POSIX
+    def test_empty_files_stand_in_for_every_browser_file_the_build_copies(self):
         stand_in = "Stand in for the browser's files"
-        self.assertLess(names.index(stand_in), names.index('Build the standalone engine with ASan'))
         with open(os.path.join(ROOT, 'prebuilt', 'libcef.gyp'), encoding='utf-8') as f:
             wanted = re.findall(r"'lib/linux/<\(target_arch\)/CEF/([^']*)'", f.read())
         self.assertIn('chrome-sandbox', wanted)
