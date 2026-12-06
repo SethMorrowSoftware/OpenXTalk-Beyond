@@ -1,4 +1,4 @@
-script "CoreControl_CompiledMatrix"
+script "CoreControl_FastPathsMatrix"
 /*
 Copyright (C) 2026 OXT-Beyond contributors.
 
@@ -17,23 +17,22 @@ You should have received a copy of the GNU General Public License
 along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 
 /*
-The cases of compiled-matrix.livecodescript. Each function m1 to m24 is
-one shape of expression that the fast paths and the compiled tier work
-on: every arithmetic operator, comparison, and, or and not, unary minus
-and groupings, over parameters, locals, literals and constants, and
-around them conditions, repeat loops, handler calls, a parameter passed
-by reference, "it", do and value. runMatrix runs every shape over every
-pair of 26 values (numbers, text that reads as a number in several ways,
-text that does not, empty, true and false, very large and very small
-numbers, negative zero, an array) with five third values, so that one
-expression meets every kind of value in turn and the tier's programs give
-runs up, and are left to the tree, as they would in a real script. Then
-come longer runs that take programs past their 255 misses, the
-numberFormat at the caller, and recursion. matrixCases() gives the
-lines; started as a stack of its own, it writes them to the standard
-output. The lines must be the same with the compiled tier on
-(OXT_COMPILE=1), with it off, and with the fast paths off
-(OXT_FAST_PATHS=0), which is the engine as it was before them.
+The cases of fast-paths-matrix.livecodescript. Each function m1 to m24
+is one shape of expression that the fast paths work on or pass by: every
+arithmetic operator, comparison, and, or and not, unary minus and
+groupings, over parameters, locals, literals and constants, and around
+them conditions, repeat loops, arithmetic into locals, handler calls and
+the numbers they return, a parameter passed by reference, "it", do and
+value. runMatrix runs every shape over every pair of 26 values (numbers,
+text that reads as a number in several ways, text that does not, empty,
+true and false, very large and very small numbers, negative zero, an
+array) with five third values, so that one expression meets every kind
+of value in turn, as it would in a real script. Then come long runs in
+which errors and numbers take turns, the numberFormat at the caller, and
+recursion. matrixCases() gives the lines; started as a stack of its own,
+it writes them to the standard output. The lines must be the same with
+the fast paths on and with them off (OXT_FAST_PATHS=0), which is the
+engine as it was before them.
 */
 
 local sOut
@@ -146,13 +145,12 @@ function m13 pA, pB, pC
    return pA * kSeven + kNegFive < pB / kHalfText or pC = kSeven
 end m13
 
--- More instructions than one program holds (48): the tier compiles the
--- largest parts that fit, and the tree the rest
+-- A long expression: twenty-seven operators in a row
 function m14 pA, pB, pC
    return pA + pB - pC + pA * pB - pC / 2 + pA - pB + pC * pA - pB + pC + pA * 2 - pB + pC - pA + pB * pC - pA + pB - pC + 1 - pA + pB * 3 - pC + pA - pB
 end m14
 
--- Deeper than a program's stack (16)
+-- Groupings seventeen deep
 function m15 pA, pB, pC
    return pA - (pB - (pC - (pA - (pB - (pC - (pA - (pB - (pC - (pA - (pB - (pC - (pA - (pB - (pC - (pA - (pB - pC))))))))))))))))
 end m15
@@ -379,8 +377,8 @@ on runMatrix
    sayLine "fib" && mFib(18)
 end runMatrix
 
--- More than 255 runs in a row that a program gives up, then numbers: the
--- operators are left to their trees for good, and must still be right
+-- Errors 300 times in a row, then numbers: an expression that has thrown
+-- again and again must still be right after it
 on missRuns
    local i, tTotal, tR
    repeat with i = 1 to 300
@@ -401,7 +399,7 @@ on missRuns
       end if
    end repeat
    sayLine "miss" && shown(tTotal)
-   -- and runs that give up in turns with runs that do not
+   -- and errors in turns with numbers
    put 0 into tTotal
    repeat with i = 1 to 600
       try

@@ -1,4 +1,4 @@
-script "CoreControlCompiledMatrix"
+script "CoreControlFastPathsMatrix"
 /*
 Copyright (C) 2026 OXT-Beyond contributors.
 
@@ -17,22 +17,22 @@ You should have received a copy of the GNU General Public License
 along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 
 /*
-The fast paths (OXT_FAST_PATHS) and the compiled tier (OXT_COMPILE) must
-give what the engine gave before them, for every value an expression can
-meet. These tests run the cases of _compiled-matrix.livecodescript (24
-shapes of expression over every pair of 26 values, about 81,000 results,
-then long runs of misses, numbers returned to a caller with its own
-numberFormat, and recursion) in three engines of their own: with the
-fast paths off, which is the engine as it was before them; with the fast
-paths on and the tier off, as OXT-Beyond ships; and with the tier on. The
-three must write the same lines, to the last digit of every number.
+The fast paths (OXT_FAST_PATHS) must give what the engine gave before
+them, for every value an expression can meet. This test runs the cases
+of _fast-paths-matrix.livecodescript (24 shapes of expression over every
+pair of 26 values, about 81,000 results, then long runs in which errors
+and numbers take turns, numbers returned to a caller with its own
+numberFormat, and recursion) in two engines of their own: with the fast
+paths off, which is the engine as it was before them, and with them on,
+as OXT-Beyond ships. The two must write the same lines, to the last digit
+of every number.
 */
 
-on TestCompiledMatrixMatchesTree
-   local tStack, tOptions, tCompile, tFastPaths, tTree, tFast, tCompiled
+on TestFastPathsMatrixMatchesTree
+   local tStack, tOptions, tFastPaths, tTree, tFast
    put the effective filename of me into tStack
    set the itemDelimiter to slash
-   put "_compiled-matrix.livecodescript" into item -1 of tStack
+   put "_fast-paths-matrix.livecodescript" into item -1 of tStack
    if the environment contains "command line" then
       put "-ui" into tOptions
    end if
@@ -41,19 +41,13 @@ on TestCompiledMatrixMatchesTree
       throw "SKIP the server engine runs no stack of its own as a test"
    end if
 
-   put $OXT_COMPILE into tCompile
    put $OXT_FAST_PATHS into tFastPaths
-   -- The engine as it was: no fast path, no tier
+   -- The engine as it was: no fast path
    put "0" into $OXT_FAST_PATHS
-   put "0" into $OXT_COMPILE
    put matrixIn(tOptions, tStack) into tTree
-   -- As OXT-Beyond ships: the fast paths, without the tier
+   -- As OXT-Beyond ships: the fast paths on
    put "1" into $OXT_FAST_PATHS
    put matrixIn(tOptions, tStack) into tFast
-   -- The tier on
-   put "1" into $OXT_COMPILE
-   put matrixIn(tOptions, tStack) into tCompiled
-   put tCompile into $OXT_COMPILE
    put tFastPaths into $OXT_FAST_PATHS
 
    TestAssert "the cases run to their end", \
@@ -65,13 +59,8 @@ on TestCompiledMatrixMatchesTree
    if ("s" & tFast) is not ("s" & tTree) then
       TestDiagnostic "the fast paths:" && firstDifference(tTree, tFast)
    end if
-   TestAssert "the compiled tier gives what the engine gave before it", \
-         ("s" & tCompiled) is ("s" & tTree)
-   if ("s" & tCompiled) is not ("s" & tTree) then
-      TestDiagnostic "the compiled tier:" && firstDifference(tTree, tCompiled)
-   end if
    set the caseSensitive to false
-end TestCompiledMatrixMatchesTree
+end TestFastPathsMatrixMatchesTree
 
 -- The lines the cases write in an engine of their own
 private function matrixIn pOptions, pStack

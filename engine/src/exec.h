@@ -96,8 +96,8 @@ void MCExecTypeConvertToValueRefAndReleaseAlways(MCExecContext& ctxt, MCExecValu
 void MCExecTypeConvertFromValueRefAndReleaseAlways(MCExecContext& ctxt, MCValueRef p_from_value, MCExecValueType p_to_type, void *p_to_value);
 void MCExecTypeRelease(MCExecValue &self);
 void MCExecTypeSetValueRef(MCExecValue &self, MCValueRef p_value);
-// OXT-Beyond: inline, as the comparisons and the compiled tier ask it of
-// every value they read (it was defined in exec.cpp)
+// OXT-Beyond: inline, as the fast path of a condition asks it of every
+// value it reads (it was defined in exec.cpp)
 inline bool MCExecTypeIsValueRef(MCExecValueType p_type)
 {
     return p_type > kMCExecValueTypeNone && p_type < kMCExecValueTypeUInt;
@@ -1991,15 +1991,6 @@ void MCMathEvalMultiplyArrayByNumber(MCExecContext& ctxt, MCArrayRef p_array, re
 void MCMathEvalMultiplyArrayByArray(MCExecContext& ctxt, MCArrayRef p_left, MCArrayRef p_right, MCArrayRef& r_result);
 
 void MCMathEvalPower(MCExecContext& ctxt, real64_t p_left, real64_t p_right, real64_t& r_result);
-
-// OXT-Beyond: the compiled tier's arithmetic (exec-math.cpp, operator.cpp,
-//   OXT_COMPILE). The function that gives the number p_eval gives, one of
-//   MCMathEvalAdd, Subtract, Multiply, Over, Div, Mod and Wrap, when p_eval
-//   gives it with no error and not as HyperCard's answer, and that returns
-//   false, throwing nothing, where p_eval would do either; nil for any
-//   other p_eval
-typedef bool (*MCMathComputeFunction)(MCExecContext& ctxt, real64_t p_left, real64_t p_right, real64_t& r_result);
-MCMathComputeFunction MCMathComputeFunctionFor(void (*p_eval)(MCExecContext&, real64_t, real64_t, real64_t&));
 
 void MCMathEvalIsAnInteger(MCExecContext& ctxt, MCValueRef p_value, bool& r_result);
 void MCMathEvalIsNotAnInteger(MCExecContext& ctxt, MCValueRef p_value, bool& r_result);
