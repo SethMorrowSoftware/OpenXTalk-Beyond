@@ -94,6 +94,11 @@ particular `pRequirement`. The following requirements are implemented:
    - `database` - an database module can be loaded/used. Options are a
    comma delimited list of external module names
    - `jvm` - the Java Virtual Machine is available
+   - `internet` - the internet can be reached (livecode.com and
+   google.com looked up and connected to). `tools/ci/run_engine_tests.py`
+   sets `OXT_TEST_NO_INTERNET` to `1` for the engines it starts when the
+   computer cannot reach livecode.com, and these tests then skip
+   themselves; without it, they run
 * `TestSkipIfNot pRequirement, pOptions`: Skip a test if the 
 requirements are not met. Requirements and options are the same as for 
 `TestSkipIf`.
@@ -277,6 +282,37 @@ Each test is a `.cpp` file added to the `test` directory for the program or libr
 When you add a new C++ test source file, you need to add it to the target's corresponding `module_test_sources` gyp variable.  These are currently set in the top-level `.gyp` file for each project, except for the engine, for which you should edit the `engine_test_source_files` variable in `engine/engine-sources.gypi`.
 
 For more information on writing C++ tests with Google Test, please consult the [Google Test documentation](https://github.com/google/googletest/blob/master/googletest/docs/Documentation.md).
+
+## Memory errors
+
+A use of freed memory, or a read or write past a buffer, need not crash, so the test that reaches it can pass while the engine is wrong. Three checks look for such errors:
+
+- **valgrind's memcheck** runs a list of tests in the Linux build (`tools/ci/memcheck_tests.py`, the "Memory check (valgrind)" step of `.github/workflows/build-linux.yml`).
+- **AddressSanitizer**: every night, `.github/workflows/asan.yml` builds the standalone engine and the revdb, dbsqlite, revxml and revzip externals with ASan and runs the LiveCode Script and extension tests on them. A report ends the engine, so its test fails, and `tools/ci/asan_reports.py` lists the reports by kind. ASan also checks that memory is freed with the function that made it (`free` for `malloc`, `delete[]` for `new[]`).
+- **Fuzzing**: every night, `tools/ci/fuzz_import.py` opens damaged HyperCard stacks and pictures (`.github/workflows/fuzz.yml`).
+
+To run the tests on an ASan engine on Linux, configure as for any build, then build the standalone engine and those externals with ASan, from the checkout:
+
+    F="-fsanitize=address -fno-omit-frame-pointer --param asan-instrument-allocas=0"
+    ASAN_OPTIONS=detect_leaks=0 \
+      make -C build-linux-x86_64/livecode standalone external-revdb dbsqlite external-revxml external-revzip \
+      BUILDTYPE=Release CFLAGS="$F" CXXFLAGS="$F" LDFLAGS=-fsanitize=address LDFLAGS.host=-fsanitize=address
+
+Copy `standalone-community`, `revdb.so`, `dbsqlite.so`, `revxml.so` and `revzip.so` from `build-linux-x86_64/livecode/out/Release` into the bin folder of a build (`linux-x86_64-bin`). Copy them, rather than link them: the engine looks for its externals and extensions beside its own file. Then run the tests:
+
+    ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0:allocator_may_return_null=1:verify_asan_link_order=0:log_path=/tmp/asan/asan \
+      python3 tools/ci/run_engine_tests.py --bin linux-x86_64-bin --suite lcs --suite ext --timeout 900
+    python3 tools/ci/asan_reports.py /tmp/asan
+
+What each option is for:
+
+| Option | Why the engine needs it |
+| --- | --- |
+| `--param asan-instrument-allocas=0` (GCC) | libffi calls a foreign handler on a stack it takes with `alloca`. With that `alloca` checked, the handler's locals lie in its red zone, and ASan reports every write to them. |
+| `detect_stack_use_after_return=0` | The engine measures how deep it has recursed by the addresses of its locals, which this check moves off the stack. Every handler would then end with a recursion error. |
+| `allocator_may_return_null=1` | A HyperCard import test gives an engine less memory than a picture needs. The engine must see the allocation fail, rather than ASan ending it. |
+| `verify_asan_link_order=0` | The crash-exit tests preload a library into the engines they start. |
+| `detect_leaks=0` | The engine does not free everything when it quits. |
 
 ## Other tests
 

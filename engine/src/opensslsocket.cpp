@@ -323,8 +323,9 @@ void MCSocketsDeleteAll(void)
 
     while (MCnsockets)
         delete MCsockets[--MCnsockets];
+    // OXT-Beyond: MCU_realloc made the list with new[]
     if (MCsockets != NULL)
-        delete MCsockets;
+        delete[] MCsockets;
     MCsockets = NULL;
 
     MCSocketsUnlockSocketList();
@@ -642,7 +643,7 @@ bool MCS_ntoa(MCStringRef p_hostname, MCObject *p_target, MCNameRef p_message, M
 		return false;
 
 	bool t_success = true;
-    MCAutoPointer<char> t_host_cstring;
+    MCAutoMallocPointer<char> t_host_cstring;
     /* UNCHECKED */ MCStringConvertToCString(*t_host, &t_host_cstring);
 
 	if (MCNameIsEqualToCaseless(p_message, kMCEmptyName))
@@ -1476,7 +1477,8 @@ MCSocketread::MCSocketread(uint4 s, char *u, MCObject *o, MCNameRef m)
 MCSocketread::~MCSocketread()
 {
 	MCValueRelease(message);
-	delete until;
+	// OXT-Beyond: until is a strdup (malloc)
+	free(until);
 }
 
 MCSocketwrite::MCSocketwrite(MCStringRef d, MCObject *o, MCNameRef m, Boolean securewrite)
@@ -1499,10 +1501,11 @@ MCSocketwrite::MCSocketwrite(MCStringRef d, MCObject *o, MCNameRef m, Boolean se
 MCSocketwrite::~MCSocketwrite()
 {
 	if (message != NULL)
-	{
 		MCValueRelease(message);
-		delete buffer;
-	}
+	// OXT-Beyond: buffer is the C string the constructor made with
+	//   MCStringConvertToCString (malloc). It was freed with delete, and
+	//   only when the write had a message: a write without one leaked it
+	MCMemoryDeallocate(buffer);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1547,7 +1550,8 @@ MCSocket::~MCSocket()
 	deletereads();
 	deletewrites();
 
-	delete rbuffer;
+	// OXT-Beyond: MCU_realloc made the read buffer with new[]
+	delete[] rbuffer;
     
     delete[] error;
 	
@@ -2366,7 +2370,7 @@ Boolean MCSocket::sslconnect()
     else if (MCStringFirstIndexOfChar(*t_hostname, '|', 0, kMCCompareExact, t_pos))
         /* UNCHECKED */ MCStringRemove(*t_hostname, MCRangeMakeMinMax(t_pos, MCStringGetLength(*t_hostname)));
 
-    MCAutoPointer<char> t_host;
+    MCAutoMallocPointer<char> t_host;
     /* UNCHECKED */ MCStringConvertToCString(*t_hostname, &t_host);
 
     // Let the SSL lib know the host we are trying to connect to, ensuring any SNI servers
@@ -2587,7 +2591,7 @@ Boolean MCSocket::sslaccept()
                 return False;
             }
 #else
-            MCAutoPointer<char> t_host;
+            MCAutoMallocPointer<char> t_host;
             /* UNCHECKED */ MCStringConvertToCString(*t_hostname, &t_host);
 			rc = post_connection_check(_ssl_conn, *t_host);
 
