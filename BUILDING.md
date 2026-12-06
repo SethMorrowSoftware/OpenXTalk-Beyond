@@ -974,7 +974,10 @@ This joins the two builds with `lipo`, signs the result ad hoc, stages
 Mach-O file of macOS code in it holds arm64 and x86_64, and writes
 `OXT-Beyond-<ver>-mac-universal.dmg`, `-mac-universal.zip`,
 `-mac-universal-binaries.tar.xz`, `-mac-universal-symbols.zip` and
-`SHA256SUMS`, and checks that the zip holds the same signed app. The
+`SHA256SUMS`, and checks that the zip holds the same signed app (a
+pull request's adds `--dmg-fast`, an LZFSE image written in about 9
+fewer of the job's 14 minutes; see
+[tools/oxt/README.md](tools/oxt/README.md#distribution-archives-package_distpy)). The
 test jobs download only the disk image (the artifact
 `OXT-Beyond-mac-universal-dmg`), install the app from it into a
 neutral folder on an Apple Silicon and an Intel runner and run:
@@ -2480,7 +2483,17 @@ python3 tools/ci/ui_tour.py --install <folder> --appearance dark --out <folder>
 
 Every build runs it light and dark (pull requests, `main` and
 releases): on the Windows staged IDE, the Linux packages and the Mac app
-on both architectures.
+on both architectures. On the Macs, a pull request that changes nothing
+of the IDE or of how macOS draws it leaves it out, with the IDE tour on
+macOS 26: they are about half of each Mac test job, and GitHub runs five
+macOS jobs of the account at a time. The job "Mac IDE changes" of
+`build-macos.yml` decides from the files GitHub lists for the pull
+request (`ide/`, `ide-support/`, `libgraphics/`, the engine's macOS
+code, the tour and the workflow; `tools/ci/tests/test_mac_ide_changes.py`
+holds the list to files that exist), and a list it could not get in full
+takes them. The Linux and Windows builds still take them for every pull
+request, the Mac test jobs still run the everyday tasks below, and the
+builds of `main` take everything.
 [`ui-tour.yml`](.github/workflows/ui-tour.yml) runs it on the packages of
 a published release (by hand, for any tag), and on the latest release for
 a pull request that changes the tour, where the release's own problems
@@ -2890,7 +2903,11 @@ nothing built:
 - the unit tests of the CI scripts in `tools/ci/tests`
   (`python3 -m unittest discover -s tools/ci/tests`, which needs PyYAML;
   the AppImage tests also need squashfs-tools and gpg, and skip without
-  them except in CI, where they fail);
+  them except in CI, where they fail). CI runs them several at a time
+  with [`tools/ci/run_ci_tests.py`](tools/ci/run_ci_tests.py), which
+  keeps the tests of a class or module with fixtures of its own in one
+  process and reports as unittest does: about 2.5 minutes instead of 19
+  on a Mac runner's three cores, December 2026;
 - the changelog fragments (`tools/ci/changelog.py check`, see
   [changelog/README.md](changelog/README.md));
 - the docs' branding (`tools/ci/doc_branding.py check`);

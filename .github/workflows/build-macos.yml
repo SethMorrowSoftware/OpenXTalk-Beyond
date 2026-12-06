@@ -294,6 +294,74 @@ jobs:
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
+  # Whether a pull request changes the IDE or how macOS draws it
+  # (December 2026). The test jobs' IDE screenshots, light and dark, are
+  # about 24 of their 45 minutes, and the IDE tour on macOS 26 is a job of
+  # its own, on GitHub's macOS runners, of which an account has 5 at a
+  # time. A pull request that changes no file MAC_IDE_PATHS matches (by
+  # its name or, renamed, its old name) leaves them out: the Linux build's
+  # tour still opens the IDE's windows and fails on their script errors,
+  # and the Mac test jobs still run the everyday IDE tasks. Anything else
+  # takes them: a push, a run by hand, a release, and a pull request whose
+  # files GitHub did not list in full (it lists 3000 at most).
+  # tools/ci/tests/test_mac_ide_changes.py runs the step and holds the
+  # paths to files that exist.
+  mac-ide:
+    name: Mac IDE changes
+    needs: gate
+    if: ${{ needs.gate.outputs.build != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # (a job that failed must not stop the tests: they then take the
+    # screenshots, as its output is empty)
+    continue-on-error: true
+    outputs:
+      screenshots: ${{ steps.ask.outputs.screenshots }}
+    steps:
+      - name: Ask which files the pull request changes
+        id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          # The IDE, the engine's macOS code (its windows, menus, fonts,
+          # text, themes and the platform layer under them), the drawing
+          # library, the tour and this file
+          MAC_IDE_PATHS: '^(ide/|ide-support/|libgraphics/|engine/src/(mac|osx|coretext|mctheme|desktop|platform|native-layer-mac)|engine/src/[^/]*\.mm$|tools/ci/(ui_tour|ui-tour|print_images)|\.github/workflows/build-macos\.yml$)'
+        run: |
+          screenshots=true
+          if [ "$EVENT_NAME" = pull_request ]; then
+            # how many files GitHub counts, and each file on a line, a
+            # renamed one's old name after a tab
+            count=
+            files=
+            for try in 1 2 3; do
+              if count=$(timeout 30 gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .changed_files) &&
+                files=$(timeout 60 gh api "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" --paginate \
+                  --jq '.[] | .filename + "\t" + (.previous_filename // "")'); then
+                break
+              fi
+              count=
+              files=
+              if [ "$try" -lt 3 ]; then sleep $((try * 5)); fi
+            done
+            listed=0
+            if [ -n "$files" ]; then listed=$(wc -l <<< "$files" | tr -d ' '); fi
+            if [ -z "$files" ] || [ "$listed" != "$count" ]; then
+              echo "::warning::GitHub listed $listed of the ${count:-?} files of pull request #$PR_NUMBER, so the Mac tests take the IDE screenshots."
+            elif matches=$(tr '\t' '\n' <<< "$files" | grep -E "$MAC_IDE_PATHS"); then
+              echo "Pull request #$PR_NUMBER changes the IDE or how macOS draws it, so the Mac tests take the IDE screenshots:"
+              sed -n '1,20p' <<< "$matches"
+            else
+              screenshots=false
+              echo "::notice::Pull request #$PR_NUMBER changes nothing of the IDE or of how macOS draws it, so the Mac test jobs leave out the IDE screenshots and the IDE tour on macOS 26 does not run. Main's builds take them."
+            fi
+          else
+            echo "No pull request ($EVENT_NAME): the Mac tests take the IDE screenshots."
+          fi
+          echo "screenshots=$screenshots" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build mac-${{ matrix.arch }}
     needs: gate
@@ -980,7 +1048,7 @@ jobs:
   test:
     name: Test mac-universal (${{ matrix.arch }})
     if: ${{ needs.gate.outputs.build != 'false' }}
-    needs: [gate, package]
+    needs: [gate, package, mac-ide]
     strategy:
       fail-fast: false
       matrix:
@@ -1319,15 +1387,17 @@ jobs:
       # two tooltips one by one and snapshots each. A step that fails or a
       # script error in the IDE fails the check. The snapshots go with the
       # logs and are printed into this log (tools/ci/print_images.py).
+      # (a pull request that changes nothing of the IDE, or of how macOS
+      # draws it, leaves out both: the job mac-ide)
       - name: IDE screenshots, light
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.mac-ide.outputs.screenshots != 'false' }}
         timeout-minutes: 25
         run: |
           python3 tools/ci/ui_tour.py --install "$RUNNER_TEMP/oxt-test" --platform mac-universal \
             --appearance light --out "$LOGS/ui-tour/light"
 
       - name: IDE screenshots, dark
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.mac-ide.outputs.screenshots != 'false' }}
         timeout-minutes: 25
         run: |
           python3 tools/ci/ui_tour.py --install "$RUNNER_TEMP/oxt-test" --platform mac-universal \
@@ -1494,8 +1564,10 @@ jobs:
   # (inspector-hypercard).
   tour-macos-26:
     name: IDE tour on macOS 26 (arm64)
-    if: ${{ needs.gate.outputs.build != 'false' }}
-    needs: [gate, package]
+    # (not for a pull request that changes nothing of the IDE, or of how
+    # macOS draws it: the job mac-ide)
+    if: ${{ needs.mac-ide.outputs.screenshots != 'false' && needs.gate.outputs.build != 'false' }}
+    needs: [gate, package, mac-ide]
     runs-on: macos-26
     timeout-minutes: 30
     env:
