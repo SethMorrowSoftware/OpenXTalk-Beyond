@@ -1356,6 +1356,9 @@ int X_close(void)
 		delete[] MCfiles; /* Allocated with new[] */
 	if (MCprocesses != NULL)
 		delete[] MCprocesses; /* Allocated with new[] */
+	// OXT-Beyond: and not kept: a crash later in the engine's end has its
+	// handler look at the table (kill_processes_after_crash, dsklnx.cpp)
+	MCprocesses = nil;
 	// OXT-Beyond: under the socket list's lock. Off Windows a thread polls
 	// the sockets (MCSocketsPoll) until MCSocketsFinalize, far below,
 	// stops it; deleting them here without the lock let that thread read

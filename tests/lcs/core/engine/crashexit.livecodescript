@@ -36,6 +36,18 @@ here with the C compiler and preloaded: it writes a line when they run.
 
 _crashexit.livecodescript runs in an engine of its own, with -ui, and has
 the shell send that engine the signal.
+
+A crash that comes after the engine has quit (while it ends) kills nothing:
+TestCrashAfterQuitKillsNothing. The engine kills the processes a script
+opened as it quits (KillAll), which left its count of them at 65535, not 0.
+0.2.8-rc.1's crash handler then walked 65535 entries that were not there
+and sent SIGKILL to every number it read as a process id: 2,524 of them in
+one traced crash of a standalone with a browser, which took down the
+machine it ran on (and three CI runners before it). _crashafterquit
+.livecodescript opens a process and quits, and
+lcs-input-files/crash-exit/kill_recorder.c, preloaded, crashes the engine
+as it ends, writes every kill() the engine asks for and sends none but
+those for the engine's own children.
 */
 
 private command _RequireLinuxEngine
@@ -158,3 +170,70 @@ on TestCrashRunsNoExitHandlers
 
    delete file tMarker
 end TestCrashRunsNoExitHandlers
+
+-- Builds kill_recorder.c into a library in the temporary folder: its path,
+-- or empty when there is no C compiler to build it with.
+private function _BuildKillRecorder
+   local tSource, tLibrary, tOutput
+   put TestGetInputFile("crash-exit/kill_recorder.c") into tSource
+   put specialFolderPath("temporary") & "/oxt-kill-recorder-" & \
+         the processID & ".so" into tLibrary
+   if shell("command -v cc") is empty then
+      return empty
+   end if
+   put shell(format("cc -shared -fPIC -o \"%s\" \"%s\" -ldl", tLibrary, tSource)) into tOutput
+   if the result is not empty or there is not a file tLibrary then
+      TestDiagnostic "cc could not build the kill recorder:" && tOutput
+      return empty
+   end if
+   return tLibrary
+end _BuildKillRecorder
+
+on TestCrashAfterQuitKillsNothing
+   _RequireLinuxEngine
+
+   local tRecorder
+   put _BuildKillRecorder() into tRecorder
+   if tRecorder is empty then
+      TestSkip "a crash after the engine has quit", \
+            "there is no C compiler (cc) to build the kill recorder with"
+      exit TestCrashAfterQuitKillsNothing
+   end if
+
+   local tEnginePath, tStack, tOutput, tStatus
+   set the itemDelimiter to ":"
+   put item 2 to -1 of the address into tEnginePath
+   put the effective filename of me into tStack
+   set the itemDelimiter to slash
+   put "_crashafterquit.livecodescript" into item -1 of tStack
+   put shell(format("timeout -k 5 60 env LD_PRELOAD=\"%s\" \"%s\" -ui \"%s\"", \
+         tRecorder, tEnginePath, tStack)) into tOutput
+   put the result into tStatus
+   if tStatus is empty then
+      put 0 into tStatus
+   end if
+   TestDiagnostic "a crash after quit: status" && tStatus & "," && "output:" && tOutput
+   delete file tRecorder
+
+   -- The process the script opened, which the engine kills as it quits
+   local tChild, tLine, tKills, tOthers
+   repeat for each line tLine in tOutput
+      if word 1 of tLine is "CHILD" then
+         put word 2 of tLine into tChild
+      else if word 1 of tLine is "KILL" then
+         add 1 to tKills
+         if word 2 of tLine is not tChild then
+            put word 2 of tLine & space after tOthers
+         end if
+      end if
+   end repeat
+
+   TestAssert "the script's process was opened", tChild is an integer and tChild > 0
+   TestAssert "the engine crashed after it had quit", tOutput contains "CRASH NOW"
+   TestAssert "the crash is reported as any other", tOutput contains "exiting on signal 11"
+   TestAssert "the engine ends with a crash's status, 255", tStatus is 255
+   TestAssert "quitting killed the script's process", tKills >= 1
+   TestAssert "nothing but the script's process was sent a signal (" & tOthers & ")", \
+         tOthers is empty
+   TestAssert "and that process once", tKills is 1
+end TestCrashAfterQuitKillsNothing
