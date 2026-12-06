@@ -483,3 +483,39 @@ on TestALegacySaveOfAnyTextOpens
       delete stack tName
    end repeat
 end TestALegacySaveOfAnyTextOpens
+
+on TestALegacySaveIsTheSameWhicheverCardIsOpen
+   -- A legacy save gives the text blocks of a field a flag (F_HAS_TAB) from
+   -- the layout of their paragraph. Once the card of the field had been
+   -- left, it read that layout from memory that had been freed, and wrote
+   -- whatever was there: the file differed with the card that was open
+   -- (and an engine built with ASan stops on the read)
+   TestSkipIfNot "write"
+
+   local tDefault, tFormat, tFile, tOpen, tLeft
+   put the defaultStack into tDefault
+   lock messages
+   create invisible stack "LegacyTabs"
+   set the defaultStack to "LegacyTabs"
+   create field "Tabbed"
+   set the text of field "Tabbed" to "plain" & return & "a" & tab & "b" & tab & "c"
+   create card "Other"
+   go to card 1 of stack "LegacyTabs"
+   repeat for each item tFormat in "2.7,5.5"
+      -- (the formattedWidth lays the field out)
+      get the formattedWidth of field "Tabbed" of card 1 of stack "LegacyTabs"
+      put _TempFile() into tFile
+      save stack "LegacyTabs" as tFile with format tFormat
+      put url ("binfile:" & tFile) into tOpen
+      go to card "Other" of stack "LegacyTabs"
+      put _TempFile() into tFile
+      save stack "LegacyTabs" as tFile with format tFormat
+      put url ("binfile:" & tFile) into tLeft
+      TestAssert "format" && tFormat & ": the file is the same once the field's card is left", \
+            tOpen is not empty and tLeft is tOpen
+      go to card 1 of stack "LegacyTabs"
+   end repeat
+   set the defaultStack to tDefault
+   delete stack "LegacyTabs"
+   unlock messages
+end TestALegacySaveIsTheSameWhicheverCardIsOpen

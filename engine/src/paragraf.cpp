@@ -87,6 +87,7 @@ MCParagraph::MCParagraph()
 	
 	// MP-2013-09-02: [[ FasterField ]] Paragraphs start off needing layout.
 	needs_layout = true;
+	had_several_segments = false;
 
 	// MW-2012-01-25: [[ ParaStyles ]] All attributes are unset to begin with.
 	attrs = nil;
@@ -128,6 +129,7 @@ MCParagraph::MCParagraph(const MCParagraph &pref) : MCDLlist(pref)
 	
 	// MP-2013-09-02: [[ FasterField ]] Paragraphs start off needing layout.
 	needs_layout = true;
+	had_several_segments = false;
     base_direction = pref.base_direction;
 }
 
@@ -911,6 +913,16 @@ Boolean MCParagraph::clearzeros(MCBlock *p_start_from)
 // **** mutate lines
 void MCParagraph::deletelines()
 {
+	// OXT-Beyond: the blocks keep a pointer to the segment they were in, and
+	//   a legacy save (MCBlock::save) asked it whether the paragraph had more
+	//   than one segment even once the segments below were freed: it read
+	//   freed memory when it saved a field of a card that was not open, and
+	//   its answer was whatever the allocator had left there. The answer is
+	//   kept here instead, and the blocks' pointers are only read while the
+	//   paragraph has segments.
+	if (segments != NULL)
+		had_several_segments = segments -> next() != segments;
+
 	while (segments != NULL)
     {
         MCSegment *sptr = segments->remove(segments);
