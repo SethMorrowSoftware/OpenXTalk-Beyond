@@ -164,6 +164,20 @@ jobs:
           cd prebuilt
           PREBUILT_LOCAL_DIR="$PWD/packaged" PREBUILT_SKIP_VERIFY=1 ./fetch-libraries.sh linux "$ARCH"
 
+      # The standalone engine's build copies the browser's (CEF) files beside
+      # it (prebuilt/libcef.gyp), and stops on the first one missing. This
+      # lane fetches no CEF, and its engine goes into the bin folder of a
+      # Build (Linux) run, which has the real files, so empty files of the
+      # same names stand in for them (a file already there is left alone)
+      - name: Stand in for the browser's files
+        run: |
+          grep -o "'lib/linux/<(target_arch)/CEF/[^']*'" prebuilt/libcef.gyp | tr -d "'" |
+            sed "s|<(target_arch)|$ARCH|" | while read -r file; do
+              mkdir -p "prebuilt/$(dirname "$file")"
+              [ -e "prebuilt/$file" ] || : > "prebuilt/$file"
+            done
+          echo "$(find prebuilt/lib/linux/"$ARCH"/CEF -type f | wc -l) files in prebuilt/lib/linux/$ARCH/CEF"
+
       - name: Configure
         run: make config-linux-"$ARCH"
 

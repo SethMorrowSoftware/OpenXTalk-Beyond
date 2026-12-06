@@ -22,7 +22,9 @@ it with the options it needs."""
 import contextlib
 import io
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -217,6 +219,33 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('focal', key)
         save = self.steps['Save prebuilt libraries to the cache']
         self.assertIn("github.ref == 'refs/heads/main'", save['if'])
+
+    def test_empty_files_stand_in_for_every_browser_file_the_build_copies(self):
+        # The lane's first run stopped on chrome-sandbox: the standalone
+        # target copies CEF's files (prebuilt/libcef.gyp), and the lane
+        # fetches no CEF
+        names = [s['name'] for s in self.job['steps']]
+        stand_in = "Stand in for the browser's files"
+        self.assertLess(names.index(stand_in), names.index('Build the standalone engine with ASan'))
+        with open(os.path.join(ROOT, 'prebuilt', 'libcef.gyp'), encoding='utf-8') as f:
+            wanted = re.findall(r"'lib/linux/<\(target_arch\)/CEF/([^']*)'", f.read())
+        self.assertIn('chrome-sandbox', wanted)
+        self.assertIn('locales/en-US.pak', wanted)
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, 'prebuilt'))
+            shutil.copy(os.path.join(ROOT, 'prebuilt', 'libcef.gyp'), os.path.join(root, 'prebuilt'))
+            cef = os.path.join(root, 'prebuilt', 'lib', 'linux', 'x86_64', 'CEF')
+            # a real file already there keeps what it holds
+            os.makedirs(cef)
+            with open(os.path.join(cef, 'libcef.so'), 'w', encoding='utf-8') as f:
+                f.write('real')
+            subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', self.steps[stand_in]['run']],
+                           cwd=root, env=dict(os.environ, ARCH='x86_64'), check=True, capture_output=True)
+            for name in wanted:
+                self.assertTrue(os.path.isfile(os.path.join(cef, name)), name)
+            with open(os.path.join(cef, 'libcef.so'), encoding='utf-8') as f:
+                self.assertEqual(f.read(), 'real')
+            self.assertEqual(os.path.getsize(os.path.join(cef, 'chrome-sandbox')), 0)
 
     def test_the_engine_is_copied_into_the_bin_folder_not_linked(self):
         run = self.steps['Put the ASan engine in the build\'s bin folder']['run']
