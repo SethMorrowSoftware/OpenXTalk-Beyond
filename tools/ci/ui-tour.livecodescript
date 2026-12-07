@@ -7461,6 +7461,7 @@ on tour_dictionary
    tourWait 4000
    if tNew is revIDEPaletteToStackName("dictionary") then
       tourDictionaryData tNew
+      tourDictionaryHistory tNew
       put tourDictionaryBlank(tNew, "as it opened") into tBlank
    else
       tourDictionaryEntry tNew, "try control structure.txt"
@@ -7470,6 +7471,57 @@ on tour_dictionary
    close stack tNew
    if tBlank is not empty then throw tBlank
 end tour_dictionary
+
+-- The Dictionary opens where it was last, with the entries looked up
+-- before in its history, the newest first (richmond62 and bwmilby,
+-- openxtalk.org p=27234, p=27237): it opened on "$" every time with an
+-- empty history, and listed its history oldest first. Two entries are
+-- looked up, the window is closed and Help > Dictionary opens it again:
+-- the page must show the last one, "try" (which the snapshot shows too),
+-- and its History menu must list "try" above "answer". An IDE from
+-- before this has no dictionaryHistory handler, and the check says so
+-- and leaves it be.
+command tourDictionaryHistory pStack
+   local tKept, tReport, tError
+   if "dictionaryHistory" is not among the lines of the javascriptHandlers of widget "Dictionary" of stack pStack then
+      tourRecord "INFO LiveCode's Dictionary keeps no history in this IDE: not checked"
+      exit tourDictionaryHistory
+   end if
+   put revIDEGetPreference("cDictionaryHistory") into tKept
+   try
+      get tourPageReport(pStack, "goEntryName('livecode_script','answer','command');" & \
+            "goEntryName('livecode_script','try','control structure');" & \
+            "setTimeout(function(){liveCode.oxtTourReport('looked up');},500);")
+      if it is not "looked up" then throw "the page did not look up two entries (" & it & ")"
+      if "%22answer%22" is not in revIDEGetPreference("cDictionaryHistory") then
+         throw "the IDE did not keep the entries looked up (" & revIDEGetPreference("cDictionaryHistory") & ")"
+      end if
+      close stack pStack
+      tourWait 500
+      send "mbNewDictionaryDisplay" to stack "revMenuBar"
+      repeat 40 times
+         if the mode of stack pStack is not 0 then exit repeat
+         tourWait 500
+      end repeat
+      if the mode of stack pStack is 0 then throw "the Dictionary did not open again"
+      tourWait 4000
+      -- the entry shown, then the History menu's lines from the top
+      put tourPageReport(pStack, "liveCode.oxtTourReport(history_selected_entry().name+'\n'+" & \
+            "$('#lcdoc_history_list li').map(function(){return $(this).text();}).get().join('\n'))") into tReport
+   catch tError
+   end try
+   if tError is not empty then
+      revIDESetPreference "cDictionaryHistory", tKept
+      throw "LiveCode's Dictionary, opened again: " & tourJoin(tError)
+   end if
+   if line 1 of tReport is not "try" then
+      throw "LiveCode's Dictionary opened again on" && quote & line 1 of tReport & quote & ", not on the entry it showed last, try"
+   end if
+   if not (line 2 of tReport begins with "try ") or not (line 3 of tReport begins with "answer ") then
+      throw "LiveCode's Dictionary's History does not list the newest first: " & line 2 of tReport & "; " & line 3 of tReport
+   end if
+   tourRecord "INFO LiveCode's Dictionary opened again on try, its History:" && line 2 of tReport & ";" && line 3 of tReport
+end tourDictionaryHistory
 
 -- LiveCode's Dictionary must draw its page, which on Windows in the dark
 -- appearance it did not: its window was blank in the tour's 13-dictionary
