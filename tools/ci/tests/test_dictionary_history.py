@@ -62,5 +62,22 @@ class TestDictionaryHistory(unittest.TestCase):
         self.assertEqual((names[0], names[-1]), ('e2', 'e0'))
 
 
+
+class TestDictionaryHistoryCall(unittest.TestCase):
+    """Every script the Dictionary's behaviour runs in its page ends in a
+    string or gives none: the web IDE's browser widget stops with "Value is
+    not of correct type ... browserEvaluateJavaScript" on a script whose
+    value is true or false, as history_restore's is (the Web IDE screenshots
+    job of pull request 707)."""
+
+    def test_the_restore_call_ends_in_a_string(self):
+        path = os.path.join(REPO, 'ide', 'Toolset', 'palettes', 'dictionary',
+                            'behaviors', 'revdictionarybehavior.livecodescript')
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            lines = [line for line in handle if 'history_restore(' in line and ' in widget ' in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn('''& "); 'ok'" in widget''', lines[0])
+
+
 if __name__ == '__main__':
     unittest.main()
