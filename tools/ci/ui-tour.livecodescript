@@ -85,7 +85,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,navigator,about,dictionary-online,release-notes,home,kit-dialog,share-stack,community-stacks,community-libraries,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,resize-together,object-library,navigator,about,dictionary-online,release-notes,home,kit-dialog,share-stack,community-stacks,community-libraries,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 -- the card's own colour in the step controls (tourNearCardColour)
@@ -7090,6 +7090,68 @@ on tour_script_editor_text_size
    close stack tSE
    if tProblems is not empty then throw tProblems
 end tour_script_editor_text_size
+
+-- Several selected controls sized together (micmac, openxtalk.org
+-- p=27361): a handle of one dragged with the Command or Control key down
+-- moves the same edges of the others by as much. The engine sizes the
+-- control dragged; the IDE's handlers give its change to the others
+-- (revIDEResizeTogetherTrack and Apply, which a drag calls while the mouse
+-- is down). Here the first control's rectangle is set as a drag sets it:
+-- the others follow its right and bottom edges; none gets smaller than a
+-- pixel; a control moved, not sized, leaves the others where they are;
+-- and with one control selected nothing is tracked.
+on tour_resize_together
+   local tStack, i, tProblems, tSeen
+   put "OXT Tour Resize Together" into tStack
+   if there is a stack tStack then delete stack tStack
+   create invisible stack tStack
+   set the rect of stack tStack to 200,200,600,500
+   repeat with i = 1 to 3
+      create button ("b" & i) in card 1 of stack tStack
+      set the rect of button ("b" & i) of stack tStack to 20, (20 + (i - 1) * 50), 120, (50 + (i - 1) * 50)
+   end repeat
+   show stack tStack
+   tourWait 400
+   choose pointer tool
+   set the defaultStack to tStack
+   repeat with i = 1 to 3
+      set the selected of button ("b" & i) of stack tStack to true
+   end repeat
+   -- wider and taller
+   revIDEResizeTogetherTrack the long id of button "b1" of stack tStack
+   set the rect of button "b1" of stack tStack to 20,20,160,60
+   revIDEResizeTogetherApply
+   put the rect of button "b2" of stack tStack && "|" && the rect of button "b3" of stack tStack into tSeen
+   if tSeen is not "20,70,160,110 | 20,120,160,160" then put "sized 40 wider and 10 taller, the others are" && tSeen & "; " after tProblems
+   -- far smaller than the others can get
+   set the rect of button "b1" of stack tStack to 20,20,21,21
+   revIDEResizeTogetherApply
+   put the rect of button "b2" of stack tStack && "|" && the rect of button "b3" of stack tStack into tSeen
+   if tSeen is not "20,70,21,71 | 20,120,21,121" then put "sized down to a pixel, the others are" && tSeen & "; " after tProblems
+   -- moved, not sized
+   set the rect of button "b1" of stack tStack to 20,20,160,60
+   revIDEResizeTogetherApply
+   revIDEResizeTogetherTrack the long id of button "b1" of stack tStack
+   set the rect of button "b1" of stack tStack to 50,30,190,70
+   revIDEResizeTogetherApply
+   put the rect of button "b2" of stack tStack && "|" && the rect of button "b3" of stack tStack into tSeen
+   if tSeen is not "20,70,160,110 | 20,120,160,160" then put "after the first was moved, the others are" && tSeen & "; " after tProblems
+   -- one control selected
+   select button "b1" of stack tStack
+   revIDEResizeTogetherTrack the long id of button "b1" of stack tStack
+   set the rect of button "b1" of stack tStack to 50,30,250,90
+   revIDEResizeTogetherApply
+   put the rect of button "b2" of stack tStack && "|" && the rect of button "b3" of stack tStack into tSeen
+   if tSeen is not "20,70,160,110 | 20,120,160,160" then put "with one control selected, the others are" && tSeen & "; " after tProblems
+   select empty
+   choose browse tool
+   set the destroyStack of stack tStack to true
+   lock messages
+   close stack tStack
+   unlock messages
+   if there is a stack tStack then delete stack tStack
+   if tProblems is not empty then throw tProblems
+end tour_resize_together
 
 on tour_message_box
    local tMB, tCard, tWaiting
