@@ -7862,6 +7862,17 @@ command revIDEApplyPluginSettings pStackPath
    unlock messages
 end revIDEApplyPluginSettings
 
+-- OXT-Beyond: the textSize File > New Stack gives a stack, which its
+-- controls inherit: the preference cNewStackTextSize (Preferences >
+-- Object Sizes), or 16, the size every new stack has had since OXT Lite,
+-- when none was chosen or it is not a size (micmac, openxtalk.org p=27029)
+function revIDENewStackTextSize
+   local tSize
+   put revIDEGetPreference("cNewStackTextSize") into tSize
+   if tSize is an integer and tSize >= 6 and tSize <= 144 then return tSize + 0
+   return 16
+end revIDENewStackTextSize
+
 /**
 Saves a plugin's settings, as Plugin Settings does when it closes.
 
@@ -7940,7 +7951,8 @@ on revIDENewMainstack pWidth, pHeight
    # Setup the template stack
    set the name of the templateStack to "Untitled" && tNumber
    set the visible of the templateStack to false
-   set the textSize of the templateStack to "16"  --tl 26-5, new stack textSize 16
+   -- OXT-Beyond: 16 unless Preferences > Object Sizes names another size
+   set the textSize of the templateStack to revIDENewStackTextSize()  --tl 26-5, new stack textSize 16
    if pWidth > 100 then
       set the width of the templateStack to pWidth
    else

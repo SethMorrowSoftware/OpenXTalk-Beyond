@@ -7884,6 +7884,69 @@ command tourDictionaryEntry pStack, pFile
    tourRecord "INFO dictionary entry" && pFile
 end tourDictionaryEntry
 
+-- The Object Sizes pane's "Text size of a new stack" (micmac,
+-- openxtalk.org p=27029): with none chosen the field shows 16 and a new
+-- stack has a textSize of 16, as every new stack had before; a size typed
+-- there is the next new stack's; what is no size is 16 again; and Reset
+-- Object Sizes goes back to none chosen. The preference is left as found.
+function tourNewStackTextSize pStack
+   local tFails, tWas, tField, tSeen
+   put revIDEGetPreference("cNewStackTextSize") into tWas
+   if there is not a field "cNewStackTextSize" of group "Object Sizes" of card "Object Sizes" of stack pStack then
+      return "the Object Sizes pane has no field for the text size of a new stack" & return
+   end if
+   put the long id of field "cNewStackTextSize" of group "Object Sizes" of card "Object Sizes" of stack pStack into tField
+   -- none chosen
+   revIDESetPreference "cNewStackTextSize", empty
+   dispatch "updateDefaultSizeFields" to card "Object Sizes" of stack pStack
+   if the text of tField is not 16 then put "with no size chosen the pane shows" && quote & the text of tField & quote & ", not 16" & return after tFails
+   put tourNewStackTextSizeMade() into tSeen
+   if tSeen is not 16 then put "with no size chosen a new stack's textSize is" && quote & tSeen & quote & ", not 16" & return after tFails
+   -- a size typed in the pane
+   set the text of tField to 13
+   send "closeField" to tField
+   put tourNewStackTextSizeMade() into tSeen
+   if tSeen is not 13 then put "with 13 typed in the pane a new stack's textSize is" && quote & tSeen & quote & return after tFails
+   -- what is no size
+   set the text of tField to "huge"
+   send "closeField" to tField
+   put tourNewStackTextSizeMade() into tSeen
+   if tSeen is not 16 then put "with a word typed in the pane a new stack's textSize is" && quote & tSeen & quote & ", not 16" & return after tFails
+   -- Reset Object Sizes
+   set the text of tField to 20
+   send "closeField" to tField
+   send "mouseUp" to button "Reset Object Sizes" of card "Object Sizes" of stack pStack
+   if revIDEGetPreference("cNewStackTextSize") is not empty or the text of tField is not 16 then
+      put "after Reset Object Sizes the size is" && quote & revIDEGetPreference("cNewStackTextSize") & quote && "and the pane shows" && quote & the text of tField & quote & return after tFails
+   end if
+   revIDESetPreference "cNewStackTextSize", tWas
+   dispatch "updateDefaultSizeFields" to card "Object Sizes" of stack pStack
+   tourRecord "INFO new stack text size: checked in the Object Sizes pane"
+   return tFails
+end tourNewStackTextSize
+
+-- the textSize of a stack that File > New Stack makes, which is closed again
+function tourNewStackTextSizeMade
+   local tBefore, tStack, tSize
+   put the openStacks into tBefore
+   revIDENewMainstack 300, 200
+   tourWait 600
+   put "none made" into tSize
+   repeat for each line tStack in the openStacks
+      if tStack is among the lines of tBefore then next repeat
+      if tStack begins with "Untitled" then
+         put the textSize of stack tStack into tSize
+         set the destroyStack of stack tStack to true
+         lock messages
+         close stack tStack
+         unlock messages
+         if there is a stack tStack then delete stack tStack
+         exit repeat
+      end if
+   end repeat
+   return tSize
+end tourNewStackTextSizeMade
+
 on tour_preferences
    local tStack, tPane, tIndex, tMenu, tItem, tNeed, tFails, tPath, tShown, tSeen
    put revIDEPaletteToStackName("preferences") into tStack
@@ -7910,11 +7973,15 @@ on tour_preferences
          put tourJDKTip(tStack) after tFails
          put true into tSeen["mobile-support"]
       end if
+      if tourFileName(tPane) is "object-sizes" then
+         put tourNewStackTextSize(tStack) after tFails
+         put true into tSeen["object-sizes"]
+      end if
       tourLabelInks tStack
       put tourButtonsWhole(tStack) after tFails
       put tourFieldsWhole(tStack) after tFails
    end repeat
-   repeat for each item tPane in "debug-properties,mobile-support"
+   repeat for each item tPane in "debug-properties,mobile-support,object-sizes"
       if tSeen[tPane] is not true then put "Preferences has no" && tPane && "pane to look at" & return after tFails
    end repeat
    -- each disabled check box's and radio button's words fainter than an
