@@ -39,7 +39,7 @@ on openStack
    -- OXT-Beyond: and dictionaryHistory, by which the page says what was
    -- looked up (dictRestoreHistory below)
    set the javascripthandlers of widget "Dictionary" of me to "linkClicked" & return & "showUpgradeOptions" \
-         & return & "dictionaryHistory"
+         & return & "dictionaryHistory" & return & "dictionaryHistoryWanted"
    set the width of me to tMinWidth
    set the minWidth of me to tMinWidth
    set the title of me to "Dictionary"
@@ -155,14 +155,12 @@ end dictHistoryIsSafe
 -- once for each page loaded: the page reports again after it, and what it
 -- reports then is what it was given
 private command dictRestoreHistory
-   local tState, tShow
+   local tState, tShow, tError
    if sTab is not "api" or sHistoryGiven is true then
       put false into sOpenedOnEntry
       exit dictRestoreHistory
    end if
-   put true into sHistoryGiven
    put sOpenedOnEntry is not true into tShow
-   put false into sOpenedOnEntry
    -- (with nothing kept, the call still tells the page it may report)
    put revIDEGetPreference(kHistoryPreference) into tState
    if not dictHistoryIsSafe(tState) then put empty into tState
@@ -172,10 +170,28 @@ private command dictRestoreHistory
       -- the web IDE that error comes later, outside this try, when the
       -- page throws or has not loaded its functions yet)
       do "try { history_restore('" & tState & "'," & tShow & "); } catch (e) {} 'ok'" in widget "Dictionary" of me
+      put true into sHistoryGiven
+      put false into sOpenedOnEntry
    catch tError
-      -- (a page from before this, or one still loading: it opens as before)
+      -- A page asked as it has just loaded answers nothing on Windows,
+      -- which the widget refuses (see dictApplyAppearance): the page asks
+      -- for its history itself once it has shown its first entry
+      -- (dictionaryHistoryWanted), and gets it then. A page from before
+      -- this never asks, and opens as before.
    end try
 end dictRestoreHistory
+
+-- The page has shown its first entry and has not been given its history
+-- (it asks once for each time it loads, and only while it has none, so
+-- it is given it whatever the first call seemed to do)
+on dictionaryHistoryWanted
+   put false into sHistoryGiven
+   send "dictGiveHistory" to me in 50 milliseconds
+end dictionaryHistoryWanted
+
+on dictGiveHistory
+   dictRestoreHistory
+end dictGiveHistory
 
 on navigateToEntry pLibrary, pEntry, pType
    put pLibrary into sEntry["library"]

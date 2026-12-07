@@ -1409,6 +1409,7 @@
 	var kHistoryKept = 50;
 	var tHistoryRestoring = false;
 	var tHistoryReady = false;
+	var tHistoryAsked = false;
 
 	function history_state()
 	{
@@ -1436,7 +1437,22 @@
 
 	function history_report()
 	{
-		if (!tHistoryReady || tHistoryRestoring || !isRunningInLiveCodeBrowser())
+		if (!isRunningInLiveCodeBrowser())
+			return;
+		if (!tHistoryReady)
+		{
+			// An entry is shown and the IDE has not given the history
+			// kept: its call as the page loaded was lost (on Windows the
+			// browser answers nothing then). Ask for it, once.
+			if (!tHistoryAsked && !tHistoryRestoring &&
+			    typeof liveCode.dictionaryHistoryWanted === 'function')
+			{
+				tHistoryAsked = true;
+				try { liveCode.dictionaryHistoryWanted(); } catch (e) {}
+			}
+			return;
+		}
+		if (tHistoryRestoring)
 			return;
 		if (typeof liveCode.dictionaryHistory !== 'function')
 			return;
