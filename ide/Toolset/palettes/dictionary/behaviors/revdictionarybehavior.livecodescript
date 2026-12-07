@@ -167,9 +167,11 @@ private command dictRestoreHistory
    put revIDEGetPreference(kHistoryPreference) into tState
    if not dictHistoryIsSafe(tState) then put empty into tState
    try
-      -- (the script ends in a string: in the web IDE the browser widget
-      -- stops on a script whose value is not one, as true and false are)
-      do "history_restore('" & tState & "'," & tShow & "); 'ok'" in widget "Dictionary" of me
+      -- (the script answers a string whatever happens in the page: the
+      -- browser widget refuses any other answer as a script error, and in
+      -- the web IDE that error comes later, outside this try, when the
+      -- page throws or has not loaded its functions yet)
+      do "try { history_restore('" & tState & "'," & tShow & "); } catch (e) {} 'ok'" in widget "Dictionary" of me
    catch tError
       -- (a page from before this, or one still loading: it opens as before)
    end try
