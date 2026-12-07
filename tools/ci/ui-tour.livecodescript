@@ -85,7 +85,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,message-box,project-browser,app-browser,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,navigator,about,dictionary-online,release-notes,home,kit-dialog,share-stack,community-stacks,community-libraries,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,navigator,about,dictionary-online,release-notes,home,kit-dialog,share-stack,community-stacks,community-libraries,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 -- the card's own colour in the step controls (tourNearCardColour)
@@ -7034,6 +7034,62 @@ on tour_script_editor_handlers
    end if
    if tProblems is not empty then throw tProblems
 end tour_script_editor_handlers
+
+-- "scriptTextSize 20" and Edit > Text Size change the size of the text
+-- in an open Script Editor at once and keep it as the preference
+-- (OpenXTalkPaul, openxtalk.org p=26645); a size that is no size is
+-- refused and changes nothing; an option ticked in the editor and not
+-- saved yet is still ticked afterwards. The size found is put back.
+on tour_script_editor_text_size
+   local tSE, tField, tWas, tProblems, tSeen, tError, tMenu, tLive
+   put revIDEGetPreference("cScriptEditor,editor,fontsize") into tWas
+   revIDEEditScriptOfObject tourSample("Push")
+   tourWait 2000
+   put tourStackNamed("revNewScriptEditor") into tSE
+   if tSE is empty then throw "no script editor opened:" && tourJoin(the openStacks)
+   put the long id of field "Script" of group "Editor" of card "Main" of stack tSE into tField
+   -- an option changed in the editor, which is kept in memory
+   dispatch function "sePrefGet" to stack tSE with "editor,liveerrors"
+   put the result into tLive
+   dispatch "sePrefSet" to stack tSE with "editor,liveerrors", (tLive is not true)
+   -- the command
+   scriptTextSize 20
+   tourWait 800
+   put the effective textSize of tField into tSeen
+   if tSeen is not 20 then put "after scriptTextSize 20 the script's text is" && tSeen & "; " after tProblems
+   if revIDEGetPreference("cScriptEditor,editor,fontsize") is not 20 then
+      put "after scriptTextSize 20 the preference is" && revIDEGetPreference("cScriptEditor,editor,fontsize") & "; " after tProblems
+   end if
+   dispatch function "sePrefGet" to stack tSE with "editor,liveerrors"
+   if the result is not (tLive is not true) then put "scriptTextSize undid an option ticked in the editor; " after tProblems
+   tourShotStack tSE, "10-script-editor-text-size"
+   -- a refused size
+   try
+      scriptTextSize "big"
+      put "scriptTextSize took" && quote & "big" & quote & "; " after tProblems
+   catch tError
+   end try
+   if revIDEGetPreference("cScriptEditor,editor,fontsize") is not 20 then
+      put "a refused size changed the preference to" && revIDEGetPreference("cScriptEditor,editor,fontsize") & "; " after tProblems
+   end if
+   -- the menu: 14 picked, and ticked when the menu is next built
+   put the long id of button "Edit" of group "Menubar" of card "Main" of stack tSE into tMenu
+   dispatch "menuPick" to tMenu with "Text Size|14"
+   tourWait 800
+   put the effective textSize of tField into tSeen
+   if tSeen is not 14 then put "after Edit > Text Size > 14 the script's text is" && tSeen & "; " after tProblems
+   dispatch "update" to group "Menubar" of card "Main" of stack tSE
+   if tab & "!c14" is not in the text of tMenu and "!c" & tab & "14" is not in the text of tMenu then
+      put "the Edit menu does not tick the size in use: " & tourJoin(the text of tMenu) & "; " after tProblems
+   end if
+   tourRecord "INFO script editor text size: the Edit menu has" && the number of lines of the text of tMenu && "lines"
+   -- as it was
+   dispatch "sePrefSet" to stack tSE with "editor,liveerrors", tLive
+   if tWas is an integer then scriptTextSize tWas
+   tourWait 500
+   close stack tSE
+   if tProblems is not empty then throw tProblems
+end tour_script_editor_text_size
 
 on tour_message_box
    local tMB, tCard, tWaiting

@@ -22,6 +22,19 @@ global gREVSuppressMessages
 
 local lUpdateDimensionsTimerID, lUpdateAOControlsTimerID, lLastTopStack
 
+-- OXT-Beyond: "scriptTextSize 14" from the Message Box or a script sets
+-- the size of the text in every open Script Editor, and keeps it
+-- (OpenXTalkPaul, openxtalk.org p=26645). The name was no command before
+-- (it stopped a script with "can't find handler"), and a stack with a
+-- handler of this name of its own is still asked first, as this is the
+-- last script in the message path. The scriptTextSize property is as it was.
+on scriptTextSize pSize
+   revIDESetScriptEditorTextSize pSize
+   if the result is not empty then
+      throw "scriptTextSize:" && the result
+   end if
+end scriptTextSize
+
 on revEditImage pWhichImage
    revIDEEditImage pWhichImage
 end revEditImage

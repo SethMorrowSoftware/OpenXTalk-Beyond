@@ -2430,6 +2430,51 @@ on revIDESetPreference pPreferenceName, pValue
    end if
 end revIDESetPreference
 
+-- OXT-Beyond: the size of the text in the Script Editor, changed at once
+-- in every open one, and kept as the preference the Preferences window
+-- shows (OpenXTalkPaul, openxtalk.org p=26645). The scriptTextSize
+-- command and the Script Editor's Edit > Text Size menu both come here.
+-- Returns empty, or why the size was refused (nothing is changed then).
+constant kIDEScriptTextSizeMin = 6
+constant kIDEScriptTextSizeMax = 144
+command revIDESetScriptEditorTextSize pSize
+   if pSize is not an integer or pSize < kIDEScriptTextSizeMin \
+         or pSize > kIDEScriptTextSizeMax then
+      return "the size must be a whole number from" && kIDEScriptTextSizeMin \
+            && "to" && kIDEScriptTextSizeMax
+   end if
+   put pSize + 0 into pSize
+   
+   -- The engine's own property, which HyperCard had and nothing reads
+   set the scriptTextSize to pSize
+   
+   -- Options ticked in an open editor are kept in memory until it closes;
+   -- save them first, because the update below reads every preference
+   -- again from the preferences stack
+   local tMain
+   put revScriptEditorMain() into tMain
+   if tMain is not empty and exists(tMain) and revListScriptEditors() is not empty then
+      dispatch "sePrefSave" to tMain
+   end if
+   revIDESetPreference "cScriptEditor,editor,fontsize", pSize
+   if tMain is not empty and exists(tMain) then
+      dispatch "revSEUpdateEditors" to tMain with true
+   end if
+   
+   -- The Preferences window, when it is open, shows the new size
+   if "revPreferencesGUI" is among the lines of the openStacks then
+      try
+         set the cSize of button "Font Size" of card "Script Editor" \
+               of stack "revPreferencesGUI" to pSize
+      end try
+   end if
+   return empty
+end revIDESetScriptEditorTextSize
+
+function revIDEScriptEditorTextSize
+   return revIDEGetPreference("cScriptEditor,editor,fontsize")
+end revIDEScriptEditorTextSize
+
 command revIDESetPreferenceOfSet pSetName, pPreferenceName, pValue
    local tProps
    put the customproperties[pSetName] of stack "revpreferences" into tProps
