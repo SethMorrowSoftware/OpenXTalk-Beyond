@@ -1418,9 +1418,15 @@
 		for (var i = tFirst; i < tList.length; i++)
 			tEntries.push({"name":tList[i].name, "type":tList[i].type});
 		// the entry shown is the last one, whatever Back left selected
-		if (tState.history.selected_index >= tFirst &&
-		    tState.history.selected_index < tList.length - 1)
-			tEntries.push(tEntries.splice(tState.history.selected_index - tFirst, 1)[0]);
+		var tSelected = tState.history.selected_index;
+		if (tSelected >= tFirst && tSelected < tList.length - 1)
+			tEntries.push(tEntries.splice(tSelected - tFirst, 1)[0]);
+		else if (tSelected >= 0 && tSelected < tFirst)
+		{
+			// older than the entries kept: it takes the oldest one's place
+			tEntries.shift();
+			tEntries.push({"name":tList[tSelected].name, "type":tList[tSelected].type});
+		}
 		var tLibrary = '';
 		if (dictionary_data.docs.hasOwnProperty(tState.selected_api_id))
 			tLibrary = dictionary_data.docs[tState.selected_api_id].name;
