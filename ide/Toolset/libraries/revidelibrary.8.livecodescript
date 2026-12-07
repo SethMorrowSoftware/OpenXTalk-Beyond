@@ -2430,6 +2430,78 @@ on revIDESetPreference pPreferenceName, pValue
    end if
 end revIDESetPreference
 
+-- OXT-Beyond: the colour of Home, Learn, the Release Notes and the other
+-- windows in their look, for those who would not have purple
+-- (richmond62, openxtalk.org p=27245). Those windows draw their buttons,
+-- marks and headings in two purples, the look's "indigo" and "violet"
+-- (lkColor in revLearnKit, hmColor in Home); a choice in Preferences >
+-- Appearance gives the two another pair. "Default", or no choice, is the
+-- purples as they were, so nothing changes until one is picked. A window
+-- shows the choice the next time it is drawn.
+constant kIDELookAccents = "Default,Blue,Teal,Green,Orange,Rose,Grey"
+local sLookAccent
+
+function revIDELookAccents
+   return kIDELookAccents
+end revIDELookAccents
+
+function revIDELookAccent
+   if sLookAccent is empty then
+      put revIDEGetPreference("cIDELookAccent") into sLookAccent
+      if sLookAccent is empty or sLookAccent is not among the items of kIDELookAccents then
+         put "Default" into sLookAccent
+      end if
+   end if
+   return sLookAccent
+end revIDELookAccent
+
+-- Returns empty, or why the name was refused
+command revIDESetLookAccent pName
+   if pName is empty then put "Default" into pName
+   if pName is not among the items of kIDELookAccents then
+      return "there is no such colour choice:" && pName
+   end if
+   put empty into sLookAccent
+   if pName is "Default" then
+      revIDESetPreference "cIDELookAccent", empty
+   else
+      revIDESetPreference "cIDELookAccent", pName
+   end if
+   return empty
+end revIDESetLookAccent
+
+-- The colour to draw the look's "indigo" or "violet" in; empty for the
+-- look's own (the default choice, or any other of the look's colours)
+function revIDELookAccentColor pName
+   local tPair
+   switch revIDELookAccent()
+      case "Blue"
+         put "37,99,235|2,132,199" into tPair
+         break
+      case "Teal"
+         put "13,148,136|8,145,178" into tPair
+         break
+      case "Green"
+         put "22,163,74|5,150,105" into tPair
+         break
+      case "Orange"
+         put "234,88,12|217,119,6" into tPair
+         break
+      case "Rose"
+         put "225,29,72|219,39,119" into tPair
+         break
+      case "Grey"
+         put "71,85,105|100,116,139" into tPair
+         break
+      default
+         return empty
+   end switch
+   set the itemDelimiter to "|"
+   if pName is "indigo" then return item 1 of tPair
+   if pName is "violet" then return item 2 of tPair
+   return empty
+end revIDELookAccentColor
+
 -- OXT-Beyond: the size of the text in the Script Editor, changed at once
 -- in every open one, and kept as the preference the Preferences window
 -- shows (OpenXTalkPaul, openxtalk.org p=26645). The scriptTextSize

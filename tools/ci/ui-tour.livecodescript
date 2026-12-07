@@ -85,7 +85,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,resize-together,object-library,navigator,about,dictionary-online,release-notes,home,kit-dialog,share-stack,community-stacks,community-libraries,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,resize-together,object-library,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 -- the card's own colour in the step controls (tourNearCardColour)
@@ -10405,6 +10405,90 @@ end tourReleaseNotesSearch
 
 -- Home on the desktop, as Help > Welcome to OXT-Beyond opens it, at the
 -- size it opens at and made bigger, where its pages stay in the middle
+-- The colour of Home and Learn (richmond62, openxtalk.org p=27245):
+-- with none chosen the look's two purples are asked for and not replaced,
+-- and Home draws in purple, as before; "Teal" picked in Preferences >
+-- Appearance is kept, and Home opened after it has next to nothing drawn
+-- in the purple of its buttons; a name that is no choice is refused; and
+-- "Default" is the purple again. The choice is left as found.
+on tour_look_accent
+   local tWas, tPrefs, tMenu, tProblems, tPurple, tTeal, tBack
+   put revIDELookAccent() into tWas
+   revIDESetLookAccent "Default"
+   if revIDELookAccentColor("indigo") is not empty or revIDELookAccentColor("violet") is not empty then
+      put "with no colour chosen the purples are replaced; " after tProblems
+   end if
+   put tourLookAccentPurple("24b-home-accent-default") into tPurple
+   -- picked in Preferences
+   put revIDEPaletteToStackName("preferences") into tPrefs
+   revIDEOpenPalette "preferences"
+   tourWait 1200
+   dispatch "revPrefsGoSection" to stack tPrefs with "Appearance"
+   tourWait 500
+   if there is not a button "lookAccent" of card "Appearance" of stack tPrefs then
+      close stack tPrefs
+      throw "the Appearance pane has no menu for the colour of Home and Learn"
+   end if
+   put the long id of button "lookAccent" of card "Appearance" of stack tPrefs into tMenu
+   if the label of tMenu is not "Default" then put "the menu shows" && quote & the label of tMenu & quote && "with no colour chosen; " after tProblems
+   if the text of tMenu is not replaceText(revIDELookAccents(), comma, return) then
+      put "the menu's choices are not the library's: " & tourJoin(the text of tMenu) & "; " after tProblems
+   end if
+   set the menuHistory of tMenu to lineOffset("Teal", the text of tMenu)
+   tourWait 300
+   if revIDEGetPreference("cIDELookAccent") is not "Teal" or revIDELookAccentColor("indigo") is not a color then
+      put "Teal picked in the menu: the choice is" && quote & revIDEGetPreference("cIDELookAccent") & quote & "; " after tProblems
+   end if
+   tourShotStack tPrefs, "24b-preferences-accent"
+   close stack tPrefs
+   put tourLookAccentPurple("24b-home-accent-teal") into tTeal
+   -- no choice
+   revIDESetLookAccent "Octarine"
+   if the result is empty or revIDELookAccent() is not "Teal" then put "a name that is no choice was taken; " after tProblems
+   -- the default again
+   revIDESetLookAccent "Default"
+   if revIDEGetPreference("cIDELookAccent") is not empty then put "Default leaves the choice" && quote & revIDEGetPreference("cIDELookAccent") & quote & "; " after tProblems
+   put tourLookAccentPurple(empty) into tBack
+   revIDESetLookAccent tWas
+   tourRecord "INFO look accent: Home's purple points by default" && tPurple & ", in Teal" && tTeal & ", by default again" && tBack
+   if tPurple < 20 then put "Home shows only" && tPurple && "points of its purple by default; " after tProblems
+   if tTeal * 10 > tPurple then put "Home in Teal still shows" && tTeal && "points of purple (" & tPurple && "by default); " after tProblems
+   if tBack < 20 then put "Home shows only" && tBack && "points of its purple with Default chosen again; " after tProblems
+   if tProblems is not empty then throw tProblems
+end tour_look_accent
+
+-- Opens Home, counts the points of a grid over it that are drawn in the
+-- look's indigo (79,70,229, within 40 in each of red, green and blue),
+-- and closes it; with pFile, a picture of it is kept
+function tourLookAccentPurple pFile
+   local tBefore, tNew, tRect, tData, tWidth, tHeight, tX, tY, tAt, tCount
+   put the openStacks into tBefore
+   send "mbOpenHome" to stack "revMenuBar"
+   tourWait 2500
+   put tourNewStack(tBefore) into tNew
+   if tNew is empty then throw "no Home window opened"
+   if pFile is not empty then tourShotStack tNew, pFile
+   tourInFront tNew
+   tourWait 300
+   put the rect of stack tNew into tRect
+   import snapshot from rect tRect
+   put the imageData of last image into tData
+   put the width of last image into tWidth
+   put the height of last image into tHeight
+   delete last image
+   put 0 into tCount
+   repeat with tY = 2 to tHeight - 1 step 4
+      repeat with tX = 2 to tWidth - 1 step 4
+         put (tY * tWidth + tX) * 4 into tAt
+         if abs(byteToNum(byte tAt + 2 of tData) - 79) < 40 and abs(byteToNum(byte tAt + 3 of tData) - 70) < 40 \
+               and abs(byteToNum(byte tAt + 4 of tData) - 229) < 40 then add 1 to tCount
+      end repeat
+   end repeat
+   close stack tNew
+   tourWait 300
+   return tCount
+end tourLookAccentPurple
+
 on tour_home
    local tBefore, tNew, tRect
    put the openStacks into tBefore
