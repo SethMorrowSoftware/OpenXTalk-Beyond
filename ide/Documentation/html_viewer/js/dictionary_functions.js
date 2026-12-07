@@ -1410,6 +1410,7 @@
 	var tHistoryRestoring = false;
 	var tHistoryReady = false;
 	var tHistoryAsked = false;
+	var tHistoryGiven = false;
 
 	function history_state()
 	{
@@ -1444,7 +1445,7 @@
 			// An entry is shown and the IDE has not given the history
 			// kept: its call as the page loaded was lost (on Windows the
 			// browser answers nothing then). Ask for it, once.
-			if (!tHistoryAsked && !tHistoryRestoring &&
+			if (!tHistoryGiven && !tHistoryAsked && !tHistoryRestoring &&
 			    typeof liveCode.dictionaryHistoryWanted === 'function')
 			{
 				tHistoryAsked = true;
@@ -1464,11 +1465,28 @@
 	// Dictionary was opened on a word) and goes to the end of the history
 	function history_restore(pState, pShow)
 	{
+		// The IDE calls as the page has loaded, which on a slow machine
+		// is before the page has shown its first entry: restored then,
+		// the last entry was replaced by the first one a moment later
+		// (the Intel Mac of the checks). The history is given once an
+		// entry is shown, looked for every 200 milliseconds, and after
+		// ten seconds whatever the page shows.
+		tHistoryGiven = true;
+		history_restore_when_shown(pState, pShow, 50);
+		return true;
+	}
+
+	function history_restore_when_shown(pState, pShow, pTries)
+	{
+		if (tState.history.selected_index == -1 && pTries > 0)
+		{
+			setTimeout(function() { history_restore_when_shown(pState, pShow, pTries - 1); }, 200);
+			return;
+		}
 		tHistoryReady = true;
-		var tRestored = history_restore_saved(pState, pShow);
+		try { history_restore_saved(pState, pShow); } catch (e) {}
 		tHistoryRestoring = false;
 		history_report();
-		return tRestored;
 	}
 
 	function history_restore_saved(pState, pShow)

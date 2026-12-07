@@ -7622,10 +7622,21 @@ command tourDictionaryHistory pStack
          tourWait 500
       end repeat
       if the mode of stack pStack is 0 then throw "the Dictionary did not open again"
-      tourWait 4000
-      -- the entry shown, then the History menu's lines from the top
-      put tourPageReport(pStack, "liveCode.oxtTourReport(history_selected_entry().name+'\n'+" & \
-            "$('#lcdoc_history_list li').map(function(){return $(this).text();}).get().join('\n'))") into tReport
+      -- the entry shown, then the History menu's lines from the top; the
+      -- page gets its history once it has shown its first entry, which a
+      -- slow machine takes a while to reach (the Intel Mac of the checks),
+      -- so it is asked until it shows the entry, for half a minute
+      repeat 10 times
+         tourWait 3000
+         try
+            put tourPageReport(pStack, "liveCode.oxtTourReport(history_selected_entry().name+'\n'+" & \
+                  "$('#lcdoc_history_list li').map(function(){return $(this).text();}).get().join('\n'))") into tReport
+         catch tError
+            put empty into tError
+            put empty into tReport
+         end try
+         if line 1 of tReport is "try" then exit repeat
+      end repeat
    catch tError
    end try
    if tError is not empty then
