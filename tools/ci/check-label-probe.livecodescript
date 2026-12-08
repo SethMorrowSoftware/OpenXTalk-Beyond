@@ -74,13 +74,12 @@ on runProbe
          repeat for each item tKind in tKinds
             put "b" & tSize & "_" & replaceText(tKind, " ", "_") into tName
             create button tName
-            put it into tBtn
-            set the style of tBtn to word 1 of tKind
-            set the textSize of tBtn to tSize
-            set the label of tBtn to "Label" && tSize
-            set the showName of tBtn to true
-            set the rect of tBtn to tX, tY, tX + 118, tY + word 2 of tKind
-            if word 3 of tKind is "on" then set the hilite of tBtn to true
+            set the style of button tName to word 1 of tKind
+            set the textSize of button tName to tSize
+            set the label of button tName to "Label" && tSize
+            set the showName of button tName to true
+            set the rect of button tName to tX, tY, tX + 118, tY + word 2 of tKind
+            if word 3 of tKind is "on" then set the hilite of button tName to true
             add 124 to tX
          end repeat
          add 30 + (tSize > 14) * 6 to tY
@@ -89,8 +88,7 @@ on runProbe
       export snapshot from rect (the rect of card 1 of me) of me to file (tDir & "/card-screen.png") as PNG
       export snapshot from card 1 of me to file (tDir & "/card-offscreen.png") as PNG
       repeat with i = 1 to the number of buttons of me
-         put the long id of button i of me into tBtn
-         put the rect of tBtn into tRect
+         put the rect of button i of me into tRect
          create image "snap"
          import snapshot from rect tRect of me
          put the imageData of last image into tData
@@ -112,10 +110,10 @@ on runProbe
                put inkRows(tData, tW, tH, tLabelStart, tW - 1, tBg) into tLabel
             end if
          end if
-         logLine "BTN" && the short name of tBtn && "rect=" & tRect && "box=[" & tBox & "] label=[" & tLabel & "] cols=" & tCols
+         logLine "BTN" && the short name of button i of me && "rect=" & tRect && "box=[" & tBox & "] label=[" & tLabel & "] cols=" & tCols
       end repeat
    catch tError
-      logLine "ERROR" && tError
+      logLine "ERROR" && tError && "|" && the executionContexts
    end try
    logLine "QUIT"
    quit
