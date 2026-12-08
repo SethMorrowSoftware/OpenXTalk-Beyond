@@ -1794,7 +1794,8 @@ Since 0.2.8-rc.2, from the forum's reports and requests:
   Object Sizes. It stays 16 until you type another (micmac) (#707).
 - **Several controls sized together.** With more than one control
   selected, drag a handle of one with the Command key down (Control on
-  Windows and Linux) and the others follow (micmac) (#707).
+  Windows and Linux) and the others follow; a control whose
+  lockLocation is true keeps its size (micmac) (#707, #708).
 - **Not fond of purple?** Preferences > Appearance has "Colour of Home
   and Learn": Blue, Teal, Green, Orange, Rose or Grey for Home, Learn,
   the Academy, the Release Notes and the windows in their look.
