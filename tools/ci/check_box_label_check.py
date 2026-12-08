@@ -145,7 +145,8 @@ def main():
     ap.add_argument('--timeout', type=float, default=120)
     args = ap.parse_args()
 
-    text = run(args.engine, args.out, args.timeout)
+    # The engine runs in a folder of its own, so a relative path is made whole
+    text = run(os.path.abspath(args.engine), args.out, args.timeout)
     for line in text.splitlines():
         log(line.split(' cols=')[0])
     failures = judge(text)
