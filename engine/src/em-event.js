@@ -195,7 +195,8 @@ mergeInto(LibraryManager.library, {
 
 			// OXT-Beyond: a page that gives its stacks its keys
 			// (_stacksHaveKeys)
-			var keysMeta = document.querySelector('meta[name="oxt-keyboard"]');
+			var keysMeta = typeof document.querySelector == 'function' ?
+				document.querySelector('meta[name="oxt-keyboard"]') : null;
 			LiveCodeEvents._stacksHaveKeys = !!keysMeta && keysMeta.getAttribute('content') === 'stacks';
 			if (LiveCodeEvents._stacksHaveKeys) {
 				window.addEventListener('keydown', LiveCodeEvents._handlePageKey);
