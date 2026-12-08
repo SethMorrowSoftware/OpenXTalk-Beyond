@@ -227,7 +227,7 @@ to 0.0.1.
   x86-64, macOS for Apple Silicon and Intel, Linux x86-64 and arm64),
   and so are the standalone runtimes that every package carries for Windows
   (x86-64 and x86) and Linux (x86-64 and x86): CI builds the 32-bit
-  engines for them, and a release asset (`oxt-runtimes-0.2.8-rc.2.zip`)
+  engines for them, and a release asset (`oxt-runtimes-0.2.8.zip`)
   brings each platform's runtimes into the other packages. The web
   engine of HTML5 standalones, which every package carries, is built
   from this repository too (see [The engine](#the-engine)), and so is
