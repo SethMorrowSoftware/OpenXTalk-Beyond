@@ -82,7 +82,7 @@ on runProbe
             if word 3 of tKind is "on" then set the hilite of button tName to true
             add 124 to tX
          end repeat
-         add 30 + (tSize > 14) * 6 to tY
+         if tSize > 14 then add 36 to tY else add 30 to tY
       end repeat
       wait 500 milliseconds with messages
       export snapshot from rect (the rect of card 1 of me) of me to file (tDir & "/card-screen.png") as PNG
