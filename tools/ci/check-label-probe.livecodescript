@@ -91,13 +91,11 @@ on runProbe
       export snapshot from this card to file (tDir & "/card-offscreen.png") as PNG
       repeat with i = 1 to the number of buttons of me
          put the rect of button i of me into tRect
-         create image "snap"
-         import snapshot from rect tRect of me
+         import snapshot from rect tRect of window (the windowID of me)
          put the imageData of last image into tData
          put the width of last image into tW
          put the height of last image into tH
          delete last image
-         delete image "snap"
          put inkCols(tData, tW, tH, tBg) into tCols
          -- the box: the first run of ink; the label: ink after the first gap of 3+
          put offset("#", tCols) into tBoxEnd
