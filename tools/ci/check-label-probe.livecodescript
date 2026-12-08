@@ -85,8 +85,10 @@ on runProbe
          if tSize > 14 then add 36 to tY else add 30 to tY
       end repeat
       wait 500 milliseconds with messages
-      export snapshot from rect (the rect of card 1 of me) of me to file (tDir & "/card-screen.png") as PNG
-      export snapshot from card 1 of me to file (tDir & "/card-offscreen.png") as PNG
+      import snapshot from rect (0,0,760,520) of window (the windowID of me)
+      export last image to file (tDir & "/card-screen.png") as PNG
+      delete last image
+      export snapshot from this card to file (tDir & "/card-offscreen.png") as PNG
       repeat with i = 1 to the number of buttons of me
          put the rect of button i of me into tRect
          create image "snap"
