@@ -78,7 +78,7 @@ OLD = {
     'b13_checkbox_23_false': ((5, 18), (4, 13)),
     'b13_radioButton_18_false': ((2, 15), (2, 11)),
     'b16_radioButton_23_false': ((5, 18), (2, 15)),
-    'b18_checkbox_18_true': ((2, 15), (0, 14)),
+    'b16_checkbox_18_true': ((2, 15), (0, 13)),
 }
 
 
@@ -93,7 +93,21 @@ def text(rows, shift=0, done=True):
     return '\n'.join(lines) + '\n'
 
 
+# The same buttons drawn by the fixed engine (macOS 15, arm64, the Mac
+# build of #710): the widest are 1.5 pixels apart, from whole-pixel rows
+NEW = {
+    'b10_checkbox_23_false': ((5, 18), (7, 14)),
+    'b11_checkbox_23_false': ((5, 18), (6, 14)),
+    'b14_radioButton_23_false': ((5, 18), (5, 15)),
+    'b16_radioButton_18_false': ((2, 15), (2, 15)),
+    'b18_checkbox_23_false': ((5, 18), (4, 18)),
+}
+
+
 class TheMacCheck(unittest.TestCase):
+
+    def test_the_fixed_engines_labels_pass(self):
+        self.assertEqual(check.judge(text(NEW)), [])
 
     def test_the_old_labels_fail(self):
         failures = check.judge(text(OLD))

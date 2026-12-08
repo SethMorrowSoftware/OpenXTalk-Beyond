@@ -81,6 +81,9 @@ command makeButton pName, pStyle, pSize, pRect, pHilite
    create button pName
    set the style of button pName to pStyle
    set the showBorder of button pName to (pStyle is "standard")
+   -- as the IDE makes them: a hilited one with threeD draws a bevel along
+   -- its bottom and right that runs into its label
+   set the threeD of button pName to (pStyle is "standard")
    set the textSize of button pName to pSize
    set the label of button pName to "Label" && pSize
    set the showName of button pName to true

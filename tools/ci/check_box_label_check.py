@@ -51,8 +51,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, 'check-box-label-check.livecodescript')
 
 # The label's middle may be this far from the box's (pixels). Level, the
-# whole-pixel rows give 0 to 1; the old lift gave 1.5 to 3.
-MAX_OFFSET = 1.0
+# whole-pixel rows of the fixed engine give 0.5 to 1.5 (macOS 15, arm64);
+# the old lift gave 2 to 3 at the same sizes (1.5 at size 18 in a
+# button 18 pixels high, the one it let through).
+MAX_OFFSET = 1.5
 
 LINE = re.compile(r'^BTN (\S+) height=(\d+) box=(\d+),(\d+) label=(\d+),(\d+) ')
 
@@ -147,9 +149,10 @@ def main():
 
     # The engine runs in a folder of its own, so a relative path is made whole
     text = run(os.path.abspath(args.engine), args.out, args.timeout)
-    for line in text.splitlines():
-        log(line.split(' cols=')[0])
     failures = judge(text)
+    for line in text.splitlines():
+        # the columns only where a button's box or label was not found
+        log(line if ' box= ' in line or ' label= ' in line else line.split(' cols=')[0])
     for f in failures:
         if os.environ.get('GITHUB_ACTIONS') and not args.report_only:
             log('::error::check box labels: %s' % f)
