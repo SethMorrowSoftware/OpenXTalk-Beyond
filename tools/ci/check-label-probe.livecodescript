@@ -67,7 +67,7 @@ on runProbe
       logLine "INFO new checkbox textSize=[" & the textSize of it & "] effective=" & the effective textSize of it & " height=" & the height of it & " effective textFont=" & the effective textFont of it & " margins=" & the margins of it
       delete button "probe0"
       put "10,11,12,13,14,16,18" into tSizes
-      put "checkbox 18,checkbox 23,radio 18,radio 23,checkbox 23 on,radio 23 on" into tKinds
+      put "checkbox 18,checkbox 23,radioButton 18,radioButton 23,checkbox 23 on,radioButton 23 on" into tKinds
       put 10 into tY
       repeat for each item tSize in tSizes
          put 10 into tX
