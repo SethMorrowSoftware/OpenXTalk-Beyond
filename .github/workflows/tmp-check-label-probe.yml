@@ -27,7 +27,7 @@ jobs:
           tar xJf *.tar.xz
           find . -maxdepth 4 | grep -v dSYM | head -60
           find . -path '*Contents/MacOS/*' -type f | grep -v dSYM
-          find . -path "*Contents/MacOS/*" -type f -name "Standalone*" -exec shasum {} ;
+          find . -path "*Contents/MacOS/*" -type f -name "Standalone*" | while read -r f; do shasum "$f"; done
       - name: Run the probe
         run: |
           eng=$(find "$RUNNER_TEMP/rel" -path '*Standalone*.app/Contents/MacOS/*' -type f | grep -v dSYM | head -1)
