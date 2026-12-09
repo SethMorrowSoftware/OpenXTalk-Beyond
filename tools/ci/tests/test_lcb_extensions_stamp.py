@@ -17,11 +17,13 @@
 """The build step that compiles the xTalk Builder extensions
 (extensions/extensions.gyp, build_extensions) names as its output a file it
 really writes: extension-utils.lc's "buildlcbextensionsstamped <stamp> ..."
-writes <stamp> once every extension has built. It named notarealfile.txt,
-which nothing wrote; Xcode, which records an action's outputs in
-_cache/mac, saw it missing as it was the last time and skipped the step,
-so a build into a wiped _build had no widgets (bwmilby, openxtalk.org
-p=27422).
+writes <stamp> once every extension has built. It named only
+notarealfile.txt, which nothing writes; Xcode, which records an action's
+outputs in _cache/mac, saw it missing as it was the last time and skipped
+the step, so a build into a wiped _build had no widgets (bwmilby,
+openxtalk.org p=27422). notarealfile.txt stays beside the stamp, so that
+Make and Visual Studio still run the step on every build (it reads more
+files than its inputs name).
 
 The step is RUN when OXT_BUILD_BIN names a build's folder (with
 server-community, lc-compile and modules/lci): a good extension builds and
@@ -61,17 +63,15 @@ def build_action():
 class TheGypStep(unittest.TestCase):
     def test_its_output_is_the_stamp_it_writes(self):
         action = build_action()
-        self.assertEqual(action['outputs'], [STAMP])
+        # the stamp, and the file nobody writes, which keeps Make and
+        # Visual Studio running the step on every build as before
+        self.assertEqual(action['outputs'], [STAMP, 'notarealfile.txt'])
         args = action['action']
         mode = args.index('$(not_a_real_variable)buildlcbextensionsstamped')
         self.assertEqual(args[mode + 1], STAMP)
         # the rest is what "buildlcbextensions" was given before
         self.assertEqual(args[mode + 2], '../ide-support/revdocsparser.livecodescript')
         self.assertEqual(args[-1], '<@(_sources)')
-
-    def test_nothing_names_the_old_file(self):
-        with open(GYP, encoding='utf-8') as f:
-            self.assertNotIn('notarealfile', f.read())
 
     def test_the_makefile_mode_is_still_there(self):
         with open(UTILS, encoding='utf-8') as f:

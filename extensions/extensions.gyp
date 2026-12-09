@@ -215,13 +215,21 @@
 						'<@(_sources)',
 					],
 
-					# OXT-Beyond: a file the step really writes (extension-utils.lc's
-					# "buildlcbextensionsstamped"), in the build's own folders, so
-					# that a wiped build folder runs the step again. It was a file
-					# nobody wrote, which Xcode, recording it missing, took as done.
+					# OXT-Beyond: two outputs. The stamp is a file the step really
+					# writes (extension-utils.lc's "buildlcbextensionsstamped"), in
+					# the build's own folders, so that Xcode, which records outputs
+					# in _cache/mac, runs the step again into a wiped _build: with
+					# only notarealfile.txt, which nobody writes, Xcode saw it
+					# missing as it was last time and skipped the step. That file
+					# stays so that Make and Visual Studio, which run a step whose
+					# output is missing, still run it on every build as before: the
+					# step reads more than its inputs list (an extension's docs,
+					# support files and the packager's scripts).
 					'outputs':
 					[
 						'<(SHARED_INTERMEDIATE_DIR)/lcb-extensions.stamp',
+						# hack because gyp wants an output
+						'notarealfile.txt',
 					],
 
 					'message': 'Building extensions',
