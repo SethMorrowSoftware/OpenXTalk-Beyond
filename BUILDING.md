@@ -3238,7 +3238,7 @@ it.
    `ide/.codename` holds the release name ("Frankenstein" for 0.2.1 to
    0.2.7-rc.5, "Bug Hunt" for 0.2.7-rc.6 to 0.2.7-rc.6.19, "Make It So"
    for 0.2.7 and kept for 0.2.8-dp.1, 0.2.8-dp.2, 0.2.8-dp.2.1,
-   0.2.8-dp.3, 0.2.8-dp.4, 0.2.8-rc.1, 0.2.8-rc.2 and 0.2.8),
+   0.2.8-dp.3, 0.2.8-dp.4, 0.2.8-rc.1, 0.2.8-rc.2, 0.2.8 and 0.2.9),
    which the About window shows and the GitHub release's title carries;
    change it for a release with a new name, together with its artwork
    (`Installer/oxt-beyond/branding/README.md`).
