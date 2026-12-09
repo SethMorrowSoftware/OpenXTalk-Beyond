@@ -610,6 +610,20 @@ MAC_DOCUMENT_TYPES = (
     (MAC_BUNDLE_ID + '.stack', 'oxtstack', PRODUCT + ' Stack', ['public.data', 'public.content']),
     (MAC_BUNDLE_ID + '.script', 'oxtscript', PRODUCT + ' Script-Only Stack', ['public.script']),
 )
+# LiveCode's stack types (imported: LiveCode owns them), which the app opens
+# with rank Default, as LiveCode's own copies and HyperXTalk do, by their
+# UTIs, so that .rev, .livecode and .livecodescript files, and stacks with
+# no extension but the classic type code RSTK, can open in OXT-Beyond by
+# default. With only the build's extension list at rank Alternate, macOS
+# gave them to any other xTalk installed (OpenXTalkPaul, openxtalk.org
+# p=27445).
+MAC_LIVECODE_TYPES = ('com.runrev.revolution.stack', 'com.runrev.livecode.stack')
+# The tag class of a classic Mac type code is com.apple.ostype
+# (kUTTagClassOSType). LiveCode's Info.plist spells it com.apple.macos.ostype
+# in three of its four declarations, which macOS does not know, so RSTK
+# named no type there.
+MAC_OSTYPE_TAG = 'com.apple.ostype'
+MAC_OSTYPE_TAG_MISSPELT = 'com.apple.macos.ostype'
 
 
 def mac_copyright(year=None):
@@ -676,12 +690,12 @@ def mac_info_plist(plist, version, build_number, archs, executable, minimum):
                               app must declare its lowest slice's, or
                               Intel Macs below 11 refuse it)
       CFBundleDocumentTypes   MAC_DOCUMENT_TYPES as the owner (rank Owner),
-                              then LiveCode's (.rev, .livecode,
-                              .livecodescript) with rank Alternate: the app
-                              opens them, but does not take them over from
-                              an installed LiveCode, as on Windows, where
-                              the installer associates only .oxtstack and
-                              .oxtscript
+                              then LiveCode's stack types (MAC_LIVECODE_TYPES:
+                              .rev, .livecode, .livecodescript and the type
+                              code RSTK) by UTI with rank Default, as
+                              LiveCode and HyperXTalk declare them, then the
+                              build's list of extensions with rank
+                              Alternate (.hyperxtalk and the rest)
       UTExportedTypeDeclarations
                               the types of MAC_DOCUMENT_TYPES
       UTImportedTypeDeclarations
@@ -690,7 +704,9 @@ def mac_info_plist(plist, version, build_number, archs, executable, minimum):
                               its two declarations of
                               com.runrev.livecode.stack (.livecode and
                               .livecodescript) become one, since
-                              LaunchServices keeps only one per identifier
+                              LaunchServices keeps only one per identifier,
+                              and the type code's tag is spelt
+                              com.apple.ostype (MAC_OSTYPE_TAG)
     """
     out = dict(plist)
     engine_version = plist.get('CFBundleShortVersionString') or '?'
@@ -714,6 +730,9 @@ def mac_info_plist(plist, version, build_number, archs, executable, minimum):
     types = [collections.OrderedDict([('CFBundleTypeName', name), ('CFBundleTypeRole', 'Editor'),
                                       ('LSHandlerRank', 'Owner'), ('LSItemContentTypes', [uti])])
              for uti, _, name, _ in MAC_DOCUMENT_TYPES]
+    types.append(collections.OrderedDict([('CFBundleTypeName', 'LiveCode Stack'), ('CFBundleTypeRole', 'Editor'),
+                                          ('LSHandlerRank', 'Default'),
+                                          ('LSItemContentTypes', list(MAC_LIVECODE_TYPES))]))
     for t in plist.get('CFBundleDocumentTypes', []):
         t = dict(t)
         t['LSHandlerRank'] = 'Alternate'
@@ -727,13 +746,20 @@ def mac_info_plist(plist, version, build_number, archs, executable, minimum):
     imported = collections.OrderedDict()
     for d in plist.get('UTExportedTypeDeclarations', []) + plist.get('UTImportedTypeDeclarations', []):
         uti = d.get('UTTypeIdentifier')
+        spec = dict(d.get('UTTypeTagSpecification', {}))
+        if MAC_OSTYPE_TAG_MISSPELT in spec:
+            spec.setdefault(MAC_OSTYPE_TAG, spec[MAC_OSTYPE_TAG_MISSPELT])
+            del spec[MAC_OSTYPE_TAG_MISSPELT]
         if uti not in imported:
-            imported[uti] = dict(d, UTTypeTagSpecification=dict(d.get('UTTypeTagSpecification', {})))
+            imported[uti] = dict(d, UTTypeTagSpecification=spec)
             continue
         tags = imported[uti]['UTTypeTagSpecification']
+        for key, value in spec.items():
+            if key != 'public.filename-extension':
+                tags.setdefault(key, value)
         exts = tags.get('public.filename-extension', [])
         exts = [exts] if isinstance(exts, str) else list(exts)
-        more = d.get('UTTypeTagSpecification', {}).get('public.filename-extension', [])
+        more = spec.get('public.filename-extension', [])
         for e in ([more] if isinstance(more, str) else more):
             if e not in exts:
                 exts.append(e)
