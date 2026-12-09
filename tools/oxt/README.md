@@ -142,9 +142,10 @@ Notes on the choices:
 * **ide/Extensions/** holds extensions the IDE ships but this repository does
   not build (their `.lcb` sources are included; the compiled `module.2.lcm`
   and `.lci` files are shipped as they are). In the repository layout the IDE
-  loads extensions only from `<build>/packaged_extensions`
-  (`revEnvironmentExtensionsPaths` in `Toolset/home.livecodescript`), so
-  packaging has to place these in `Extensions/`.
+  loads extensions from `<build>/packaged_extensions` and then from
+  `ide/Extensions` itself (`revEnvironmentExtensionsPaths` in
+  `Toolset/home.livecodescript`); an installed IDE looks only in its
+  `Extensions/` folder, so packaging has to place these there.
 * **Root files.** The IDE reads `.version`, `.buildnumber` and `about.dat` from
   the folder above `Toolset/` (`revmenubar.livecodescript`), which is `ide/`
   in the repository layout. `edition.txt` is written by the packager and stays
