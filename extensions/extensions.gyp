@@ -215,10 +215,13 @@
 						'<@(_sources)',
 					],
 
+					# OXT-Beyond: a file the step really writes (extension-utils.lc's
+					# "buildlcbextensionsstamped"), in the build's own folders, so
+					# that a wiped build folder runs the step again. It was a file
+					# nobody wrote, which Xcode, recording it missing, took as done.
 					'outputs':
 					[
-						# hack because gyp wants an output
-                        'notarealfile.txt',
+						'<(SHARED_INTERMEDIATE_DIR)/lcb-extensions.stamp',
 					],
 
 					'message': 'Building extensions',
@@ -227,7 +230,8 @@
 					[
 						'<(engine)',
 						'script-libraries/extension-utils/resources/extension-utils.lc',
-						'$(not_a_real_variable)buildlcbextensions',
+						'$(not_a_real_variable)buildlcbextensionsstamped',
+						'<(SHARED_INTERMEDIATE_DIR)/lcb-extensions.stamp',
 												'../ide-support/revdocsparser.livecodescript',
 						'<(PRODUCT_DIR)/packaged_extensions',
 						'$(not_a_real_variable)false',
