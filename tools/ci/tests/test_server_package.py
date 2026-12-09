@@ -262,11 +262,13 @@ class ServerCheckTest(unittest.TestCase):
         """A server for run_overlaps: hold.lc says its session's id in a
         file and waits for the go file, as the page does. hang: the first
         request of a session that is still held never ends (the engine's
-        old lock order); new_id: a strict second request gets another id."""
+        old lock order); new_id: a strict second request gets another id;
+        stale: a second request of a session the held request made starts
+        from an empty session (the expiry it read before it waited)."""
         name = 'fake'
 
-        def __init__(self, sessions, hang=False, new_id=False):
-            self.sessions, self.hang, self.new_id = sessions, hang, new_id
+        def __init__(self, sessions, hang=False, new_id=False, stale=False):
+            self.sessions, self.hang, self.new_id, self.stale = sessions, hang, new_id, stale
             self.counts, self.held = {}, None
             self.released = threading.Event()
 
@@ -279,6 +281,8 @@ class ServerCheckTest(unittest.TestCase):
             if req.page == 'hold.lc':
                 if 'strict' in req.query:
                     sid = 'NEW'
+                elif not req.cookie:
+                    sid = 'FRESH'
                 self.held = sid
                 self.released.clear()
                 with open(os.path.join(self.sessions, 'hold.id'), 'w') as f:
@@ -298,6 +302,8 @@ class ServerCheckTest(unittest.TestCase):
             elif sid == self.held:
                 # the session file's lock: wait for the first request
                 self.released.wait(5)
+                if self.stale and sid == 'FRESH':
+                    self.counts[sid] = 0
             self.counts[sid] = self.counts.get(sid, 0) + 1
             return self.answer(sid, self.counts[sid])
 
@@ -309,13 +315,19 @@ class ServerCheckTest(unittest.TestCase):
 
     def test_overlapping_requests_pass_when_each_goes_on_from_the_other(self):
         rows = self._overlaps(self.OverlapTransport(self.tmp))
-        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows), 4)
         self.assertTrue(all(rows.values()), rows)
 
     def test_overlapping_requests_fail_when_one_waits_for_the_server(self):
         rows = self._overlaps(self.OverlapTransport(self.tmp, hang=True))
         self.assertFalse(rows['two requests of one session at a time: both end, neither waits for the server '
                               'to end it'])
+
+    def test_a_second_request_that_starts_a_new_session_empty_fails(self):
+        rows = self._overlaps(self.OverlapTransport(self.tmp, stale=True))
+        self.assertFalse(rows['two requests of a session the first has just made: the second goes on from what '
+                              'the first wrote'])
+        self.assertTrue(rows['two requests of one session at a time: the second goes on from what the first wrote'])
 
     def test_a_strict_second_request_with_another_id_fails(self):
         rows = self._overlaps(self.OverlapTransport(self.tmp, new_id=True))

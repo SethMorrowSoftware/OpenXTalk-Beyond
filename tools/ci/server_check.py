@@ -694,7 +694,11 @@ def run_overlaps(transport, results, where, sessions):
     first to finish with the session and goes on from there. And in the
     sessionStrictMode a session a request has just made is one there is: a
     second request with its id while the first runs (the cookie goes out
-    with the first output) takes it, where it used to get another id."""
+    with the first output) takes it, where it used to get another id. And
+    by default a second request of a session the first has just made goes
+    on from what the first wrote too: it had read the session's expiry
+    before it waited, when the session still had none, and started from an
+    empty $_SESSION that it then wrote over the first's."""
     def cookie_id(r):
         return (r.cookie('LCSESSION') or '').split(';')[0].split('=', 1)[-1]
 
@@ -713,6 +717,13 @@ def run_overlaps(transport, results, where, sessions):
     results.add(where, 'two requests of one session at a time: the second goes on from what the first wrote',
                 both and held == sid and first.field('count') == '2' and second.field('count') == '3'
                 and cookie_id(second) == sid, describe(first, second, held, took))
+
+    first, second, held, took = run_overlap(transport, sessions, request('hold.lc'), 'session.lc')
+    both = isinstance(first, Response) and isinstance(second, Response)
+    results.add(where, 'two requests of a session the first has just made: the second goes on from what the first wrote',
+                both and held != '' and cookie_id(first) == held and cookie_id(second) == held
+                and first.field('count') == '1' and second.field('count') == '2' and took < TIMEOUT,
+                describe(first, second, held, took))
 
     first, second, held, took = run_overlap(transport, sessions,
                                             request('hold.lc', query='strict=true',

@@ -407,6 +407,31 @@ bool MCSessionFindMatchingSession(MCSessionIndexRef p_index, MCStringRef p_sessi
 	return false;
 }
 
+// OXT-Beyond: the expiry of a session is read from the index again once its
+// file is this request's. MCSessionStart copies the session's entry, lets the
+// index go, and only then waits for the file (see there); a request that had
+// the file meanwhile wrote the index as it ended (MCSessionCloseSession), so
+// the copy could be out of date. A session that request had just made had no
+// expiry yet in the copy: its $_SESSION was not read, and this request wrote
+// what it began from nothing over it. The locks are taken in the order
+// MCSessionCloseSession takes them, the session's file and then the index.
+// An entry that is not there (the clean-up took it) leaves the copy as it was,
+// and so does an index that does not open.
+static void MCSessionReadExpiry(MCSession *p_session)
+{
+	MCSessionIndexRef t_index = NULL;
+	if (!MCSessionOpenIndex(t_index))
+		return;
+	
+	MCAutoStringRef t_session_id;
+	MCSession *t_index_session = NULL;
+	if (MCStringCreateWithCString(p_session->id, &t_session_id) &&
+		MCSessionFindMatchingSession(t_index, *t_session_id, t_index_session))
+		p_session->expires = t_index_session->expires;
+	
+	MCSessionCloseIndex(t_index, false);
+}
+
 bool MCSessionOpenSession(MCStringRef p_save_path, MCSession *p_session)
 {
 	bool t_success = true;
@@ -423,6 +448,9 @@ bool MCSessionOpenSession(MCStringRef p_save_path, MCSession *p_session)
 	
 	if (t_success)
 		t_success = MCSystemLockFile(p_session->filehandle, false, true);
+	
+	if (t_success)
+		MCSessionReadExpiry(p_session);
 	
 	if (t_success && p_session->filehandle->GetFileSize() > 0 && p_session->expires > MCS_time())
 		t_success = MCSessionReadSession(p_session);
@@ -636,7 +664,8 @@ bool MCSessionStart(MCStringRef p_session_id, bool p_known_only, MCSessionRef &r
 	// each waited for the other until the web server ended one, and that
 	// one's $_SESSION changes were lost. The session file's own lock still
 	// keeps two requests from using one session at a time: the second now
-	// waits until the first has written it, and goes on from there.
+	// waits until the first has written it, and goes on from there
+	// (MCSessionReadExpiry).
 	if (t_index != NULL)
 		t_success &= MCSessionCloseIndex(t_index, t_success);
 
