@@ -101,13 +101,29 @@ end ensureOnScreen
 -- OXT-Beyond: the places are measured with the windows' frames (their
 -- title bars and borders), taken from the inspector's, as the popup's own
 -- is not drawn yet. Measured without them, "below" put the popup's title
--- bar under the inspector's bottom edge (seen on Linux, 0.2.8).
+-- bar under the inspector's bottom edge (seen on Linux, 0.2.8). Where no
+-- place fits with the frames (a small screen: a Mac's 1024 by 768), the
+-- places are measured without them as before, so that the popup is still
+-- placed beside the inspector rather than over it; each pass ("avoid",
+-- then "any") is tried with the frames first.
 private function placeBesideInspector
-   local tInspector, tScreen, tAvoid, tW, tH, tTop, tLeft, tRect, tPlace, tPass, tPlaces
+   local tPass
+   repeat for each item tPass in "avoid,any"
+      if placeBesideInspectorIn(tPass, true) then return true
+      if placeBesideInspectorIn(tPass, false) then return true
+   end repeat
+   return false
+end placeBesideInspector
+
+-- One pass of placeBesideInspector: pPass "avoid" (the places that do not
+-- cover the object) or "any"; pWithFrames whether the windows' frames are
+-- measured. True when a place was taken.
+private function placeBesideInspectorIn pPass, pWithFrames
+   local tInspector, tScreen, tAvoid, tW, tH, tTop, tLeft, tRect, tPlace, tPlaces
    local tFrame, tContent, tFL, tFT, tFR, tFB
    put the rect of stack "revPropertyInspector 1" into tContent
    put the effective rect of stack "revPropertyInspector 1" into tFrame
-   if the number of items of tFrame is 4 then
+   if pWithFrames and the number of items of tFrame is 4 then
       put max(0, item 1 of tContent - item 1 of tFrame) into tFL
       put max(0, item 2 of tContent - item 2 of tFrame) into tFT
       put max(0, item 3 of tFrame - item 3 of tContent) into tFR
@@ -127,39 +143,37 @@ private function placeBesideInspector
    put the height of me + tFT + tFB into tH
    put max(item 2 of tScreen, min(item 2 of tInspector, item 4 of tScreen - tH)) into tTop
    put max(item 1 of tScreen, min(item 1 of tInspector, item 3 of tScreen - tW)) into tLeft
-   repeat for each item tPass in "avoid,any"
-      if tPass is "avoid" then
-         put "right,left,below,above" into tPlaces
-      else
-         put "left,right" into tPlaces
+   if pPass is "avoid" then
+      put "right,left,below,above" into tPlaces
+   else
+      put "left,right" into tPlaces
+   end if
+   repeat for each item tPlace in tPlaces
+      switch tPlace
+         case "right"
+            put item 3 of tInspector + 5, tTop, item 3 of tInspector + 5 + tW, tTop + tH into tRect
+            break
+         case "left"
+            put item 1 of tInspector - 5 - tW, tTop, item 1 of tInspector - 5, tTop + tH into tRect
+            break
+         case "below"
+            put tLeft, item 4 of tInspector + 5, tLeft + tW, item 4 of tInspector + 5 + tH into tRect
+            break
+         case "above"
+            put tLeft, item 2 of tInspector - 5 - tH, tLeft + tW, item 2 of tInspector - 5 into tRect
+            break
+      end switch
+      if item 1 of tRect < item 1 of tScreen or item 3 of tRect > item 3 of tScreen or \
+            item 2 of tRect < item 2 of tScreen or item 4 of tRect > item 4 of tScreen then
+         next repeat
       end if
-      repeat for each item tPlace in tPlaces
-         switch tPlace
-            case "right"
-               put item 3 of tInspector + 5, tTop, item 3 of tInspector + 5 + tW, tTop + tH into tRect
-               break
-            case "left"
-               put item 1 of tInspector - 5 - tW, tTop, item 1 of tInspector - 5, tTop + tH into tRect
-               break
-            case "below"
-               put tLeft, item 4 of tInspector + 5, tLeft + tW, item 4 of tInspector + 5 + tH into tRect
-               break
-            case "above"
-               put tLeft, item 2 of tInspector - 5 - tH, tLeft + tW, item 2 of tInspector - 5 into tRect
-               break
-         end switch
-         if item 1 of tRect < item 1 of tScreen or item 3 of tRect > item 3 of tScreen or \
-               item 2 of tRect < item 2 of tScreen or item 4 of tRect > item 4 of tScreen then
-            next repeat
-         end if
-         if tPass is "avoid" and tAvoid is not empty and rectsOverlap(tRect, tAvoid) then next repeat
-         set the rect of me to item 1 of tRect + tFL, item 2 of tRect + tFT, \
-               item 3 of tRect - tFR, item 4 of tRect - tFB
-         return true
-      end repeat
+      if pPass is "avoid" and tAvoid is not empty and rectsOverlap(tRect, tAvoid) then next repeat
+      set the rect of me to item 1 of tRect + tFL, item 2 of tRect + tFT, \
+            item 3 of tRect - tFR, item 4 of tRect - tFB
+      return true
    end repeat
    return false
-end placeBesideInspector
+end placeBesideInspectorIn
 
 -- Where on the screen the selected object is, or empty; kept from the
 -- first time, as the selection can be gone by the time the gradient
