@@ -3173,6 +3173,14 @@ failed or skipped part fails the required check, and the package is
 still uploaded only when all its checks passed
 (`tools/ci/tests/test_linux_package_split.py`).
 
+On macOS the engine tests of each architecture run in "Engine tests
+mac-<arch>", on the build's artifact, beside the package and its tests
+instead of at the end of the build, which the package waited for (9
+minutes on Apple silicon, 17 on Intel). The build job is "Compile
+mac-<arch>", and the required check "Build mac-<arch>" fails unless the
+builds and their engine tests passed
+(`tools/ci/tests/test_mac_engine_tests_job.py`).
+
 A draft pull request builds none of the three: each workflow's first
 job, "Draft check", asks GitHub whether the pull request is a draft and
 the rest skip, and marking it ready for review starts them. So that a
