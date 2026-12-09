@@ -911,8 +911,8 @@ checks that `Installer/linux/libraries.txt` names every system library
 the package needs; run it where that list's packages are installed.
 `test_linux_package.py` tests the launcher with a stand-in engine and
 runs `install.sh` and `uninstall.sh` in scratch home folders (it never
-touches your own). The Linux workflow's "Package linux-x86_64" and
-"Package linux-arm64" jobs do all of this on `ubuntu-24.04` and
+touches your own). The Linux workflow's package jobs for x86_64 and
+arm64 do all of this on `ubuntu-24.04` and
 `ubuntu-24.04-arm` (with `linux-arm64` in place of `linux-x86_64`; see
 [Continuous integration](#9-continuous-integration)).
 
@@ -3158,6 +3158,20 @@ linux-arm64", "Package linux-x86_64", "Build mac-arm64", "Build
 mac-x86_64", "Package mac-universal", "Test mac-universal (arm64)" and
 "Test mac-universal (x86_64)". The 32-bit builds, "Build win-x86" and
 "Build linux-x86", run with them but are not in that list.
+
+The Linux package of each architecture is made once and checked side by
+side (since 2026-12-09; the one job before took about 100 minutes on
+x86_64): "Make package linux-<arch>" makes the archives, the server zip
+and the AppImage and uploads them as `OXT-Beyond-linux-<arch>-unchecked`
+(3 days); "Package checks linux-<arch> (<part>)" runs the checks on
+them, each part (system, web, ide and, on x86_64, learn) on a runner of
+its own, every check in exactly one part; and "Package linux-<arch>",
+the required check, fails unless the package was made and every part of
+its architecture passed, and only then uploads `OXT-Beyond-linux-<arch>`
+(with the Stack Player's zip that the web part made and checked). So a
+failed or skipped part fails the required check, and the package is
+still uploaded only when all its checks passed
+(`tools/ci/tests/test_linux_package_split.py`).
 
 A draft pull request builds none of the three: each workflow's first
 job, "Draft check", asks GitHub whether the pull request is a draft and
