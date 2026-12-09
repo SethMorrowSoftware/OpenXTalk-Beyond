@@ -2049,6 +2049,21 @@ jobs:
           python3 tools/ci/window_opacity_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --out "$RUNNER_TEMP/logs/window-opacity"
 
+      # A stack that is not resizable, its size outside its own minimum or
+      # maximum (the Property Inspector's effect popup is taller than its
+      # maxHeight), under xfwm4, openbox and mutter: the engine is idle
+      # while its window is open and the window keeps the stack's size. Up
+      # to 0.2.8 the engine fought the window manager over the limits in a
+      # tight loop, a core of CPU busy (the forum's report of 2026-12-09,
+      # the Effects tab on Ubuntu; tools/ci/window_size_limits_check.py)
+      - name: Window size limits check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        timeout-minutes: 10
+        run: |
+          case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
+          python3 tools/ci/window_size_limits_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
+            --log "$RUNNER_TEMP/logs/window-size-limits-check.log"
+
       # JPEGs with an embedded colour profile, as an image shows them (a
       # ROMM RGB one as macOS's sips writes, Display P3, sRGB and none),
       # through LittleCMS, which the engine loads when the machine has it.
