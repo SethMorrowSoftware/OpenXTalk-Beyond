@@ -776,6 +776,38 @@ on tour_keep_picked
       throw "File > Save left the stack in" && tKept
    end if
    delete file tKept
+
+   -- as Download Stack saves a stack opened from the uploads folder
+   -- (keeping it, which changes its long id) and then gives its file
+   local tDownloads, tGiven
+   put tData into URL ("binfile:" & tPicked)
+   lock messages
+   go invisible stack tPicked
+   unlock messages
+   revWebIDEDownloadStack the long id of stack kPicked
+   put the filename of stack kPicked into tKept
+   lock messages
+   delete stack kPicked
+   unlock messages
+   put specialFolderPath("downloads") into tDownloads
+   if tDownloads is empty then
+      put "/downloads" into tDownloads
+   end if
+   set the itemDelimiter to slash
+   put tDownloads & slash & item -1 of tKept into tGiven
+   set the itemDelimiter to comma
+   tourRecord "INFO downloaded" && tPicked && "kept as" && tKept && "given as" && tGiven
+   if not (tKept begins with revWebIDEStacksFolder() & slash) or there is not a file tKept then
+      throw "Download Stack left the stack in" && tKept
+   end if
+   if there is not a file tGiven then
+      throw "Download Stack gave no file for a stack opened from the uploads folder"
+   end if
+   if URL ("binfile:" & tGiven) is not URL ("binfile:" & tKept) then
+      throw "Download Stack gave a file that is not the stack's"
+   end if
+   delete file tGiven
+   delete file tKept
    if there is a file tPicked then
       delete file tPicked
    end if

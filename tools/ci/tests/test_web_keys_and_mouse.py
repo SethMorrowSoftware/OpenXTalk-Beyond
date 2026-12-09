@@ -280,6 +280,16 @@ class ThePieces(unittest.TestCase):
         self.assertIn('revWebIDEKeepStack pStackID', save)
         self.assertIn('put the result into pStackID', save)
         self.assertIn('revEnvironmentIsWeb()', save)
+        # Download Stack finds its stack again by name after the save
+        # moves its file (a main stack's long id is its file)
+        down = lib.split('command revWebIDEDownloadStack pStackID', 1)[1].split(
+            'end revWebIDEDownloadStack', 1)[0]
+        self.assertIn('put the short name of tMainStack into tName', down)
+        self.assertIn('if not exists(tMainStack) and there is a stack tName then', down)
+        self.assertLess(down.index('revIDEActionSaveStack tMainStack'),
+                        down.index('put the long id of stack tName into tMainStack'))
+        tour = read('tools', 'ci', 'web-ide-tour.livecodescript')
+        self.assertIn('revWebIDEDownloadStack the long id of stack kPicked', tour)
 
     def test_the_tour_and_the_workflow(self):
         tour = read('tools', 'ci', 'web-ide-tour.livecodescript')

@@ -435,11 +435,18 @@ gives it to the user.
 pStackID (String): The long id of the stack (or a substack of it).
 */
 command revWebIDEDownloadStack pStackID
-   local tMainStack, tPath
+   local tMainStack, tName, tPath
    put the long id of stack (the mainStack of pStackID) into tMainStack
+   put the short name of tMainStack into tName
    revIDEActionSaveStack tMainStack
    if the result is "Cancelled" then
       exit revWebIDEDownloadStack
+   end if
+   -- Saving keeps a stack opened from the uploads folder in the stacks
+   -- folder, and a main stack's long id is its file, so the id from
+   -- before the save may name a file that is gone: find it by name
+   if not exists(tMainStack) and there is a stack tName then
+      put the long id of stack tName into tMainStack
    end if
    put the effective filename of tMainStack into tPath
    if tPath is empty or there is not a file tPath then
