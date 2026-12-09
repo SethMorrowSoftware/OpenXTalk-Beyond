@@ -1,7 +1,7 @@
 # OXT-Beyond (OpenXTalk Beyond)
 
 <p align="center">
-  <img src="Installer/oxt-beyond/branding/art/oxt-beyond-banner.png" alt="OXT-Beyond 0.2.8 &quot;Make It So&quot;">
+  <img src="Installer/oxt-beyond/branding/art/oxt-beyond-banner.png" alt="OXT-Beyond 0.2.9 &quot;Make It So&quot;">
 </p>
 
 <p align="center">
@@ -1781,7 +1781,7 @@ fixed. Thank you to everyone on the OpenXTalk forums who reported them.
   Preferences > Script Editor was never saved, so the mode could not be
   turned on, or off where an older build had saved it on (bwmilby)
   (#719).
-- **RevOnline left https unchecked.** LiveCode's old stack-sharing
+- **RevOnline left https unchecked.** The IDE's old stack-sharing
   library turned libURL's certificate checks off before each of its
   queries, which left them off for every later https request of the
   session. It no longer does (#713).
@@ -1789,9 +1789,9 @@ fixed. Thank you to everyone on the OpenXTalk forums who reported them.
   stack's size was outside its own limits, under GNOME and Openbox. The
   Effects tab's popup was one; it also keeps its height now (#715).
 - **macOS: check box and radio button labels** are level with their box
-  again, as in LiveCode Community (#710).
-- **macOS: Open With.** Finder offers OXT-Beyond for LiveCode stacks
-  (.livecode, .rev) (OpenXTalkPaul) (#717).
+  again, 2 to 3 pixels lower than in 0.2.8 (#710).
+- **macOS: Open With.** Finder offers OXT-Beyond for stacks saved
+  as .livecode or .rev (OpenXTalkPaul) (#717).
 - **Standalones with tsNet calls.** tsNet calls (curlxt) ticked alone in
   the Inclusions pane now bring curlxt with them, so tsNetPost works in
   the standalone as in the IDE (neville) (#709).
@@ -1801,8 +1801,9 @@ fixed. Thank you to everyone on the OpenXTalk forums who reported them.
   be saved after a reload, Ctrl+S and the IDE's other shortcuts are the
   IDE's, the mouse works after a dialog, and a stalled load says so
   (jacque) (#711).
-- **The Dictionary** says whose version an entry's Introduced is
-  ("LiveCode 2.0", "OXT-Beyond (engine 9.7.1)") (richmond62), and an IDE
+- **The Dictionary** says whose version an entry's Introduced is, so
+  an old entry's "2.0" no longer reads as a version of OXT-Beyond
+  (richmond62), and an IDE
   run from a clone loads the extensions in ide/Extensions (bwmilby)
   (#716).
 
@@ -1822,8 +1823,8 @@ the new properties set: a server page given a stray `%` runs where it
 crashed; the Strict Compilation box keeps its setting; https requests
 after RevOnline has run check certificates; header lines given with
 CRLF arrive ending in one CR LF; a check box's label sits 2 to 3 pixels
-lower on a Mac; and the Dictionary's Introduced reads "LiveCode 2.0"
-where it read "2.0".
+lower on a Mac; and the Dictionary's Introduced names whose version it
+is.
 
 #### 0.2.8: the stable release
 
