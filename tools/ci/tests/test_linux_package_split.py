@@ -198,7 +198,7 @@ class TheSplit(unittest.TestCase):
         # pipefail (shell: bash) turns into a failed step (review of #723)
         archives = self.step(self.checks, "The package's archives")['run']
         self.assertIn('| sed -n 1p |', archives)
-        self.assertNotIn('head', archives)
+        self.assertNotIn('| head', archives)
         text = yaml.safe_dump(self.checks)
         self.assertNotIn('steps.package.outputs', text)
         # Only make-package saves apt's cache
