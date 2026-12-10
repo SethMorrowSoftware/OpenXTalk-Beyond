@@ -31,8 +31,10 @@
 # checkout's IDE with the new development engine
 # (tools/ci/run_livecode_check.py compile --repo-layout).
 #
-# The jobs "Package linux-<arch>" then make the Linux package of each
-# architecture from its build's two artifacts, the documentation data
+# The jobs "Make package linux-<arch>" then make the Linux package of each
+# architecture (checked side by side by "Package checks linux-<arch>
+# (<part>)", and uploaded by "Package linux-<arch>" once every part passed:
+# see the comment above make-package) from its build's two artifacts, the documentation data
 # that the job Docs generates meanwhile (.github/workflows/docs.yml) and
 # the web runtime that the job Web builds (.github/workflows/web.yml,
 # which also checks it in a headless browser), on a
@@ -1331,8 +1333,34 @@ jobs:
   # The arm64 package (Raspberry Pi 3/4/5 on a 64-bit OS, ARM servers) is
   # published beside the x86_64 one since 0.2.4-rc.2. It has no CEF (the packages ship it for x86_64 only), so the
   # CEF and revBrowser checks are the x86_64 leg's; its WebKitGTK browser checks and its player check run.
-  package:
-    name: Package linux-${{ matrix.arch }}
+  # The Linux package of each architecture, in three stages so that its
+  # checks run side by side instead of one after another (the one job of
+  # before took about 100 minutes on x86_64, 2026-12-09):
+  #
+  # - "Make package linux-<arch>" (make-package) makes the archives, the
+  #   server zip and the AppImage, and uploads them as
+  #   OXT-Beyond-linux-<arch>-unchecked, for the checks only (3 days);
+  # - "Package checks linux-<arch> (<part>)" (package) runs the checks on
+  #   that package, each part on a machine of its own: system (the engine,
+  #   the server, the browsers and the player, the desktop, the launcher
+  #   and the install scripts), web (the web standalone, the Stack Player
+  #   and the web engine tests), ide (the IDE screenshots and the everyday
+  #   tasks) and learn (the Learn stacks, lessons and examples, x86_64
+  #   only; on arm64 the system part runs the web part's few checks too).
+  #   matrix.checks names the parts a job runs. Every check of before
+  #   runs, in exactly one part, with the same step as before (apt's
+  #   cache is saved by make-package only); a part that passes uploads
+  #   package-passed-linux-<arch>-<part> (the web part with the Stack
+  #   Player's zip);
+  # - "Package linux-<arch>" (package-done), the check pull requests need,
+  #   fails unless the package was made and every part of its
+  #   architecture passed, and only then uploads OXT-Beyond-linux-<arch>,
+  #   the unchecked archives with the Stack Player's zip added to
+  #   SHA256SUMS. So, as before, the package is uploaded only when all its
+  #   checks passed, and a failed or skipped part fails the check.
+  #   tools/ci/tests/test_linux_package_split.py holds this.
+  make-package:
+    name: Make package linux-${{ matrix.arch }}
     needs: [gate, build, docs, web]
     if: ${{ (!cancelled() && (needs.build.result == 'success' || needs.build.outputs.built-x86_64 == 'true' || needs.build.outputs.built-arm64 == 'true')) && needs.gate.outputs.build != 'false' }}
     strategy:
@@ -1344,7 +1372,7 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 90
     env:
       DEBIAN_FRONTEND: noninteractive
       ARCH: ${{ matrix.arch }}
@@ -1648,6 +1676,223 @@ jobs:
           path: prebuilt/fetched-assets/xtalk
           key: ${{ steps.xtalk-cache.outputs.cache-primary-key }}
 
+      - name: Upload the package for its checks
+        uses: actions/upload-artifact@v7
+        with:
+          name: OXT-Beyond-linux-${{ matrix.arch }}-unchecked
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-logs-linux-${{ matrix.arch }}-make
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+  package:
+    name: Package checks linux-${{ matrix.arch }} (${{ matrix.part }})
+    needs: [gate, make-package]
+    if: ${{ !cancelled() && needs.make-package.result == 'success' && needs.gate.outputs.build != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            part: system
+            checks: ' system '
+          - arch: x86_64
+            runner: ubuntu-24.04
+            part: web
+            checks: ' web '
+          - arch: x86_64
+            runner: ubuntu-24.04
+            part: ide
+            checks: ' ide '
+          - arch: x86_64
+            runner: ubuntu-24.04
+            part: learn
+            checks: ' learn '
+          # arm64 runs fewer checks (no Learn stacks; of the web part, only
+          # the web standalone check): its system part takes the web part's
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            part: system
+            checks: ' system web '
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            part: ide
+            checks: ' ide '
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The build: the web part's engine tests, Wobble Forts and the
+      # Render3D Tour run its engines
+      - name: Download the build
+        if: contains(matrix.checks, ' web ')
+        uses: actions/download-artifact@v8
+        with:
+          name: OXT-Beyond-linux-${{ matrix.arch }}-bin
+          path: ${{ runner.temp }}/ci-build
+
+      # The web runtime: the web part's engine tests
+      - name: Download the web runtime
+        if: contains(matrix.checks, ' web ')
+        uses: actions/download-artifact@v8
+        with:
+          name: OXT-Beyond-web-linux
+          path: ${{ runner.temp }}/web-runtime
+
+      # The runtime libraries the package needs, from the list the launcher
+      # checks (Installer/linux/libraries.txt: every "core", "gui" and
+      # "browser" library, so that the engine, the IDE's GUI libraries and
+      # CEF all resolve for ldd), and desktop-file-utils for
+      # desktop-file-validate and update-desktop-database. Ubuntu 24.04
+      # renamed some of the packages for the 64-bit time_t transition
+      # (libasound2t64, which apt does not find by its old name), so the
+      # name with "t64" is used where there is such a package, as the
+      # launcher's hint does.
+      #
+      # The packages come from a cache that main's builds write, one per
+      # runner image. apt still updates its lists and checks every cached
+      # package against them, so an outdated one is downloaded again, never
+      # installed. A slow mirror once held this step for 22 minutes, so the
+      # downloads (not the install, which must not be stopped half-way)
+      # have a time limit and are tried up to three times
+      # (tools/ci/apt-install.sh, as every step on a runner installs).
+      - name: Compute the runtime libraries cache key
+        id: apt-key
+        run: |
+          img=${ImageVersion:-$(date -u +%G-W%V)}
+          hash=$(sha256sum Installer/linux/libraries.txt | cut -c1-16)
+          echo "key=apt-noble-${ARCH}-${img}-${hash}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the runtime libraries' packages
+        id: apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/apt-debs
+          key: ${{ steps.apt-key.outputs.key }}
+          restore-keys: apt-noble-${{ matrix.arch }}-
+
+      - name: Install the runtime libraries and desktop tools
+        id: apt-install
+        timeout-minutes: 30
+        env:
+          SAVE: false
+        run: |
+          # (and public name servers too if the runner's own give no answer
+          # for the package servers)
+          bash "$GITHUB_WORKSPACE/tools/ci/apt-install.sh" --update
+          # mplayer, Xvfb and xauth: the browser and player check; the
+          # window managers (mutter: GNOME's), xdotool, xwininfo (x11-utils)
+          # and ImageMagick: the browser window manager check; the Adwaita GTK 2 themes, light
+          # and dark, as a desktop has them: the IDE screenshots; MATE's and
+          # Yaru's GTK 2 themes, Ubuntu MATE's own among them (and the
+          # murrine engine some draw with): the menus' marks under a
+          # desktop's own dark themes; python3-xlib:
+          # the clipboard check's clipboard manager; xsettingsd and the
+          # DejaVu fonts: the HiDPI check's settings manager and its text;
+          # gsettings-desktop-schemas (GNOME's color-scheme key): the
+          # desktop appearance check; GStreamer's base, good and libav
+          # plugins and its X sinks: the player through GStreamer, for a
+          # machine without mplayer (tools/ci/gst_player_check.py and the
+          # player check with --player-backend gstreamer); WebKitGTK 4.1
+          # and the X headers: the browser widget's browser where CEF
+          # cannot load (tools/ci/webkit_browser_check.py and the browser
+          # check with --browser-backend webkitgtk); gdb: the stack of an
+          # engine that crashes in the browser compatibility check; Weston
+          # and Xwayland: the Wayland session of the browser check;
+          # squashfs-tools, gpgv and fuse3 (fusermount3): the AppImage, made
+          # (tools/oxt/package_appimage.py) and run mounted as a user runs
+          # it (tools/ci/appimage_check.py)
+          pkgs=(desktop-file-utils shared-mime-info xz-utils mplayer xvfb xauth
+                weston xwayland squashfs-tools gpgv fuse3
+                libwebkit2gtk-4.1-0 libx11-dev
+                gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-x
+                xfwm4 openbox mutter xdotool x11-utils imagemagick
+                gnome-themes-extra gtk2-engines-pixbuf python3-xlib
+                mate-themes ubuntu-mate-themes yaru-theme-gtk gtk2-engines-murrine
+                xsettingsd fonts-dejavu-core gsettings-desktop-schemas gdb)
+          while read -r soname use deb rpm rest; do
+            case $soname in ''|'#'*) continue ;; esac
+            if apt-cache show --no-all-versions "${deb}t64" > /dev/null 2>&1; then
+              deb="${deb}t64"
+            fi
+            case " ${pkgs[*]} " in *" $deb "*) ;; *) pkgs+=("$deb") ;; esac
+          done < Installer/linux/libraries.txt
+          echo "Installing: ${pkgs[*]}"
+          if compgen -G "$HOME/apt-debs/*.deb" > /dev/null; then
+            sudo cp "$HOME"/apt-debs/*.deb /var/cache/apt/archives/
+          fi
+          bash "$GITHUB_WORKSPACE/tools/ci/apt-install.sh" --fetch "${pkgs[@]}"
+          if [ "$SAVE" = true ]; then
+            # Only what the current lists still offer
+            sudo apt-get autoclean
+            rm -rf "$HOME/apt-debs"
+            mkdir -p "$HOME/apt-debs"
+            if compgen -G "/var/cache/apt/archives/*.deb" > /dev/null; then
+              cp /var/cache/apt/archives/*.deb "$HOME/apt-debs/"
+              echo "debs=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          bash "$GITHUB_WORKSPACE/tools/ci/apt-install.sh" "${pkgs[@]}"
+          python3 --version
+          ldd --version | sed -n 1p
+
+      # The archives make-package made, into dist/ as there; then the
+      # outputs its Package, Server zip and AppImage steps gave, so that
+      # the checks below are the steps of before, unchanged. An artifact
+      # keeps no file modes: the AppImage is made executable again
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: OXT-Beyond-linux-${{ matrix.arch }}-unchecked
+          path: dist
+
+      - name: The package's archives
+        id: archives
+        run: |
+          # (the checks write their logs here; make-package's Package step
+          # made it there)
+          mkdir -p "$RUNNER_TEMP/logs"
+          ls -la dist
+          pkg=$(ls dist/*-linux-"$ARCH".tar.xz)
+          # (sed reads the whole listing: head would close the pipe early,
+          # and pipefail would fail the step on tar's SIGPIPE)
+          root=$(tar -tJf "$pkg" | sed -n 1p | cut -d/ -f1)
+          [ -n "$root" ] || { echo "::error::$pkg holds no folder"; exit 1; }
+          {
+            echo "package=$pkg"
+            echo "package-root=$root"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: The server zip
+        id: server
+        run: |
+          zip=$(ls dist/*-linux-"$ARCH"-server.zip)
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+
+      - name: The AppImage
+        id: appimage
+        run: |
+          appimage=$(ls dist/*-linux-"$ARCH".AppImage)
+          chmod 0755 "$appimage"
+          echo "appimage=$appimage" >> "$GITHUB_OUTPUT"
+
       # The checks below run once the package is extracted (OXT_ROOT set),
       # each even when one before it failed, so that one run reports every
       # problem; the job fails if any did, and the package is uploaded only
@@ -1659,8 +1904,8 @@ jobs:
       # from the stage or the build.
       - name: Extract the package to a neutral folder
         env:
-          PACKAGE: ${{ steps.package.outputs.package }}
-          PACKAGE_ROOT: ${{ steps.package.outputs.package-root }}
+          PACKAGE: ${{ steps.archives.outputs.package }}
+          PACKAGE_ROOT: ${{ steps.archives.outputs.package-root }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
           tar -tJf "$PACKAGE" > "$RUNNER_TEMP/package-files.txt"
@@ -1690,10 +1935,10 @@ jobs:
       # (run_livecode_check.py extracts the tarball again, to its own
       # neutral folder)
       - name: Smoke test (package, headless)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 15
         env:
-          PACKAGE: ${{ steps.package.outputs.package }}
+          PACKAGE: ${{ steps.archives.outputs.package }}
         run: |
           python3 tools/ci/run_livecode_check.py smoke --package "$PACKAGE" --platform "linux-$ARCH" \
             --log "$RUNNER_TEMP/logs/smoke-test.log"
@@ -1708,7 +1953,7 @@ jobs:
       # above with the AppImage as the engine and the mounted, read-only
       # image as the install
       - name: AppImage check (headless)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && steps.appimage.outcome == 'success' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && steps.appimage.outcome == 'success' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 20
         env:
           APPIMAGE: ${{ steps.appimage.outputs.appimage }}
@@ -1730,7 +1975,7 @@ jobs:
       # cut (19 Nov 2026), the runner's mirror sent them a few kilobytes a
       # second and the install took the check's 10 minutes.
       - name: Install Apache and Valgrind for the server check
-        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.server.outcome == 'success' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 20
         run: |
           missing=()
@@ -1745,7 +1990,7 @@ jobs:
           fi
 
       - name: Server check
-        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.server.outcome == 'success' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         env:
           SERVER_ZIP: ${{ steps.server.outputs.zip }}
@@ -1757,7 +2002,7 @@ jobs:
       # started through the launcher (with -ui the launcher needs only the
       # "core" libraries and execs the engine with the arguments unchanged)
       - name: IDE compile check (package, through the launcher)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 20
         run: |
           python3 tools/ci/run_livecode_check.py compile --install "$OXT_ROOT" --engine "$OXT_ROOT/oxt-beyond" \
@@ -1769,7 +2014,7 @@ jobs:
       # challenge's solution passes its checks while its starter does not
       # (tools/ci/academy_check.py)
       - name: Academy check (package)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/academy_check.py --engine "$OXT_ROOT/oxt-beyond" --toolset "$OXT_ROOT/Toolset" \
@@ -1782,7 +2027,7 @@ jobs:
       # runtime folder's binaries are checked first
       # (tools/ci/standalone_check.py)
       - name: Standalone check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 15
         run: |
           python3 tools/ci/standalone_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" --targets all \
@@ -1795,7 +2040,7 @@ jobs:
       # seeks when clicked (tools/ci/media_check.py; the snapshots of the
       # controller go with the logs)
       - name: Browser and player check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/media_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" --player-backend mplayer \
@@ -1812,7 +2057,7 @@ jobs:
       # (tools/ci/media_check.py --session). x86_64 only: the only Linux
       # build with CEF.
       - name: Browser check (the session named Wayland)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/media_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" --what widget,revbrowser \
@@ -1823,7 +2068,7 @@ jobs:
       # Chromium's own X window is inside CEF's in the stack's window,
       # where there was none while Chromium took Wayland
       - name: Browser check (a Wayland session)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/media_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" --what widget,revbrowser \
@@ -1838,7 +2083,7 @@ jobs:
       # engine keeps the name from Chromium while it starts, and scripts
       # still see it afterwards (tools/ci/media_check.py --desktop).
       - name: Browser check (a desktop named GNOME, then Xfce)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/media_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" --what widget,revbrowser \
@@ -1854,7 +2099,7 @@ jobs:
       # used (tools/ci/browser_compat_check.py). x86_64 only: the only
       # Linux build with a browser.
       - name: Browser compatibility check (htmlText and url)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
         # (the time for libcef's symbols, which an engine that crashes in
         # libcef is traced with: OXT_COMPAT_CEF_SYMBOLS)
         timeout-minutes: 45
@@ -1870,7 +2115,7 @@ jobs:
       # standalone of the package, with the same files, messages and
       # controller clicks as the mplayer check above
       - name: Player check (GStreamer)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/gst_player_check.py --x11 --sanitize --log "$RUNNER_TEMP/logs/gst-player-check.log"
@@ -1885,7 +2130,7 @@ jobs:
       # standalone of the package (OXT_BROWSER_BACKEND=webkitgtk), with the
       # page and the JavaScript call of the CEF check above
       - name: Browser check (WebKitGTK)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/webkit_browser_check.py --sanitize --helper "$OXT_ROOT/libbrowser-webkitprocess" \
@@ -1900,7 +2145,7 @@ jobs:
       # CEF. Up to 0.2.8-dp.2 WebKitGTK drew the page at 4 pixels a point,
       # everything in it double (tools/ci/media_check.py --desktop-scale)
       - name: Browser check (a desktop at 200%)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           python3 tools/ci/media_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" --what widget --browser-backend webkitgtk \
@@ -1915,7 +2160,7 @@ jobs:
       # what GNOME's and Xfce's do), and a standalone with no manager to
       # hand it to still quits at once (tools/ci/clipboard_check.py)
       - name: Clipboard check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -1929,7 +2174,7 @@ jobs:
       # keyfile backend, whose setting the check switches
       # (tools/ci/appearance_check.py)
       - name: Desktop appearance check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -1944,7 +2189,7 @@ jobs:
       # to 0.2.7-rc.6.18 none was, so the IDE's code font, Source Code
       # Pro, was drawn in the fallback face (tools/ci/fontfile_check.py)
       - name: Font file check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -1961,7 +2206,7 @@ jobs:
       # Extension Builder crashed on opening, issue #639). The runner's
       # Pango 1.52 never crashed on it. x86_64 only: the packages are amd64
       - name: Font file check with Ubuntu 26.04's Pango
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           /usr/bin/python3 tools/ci/ubuntu_pango.py --out "$RUNNER_TEMP/pango-26.04"
@@ -1975,7 +2220,7 @@ jobs:
       # against Go servers such as Caddy (issue #461;
       # tools/ci/tls_write_check.py)
       - name: TLS write check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -1988,7 +2233,7 @@ jobs:
       # "nothing to read yet", and the next read delivered the server's data
       # (tools/ci/tls_host_check.py)
       - name: TLS host check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2000,7 +2245,7 @@ jobs:
       # whose frames are slow to draw it keeps no more than about half of a
       # core busy (tools/ci/home_speed_check.py)
       - name: Home speed check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2015,7 +2260,7 @@ jobs:
       # engine measures the line to (tools/ci/hidpi_check.py; the pictures
       # of the screen go with the logs)
       - name: HiDPI check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2030,7 +2275,7 @@ jobs:
       # keys go to a field of the stack, not on to the browser
       # (tools/ci/browser_wm_check.py)
       - name: Browser window manager check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 15
         run: |
           python3 tools/ci/browser_wm_check.py --install "$OXT_ROOT" \
@@ -2043,7 +2288,7 @@ jobs:
       # to the backdrop, which every stack's window is transient for, and
       # the keys went nowhere; tools/ci/backdrop_focus_check.py)
       - name: Backdrop focus check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2058,7 +2303,7 @@ jobs:
       # a Mac the Message Box never appeared (the forum's report of
       # 2026-11-21; tools/ci/window_opacity_check.py)
       - name: Window opacity check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2073,7 +2318,7 @@ jobs:
       # tight loop, a core of CPU busy (the forum's report of 2026-12-09,
       # the Effects tab on Ubuntu; tools/ci/window_size_limits_check.py)
       - name: Window size limits check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2087,7 +2332,7 @@ jobs:
       # did (the forum's report of 2026-11-30; engine/src/lnxcolor.cpp,
       # tools/ci/jpeg_colour_check.py)
       - name: JPEG colour check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2102,7 +2347,7 @@ jobs:
       # a timer with the mouse over none of the program's stacks opens its
       # menu (it was error 583) (tools/ci/grab_menu_check.py)
       - name: Grab from a menu button check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
@@ -2114,7 +2359,7 @@ jobs:
       # after 90 s, with windows on the screen (tools/ci/linux_ide_start.sh;
       # its output and screenshots go with the logs)
       - name: IDE start check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: tools/ci/linux_ide_start.sh "$OXT_ROOT" "$RUNNER_TEMP/logs/ide-start" 90
 
@@ -2123,7 +2368,7 @@ jobs:
       # AppRun starts the launcher, so the IDE must start with no folder of
       # its own to write in (OXT_IDE_START_COMMAND: linux_ide_start.sh)
       - name: IDE start check (AppImage)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && steps.appimage.outcome == 'success' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && steps.appimage.outcome == 'success' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         env:
           OXT_IDE_START_COMMAND: ${{ steps.appimage.outputs.appimage }}
@@ -2141,7 +2386,7 @@ jobs:
       # Chromium needs. The probe's screenshot and the IDE's lines go with
       # the logs.
       - name: Install Playwright and Chromium
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' web ') }}
         timeout-minutes: 20
         env:
           PLAYWRIGHT_VERSION: 1.56.0
@@ -2154,7 +2399,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/tools/ci/apt-install.sh" --playwright "$RUNNER_TEMP/playwright/bin/python" chromium
 
       - name: Web standalone check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' web ') }}
         timeout-minutes: 20
         run: |
           status=0
@@ -2174,10 +2419,10 @@ jobs:
       # added to SHA256SUMS. Its files are the same on any platform, so
       # the x86_64 leg makes it.
       - name: Web Stack Player
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' web ') }}
         timeout-minutes: 20
         env:
-          PACKAGE_ROOT: ${{ steps.package.outputs.package-root }}
+          PACKAGE_ROOT: ${{ steps.archives.outputs.package-root }}
         run: |
           status=0
           zip="$PACKAGE_ROOT-web-player.zip"
@@ -2206,7 +2451,7 @@ jobs:
       # test's output with what the browser's console said. The web engine
       # is the same on both architectures, so the x86_64 leg runs it.
       - name: Web engine tests
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' web ') }}
         timeout-minutes: 20
         env:
           BIN_TAR: ${{ runner.temp }}/ci-build/OXT-Beyond-linux-${{ matrix.arch }}-bin.tar.xz
@@ -2226,7 +2471,7 @@ jobs:
       # it). A package made without the xTalk Suite's extensions has none:
       # then the step says so and does nothing.
       - name: Wobble Forts with Box2Dxt
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' web ') }}
         timeout-minutes: 10
         env:
           BIN_TAR: ${{ runner.temp }}/ci-build/OXT-Beyond-linux-${{ matrix.arch }}-bin.tar.xz
@@ -2252,7 +2497,7 @@ jobs:
       # package made without the xTalk Suite's extensions has none: then
       # the step says so and does nothing.
       - name: Render3D Tour with render3dxt
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' web ') }}
         timeout-minutes: 10
         env:
           BIN_TAR: ${{ runner.temp }}/ci-build/OXT-Beyond-linux-${{ matrix.arch }}-bin.tar.xz
@@ -2279,14 +2524,14 @@ jobs:
       # snapshots go with the logs and are printed into this log
       # (tools/ci/print_images.py).
       - name: IDE screenshots, light
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' ide ') }}
         timeout-minutes: 25
         run: |
           python3 tools/ci/ui_tour.py --install "$OXT_ROOT" --platform "linux-$ARCH" \
             --appearance light --out "$RUNNER_TEMP/logs/ui-tour/light"
 
       - name: IDE screenshots, dark
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' ide ') }}
         timeout-minutes: 25
         run: |
           python3 tools/ci/ui_tour.py --install "$OXT_ROOT" --platform "linux-$ARCH" \
@@ -2307,7 +2552,7 @@ jobs:
       # dark at once, each on its own Xvfb screen, so that the step adds
       # one run's time; a task that fails, or a script error, fails it
       - name: Everyday IDE tasks, light and dark
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' ide ') }}
         timeout-minutes: 20
         run: |
           pids=()
@@ -2340,7 +2585,7 @@ jobs:
       # target; openxtalk.org, Richmond, 2026-11-29). The times are in
       # the job summary (tools/ci/standalone_speed_check.py)
       - name: Standalone build speed
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && env.ARCH == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && env.ARCH == 'x86_64' && contains(matrix.checks, ' ide ') }}
         timeout-minutes: 25
         run: |
           python3 tools/ci/standalone_speed_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" \
@@ -2367,7 +2612,7 @@ jobs:
       # its menus' letters break into pieces that the step's comparison of
       # two menus takes for marks, so it is left out)
       - name: Menu marks, other dark GTK themes
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' ide ') }}
         timeout-minutes: 20
         run: |
           failed=()
@@ -2387,12 +2632,12 @@ jobs:
       # the job summary links; after a push to main, ide-screenshots.yml
       # puts the newest of each platform on the branch ide-screenshots
       - name: IDE screenshots, review page
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' ide ') }}
         run: python3 tools/ci/ui_tour_page.py "$RUNNER_TEMP/logs/ui-tour" --title "Linux $ARCH"
 
       - name: Upload the IDE screenshots
         id: ui_tour_upload
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' ide ') }}
         uses: actions/upload-artifact@v7
         with:
           name: ide-screenshots-linux-${{ matrix.arch }}
@@ -2404,7 +2649,7 @@ jobs:
           retention-days: 14
 
       - name: IDE screenshots, link in the summary
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' ide ') }}
         env:
           URL: ${{ steps.ui_tour_upload.outputs.artifact-url }}
         run: python3 tools/ci/ui_tour_page.py "$RUNNER_TEMP/logs/ui-tour" --title "Linux $ARCH" --summary --url="$URL"
@@ -2417,14 +2662,14 @@ jobs:
       # libraries' known higher floors as named exceptions. A file over its
       # floor fails with its path and the version it needs.
       - name: Check the package against the platform matrix
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         run: |
           python3 tools/ci/check_elf_floor.py "$OXT_ROOT" --matrix "linux-$ARCH" --exclude '*.dbg'
 
       # Where every binary of the package came from, as a CI artifact
       # only (tools/ci/release_inventory.py; never a release asset)
       - name: Release inventory
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         env:
           COMMIT: ${{ github.sha }}
         run: |
@@ -2433,7 +2678,7 @@ jobs:
             --out "$RUNNER_TEMP/inventory/release-inventory-linux-$ARCH.json"
 
       - name: Upload the release inventory
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         uses: actions/upload-artifact@v7
         with:
           name: release-inventory-linux-${{ matrix.arch }}
@@ -2448,7 +2693,7 @@ jobs:
       # (engine/src/linux.stubs) is in the launcher's list, the base system
       # or the package
       - name: Check the system libraries (ldd and the launcher's list)
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         run: |
           python3 tools/ci/check_linux_libraries.py --root "$OXT_ROOT" --repo . \
             --json "$RUNNER_TEMP/logs/linux-libraries.json"
@@ -2456,7 +2701,7 @@ jobs:
       # The package's desktop entry as staged (install.sh only replaces its
       # Exec and TryExec lines; the test below validates the installed one)
       - name: Validate the desktop entry
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         run: |
           out=$(desktop-file-validate "$OXT_ROOT/linux/oxt-beyond.desktop" 2>&1) || { echo "$out"; exit 1; }
           echo "${out:-desktop-file-validate: no errors, warnings or hints}"
@@ -2468,7 +2713,7 @@ jobs:
       # through ~/.local/bin/oxt-beyond, and the desktop entry
       # (desktop-file-validate) with a plain and an awkward install path
       - name: Test the launcher and the install scripts
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 30
         run: |
           python3 tools/ci/test_linux_package.py --root "$OXT_ROOT" --require-desktop-tools \
@@ -2479,7 +2724,7 @@ jobs:
       # behaviour checks in tools/examples/test-learn-box2d.livecodescript
       # hold (it opens the committed stack)
       - name: Learn Box2D lessons
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 10
         run: |
           OXT_INSTALL="$OXT_ROOT" timeout 480 xvfb-run -a -s '-screen 0 1280x1024x24' \
@@ -2493,7 +2738,7 @@ jobs:
       # and drags a body, and the stack reports what each click did
       # (tools/examples/learn-box2d-clicks.py)
       - name: Learn Box2D clicks
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 20
         run: |
           timeout 1080 python3 tools/examples/learn-box2d-clicks.py --install "$OXT_ROOT" \
@@ -2507,7 +2752,7 @@ jobs:
       # tools/examples/test-learn-box2dxt-kit.livecodescript, and the
       # Reference card's search (it opens the committed stack)
       - name: Learn Box2Dxt Kit lessons
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 10
         run: |
           OXT_INSTALL="$OXT_ROOT" timeout 480 xvfb-run -a -s '-screen 0 1280x1024x24' \
@@ -2520,7 +2765,7 @@ jobs:
       # every compile option, Convert, zoom, recolour and an SVG of one's
       # own (tools/examples/test-svg-lab.livecodescript)
       - name: SVG Lab
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 10
         run: |
           OXT_INSTALL="$OXT_ROOT" timeout 300 xvfb-run -a -s '-screen 0 1280x1024x24' \
@@ -2533,7 +2778,7 @@ jobs:
       # frame (one with many bodies too) must keep within its budget
       # (tools/examples/perf-learn-box2d.py, BUDGET there)
       - name: Box2D Learn stacks' cost
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 15
         run: |
           timeout 840 python3 tools/examples/perf-learn-box2d.py --install "$OXT_ROOT" \
@@ -2548,7 +2793,7 @@ jobs:
       # nothing loaded, where each must say its extension is not loaded
       # (tools/examples/test-learn-stacks.livecodescript)
       - name: Learn stacks
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 10
         run: |
           OXT_INSTALL="$OXT_ROOT" timeout 480 xvfb-run -a -s '-screen 0 1280x1024x24' \
@@ -2566,7 +2811,7 @@ jobs:
       # Reference's list, wheel and search, and Back and Next
       # (tools/examples/learn-clicks.py)
       - name: Learn stacks clicks
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 15
         run: |
           timeout 840 python3 tools/examples/learn-clicks.py --install "$OXT_ROOT" \
@@ -2583,7 +2828,7 @@ jobs:
       # beside any that differs, go up with the logs
       # (tools/ci/lessons_check.py)
       - name: Lessons check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 15
         run: |
           timeout 840 python3 tools/ci/lessons_check.py --engine "$OXT_ROOT/oxt-beyond" --timeout 780 \
@@ -2599,20 +2844,34 @@ jobs:
       # into this log, for --from-log (tools/ci/examples_check.py). It is
       # the job's last check, so that its lines end the log.
       - name: Examples check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' learn ') }}
         timeout-minutes: 20
         run: |
           python3 tools/ci/examples_check.py --install "$OXT_ROOT" --out "$RUNNER_TEMP/examples/built" \
             --print-stacks --log "$RUNNER_TEMP/logs/examples-check.log"
 
-      - name: Upload the package
+      # That this part passed, for package-done; the web part adds the
+      # Stack Player's zip (x86_64), which package-done puts beside the
+      # archives
+      - name: Record that this part passed
+        if: success()
+        env:
+          PACKAGE_ROOT: ${{ steps.archives.outputs.package-root }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/passed"
+          echo "linux-$ARCH ${{ matrix.part }} $GITHUB_SHA" > "$RUNNER_TEMP/passed/passed-${{ matrix.part }}.txt"
+          zip="dist/$PACKAGE_ROOT-web-player.zip"
+          if [ -f "$zip" ]; then cp "$zip" "$RUNNER_TEMP/passed/"; fi
+          ls -la "$RUNNER_TEMP/passed"
+
+      - name: Upload that this part passed
+        if: success()
         uses: actions/upload-artifact@v7
         with:
-          name: OXT-Beyond-linux-${{ matrix.arch }}
-          path: dist/*
+          name: package-passed-linux-${{ matrix.arch }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/passed
           if-no-files-found: error
-          retention-days: 30
-          # The files are compressed already
+          retention-days: 3
           compression-level: 0
 
       # The Stack Player's checks run before the screenshots, whose
@@ -2656,7 +2915,89 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: package-logs-linux-${{ matrix.arch }}
+          name: package-logs-linux-${{ matrix.arch }}-${{ matrix.part }}
           path: ${{ runner.temp }}/logs
           if-no-files-found: ignore
           retention-days: 14
+
+  package-done:
+    name: Package linux-${{ matrix.arch }}
+    needs: [gate, build, make-package, package]
+    if: ${{ (!cancelled() && (needs.build.result == 'success' || needs.build.outputs.built-x86_64 == 'true' || needs.build.outputs.built-arm64 == 'true')) && needs.gate.outputs.build != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            parts: system web ide learn
+          - arch: arm64
+            parts: system ide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check that the package was made
+        if: ${{ needs.make-package.result != 'success' }}
+        env:
+          RESULT: ${{ needs.make-package.result }}
+        run: |
+          echo "::error::Make package linux-${{ matrix.arch }} did not succeed ($RESULT)"
+          exit 1
+
+      - name: Download what the checks' parts passed
+        uses: actions/download-artifact@v8
+        with:
+          pattern: package-passed-linux-${{ matrix.arch }}-*
+          path: ${{ runner.temp }}/passed
+          merge-multiple: true
+
+      # Every part this architecture runs must have passed: a part that
+      # failed, was skipped or was cancelled uploaded nothing
+      - name: Check that every part of the checks passed
+        env:
+          ARCH: ${{ matrix.arch }}
+          PARTS: ${{ matrix.parts }}
+        run: |
+          failed=()
+          for part in $PARTS; do
+            f="$RUNNER_TEMP/passed/passed-$part.txt"
+            if [ -f "$f" ] && grep -qx "linux-$ARCH $part $GITHUB_SHA" "$f"; then
+              echo "passed: Package checks linux-$ARCH ($part)"
+            else
+              failed+=("$part")
+            fi
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "::error::Package checks linux-$ARCH did not pass: ${failed[*]} (see those jobs)"
+            exit 1
+          fi
+
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: OXT-Beyond-linux-${{ matrix.arch }}-unchecked
+          path: dist
+
+      # The Stack Player's zip, which the web part made and checked, beside
+      # the archives and in SHA256SUMS, as the one job of before did
+      - name: Add the Stack Player
+        if: ${{ matrix.arch == 'x86_64' }}
+        run: |
+          shopt -s nullglob
+          zips=("$RUNNER_TEMP"/passed/*-web-player.zip)
+          if [ ${#zips[@]} -ne 1 ]; then echo "::error::the web part left ${#zips[@]} Stack Player zips"; exit 1; fi
+          cp "${zips[0]}" dist/
+          (cd dist && sha256sum "$(basename "${zips[0]}")" >> SHA256SUMS && sha256sum -c SHA256SUMS)
+
+      - name: Check the archives
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          ls -la dist
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: OXT-Beyond-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
