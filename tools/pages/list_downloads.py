@@ -75,12 +75,14 @@ def gh_api(path):
 
 
 def releases(api, repo):
-    """repo's releases that are not drafts, newest first, or None."""
+    """repo's releases that are not drafts, newest first, or None when
+    any page of them cannot be read: a list without its later pages could
+    leave out the stable release, behind a hundred pre-releases."""
     found = []
     for page in range(1, PAGES + 1):
         answer = api('repos/%s/releases?per_page=100&page=%d' % (repo, page))
         if not isinstance(answer, list):
-            return None if page == 1 else found
+            return None
         found.extend(r for r in answer if isinstance(r, dict) and not r.get('draft'))
         if len(answer) < 100:
             break

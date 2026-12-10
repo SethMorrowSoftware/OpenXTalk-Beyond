@@ -180,12 +180,12 @@ def answer(tag, prerelease, names, draft=False, published='2026-12-10T09:21:31Z'
 class TheListing(unittest.TestCase):
     """tools/pages/list_downloads.py, with GitHub's answers made up."""
 
-    def api(self, beyond, experimental, broken=()):
+    def api(self, beyond, experimental, broken=(), broken_page=None):
         def call(path):
             m = re.match(r'^repos/([^/]+/[^/]+)/releases\?per_page=100&page=(\d+)$', path)
             self.assertIsNotNone(m, path)
             repo, page = m.group(1), int(m.group(2))
-            if repo in broken:
+            if repo in broken and page == (broken_page or page):
                 return None
             rows = {list_downloads.BEYOND: beyond, list_downloads.EXPERIMENTAL: experimental}[repo]
             return rows[(page - 1) * 100:page * 100]
@@ -247,6 +247,11 @@ class TheListing(unittest.TestCase):
         beyond = [answer('web-2026.%d' % i, True, ()) for i in range(100)] + [answer('v0.2.9', False, ())]
         table, _ = self.listing(beyond, [])
         self.assertEqual(table['stable']['tag'], 'v0.2.9')
+        # and a second page GitHub does not give is no list at all, not
+        # a list without the stable release (Codex's review of #729)
+        table, log = self.listing(beyond, [], broken=(list_downloads.BEYOND,), broken_page=2)
+        self.assertNotIn('stable', table)
+        self.assertEqual(self.unlisted, [list_downloads.BEYOND])
 
 
 class TheBuild(unittest.TestCase):
