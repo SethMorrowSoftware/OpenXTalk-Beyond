@@ -25,6 +25,7 @@ fails unless the build and the engine tests passed.
 """
 
 import os
+import shutil
 import subprocess
 import unittest
 
@@ -77,6 +78,9 @@ class TheEngineTestsJob(unittest.TestCase):
         self.assertEqual(sorted(done['needs']), ['build', 'engine-tests', 'gate'])
         self.assertEqual(sorted(done['strategy']['matrix']['arch']), ['arm64', 'x86_64'])
         run = self.step('build-done', 'Check the build and its engine tests')
+        # The step runs in bash on a Linux runner; on Windows, bash on PATH is WSL's
+        if os.name != 'posix' or not shutil.which('bash'):
+            return
         for build, tests, code in (('success', 'success', 0), ('success', 'failure', 1),
                                    ('success', 'skipped', 1), ('failure', 'success', 1),
                                    ('cancelled', 'skipped', 1)):

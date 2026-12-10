@@ -239,7 +239,8 @@ class TheSplit(unittest.TestCase):
         self.assertEqual(logs, 'package-logs-linux-${{ matrix.arch }}-${{ matrix.part }}')
 
 
-@unittest.skipUnless(shutil.which('bash'), 'needs bash')
+# The step runs in bash on a Linux runner; on Windows, bash on PATH is WSL's
+@unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'the step runs in bash on Linux')
 class TheGate(unittest.TestCase):
     """The step "Check that every part of the checks passed", run."""
 
