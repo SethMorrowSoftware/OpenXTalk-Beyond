@@ -248,6 +248,7 @@
 			'src/styledtext.h',
 			'src/textbuffer.h',
 			'src/tooltip.h',
+			'src/tooltip-placement.h',
 			'src/undolst.h',
 			'src/vclip.h',
 			'src/widget.h',
@@ -1022,6 +1023,7 @@
 			'test/test_irle.cpp',
 			'test/test_stackfile.cpp',
 			'test/test_mac_modifier_keys.cpp',
+			'test/test_tooltip_placement.cpp',
 		],
 	},
 	
