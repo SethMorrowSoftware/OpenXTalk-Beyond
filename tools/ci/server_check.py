@@ -69,6 +69,7 @@ Only the Python 3 standard library is used.
 
 import argparse
 import collections
+import glob
 import os
 import re
 import shutil
@@ -77,6 +78,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -184,6 +186,23 @@ PAGES = collections.OrderedDict([
                   'put "count=" & $_SESSION["count"] & ";" & return\n'
                   'stop session\n'
                   '?>'),
+    # A request that starts a session, says the session's id in a file and
+    # holds the session until another file appears (or 20 seconds have
+    # passed), so that a second request of the same session can come in
+    # while the first still has it (run_overlap)
+    ('hold.lc', '<?lc\n'
+                'set the sessionSavePath to "{sessions}"\n'
+                'if $_GET["strict"] is "true" then set the sessionStrictMode to true\n'
+                'start session\n'
+                'put the sessionID into URL ("file:{sessions}/hold.id")\n'
+                'repeat 400 times\n'
+                '  if there is a file "{sessions}/hold.go" then exit repeat\n'
+                '  wait 50 milliseconds\n'
+                'end repeat\n'
+                'add 1 to $_SESSION["count"]\n'
+                'put "count=" & $_SESSION["count"] & ";" & return\n'
+                'stop session\n'
+                '?>'),
     # Values as $_GET, $_POST and $_COOKIE decode them, each as the hex of
     # its bytes, so that a CR shows
     ('decode.lc', '<?lc\n'
@@ -624,6 +643,136 @@ def files_named(root, part, but_under=None):
     return found
 
 
+def run_overlap(transport, sessions, hold, second_page, cookie='', meanwhile=None):
+    """Two requests of one session at a time: hold.lc (the request hold)
+    starts a session and keeps it until told to go on, and a second request
+    of second_page with that session's id comes in meanwhile. meanwhile,
+    if given, is called with the session's id and whether the second request
+    is still waiting, before the first is told to go on. Gives the two
+    answers (a Response, or the error sending raised), the session's id and
+    the seconds both took."""
+    id_file = os.path.join(sessions, 'hold.id')
+    go_file = os.path.join(sessions, 'hold.go')
+    for name in (id_file, go_file):
+        if os.path.exists(name):
+            os.remove(name)
+    answers = {}
+
+    def send(key, req):
+        try:
+            answers[key] = transport.send(req)
+        except (OSError, subprocess.SubprocessError, ValueError) as e:
+            answers[key] = e
+
+    started = time.monotonic()
+    first = threading.Thread(target=send, args=('first', hold))
+    first.start()
+    sid = ''
+    while not sid and first.is_alive() and time.monotonic() < started + TIMEOUT:
+        try:
+            with open(id_file) as f:
+                sid = f.read().strip()
+        except OSError:
+            pass
+        time.sleep(0.05)
+    second = threading.Thread(target=send, args=('second', request(second_page, cookie='LCSESSION=' + sid)))
+    if sid:
+        second.start()
+        # it looks the session up and waits for the first request's lock
+        # on the session file; give it time to get there
+        second.join(2)
+    if meanwhile is not None:
+        meanwhile(sid, sid != '' and second.is_alive())
+    with open(go_file, 'w'):
+        pass
+    first.join(TIMEOUT + 5)
+    if sid:
+        second.join(TIMEOUT + 5)
+    return answers.get('first'), answers.get('second'), sid, time.monotonic() - started
+
+
+def run_overlaps(transport, results, where, sessions):
+    """Two requests of one session at a time (a page's two calls at once)
+    each waited for the other until the web server ended one: the second
+    held the session index while it waited for the first's session file,
+    and the first needed the index to end. Now the second waits for the
+    first to finish with the session and goes on from there. And in the
+    sessionStrictMode a session a request has just made is one there is: a
+    second request with its id while the first runs (the cookie goes out
+    with the first output) takes it, where it used to get another id. And
+    by default a second request of a session the first has just made goes
+    on from what the first wrote too: it had read the session's expiry
+    before it waited, when the session still had none, and started from an
+    empty $_SESSION that it then wrote over the first's. And a second
+    request whose session file was deleted before it had locked it (the
+    clean-up at the end of another request deletes the file of a session
+    just made and not yet ended, when nobody has it locked) opens it again,
+    so that what it writes is in the session's file (not on Windows, where
+    an open file is not deleted)."""
+    def cookie_id(r):
+        return (r.cookie('LCSESSION') or '').split(';')[0].split('=', 1)[-1]
+
+    def describe(first, second, sid, took):
+        def one(r):
+            return r.describe() if isinstance(r, Response) else repr(r)
+        return 'took %.1f s; id %r; first: %s; second: %s' % (took, sid, one(first), one(second))
+
+    begun = transport.send(request('session.lc'))
+    sid = cookie_id(begun)
+    first, second, held, took = run_overlap(transport, sessions,
+                                            request('hold.lc', cookie='LCSESSION=' + sid), 'session.lc')
+    both = isinstance(first, Response) and isinstance(second, Response)
+    results.add(where, 'two requests of one session at a time: both end, neither waits for the server to end it',
+                both and took < TIMEOUT, describe(first, second, held, took))
+    results.add(where, 'two requests of one session at a time: the second goes on from what the first wrote',
+                both and held == sid and first.field('count') == '2' and second.field('count') == '3'
+                and cookie_id(second) == sid, describe(first, second, held, took))
+
+    first, second, held, took = run_overlap(transport, sessions, request('hold.lc'), 'session.lc')
+    both = isinstance(first, Response) and isinstance(second, Response)
+    results.add(where, 'two requests of a session the first has just made: the second goes on from what the first wrote',
+                both and held != '' and cookie_id(first) == held and cookie_id(second) == held
+                and first.field('count') == '1' and second.field('count') == '2' and took < TIMEOUT,
+                describe(first, second, held, took))
+
+    if os.name != 'nt':
+        # The session's file is deleted while the first request has it and
+        # the second has opened it and waits for its lock: the second then
+        # locks a file that is no longer in the folder, as when the clean-up
+        # deletes it between the second's open and its lock
+        deleted = []
+
+        def delete_session_file(sid, waiting):
+            for name in glob.glob(os.path.join(sessions, '*_' + sid)) if sid else []:
+                os.remove(name)
+                deleted.append((name, waiting))
+
+        first, second, held, took = run_overlap(transport, sessions, request('hold.lc'), 'session.lc',
+                                                meanwhile=delete_session_file)
+        third = None
+        if held:
+            try:
+                third = transport.send(request('session.lc', cookie='LCSESSION=' + held))
+            except (OSError, subprocess.SubprocessError, ValueError) as e:
+                third = e
+        all_three = all(isinstance(r, Response) for r in (first, second, third))
+        results.add(where, 'a session file deleted before the second request locked it: the second opens it again, '
+                    'and the next request goes on from what the second wrote',
+                    all_three and len(deleted) == 1 and deleted[0][1] and cookie_id(second) == held
+                    and (second.field('count') or '').isdigit()
+                    and third.field('count') == str(int(second.field('count')) + 1) and took < TIMEOUT,
+                    '%s; deleted %r; third: %s' % (describe(first, second, held, took), deleted,
+                                                   third.describe() if isinstance(third, Response) else repr(third)))
+
+    first, second, held, took = run_overlap(transport, sessions,
+                                            request('hold.lc', query='strict=true',
+                                                    cookie='LCSESSION=' + uuid.uuid4().hex.upper()), 'strict.lc')
+    both = isinstance(first, Response) and isinstance(second, Response)
+    results.add(where, 'sessionStrictMode: a second request while the first has the session it made takes it',
+                both and held != '' and cookie_id(second) == held and second.field('count') == '2'
+                and took < TIMEOUT, describe(first, second, held, took))
+
+
 def run_cases(transport, results, work=None, sessions=None):
     for name, req, checks in CASES:
         where = '%s %s' % (transport.name, name)
@@ -724,6 +873,8 @@ def run_cases(transport, results, work=None, sessions=None):
         kept = (again.cookie('LCSESSION') or '').split(';')[0].split('=', 1)[-1]
         results.add(where, 'sessionStrictMode: the session it made goes on under its ID',
                     again.field('count') == '2' and kept == got, again.describe())
+        if sessions:
+            run_overlaps(transport, results, where, sessions)
         # The session files and their index hold $_SESSION and every
         # visitor's address: their owner alone may read them (they were
         # readable by every user of the machine)
