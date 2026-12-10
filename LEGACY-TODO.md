@@ -31,8 +31,8 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 - [engine/installer-armv6-hf.link:187](engine/installer-armv6-hf.link#L187) `FIXME: Why do we need it? When there is no .bss section, we don't`
 - [engine/src/dispatch.cpp:1658](engine/src/dispatch.cpp#L1658) `FIXME This is horrible`
 - [engine/src/em-dc-mainloop.cpp:51](engine/src/em-dc-mainloop.cpp#L51) `FIXME these functions are pretty much the same for every X_init()`
-- [engine/src/em-event.js:684](engine/src/em-event.js#L684) `FIXME Maybe this should be done in the engine?`
-- [engine/src/em-event.js:883](engine/src/em-event.js#L883) `FIXME not supported`
+- [engine/src/em-event.js:702](engine/src/em-event.js#L702) `FIXME Maybe this should be done in the engine?`
+- [engine/src/em-event.js:901](engine/src/em-event.js#L901) `FIXME not supported`
 - [engine/src/em-filehandle.cpp:130](engine/src/em-filehandle.cpp#L130) `FIXME Figure out why this is needed`
 - [engine/src/em-filehandle.cpp:155](engine/src/em-filehandle.cpp#L155) `FIXME Figure out why this is a success`
 - [engine/src/em-filehandle.cpp:214](engine/src/em-filehandle.cpp#L214) `FIXME figure out why this is a success`
@@ -56,7 +56,7 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 - [engine/src/funcs.h:1156](engine/src/funcs.h#L1156) `EE_NUMTOCHAR_BADSOURCE, PE_NUMTOCHAR_BADPARAM> // FIXME`
 - [engine/src/funcs.h:1164](engine/src/funcs.h#L1164) `EE_NUMTOCHAR_BADSOURCE, PE_NUMTOCHAR_BADPARAM> // FIXME`
 - [engine/src/funcs.h:1597](engine/src/funcs.h#L1597) `EE_CHARTONUM_BADSOURCE, PE_CHARTONUM_BADPARAM> // FIXME`
-- [engine/src/globals.cpp:996](engine/src/globals.cpp#L996) `FIXME use MCProperListRef`
+- [engine/src/globals.cpp:1000](engine/src/globals.cpp#L1000) `FIXME use MCProperListRef`
 - [engine/src/mcsemaphore.h:61](engine/src/mcsemaphore.h#L61) `FIXME mark as explicit`
 - [engine/src/sysspec-url.cpp:345](engine/src/sysspec-url.cpp#L345) `FIXME if wait() returns non-zero, cancel the URL`
 - [engine/src/widget.lcb:922](engine/src/widget.lcb#L922) `FIXME not actually implemented`
@@ -125,7 +125,7 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 
 ### FIXME: ide (1)
 
-- [ide/Toolset/libraries/revidelibrary.8.livecodescript:14307](ide/Toolset/libraries/revidelibrary.8.livecodescript#L14307) `FIXME There is some inconsistency in the guide's files that we`
+- [ide/Toolset/libraries/revidelibrary.8.livecodescript:14324](ide/Toolset/libraries/revidelibrary.8.livecodescript#L14324) `FIXME There is some inconsistency in the guide's files that we`
 
 <a id="fixme-ide-support"></a>
 
@@ -214,7 +214,7 @@ Workarounds their authors were not happy with. 32 notes, by part of the reposito
 
 ### HACK: extensions (1)
 
-- [extensions/extensions.gyp:220](extensions/extensions.gyp#L220) `hack because gyp wants an output`
+- [extensions/extensions.gyp:231](extensions/extensions.gyp#L231) `hack because gyp wants an output`
 
 ## TODO
 
@@ -268,7 +268,7 @@ Work left for later. 428 notes, by part of the repository:
 - [engine/src/dskw32.cpp:631](engine/src/dskw32.cpp#L631) `TODO: still necessary with GetFileAttributes instead of stat?`
 - [engine/src/dskw32.cpp:641](engine/src/dskw32.cpp#L641) `TODO: still necessary with GetFileAttributes instead of stat?`
 - [engine/src/em-dc.js:242](engine/src/em-dc.js#L242) `TODO - handle cleanup of embedded canvas`
-- [engine/src/em-event.js:1048](engine/src/em-event.js#L1048) `TODO - reenable alt key detection`
+- [engine/src/em-event.js:1119](engine/src/em-event.js#L1119) `TODO - reenable alt key detection`
 - [engine/src/em-util.js:308](engine/src/em-util.js#L308) `TODO - support more value types`
 - [engine/src/em-util.js:336](engine/src/em-util.js#L336) `TODO - for now, treat functions as objects but we may wish to differentiate them later`
 - [engine/src/exec-engine.cpp:523](engine/src/exec-engine.cpp#L523) `TODO - create as list?`
@@ -331,10 +331,10 @@ Work left for later. 428 notes, by part of the repository:
 - [engine/src/mac-surface.mm:219](engine/src/mac-surface.mm#L219) `COCOA-TODO: Getting the height to flip round is dependent on a friend.`
 - [engine/src/mac-surface.mm:261](engine/src/mac-surface.mm#L261) `COCOA-TODO: Getting the height to flip round is dependent on a friend.`
 - [engine/src/mac-surface.mm:294](engine/src/mac-surface.mm#L294) `COCOA-TODO: Getting the height to flip round is dependent on a friend.`
-- [engine/src/mac-window.mm:604](engine/src/mac-window.mm#L604) `COCOA-TODO: Make sure this is necessary, apparantly things should`
-- [engine/src/mac-window.mm:2059](engine/src/mac-window.mm#L2059) `COCOA-TODO: Sort out changes that affect window type (not needed at the moment`
-- [engine/src/mac-window.mm:2096](engine/src/mac-window.mm#L2096) `COCOA-TODO: At the moment force a re-display here to stop redraw artifacts.`
-- [engine/src/mac-window.mm:2386](engine/src/mac-window.mm#L2386) `COCOA-TODO: Make display update more specific.`
+- [engine/src/mac-window.mm:617](engine/src/mac-window.mm#L617) `COCOA-TODO: Make sure this is necessary, apparantly things should`
+- [engine/src/mac-window.mm:2105](engine/src/mac-window.mm#L2105) `COCOA-TODO: Sort out changes that affect window type (not needed at the moment`
+- [engine/src/mac-window.mm:2142](engine/src/mac-window.mm#L2142) `COCOA-TODO: At the moment force a re-display here to stop redraw artifacts.`
+- [engine/src/mac-window.mm:2432](engine/src/mac-window.mm#L2432) `COCOA-TODO: Make display update more specific.`
 - [engine/src/mblandroidad.cpp:171](engine/src/mblandroidad.cpp#L171) `TODO - Should probably improve this to use a similar method to native controls.`
 - [engine/src/mblandroidcalendar.cpp:79](engine/src/mblandroidcalendar.cpp#L79) `TODO - IMPLEMENT SUPPORT FOR API LEVEL 14`
 - [engine/src/mblandroidcalendar.cpp:92](engine/src/mblandroidcalendar.cpp#L92) `TODO - IMPLEMENT SUPPORT FOR API LEVEL 14`
@@ -426,7 +426,7 @@ Work left for later. 428 notes, by part of the repository:
 - [engine/src/segment.cpp:386](engine/src/segment.cpp#L386) `TODO: vertical alignment`
 - [engine/src/segment.cpp:556](engine/src/segment.cpp#L556) `TODO: toggle the "reversed" flag on the block or is the encoding enough?`
 - [engine/src/sha1.cpp:24](engine/src/sha1.cpp#L24) `TODO: can we do this in an endian-proof way?`
-- [engine/src/srvcgi.cpp:1060](engine/src/srvcgi.cpp#L1060) `TODO: currently we assume that urlencoded form data is small enough to fit into memory,`
+- [engine/src/srvcgi.cpp:1080](engine/src/srvcgi.cpp#L1080) `TODO: currently we assume that urlencoded form data is small enough to fit into memory,`
 - [engine/src/srvscript.cpp:130](engine/src/srvscript.cpp#L130) `TODO[2017-02-06] This is fragile; FindFile() should be`
 - [engine/src/stack.cpp:668](engine/src/stack.cpp#L668) `COCOA-TODO: Remove dependence on ifdef`
 - [engine/src/stack.cpp:1568](engine/src/stack.cpp#L1568) `COCOA-TODO: Remove dependence on ifdef`
