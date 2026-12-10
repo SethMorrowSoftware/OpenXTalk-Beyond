@@ -1868,7 +1868,9 @@ jobs:
         run: |
           ls -la dist
           pkg=$(ls dist/*-linux-"$ARCH".tar.xz)
-          root=$(tar -tJf "$pkg" | head -n 1 | cut -d/ -f1)
+          # (sed reads the whole listing: head would close the pipe early,
+          # and pipefail would fail the step on tar's SIGPIPE)
+          root=$(tar -tJf "$pkg" | sed -n 1p | cut -d/ -f1)
           [ -n "$root" ] || { echo "::error::$pkg holds no folder"; exit 1; }
           {
             echo "package=$pkg"

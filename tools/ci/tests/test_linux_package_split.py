@@ -194,6 +194,11 @@ class TheSplit(unittest.TestCase):
                           ('The AppImage', 'appimage')):
             self.assertEqual(self.step(self.checks, name)['id'], sid)
             self.assertLess(names.index(name), names.index('Extract the package to a neutral folder'))
+        # The whole listing read: head would end tar with SIGPIPE, which
+        # pipefail (shell: bash) turns into a failed step (review of #723)
+        archives = self.step(self.checks, "The package's archives")['run']
+        self.assertIn('| sed -n 1p |', archives)
+        self.assertNotIn('head', archives)
         text = yaml.safe_dump(self.checks)
         self.assertNotIn('steps.package.outputs', text)
         # Only make-package saves apt's cache
