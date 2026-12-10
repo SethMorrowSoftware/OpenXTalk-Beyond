@@ -1866,6 +1866,9 @@ jobs:
       - name: The package's archives
         id: archives
         run: |
+          # (the checks write their logs here; make-package's Package step
+          # made it there)
+          mkdir -p "$RUNNER_TEMP/logs"
           ls -la dist
           pkg=$(ls dist/*-linux-"$ARCH".tar.xz)
           # (sed reads the whole listing: head would close the pipe early,
@@ -2315,7 +2318,7 @@ jobs:
       # tight loop, a core of CPU busy (the forum's report of 2026-12-09,
       # the Effects tab on Ubuntu; tools/ci/window_size_limits_check.py)
       - name: Window size limits check
-        if: ${{ !cancelled() && env.OXT_ROOT != '' }}
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 10
         run: |
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac

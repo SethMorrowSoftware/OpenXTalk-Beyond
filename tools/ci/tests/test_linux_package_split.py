@@ -173,6 +173,17 @@ class TheSplit(unittest.TestCase):
                 x86_only = "matrix.arch == 'x86_64'" in s['if'] or "env.ARCH == 'x86_64'" in s['if']
                 for arch in (['x86_64'] if x86_only else ['x86_64', 'arm64']):
                     self.assertIn(guards[0], runs[arch], '%s on %s' % (name, arch))
+        # Every step after the extraction runs in exactly one part, so a
+        # check added later cannot run in every part (a check that main
+        # added beside the split did, on 2026-12-10), bar the steps that
+        # report on the part itself
+        own = ('Record that this part passed', 'Upload that this part passed', 'Upload logs')
+        for s in self.checks['steps'][first + 1:]:
+            if s['name'] in own or s['name'].startswith('Repeat '):
+                continue
+            self.assertEqual(len(GUARD.findall(s.get('if', ''))), 1, s['name'])
+        # The logs' folder is made before any check writes to it
+        self.assertIn('mkdir -p "$RUNNER_TEMP/logs"', self.step(self.checks, "The package's archives")['run'])
         # Every part a job runs has a check
         used = {GUARD.findall(s.get('if', ''))[0] for s in self.checks['steps'] if GUARD.findall(s.get('if', ''))}
         for arch, parts in runs.items():
