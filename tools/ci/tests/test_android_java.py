@@ -45,6 +45,8 @@ import android_java as aj  # noqa: E402
 DP1_CLASSES = '21d7e424af1d19470144f84382ba0ec0a2792e49ee513997dfd3f1c1cb306abe'
 # oxt-runtimes-0.2.8-dp.2's: dp.1's code with getDNSServers added
 DP2_CLASSES = '763a89804b090c24e4916f3fb753e36c2b49e2fa1971d47f01a9e233f0f81e54'
+# oxt-runtimes-0.2.9's Runtime/Android/Classes (the runtimes asset pinned now)
+RUNTIMES_029_CLASSES = '056eb6c6847ff6116fed65eaeff974fa4fc4f19ad33d717a8b400d6f2e7a6406'
 
 
 def read(*path):
@@ -500,6 +502,8 @@ class Compare(unittest.TestCase):
         for sha, entries in aj.EXPECTED.items():
             for key, reason in aj.FILES_FROM_PAGES.items():
                 self.assertEqual(entries.get(key), reason, sha)
+        # 0.2.9's, the runtimes asset pinned now, differs in nothing else
+        self.assertEqual(aj.EXPECTED[RUNTIMES_029_CLASSES], aj.FILES_FROM_PAGES)
         java = os.path.join(REPO, 'engine', 'src', 'java', 'com', 'runrev', 'android')
         with open(os.path.join(java, 'nativecontrol', 'BrowserControl.java')) as f:
             browser = f.read()
@@ -541,8 +545,10 @@ class Compare(unittest.TestCase):
         self.assertEqual(aj.EXPECTED[DP2_CLASSES], aj.EXPECTED[dp1])
         self.assertFalse(set(aj.ADDITIONS_ONLY) & set(aj.EXPECTED))
         # every released jar has the keyboard change named, as each had
-        # keyboardIsVisible
+        # keyboardIsVisible (0.2.9's has the keyboard change already)
         for sha, entries in aj.EXPECTED.items():
+            if sha == RUNTIMES_029_CLASSES:
+                continue
             self.assertIn('code com/runrev/android/Engine.keyboardIsVisible:()Z', entries, sha)
 
 
@@ -2003,9 +2009,14 @@ class OneSystem(unittest.TestCase):
         self.assertEqual(engine.count('permissionIsKnown('), 2)
         # named, with its reason, against every Classes compare knows
         for sha, entries in aj.EXPECTED.items():
+            if sha == RUNTIMES_029_CLASSES:
+                # 0.2.9's has checkPermissionExists already
+                self.assertFalse(set(aj.PERMISSION_EXISTS) & set(entries))
+                continue
             for key in aj.PERMISSION_EXISTS:
                 self.assertEqual(entries[key], aj.PERMISSION_EXISTS[key], (sha, key))
-        self.assertEqual(sorted(aj.EXPECTED), sorted(BEFORE_EDGE_TO_EDGE + (DP1_CLASSES, DP2_CLASSES)))
+        self.assertEqual(sorted(aj.EXPECTED),
+                         sorted(BEFORE_EDGE_TO_EDGE + (DP1_CLASSES, DP2_CLASSES, RUNTIMES_029_CLASSES)))
 
     def test_export_to_album_through_media_store(self):
         # Android 10 and newer: the picture goes into the shared Pictures
@@ -2323,8 +2334,10 @@ class OneSystem(unittest.TestCase):
             'getSoftbuttonsbarHeight(); '
             'return t_keyboard_height > 0;').split())
         self.assertEqual(engine.count('laysOutByInsets()'), 1)
-        # named, with its reason, against every released jar
+        # named, with its reason, against every released jar before 0.2.9's
         for sha, entries in aj.EXPECTED.items():
+            if sha == RUNTIMES_029_CLASSES:
+                continue
             self.assertIn('Engine.keyboardIsVisible:()Z', ' '.join(entries), sha)
 
     def test_edge_to_edge_when_the_app_asks(self):

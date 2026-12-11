@@ -434,6 +434,12 @@ EXPECTED = {
         'code com/runrev/android/LiveCodeActivity.keepOutOfSystemBars:()V': KEYBOARD_BY_INSETS_KEEP_OUT,
         'code com/runrev/android/LiveCodeActivity.drawEdgeToEdge:()V': KEYBOARD_BY_INSETS_DRAW,
     },
+    # oxt-runtimes-0.2.9's Runtime/Android/Classes (the runtimes asset
+    # pinned now): this tree's Java layer before the browser control's
+    # file chooser and downloads, so only those differ
+    '056eb6c6847ff6116fed65eaeff974fa4fc4f19ad33d717a8b400d6f2e7a6406': {
+        **FILES_FROM_PAGES,
+    },
 }
 
 # compare: released Classes built here from which a build may differ only by
