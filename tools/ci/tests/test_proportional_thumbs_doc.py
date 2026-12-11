@@ -22,7 +22,8 @@ p=27471: "setting proportionalThumbs to true has no effect" on macOS). The
 engine starts it true on every platform (engine/src/globals.cpp), and the
 macOS look's scroll bars are drawn by the system with the thumb sized to
 the content (engine/src/osxtheme.mm passes the view size and never reads
-the property), so on macOS it changes nothing either way. Only the
+the property), so with that native look it changes nothing either way; an
+emulated lookAndFeel such as Motif draws with scrolbar.cpp, which reads it. Only the
 Windows and Linux looks and the engine's own drawing read it. This test
 holds the entry to those three facts in the source, so a change to the
 engine that makes one of them false fails here until the entry follows.
@@ -66,6 +67,10 @@ class ProportionalThumbsDoc(unittest.TestCase):
                 self.assertNotIn('MCproportionalthumbs', read(path), name)
         self.assertIn('viewsize', read(os.path.join(SRC, 'osxtheme.mm')))
         self.assertIn('has no effect there', self.text)
+        # only the native look: an emulated lookAndFeel clears MCcurtheme
+        # (exec-interface2.cpp) and scrolbar.cpp reads the property
+        self.assertIn('With the native <lookAndFeel> of <Mac OS|macOS>', self.text)
+        self.assertIn('on macOS when the <lookAndFeel> is an emulated one', self.text)
 
     def test_other_looks_read_it(self):
         for name in ('w32theme.cpp', 'lnxgtktheme.cpp', 'scrolbar.cpp'):
