@@ -48,7 +48,7 @@ def read(path):
 class ProportionalThumbsDoc(unittest.TestCase):
     def setUp(self):
         self.doc = read(DOC)
-        self.text = ' '.join(self.doc.split())
+        self.text = ' '.join(self.doc.replace('\n> ', '\n').split())
 
     def test_engine_default_is_true(self):
         globals_cpp = read(os.path.join(SRC, 'globals.cpp'))

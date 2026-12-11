@@ -37,10 +37,10 @@ the <scrollbar thumb|thumb> is small.
 If the <proportionalThumbs> is set to false, the <scrollbar thumb> is
 a fixed size.
 
->*Note:* With the native <lookAndFeel> of <Mac OS|macOS> ("Appearance
-> Manager"), the system draws the <scrollbar(object)|scrollbars> and always
-> sizes their <scrollbar thumb|thumbs> to the visible content, so setting the
-> <proportionalThumbs> has no effect there. It changes the
+>*Note:* With the native <lookAndFeel> of <Mac OS|macOS>
+> ("Appearance Manager"), the system draws the <scrollbar(object)|scrollbars>
+> and always sizes their <scrollbar thumb|thumbs> to the visible content, so
+> setting the <proportionalThumbs> has no effect there. It changes the
 > <scrollbar thumb|thumbs> on <Windows> and <Unix|Linux>, and on macOS when
 > the <lookAndFeel> is an emulated one such as "Motif".
 
