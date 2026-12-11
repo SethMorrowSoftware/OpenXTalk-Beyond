@@ -493,6 +493,33 @@ class Compare(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('PROBLEM: the code of a/A.m:()Ljava/lang/Object; differs', out)
 
+    def test_every_released_jar_names_files_from_pages(self):
+        # a browser control's file chooser and downloads (BrowserFiles):
+        # the two methods whose code differs are named, with their reasons,
+        # for every released jar, and the source does what the reasons say
+        for sha, entries in aj.EXPECTED.items():
+            for key, reason in aj.FILES_FROM_PAGES.items():
+                self.assertEqual(entries.get(key), reason, sha)
+        java = os.path.join(REPO, 'engine', 'src', 'java', 'com', 'runrev', 'android')
+        with open(os.path.join(java, 'nativecontrol', 'BrowserControl.java')) as f:
+            browser = f.read()
+        with open(os.path.join(java, 'nativecontrol', 'BrowserFiles.java')) as f:
+            files = f.read()
+        with open(os.path.join(java, 'Engine.java')) as f:
+            engine = f.read()
+        self.assertIn('return BrowserFiles.showChooser(p_callback, p_params);', browser)
+        self.assertIn('t_view.setDownloadListener(new BrowserFiles.Downloads());', browser)
+        self.assertIn('case com.runrev.android.nativecontrol.BrowserFiles.RESULT:', engine)
+        self.assertIn('public static final int RESULT = 16001;', files)
+        # no other activity of the engine uses the code
+        self.assertEqual(len(re.findall(r'_RESULT = 16001;|RESULT = 16001;', engine + files)), 1)
+        # every callback answered: a chooser left open is answered first
+        self.assertLess(files.index('cancel();'), files.index('startActivityForResult(t_launch, RESULT)'))
+        # the receiver of Android 13 and newer says it hears another app
+        self.assertIn('registerReceiver(t_receiver, t_filter, Context.RECEIVER_EXPORTED)', files)
+        with open(os.path.join(REPO, 'engine', 'engine-sources.gypi')) as f:
+            self.assertIn("'src/java/com/runrev/android/nativecontrol/BrowserFiles.java',", f.read())
+
     def test_dp_classes_differ_in_whether_a_permission_exists_and_the_keyboard(self):
         # the released dp.1 and dp.2 runtimes' Classes (android-java.yml
         # compares against the one external-assets.json pins, dp.2's): each
@@ -506,7 +533,7 @@ class Compare(unittest.TestCase):
             'code com/runrev/android/Engine.checkPermissionExists:(Ljava/lang/String;)Z',
             'code com/runrev/android/Engine.keyboardIsVisible:()Z',
             'code com/runrev/android/LiveCodeActivity.keepOutOfSystemBars:()V',
-            'code com/runrev/android/LiveCodeActivity.drawEdgeToEdge:()V'})
+            'code com/runrev/android/LiveCodeActivity.drawEdgeToEdge:()V'} | set(aj.FILES_FROM_PAGES))
         for key, reason in aj.PERMISSION_EXISTS.items():
             self.assertEqual(aj.EXPECTED[dp1][key], reason)
         # dp.2's (the runtimes asset pinned now) differs from dp.1's only by
@@ -2116,7 +2143,7 @@ class OneSystem(unittest.TestCase):
         # (test_keyboard_from_the_insets_where_the_stack_is_laid_out_by_them)
         self.assertEqual(aj.EXPECTED['e28f35a674222e798ed824ab2a22b0c6370dc37e86573a34565af0dbd6050360'],
                          dict(aj.RELAUNCH_GUARDS, **aj.FINISH_DRAWING, **aj.EDGE_TO_EDGE, **aj.PERMISSION_EXISTS,
-                              **aj.KEYBOARD_BY_INSETS, **{
+                              **aj.KEYBOARD_BY_INSETS, **aj.FILES_FROM_PAGES, **{
                              'code com/runrev/android/LiveCodeActivity.keepOutOfSystemBars:()V':
                                  aj.KEYBOARD_BY_INSETS_KEEP_OUT,
                              'code com/runrev/android/LiveCodeActivity.onDestroy:()V':
@@ -2204,7 +2231,8 @@ class OneSystem(unittest.TestCase):
         # (test_edge_to_edge_when_the_app_asks) and the keyboard read from
         # the insets (test_keyboard_from_the_insets_where_the_stack_is_laid_out_by_them)
         self.assertEqual(aj.EXPECTED['328a531ae3d1f5845fbaa4174760187f2e7435855a5481541f9f8927880e414d'],
-                         dict(aj.FINISH_DRAWING, **aj.EDGE_TO_EDGE, **aj.PERMISSION_EXISTS, **aj.KEYBOARD_BY_INSETS, **{
+                         dict(aj.FINISH_DRAWING, **aj.EDGE_TO_EDGE, **aj.PERMISSION_EXISTS, **aj.KEYBOARD_BY_INSETS,
+                              **aj.FILES_FROM_PAGES, **{
                              'code com/runrev/android/LiveCodeActivity.keepOutOfSystemBars:()V':
                                  aj.KEYBOARD_BY_INSETS_KEEP_OUT,
                              'code com/runrev/android/LiveCodeActivity.onDestroy:()V': aj.FINISH_DRAWING_ON_DESTROY,

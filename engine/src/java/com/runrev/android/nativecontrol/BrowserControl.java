@@ -319,8 +319,19 @@ class BrowserControl extends NativeControl
 			public void onGeolocationPermissionsShowPrompt( String origin,  GeolocationPermissions.Callback callback) {
 				showRequestAccessDialog(origin, callback, "Location Access", origin + " would like to use your Current Location", "Allow", "Don't Allow");
 			}
+
+			// OXT-Beyond: an <input type="file"> opens the phone's chooser
+			// (and its camera, for pictures), where before it did nothing
+			@Override
+			public boolean onShowFileChooser(WebView p_view, ValueCallback<android.net.Uri[]> p_callback, FileChooserParams p_params)
+			{
+				return BrowserFiles.showChooser(p_callback, p_params);
+			}
 		};
 		t_view.setWebChromeClient(m_chrome_client);
+		// OXT-Beyond: a file the page hands over (a PDF, an attachment) is
+		// downloaded and opened, where before the tap was lost
+		t_view.setDownloadListener(new BrowserFiles.Downloads());
         t_view.getSettings().setJavaScriptEnabled(true);
         t_view.getSettings().setAllowFileAccessFromFileURLs(true);
         t_view.getSettings().setAllowUniversalAccessFromFileURLs(true);
