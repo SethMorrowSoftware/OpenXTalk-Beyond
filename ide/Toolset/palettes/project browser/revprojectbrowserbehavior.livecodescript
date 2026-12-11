@@ -407,12 +407,15 @@ end pbToggledLine
 -- Browser can list (ideMainStacks: the user's, and the IDE's too when Show
 -- IDE stacks is on), hidden or not, in order, as items. A name with a
 -- comma, a colon or a bar cannot be a choice of the menu (the palette's
--- menu splits on them), so it is left out of it, and never hidden.
+-- menu splits on them), nor one the menu would read as its own marks (a
+-- leading "(" or "!", a "/", "&" or tab), so it is left out of it, and
+-- never hidden.
 function pbHideStacksChoices
    local tChoices
    repeat for each line tStack in ideMainStacks()
       if tStack is empty then next repeat
       if tStack contains comma or tStack contains ":" or tStack contains "|" then next repeat
+      if char 1 of tStack is "(" or char 1 of tStack is "!" or tStack contains "/" or tStack contains "&" or tStack contains tab then next repeat
       put tStack & return after tChoices
    end repeat
    repeat for each line tStack in revIDEGetPreference("pb_hiddenStacks")

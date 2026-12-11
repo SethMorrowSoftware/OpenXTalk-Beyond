@@ -72,8 +72,11 @@ class ProjectBrowserChoices(unittest.TestCase):
 
     def test_choices_leave_out_what_the_menu_splits_on(self):
         body = handler(self.pb, 'function', 'pbHideStacksChoices')
-        for sep in ('comma', '":"', '"|"'):
+        for sep in ('comma', '":"', '"|"', '"/"', '"&"', 'tab'):
             self.assertIn('tStack contains %s' % sep, body)
+        # (a leading "(" would make the item disabled, "!" a mark)
+        self.assertIn('char 1 of tStack is "("', body)
+        self.assertIn('char 1 of tStack is "!"', body)
 
     def test_frame_values_redrawn_only_on_change(self):
         body = handler(self.palette, 'command', 'setFrameItemValues')
