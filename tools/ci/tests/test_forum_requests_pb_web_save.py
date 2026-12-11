@@ -84,7 +84,8 @@ class ProjectBrowserChoices(unittest.TestCase):
 
     def test_tour_step(self):
         tour = read(ROOT, 'tools', 'ci', 'ui-tour.livecodescript')
-        self.assertRegex(tour, r'constant kSteps = "[^"]*\bproject-browser,project-browser-choices\b')
+        # (after app-browser, which must follow project-browser)
+        self.assertRegex(tour, r'constant kSteps = "[^"]*\bproject-browser,app-browser,project-browser-choices\b')
         self.assertIn('on tour_project_browser_choices', tour)
 
 
