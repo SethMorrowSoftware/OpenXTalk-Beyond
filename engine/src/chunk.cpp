@@ -1472,9 +1472,12 @@ static inline bool __MCCRefMarkForEval(MCExecContext& ctxt, MCCRef *self, MCMark
                                                     false,
                                                     x_mark);
                 else
+                {
+                    MCStringsMarkTextOfChunkForBytes(ctxt, x_mark);
                     MCStringsMarkBytesOfTextByOrdinal(ctxt,
                                                       self -> etype,
                                                       x_mark);
+                }
                 return true;
             case CT_LAST:
                 t_first = -1;
@@ -1513,7 +1516,10 @@ inline void __MCCRefMarkChunkRangeForEval(MCExecContext& ctxt, int4 p_first, int
     if (ChunkType != CT_BYTE)
         MCStringsMarkTextChunkByRange(ctxt, ChunkType, p_first, p_last, false, false, false, x_mark);
     else
+    {
+        MCStringsMarkTextOfChunkForBytes(ctxt, x_mark);
         MCStringsMarkBytesOfTextByRange(ctxt, p_first, p_last, x_mark);
+    }
 }
 
 inline void __MCCRefMarkDelimitedChunkRangeForEval(MCExecContext& ctxt,
