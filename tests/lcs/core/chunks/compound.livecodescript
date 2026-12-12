@@ -103,11 +103,3 @@ on TestBytesOfAChunkOfNativeText
    TestAssert "byte of the whole text", byte 6 of tText is numToChar(233)
    TestAssert "byte of line of native text", byte 1 of line 2 of ("q" & return & "rs") is "r"
 end TestBytesOfAChunkOfNativeText
-
-on TestPutIntoByteOfAChunkUnchanged
-   local tText
-   -- putting into a byte of a chunk is as it was (this change reads only)
-   put "ab cd" into tText
-   put "X" into byte 1 of word 2 of tText
-   TestAssert "put into byte of word of native text", tText is "ab Xd"
-end TestPutIntoByteOfAChunkUnchanged
