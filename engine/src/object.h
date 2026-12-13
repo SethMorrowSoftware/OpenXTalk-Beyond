@@ -498,11 +498,16 @@ struct MCObjectFontAttrs
 };
 
 struct MCPropertyInfo;
+struct MCObjectPropertyIndex;
 struct MCObjectPropertyTable
 {
 	MCObjectPropertyTable *parent;
 	uindex_t size;
 	MCPropertyInfo *table;
+	// OXT-Beyond: where each property's entries are in the table, made by
+	// MCObjectLookupProperty the first time it is asked of the table. The
+	// tables give only the three fields above, so this starts as nil.
+	MCObjectPropertyIndex *index;
 };
 
 struct MCInterfaceNamedColor;
