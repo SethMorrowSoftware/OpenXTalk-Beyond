@@ -2269,51 +2269,69 @@ static bool __MCStringFetchCodepointAfter(MCStringRef self, uindex_t& x_index, c
     return true;
 }
 
-// OXT-Beyond: whether there is a char boundary at p_index, between p_left
-// (the codepoint that ends there) and p_right (the one that starts there).
-// The pair rule (MCUnicodeIsGraphemeClusterBoundary) is all of the old
-// rules; the current ones (foundation-unicode.cpp says which, and why) also
-// look back from p_index: an even number of regional indicators before a
-// regional indicator is a boundary (two make a flag; LiveCode joined any
-// number into one char), and a joiner after a pictograph and its extenders
-// joins the next pictograph to them (a ZWJ sequence is one char).
-static bool __MCStringIsGraphemeBoundaryInContext(MCStringRef self, uindex_t p_index, codepoint_t p_left, codepoint_t p_right)
+// OXT-Beyond: whether there is a char boundary between p_left (the codepoint
+// that ends at it) and p_right (the one that starts there). The pair rule
+// (MCUnicodeIsGraphemeClusterBoundary) is all of the old rules; the current
+// ones (foundation-unicode.cpp says which, and why) also need what comes
+// before p_left: p_ri_run, the regional indicators that end with p_left
+// (an odd number of them before a regional indicator joins it to a flag,
+// an even number is a boundary; LiveCode joined any number into one char),
+// and p_pictograph_before, whether a pictograph and its extenders come
+// just before p_left when p_left is a joiner (the joiner then joins the
+// pictograph after it to them: a ZWJ sequence is one char).
+static bool __MCStringIsGraphemeBoundaryGiven(codepoint_t p_left, codepoint_t p_right, uindex_t p_ri_run, bool p_pictograph_before)
 {
     if (MCUnicodeGetLegacyGraphemeBreaks())
         return MCUnicodeIsGraphemeClusterBoundary(p_left, p_right);
 
     // GB12, GB13: regional indicators pair up
     if (MCUnicodeIsRegionalIndicator(p_left) && MCUnicodeIsRegionalIndicator(p_right))
-    {
-        uindex_t t_count = 0;
-        uindex_t t_at = p_index;
-        codepoint_t t_codepoint;
-        while (__MCStringFetchCodepointBefore(self, t_at, t_codepoint) &&
-               MCUnicodeIsRegionalIndicator(t_codepoint))
-            t_count++;
-        return (t_count % 2) == 0;
-    }
+        return (p_ri_run % 2) == 0;
 
     // GB11: ExtPict Extend* ZWJ x ExtPict
-    if (MCUnicodeIsZeroWidthJoiner(p_left) && MCUnicodeIsExtendedPictographic(p_right))
+    if (p_pictograph_before && MCUnicodeIsZeroWidthJoiner(p_left) &&
+        MCUnicodeIsExtendedPictographic(p_right))
+        return false;
+
+    return MCUnicodeIsGraphemeClusterBoundary(p_left, p_right);
+}
+
+// The same at p_index of self, with what comes before found by looking back
+// from it: for a boundary asked about on its own (the cursor going back, a
+// boundary test). Going forward keeps it as it goes instead.
+static bool __MCStringIsGraphemeBoundaryInContext(MCStringRef self, uindex_t p_index, codepoint_t p_left, codepoint_t p_right)
+{
+    if (MCUnicodeGetLegacyGraphemeBreaks())
+        return MCUnicodeIsGraphemeClusterBoundary(p_left, p_right);
+
+    uindex_t t_ri_run = 0;
+    bool t_pictograph_before = false;
+    codepoint_t t_codepoint;
+
+    if (MCUnicodeIsRegionalIndicator(p_left) && MCUnicodeIsRegionalIndicator(p_right))
     {
         uindex_t t_at = p_index;
-        codepoint_t t_codepoint;
-        // the joiner itself
+        while (__MCStringFetchCodepointBefore(self, t_at, t_codepoint) &&
+               MCUnicodeIsRegionalIndicator(t_codepoint))
+            t_ri_run++;
+    }
+    else if (MCUnicodeIsZeroWidthJoiner(p_left) && MCUnicodeIsExtendedPictographic(p_right))
+    {
+        uindex_t t_at = p_index;
+        // the joiner itself, then what is before it
         if (__MCStringFetchCodepointBefore(self, t_at, t_codepoint))
         {
             while (__MCStringFetchCodepointBefore(self, t_at, t_codepoint))
             {
                 if (MCUnicodeIsGraphemeExtend(t_codepoint))
                     continue;
-                if (MCUnicodeIsExtendedPictographic(t_codepoint))
-                    return false;
+                t_pictograph_before = MCUnicodeIsExtendedPictographic(t_codepoint);
                 break;
             }
         }
     }
 
-    return MCUnicodeIsGraphemeClusterBoundary(p_left, p_right);
+    return __MCStringIsGraphemeBoundaryGiven(p_left, p_right, t_ri_run, t_pictograph_before);
 }
 
 uindex_t MCStringGraphemeBreakIteratorAdvance(MCStringRef self, uindex_t p_from)
@@ -2336,6 +2354,13 @@ uindex_t MCStringGraphemeBreakIteratorAdvance(MCStringRef self, uindex_t p_from)
     uindex_t t_next;
     t_next = p_from;
     
+    // OXT-Beyond: what the current rules need from before the pair, kept
+    // going forward from p_from, which is the start of a char: no flag or
+    // ZWJ sequence runs across a boundary. (Looking back from each pair
+    // instead made a long run of flags take time growing with its square.)
+    uindex_t t_ri_run = 0;
+    bool t_pictograph = false;
+
     uindex_t t_dummy;
     for (;;)
     {
@@ -2346,8 +2371,25 @@ uindex_t MCStringGraphemeBreakIteratorAdvance(MCStringRef self, uindex_t p_from)
         t_dummy = t_next;
         if (!__MCStringFetchCodepointAfter(self, t_dummy, t_right_codepoint))
             return kMCLocaleBreakIteratorDone;
-        
-        if (__MCStringIsGraphemeBoundaryInContext(self, t_next, t_left_codepoint, t_right_codepoint))
+
+        // the regional indicators that end with the left codepoint, and
+        // whether a pictograph and its extenders come before a joiner
+        bool t_pictograph_before = false;
+        if (MCUnicodeIsRegionalIndicator(t_left_codepoint))
+            t_ri_run++;
+        else
+            t_ri_run = 0;
+        if (MCUnicodeIsExtendedPictographic(t_left_codepoint))
+            t_pictograph = true;
+        else if (MCUnicodeIsZeroWidthJoiner(t_left_codepoint))
+        {
+            t_pictograph_before = t_pictograph;
+            t_pictograph = false;
+        }
+        else if (!MCUnicodeIsGraphemeExtend(t_left_codepoint))
+            t_pictograph = false;
+
+        if (__MCStringIsGraphemeBoundaryGiven(t_left_codepoint, t_right_codepoint, t_ri_run, t_pictograph_before))
             break;
     }
     

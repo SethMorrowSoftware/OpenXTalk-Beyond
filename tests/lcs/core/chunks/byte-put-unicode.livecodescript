@@ -87,3 +87,47 @@ on TestPutIntoByteOfNativeTextAsBefore
    put numToByte(9) into byte 2 of tData
    TestAssert "binary data", byteToNum(byte 2 of tData) is 9 and the number of bytes of tData is 3
 end TestPutIntoByteOfNativeTextAsBefore
+
+on TestDeleteByteOfUnicodeText
+   local tText
+   put _Smile() & "bc" into tText
+   delete byte 2 of tText
+   TestAssert "delete byte 2 deletes b", tText is (_Smile() & "c")
+
+   put _Smile() & "bc" into tText
+   delete byte 1 of tText
+   TestAssert "delete byte 1 deletes the whole emoji", tText is "bc"
+end TestDeleteByteOfUnicodeText
+
+on TestPutBinaryDataIntoByteOfUnicodeText
+   local tText
+   put _Smile() & "bc" into tText
+   put numToByte(81) into byte 2 of tText
+   TestAssert "the emoji stays", char 1 of tText is _Smile()
+   TestAssert "the byte goes in for b", byteToNum(byte 2 of tText) is 81 \
+         and char 3 of tText is "c"
+end TestPutBinaryDataIntoByteOfUnicodeText
+
+local sKeyCalls
+
+private function _Key
+   add 1 to sKeyCalls
+   return "k"
+end _Key
+
+on TestPutIntoByteEvaluatesTheIndexAsBefore
+   -- 0.2.9 evaluates the index of the variable twice here, for text
+   -- and for Unicode text alike; marking bytes as chars adds none.
+   local tA
+   put "abc" into tA["k"]
+   put 0 into sKeyCalls
+   put "Q" into byte 2 of tA[_Key()]
+   TestAssert "native: put into byte 2", tA["k"] is "aQc"
+   TestAssert "native: the index twice", sKeyCalls is 2
+
+   put _Smile() & "bc" into tA["k"]
+   put 0 into sKeyCalls
+   put "Q" into byte 2 of tA[_Key()]
+   TestAssert "unicode: put into byte 2", tA["k"] is (_Smile() & "Qc")
+   TestAssert "unicode: the index twice", sKeyCalls is 2
+end TestPutIntoByteEvaluatesTheIndexAsBefore

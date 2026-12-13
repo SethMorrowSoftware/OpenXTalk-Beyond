@@ -602,48 +602,6 @@ void MCEngineExecPutOutputUnicode(MCExecContext& ctxt, MCDataRef p_value)
 		ctxt . LegacyThrow(EE_PUT_CANTSETINTO);
 }
 
-// OXT-Beyond: putting text into a byte (or a byte of a chunk) of a variable
-// whose text is Unicode. The bytes of text are its native encoding, one
-// byte to a char (MCDataConvertStringToData: a char the native encoding
-// does not have is one "?"), so the marked byte offsets are char offsets.
-// They were used as code unit offsets of the variable's text, so the new
-// text went in the wrong place after an emoji or an accent made of two
-// codepoints, and could split an emoji in half ("put Q into byte 2 of" an
-// emoji and "bc" replaced the emoji's second half, not "b"). The byte range
-// becomes the code units of those chars, in the variable's own text, which
-// keeps every other char as it was. Native text (one code unit to a byte),
-// binary data, and a put that added delimiters are left as they were.
-static void MCEngineMarkBytesOfUnicodeVariableAsChars(MCExecContext& ctxt, MCVariableChunkPtr& x_var)
-{
-    if (x_var . mark . text == nil ||
-        MCValueGetTypeCode(x_var . mark . text) != kMCValueTypeCodeData ||
-        x_var . mark . changed != 0)
-        return;
-
-    MCAutoValueRef t_current;
-    if (!ctxt . EvalExprAsValueRef(x_var . variable, EE_CHUNK_SETCANTGETDEST, &t_current))
-    {
-        ctxt . IgnoreLastError();
-        return;
-    }
-
-    if (MCValueGetTypeCode(*t_current) != kMCValueTypeCodeString ||
-        MCStringCanBeNative((MCStringRef)*t_current))
-        return;
-
-    MCStringRef t_text = (MCStringRef)*t_current;
-    MCRange t_units;
-    if (!MCStringMapGraphemeIndices(t_text,
-                                    MCRangeMakeMinMax(x_var . mark . start, MCMax(x_var . mark . start, x_var . mark . finish)),
-                                    t_units))
-        return;
-
-    MCValueRelease(x_var . mark . text);
-    x_var . mark . text = MCValueRetain(t_text);
-    x_var . mark . start = t_units . offset;
-    x_var . mark . finish = t_units . offset + t_units . length;
-}
-
 void MCEngineExecPutIntoVariable(MCExecContext& ctxt, MCValueRef p_value, int p_where, MCVariableChunkPtr p_var)
 {	
 	p_var . variable -> clearuql();
@@ -691,8 +649,6 @@ void MCEngineExecPutIntoVariable(MCExecContext& ctxt, MCValueRef p_value, int p_
         }
         else
         {
-            MCEngineMarkBytesOfUnicodeVariableAsChars(ctxt, p_var);
-
             MCAutoStringRef t_value_string;
             if (!ctxt . ConvertToString(p_value, &t_value_string))
             {
