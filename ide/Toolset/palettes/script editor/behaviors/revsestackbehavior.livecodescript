@@ -1656,8 +1656,10 @@ end closeObjectTab
 #   Return on a Mac, Control-Alt-Return elsewhere. Enter twice applies and
 #   closes without saving; Option-Return alone still puts a continuation
 #   character before the return. A script that does not compile stays
-#   open with its errors and nothing is saved; a stack that has no file
-#   and whose Save As is cancelled stays open too.
+#   open with its errors and nothing is saved, and the tab closes only
+#   when the save went through: a save that failed or was cancelled
+#   (a Save As, a file format question) leaves the stack edited, and
+#   leaves the tab open.
 command actionApplySaveAndClose
    local tObject
    revSEGetCurrentObject
@@ -1671,16 +1673,19 @@ command actionApplySaveAndClose
       exit actionApplySaveAndClose
    end if
    
+   -- the stack actionSave saves, by the name the IDE keeps its edits by
    local tStack
-   put ideMainStackOfObject(tObject) into tStack
+   put revTargetStack(tObject) into tStack
    
    actionApplyAndSave
    
    if seGetObjectState(tObject) is not "applied" then
       exit actionApplySaveAndClose
    end if
-   if tStack is not empty and there is a stack tStack and \
-         the effective filename of stack tStack is empty then
+   if tStack is empty or revIDEStackIsEdited(tStack) then
+      exit actionApplySaveAndClose
+   end if
+   if there is a stack tStack and the effective filename of stack tStack is empty then
       exit actionApplySaveAndClose
    end if
    

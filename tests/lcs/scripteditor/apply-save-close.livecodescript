@@ -24,8 +24,8 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- applies and saves, and Option-Return alone finds no shortcut, so the
 -- editor still puts a continuation character before the return). Then the
 -- action itself, with stand-ins for what it calls: it saves and closes the
--- tab when the script compiles, and leaves everything as it is when the
--- script has errors or a new stack's Save As is cancelled.
+-- tab when the script compiles and the save goes through, and leaves the
+-- tab open when the script has errors or the save fails or is cancelled.
 --
 -- The editor's behaviors have syntax that compiles only in the IDE, so the
 -- handlers are compiled on their own, from their files, as the script of
@@ -75,8 +75,10 @@ on TestSetup
          "command revSEGetCurrentObject" & return & "return the cObject of me" & return & "end revSEGetCurrentObject" & return & \
          "command compileScript pObject" & return & "logIt pObject" & return & "logIt 'compile'" & return & \
          "return the cErrors of me" & return & "end compileScript" & return & \
-         "function ideMainStackOfObject pObject" & return & "return the cStack of me" & return & "end ideMainStackOfObject" & return & \
-         "command actionApplyAndSave" & return & "logIt 'save'" & return & "end actionApplyAndSave" & return & \
+         "function revTargetStack pObject" & return & "return the cStack of me" & return & "end revTargetStack" & return & \
+         "function revIDEStackIsEdited pStack" & return & "return the cEdited of me" & return & "end revIDEStackIsEdited" & return & \
+         "command actionApplyAndSave" & return & "logIt 'save'" & return & \
+         "set the cEdited of me to the cSaveFails of me" & return & "end actionApplyAndSave" & return & \
          "function seGetObjectState pObject" & return & "return the cState of me" & return & "end seGetObjectState" & return & \
          "command revSERemoveTargetObject pObject" & return & "logIt 'close ' & pObject" & return & \
          "end revSERemoveTargetObject" & return & \
@@ -152,6 +154,15 @@ on TestCancelledSaveAsLeavesItOpen
          __Log() is ("obj" & return & "compile" & return & "save" & return)
 end TestCancelledSaveAsLeavesItOpen
 
+on TestFailedSaveLeavesItOpen
+   __Prepare empty, "applied", "TestApplySaveCloseStack"
+   set the filename of stack "TestApplySaveCloseStack" to the tempName
+   set the cSaveFails of sAction to true
+   dispatch "actionApplySaveAndClose" to sAction
+   TestAssert "a save that failed or was cancelled leaves it open", \
+         __Log() is ("obj" & return & "compile" & return & "save" & return)
+end TestFailedSaveLeavesItOpen
+
 on TestNoTabDoesNothing
    __Prepare empty, "applied", "TestApplySaveCloseStack"
    set the cObject of sAction to empty
@@ -204,5 +215,8 @@ private command __Prepare pErrors, pState, pStack
    set the cErrors of sAction to pErrors
    set the cState of sAction to pState
    set the cStack of sAction to pStack
+   -- applying the script edits the stack; a save that goes through ends it
+   set the cEdited of sAction to true
+   set the cSaveFails of sAction to false
    dispatch "clearLog" to sAction
 end __Prepare
