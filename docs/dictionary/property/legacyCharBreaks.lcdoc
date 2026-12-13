@@ -8,7 +8,7 @@ Syntax: get the legacyCharBreaks
 
 Summary:
 Specifies whether <character|characters> of text with emoji sequences in
-it are split the way LiveCode split them.
+it are split the way older engines split them.
 
 Introduced: 9.7.1
 
@@ -38,7 +38,7 @@ it is made of several <codepoint|codepoints>: a letter and its accent, an
 emoji and its skin tone, a flag. These are Unicode's extended grapheme
 clusters, as browsers and other systems count them.
 
-Two kinds of emoji were counted differently by LiveCode, and by
+Two kinds of emoji were counted differently by older engines, and by
 OXT-Beyond until December 2026:
 
 - An emoji sequence joined by zero width joiners (U+200D), such as a
