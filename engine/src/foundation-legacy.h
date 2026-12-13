@@ -98,6 +98,12 @@ bool MCArrayIsSequence(MCArrayRef array);
 //  sequence - but does not have to start with 1.
 bool MCArrayIsNumericSequence(MCArrayRef self, index_t &r_start_index);
 
+// OXT-Beyond: the keys and values of a numeric sequence (one that
+//  MCArrayIsNumericSequence says starts at p_start), in the order of their
+//  keys: r_keys and r_values each have room for MCArrayGetCount(self). They
+//  are the array's own, not retained.
+bool MCArrayListNumericSequence(MCArrayRef self, index_t p_start, MCNameRef *r_keys, MCValueRef *r_values);
+
 // Constructs a string containing the list of all keys in the array separated by
 // the given delimiter.
 bool MCArrayListKeys(MCArrayRef array, char delimiter, MCStringRef& r_list);
