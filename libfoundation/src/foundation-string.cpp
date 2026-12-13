@@ -2269,6 +2269,53 @@ static bool __MCStringFetchCodepointAfter(MCStringRef self, uindex_t& x_index, c
     return true;
 }
 
+// OXT-Beyond: whether there is a char boundary at p_index, between p_left
+// (the codepoint that ends there) and p_right (the one that starts there).
+// The pair rule (MCUnicodeIsGraphemeClusterBoundary) is all of the old
+// rules; the current ones (foundation-unicode.cpp says which, and why) also
+// look back from p_index: an even number of regional indicators before a
+// regional indicator is a boundary (two make a flag; LiveCode joined any
+// number into one char), and a joiner after a pictograph and its extenders
+// joins the next pictograph to them (a ZWJ sequence is one char).
+static bool __MCStringIsGraphemeBoundaryInContext(MCStringRef self, uindex_t p_index, codepoint_t p_left, codepoint_t p_right)
+{
+    if (MCUnicodeGetLegacyGraphemeBreaks())
+        return MCUnicodeIsGraphemeClusterBoundary(p_left, p_right);
+
+    // GB12, GB13: regional indicators pair up
+    if (MCUnicodeIsRegionalIndicator(p_left) && MCUnicodeIsRegionalIndicator(p_right))
+    {
+        uindex_t t_count = 0;
+        uindex_t t_at = p_index;
+        codepoint_t t_codepoint;
+        while (__MCStringFetchCodepointBefore(self, t_at, t_codepoint) &&
+               MCUnicodeIsRegionalIndicator(t_codepoint))
+            t_count++;
+        return (t_count % 2) == 0;
+    }
+
+    // GB11: ExtPict Extend* ZWJ x ExtPict
+    if (MCUnicodeIsZeroWidthJoiner(p_left) && MCUnicodeIsExtendedPictographic(p_right))
+    {
+        uindex_t t_at = p_index;
+        codepoint_t t_codepoint;
+        // the joiner itself
+        if (__MCStringFetchCodepointBefore(self, t_at, t_codepoint))
+        {
+            while (__MCStringFetchCodepointBefore(self, t_at, t_codepoint))
+            {
+                if (MCUnicodeIsGraphemeExtend(t_codepoint))
+                    continue;
+                if (MCUnicodeIsExtendedPictographic(t_codepoint))
+                    return false;
+                break;
+            }
+        }
+    }
+
+    return MCUnicodeIsGraphemeClusterBoundary(p_left, p_right);
+}
+
 uindex_t MCStringGraphemeBreakIteratorAdvance(MCStringRef self, uindex_t p_from)
 {
     __MCAssertIsString(self);
@@ -2300,7 +2347,7 @@ uindex_t MCStringGraphemeBreakIteratorAdvance(MCStringRef self, uindex_t p_from)
         if (!__MCStringFetchCodepointAfter(self, t_dummy, t_right_codepoint))
             return kMCLocaleBreakIteratorDone;
         
-        if (MCUnicodeIsGraphemeClusterBoundary(t_left_codepoint, t_right_codepoint))
+        if (__MCStringIsGraphemeBoundaryInContext(self, t_next, t_left_codepoint, t_right_codepoint))
             break;
     }
     
@@ -2343,7 +2390,7 @@ uindex_t MCStringGraphemeBreakIteratorRetreat(MCStringRef self, uindex_t p_from)
         if (!__MCStringFetchCodepointBefore(self, t_dummy, t_left_codepoint))
             return kMCLocaleBreakIteratorDone;
 
-        if (MCUnicodeIsGraphemeClusterBoundary(t_left_codepoint, t_right_codepoint))
+        if (__MCStringIsGraphemeBoundaryInContext(self, t_previous, t_left_codepoint, t_right_codepoint))
             break;
     }
     
@@ -6402,7 +6449,7 @@ bool MCStringIsGraphemeClusterBoundary(MCStringRef self, uindex_t p_index)
     if (!__MCStringFetchCodepointAfter(self, t_dummy, t_right_codepoint))
         return true;
     
-    return MCUnicodeIsGraphemeClusterBoundary(t_left_codepoint, t_right_codepoint);
+    return __MCStringIsGraphemeBoundaryInContext(self, p_index, t_left_codepoint, t_right_codepoint);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -7217,7 +7264,9 @@ static void __MCStringCheck(MCStringRef self)
             break;
         }
         
-        if (!MCUnicodeIsGraphemeClusterBoundary(self -> chars[i], self -> chars[i + 1]))
+        // OXT-Beyond: cached on the string, so a boundary under the old
+        // rules and the current ones alike (the legacyCharBreaks can change)
+        if (!MCUnicodeIsGraphemeClusterBoundaryUnderAllRules(self -> chars[i], self -> chars[i + 1]))
         {
             __MCStringSetFlags(self, kMCStringFlagNoChange, false, false);
             t_can_be_native = false;

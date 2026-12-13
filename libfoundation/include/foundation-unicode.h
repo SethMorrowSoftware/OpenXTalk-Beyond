@@ -765,6 +765,15 @@ inline uinteger_t MCUnicodeMapFromNative_ISO8859_1(char_t p_native)
 ////////////////////////////////////////////////////////////////////////////////
 
 bool MCUnicodeIsGraphemeClusterBoundary(codepoint_t p_left, codepoint_t p_right);
+// OXT-Beyond: the legacyCharBreaks (foundation-unicode.cpp says what it
+// changes), and what the string iterators need to apply the current rules.
+bool MCUnicodeIsGraphemeClusterBoundaryUnderAllRules(codepoint_t p_left, codepoint_t p_right);
+void MCUnicodeSetLegacyGraphemeBreaks(bool p_legacy);
+bool MCUnicodeGetLegacyGraphemeBreaks(void);
+bool MCUnicodeIsRegionalIndicator(codepoint_t p_codepoint);
+bool MCUnicodeIsExtendedPictographic(codepoint_t p_codepoint);
+bool MCUnicodeIsGraphemeExtend(codepoint_t p_codepoint);
+bool MCUnicodeIsZeroWidthJoiner(codepoint_t p_codepoint);
 
 ////////////////////////////////////////////////////////////////////////////////
 
