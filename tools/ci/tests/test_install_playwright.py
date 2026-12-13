@@ -235,7 +235,8 @@ class BrowserDownloadIsRetried(unittest.TestCase):
                 self.assertIn(loop, before.splitlines()[-2], name)
                 self.assertNotIn('-m playwright install chromium', after, name)
 
-    @unittest.skipUnless(shutil.which('bash'), 'needs bash')
+    # (the loop is macOS's: on Windows, bash may be WSL's with no Linux in it)
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash'), 'needs a POSIX bash')
     def test_the_mac_loop_tries_again_and_gives_up_after_four(self):
         run = self.steps('build-macos.yml')[0]
         lines = run.splitlines()
