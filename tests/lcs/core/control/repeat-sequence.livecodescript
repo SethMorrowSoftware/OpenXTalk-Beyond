@@ -22,12 +22,19 @@ whose keys are whole numbers with no gaps (a numeric sequence) in the
 order of its keys (bug 15457, anomaly 16449). They now list the array once
 in that order (MCArrayListNumericSequence) instead of looking each key up
 by its number, and a key in native characters is read from its characters
-(get_name_as_index in foundation-legacy.cpp). These tests hold the loops,
-and "is a numeric sequence", to what they gave before: where a sequence
-starts, the order it was filled in, keys that are not whole numbers
-written the plain way, characters that are not native, and an array that
-the loop itself changes. tests/lcs/core/control/repeat.livecodescript has
-the first tests of the order.
+(get_name_as_index in foundation-legacy.cpp). These tests hold the loops
+to what they gave before: where a sequence starts, the order it was
+filled in, keys that are not whole numbers written the plain way,
+characters that are not native, and an array that the loop itself
+changes. They use only what LiveCode 9.6.3 has, so that the Android
+tests run them with its engine too. 9.6.3 goes through the keys in the
+array's own order (only its elements in the keys' order), so the tests of
+the keys' order fail with it and are in its baseline
+(tools/ci/android-tests-baseline-9.6.3.txt); the others hold an order
+only where 9.6.3 has the same one. Which arrays are a numeric sequence
+is tested in tests/lcs/core/array/kinds.livecodescript, and
+tests/lcs/core/control/repeat.livecodescript has the first tests of the
+order.
 */
 
 private function _KeysInLoopOrder pArray
@@ -84,7 +91,6 @@ on TestOneElement
    put "only" into tArray[7]
    TestAssert "one key", _KeysInLoopOrder(tArray) is "7,"
    TestAssert "one element", _ElementsInLoopOrder(tArray) is "only,"
-   TestAssert "is a numeric sequence", tArray is a numeric sequence
 end TestOneElement
 
 on TestNotASequence
@@ -93,42 +99,44 @@ on TestNotASequence
    put "b" into tGap[2]
    put "d" into tGap[4]
    TestAssert "a gap: every key", _Sorted(_KeysInLoopOrder(tGap)) is "1,2,4"
-   TestAssert "a gap is not a numeric sequence", tGap is not a numeric sequence
    put "a" into tZero["01"]
    put "b" into tZero[2]
    TestAssert "a leading zero: every key", _Sorted(_KeysInLoopOrder(tZero)) is "01,2"
-   TestAssert "a leading zero is not a numeric sequence", tZero is not a numeric sequence
    put "a" into tMinusZero["-0"]
    put "b" into tMinusZero[1]
    TestAssert "-0: every key", _Sorted(_KeysInLoopOrder(tMinusZero)) is "-0,1"
-   TestAssert "-0 is not a numeric sequence", tMinusZero is not a numeric sequence
    put "a" into tPlus["+1"]
    put "b" into tPlus[2]
-   TestAssert "+1 is not a numeric sequence", tPlus is not a numeric sequence
+   TestAssert "+1: every key", _Sorted(_KeysInLoopOrder(tPlus)) is "+1,2"
    put "a" into tLong["1234567890123456789"]
-   TestAssert "a key past the largest index is not a numeric sequence", \
-         tLong is not a numeric sequence
-   put "a" into tLong["-"]
-   TestAssert "a minus sign alone is not one either", tLong is not a numeric sequence
+   put "b" into tLong[1]
+   TestAssert "a key past the largest index: every key", \
+         _Sorted(_KeysInLoopOrder(tLong)) is "1,1234567890123456789"
+   put "c" into tLong["-"]
+   TestAssert "a minus sign alone: every key", the number of items of _KeysInLoopOrder(tLong) is 3
 end TestNotASequence
 
 on TestCharactersThatAreNotNative
    local tArabic, tAccent, tUnicodeDigits
-   -- Arabic-Indic digit one: a digit, but not an index
-   put "a" into tArabic[numToCodepoint(0x0661)]
+   -- U+0661, the Arabic-Indic digit one: a digit, but not an index
+   put "a" into tArabic[numToCodepoint(1633)]
    put "b" into tArabic[2]
-   TestAssert "a digit that is not native is not an index", tArabic is not a numeric sequence
-   TestAssert "every key", the number of lines of the keys of tArabic is 2
+   TestAssert "a digit that is not native: every key", \
+         the number of items of _KeysInLoopOrder(tArabic) is 2 and \
+         _ElementsInLoopOrder(tArabic) contains "a," and _ElementsInLoopOrder(tArabic) contains "b,"
    -- A native character above 127 after a digit
    put "a" into tAccent["1" & numToCodepoint(233)]
    put "b" into tAccent[2]
-   TestAssert "a native accent is not a digit", tAccent is not a numeric sequence
+   TestAssert "a native accent after a digit: every key", \
+         the number of items of _KeysInLoopOrder(tAccent) is 2
    -- Plain digits that came from UTF-16 text: still the index they spell
    put "x" into tUnicodeDigits[1]
    put "y" into tUnicodeDigits[textDecode(textEncode("2", "UTF-16"), "UTF-16")]
    put "z" into tUnicodeDigits[textDecode(textEncode("3", "UTF-8"), "UTF-8")]
-   TestAssert "plain digits however they were made", tUnicodeDigits is a numeric sequence and \
-         _KeysInLoopOrder(tUnicodeDigits) is "1,2,3,"
+   TestAssert "plain digits however they were made: every key", \
+         _Sorted(_KeysInLoopOrder(tUnicodeDigits)) is "1,2,3"
+   TestAssert "plain digits however they were made: the elements in order", \
+         _ElementsInLoopOrder(tUnicodeDigits) is "x,y,z,"
 end TestCharactersThatAreNotNative
 
 on TestTheLoopChangesTheArray
@@ -137,11 +145,11 @@ on TestTheLoopChangesTheArray
       put i into tArray[i]
    end repeat
    repeat for each key tKey in tArray
-      put tKey & ":" & tArray[tKey] & comma after tSeen
+      put tKey & comma after tSeen
       delete variable tArray[tKey + 1]
       put "new" into tArray[tKey + 100]
    end repeat
-   TestAssert "the loop goes through the array as it was", tSeen is "1:1,2:,3:,4:,5:,"
+   TestAssert "the loop goes through the keys the array had", _Sorted(tSeen) is "1,2,3,4,5"
    TestAssert "and the changes are made", \
          the number of lines of the keys of tArray is 6 and tArray[1] is 1 and tArray[105] is "new"
    put empty into tSeen

@@ -67,6 +67,9 @@ lcs: core/chunks/char-emoji: TestLegacyCharBreaksNameAsBefore  # 9.6.3 cannot co
 lcs: core/chunks/char-emoji: TestZwjSequenceIsOneChar  # 9.6.3 cannot compile the script: the global legacyCharBreaks, new in OXT-Beyond (December 2026)
 lcs: core/chunks/compound: TestBytesOfAChunkOfUnicodeText  # 9.6.3 takes byte N of a chunk of Unicode text from the wrong place (LiveCode bug 22651); fixed in OXT-Beyond's engine (#742)
 lcs: core/chunks/cut: TestCutVar
+lcs: core/control/repeat-sequence: TestALongSequence  # 9.6.3 goes through an array's keys in its own order, and only its elements in the keys' order (anomaly 16449); OXT-Beyond's engine goes through both in the keys' order
+lcs: core/control/repeat-sequence: TestFilledInAnyOrder  # 9.6.3 goes through an array's keys in its own order, and only its elements in the keys' order (anomaly 16449); OXT-Beyond's engine goes through both in the keys' order
+lcs: core/control/repeat-sequence: TestFromANegativeNumber  # 9.6.3 goes through an array's keys in its own order, and only its elements in the keys' order (anomaly 16449); OXT-Beyond's engine goes through both in the keys' order
 lcs: core/control/repeat: TestRepeatForEachChar
 lcs: core/control/repeat: TestRepeatForEachDelimitedChunk
 lcs: core/control/repeat: TestRepeatForEachElementWithDecimalKeys
@@ -121,6 +124,7 @@ lcs: core/engine-lcb/async-native: TestWakeOfADeletedObject  # 9.6.3 has no MCAs
 lcs: core/engine/android-permissions: TestAPermissionInNoGroupExists  # the runtimes asset's Java layer (0.2.8-dp.2's, which a 9.6.3 build uses) finds a permission only in a permission group, and Android 10 and newer list INTERNET in none
 lcs: core/engine/android-permissions: TestAPermissionInNoGroupIsHeld  # the runtimes asset's Java layer (0.2.8-dp.2's, which a 9.6.3 build uses) finds a permission only in a permission group, and Android 10 and newer list INTERNET in none
 lcs: core/engine/android-permissions: TestAskingForAPermissionInNoGroup  # the runtimes asset's Java layer (0.2.8-dp.2's, which a 9.6.3 build uses) finds a permission only in a permission group, and Android 10 and newer list INTERNET in none
+lcs: core/engine/element-append: TestBuildingALongElement  # 9.6.3 copies the whole element for each put after or before it, so a long one takes the square of its length to build; fixed in OXT-Beyond's engine (#749)
 lcs: core/engine/engine: TestEffectiveRectIsUpdatedWhileScreenIsLocked
 lcs: core/engine/hypertalk-compatible: TestHyperTalkCompatibleArithmetic
 lcs: core/engine/hypertalk-compatible: TestHyperTalkCompatibleBackgroundOrder

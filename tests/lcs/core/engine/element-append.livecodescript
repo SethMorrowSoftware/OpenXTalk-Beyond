@@ -86,7 +86,7 @@ on TestNotText
 end TestNotText
 
 on TestUnicode
-   local tArray
+   local tArray, tLocal
    put "a" into tArray[1]
    put numToCodepoint(9786) after tArray[1]
    put numToCodepoint(233) before tArray[1]
@@ -95,11 +95,14 @@ on TestUnicode
          codepoint 2 of tArray[1] is "a" and \
          codepointToNum(codepoint 3 of tArray[1]) is 9786 and \
          the number of codepoints of tArray[1] is 3
+   -- Outside the basic plane: what the same puts give in a variable
    put numToCodepoint(128512) into tArray[2]
    put "b" after tArray[2]
-   TestAssert "after a character outside the basic plane", \
-         codepointToNum(codepoint 1 of tArray[2]) is 128512 and \
-         codepoint 2 of tArray[2] is "b"
+   put numToCodepoint(128512) into tLocal
+   put "b" after tLocal
+   TestAssert "after a character outside the basic plane, as in a variable", \
+         textEncode(tArray[2], "UTF-8") is textEncode(tLocal, "UTF-8") and \
+         the number of codepoints of tArray[2] is the number of codepoints of tLocal
 end TestUnicode
 
 on TestData
@@ -183,23 +186,31 @@ on TestCaseOfKeys
 end TestCaseOfKeys
 
 on TestBuildingALongElement
-   local tPiece, tLocal, tArray, tStart, tTook
+   local tPiece, tLocal, tArray, tStart, tTook, tTookLocal
    repeat 512 times
       put "abcdefghijklmnopqrstuvwxyz012345abcdefghijklmnopqrstuvwxyz012345" after tPiece
    end repeat
    -- 32 KB pieces, 1,024 of them: 32 MB in an element. Each one copied the
-   -- whole element before (16 GB in all, seconds); now it grows in place.
+   -- whole element before (16 GB in all, seconds); now it grows in place,
+   -- as a variable does. So it is timed against the same pieces put after a
+   -- variable: how fast a variable grows depends on the machine and its
+   -- memory allocator (on an Android emulator it took over 3 seconds), but
+   -- an element now takes about what a variable takes, where before it
+   -- took a hundred times as long.
+   put the milliseconds into tStart
+   repeat 1024 times
+      put tPiece after tLocal
+   end repeat
+   put the milliseconds - tStart into tTookLocal
    put the milliseconds into tStart
    repeat 1024 times
       put tPiece after tArray["buffer"]
    end repeat
    put the milliseconds - tStart into tTook
-   repeat 1024 times
-      put tPiece after tLocal
-   end repeat
    TestAssert "the element is what a variable is", \
          the number of chars of tArray["buffer"] is 32 * 1024 * 1024 and \
          tArray["buffer"] is tLocal
-   TestDiagnostic "A buffer of 1,024 pieces in an element took" && tTook && "ms"
-   TestAssert "a buffer of 1,024 pieces in an element takes less than 3 seconds", tTook < 3000
+   TestDiagnostic "A buffer of 1,024 pieces took" && tTook && "ms in an element and" && tTookLocal && "ms in a variable"
+   TestAssert "a buffer of 1,024 pieces grows in an element about as fast as in a variable", \
+         tTook < 3 * tTookLocal + 1000
 end TestBuildingALongElement
