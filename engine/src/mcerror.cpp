@@ -223,3 +223,9 @@ bool MCErrorKeyCapture::Capture(MCError *p_error, uint2 id, uint2 line, uint2 po
 	s_current -> m_current . doadd(id, line, pos, p_token);
 	return true;
 }
+
+void MCErrorKeyCapture::Caught(void)
+{
+	if (s_current != nil && int(MCerrorlock) == s_current -> m_level)
+		s_current -> m_current . clear();
+}

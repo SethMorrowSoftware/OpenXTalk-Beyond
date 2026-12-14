@@ -945,6 +945,9 @@ void MCKeywordsExecTry(MCExecContext& ctxt, MCStatement *trystatements, MCStatem
                             //   correctly.
                             MCeerror->clear();
                             MCperror->clear();
+                            // QC 24321: an error caught here, inside a sort's
+                            // key, is handled; the sort must not report it
+                            MCErrorKeyCapture::Caught();
                             
                             
                             tspr = catchstatements;
