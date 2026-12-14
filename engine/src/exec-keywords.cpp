@@ -839,6 +839,11 @@ void MCKeywordsExecTry(MCExecContext& ctxt, MCStatement *trystatements, MCStatem
 	Exec_stat stat;
 	Exec_stat retcode = ES_NORMAL;
 	MCKeywordsTryPendingError t_pending_error;
+	// QC 24321: inside a sort's key, what the capture holds when this try
+	// starts (a failure a catch or finally around it has not handled yet)
+	// (made only then: an ordinary try allocates nothing more than before)
+	MCAutoPointer<MCError> t_capture_mark;
+	t_capture_mark = MCErrorKeyCapture::Mark();
 	MCtrylock++;
 
 	// A try part with no statements (all commented out, say) still runs the
@@ -945,6 +950,11 @@ void MCKeywordsExecTry(MCExecContext& ctxt, MCStatement *trystatements, MCStatem
                             //   correctly.
                             MCeerror->clear();
                             MCperror->clear();
+                            // QC 24321: an error caught here, inside a sort's
+                            // key, is handled; the sort must not report it,
+                            // but keeps what it held before this try began
+                            if (t_capture_mark)
+                                MCErrorKeyCapture::Caught(*t_capture_mark);
                             
                             
                             tspr = catchstatements;
