@@ -28,6 +28,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "mcio.h"
 
 #include "globals.h"
+#include "mcerror.h"
 #include "handler.h"
 #include "variable.h"
 #include "hndlrlst.h"
@@ -2274,28 +2275,10 @@ void MCStringsSort(MCSortnode *p_items, uint4 nitems, Sort_type p_dir, Sort_type
     }
 }
 
-// QC 24321 (neville, openxtalk.org p=27608): a "sort ... by" key that
-// fails (a runtime error in the function it calls) has always ended the
-// sort statement with an error and left the target as it was, but the
-// keys were evaluated with errors locked, so the error that came out was
-// empty: a try caught nothing it could show, and the IDE had nothing to
-// report. The FIRST failing key now keeps its error, so the script sees
-// where it went wrong; every key is still evaluated, as before, and any
-// later failure stays locked (one error, not one per item).
-static bool MCStringsEvalSortKey(MCExecContext& ctxt, MCExpression *p_by, MCValueRef& r_value)
-{
-    bool t_lock;
-    t_lock = ctxt . HasError();
-    if (t_lock)
-        MCerrorlock++;
-    bool t_success;
-    t_success = ctxt . EvalExprAsValueRef(p_by, EE_UNDEFINED, r_value);
-    if (t_lock)
-        MCerrorlock--;
-    return t_success;
-}
-
-void MCStringsSortAddItem(MCExecContext &ctxt, MCSortnode *items, uint4 &nitems, int form, MCValueRef p_input, MCExpression *by)
+// QC 24321: a field's sort (fields.cpp) wraps its calls in an
+// MCErrorKeyCapture, so each key here is one Begin/End of it; a sort of
+// cards (stack3.cpp) has none and ignores a failing key as before.
+void MCStringsSortAddItem(MCExecContext &ctxt, MCSortnode *items, uint4 &nitems, int form, MCValueRef p_input, MCExpression *by, MCErrorKeyCapture *p_capture)
 {
     bool t_success;
     t_success = true;
@@ -2303,9 +2286,15 @@ void MCStringsSortAddItem(MCExecContext &ctxt, MCSortnode *items, uint4 &nitems,
 	MCAutoValueRef t_output;
 	if (by != NULL)
 	{
+        if (p_capture != nil)
+            p_capture -> Begin();
+		MCerrorlock++;
         if (p_input != nil)
             MCeach->set(ctxt, p_input);
-        t_success = MCStringsEvalSortKey(ctxt, by, &t_output);
+        t_success = ctxt . EvalExprAsValueRef(by, EE_UNDEFINED, &t_output);
+		MCerrorlock--;
+        if (p_capture != nil)
+            p_capture -> End(t_success);
 	}
 	else
         t_output = p_input;
@@ -2539,14 +2528,25 @@ void MCStringsExecSort(MCExecContext& ctxt, Sort_type p_dir, Sort_type p_form, M
     if (p_by != nil)
     {
         t_temp_items = new (nothrow) MCValueRef[p_count];
+        // QC 24321: the keys are evaluated with errors locked, as before;
+        // when the sort ends in an error, the first failing key's lines
+        // are added to it (mcerror.h, MCErrorKeyCapture)
+        MCErrorKeyCapture t_capture;
+        MCerrorlock++;
         for(uindex_t i = 0; i < p_count; i++)
         {
             MCeach -> set(ctxt, p_items[i]);
-            if (!MCStringsEvalSortKey(ctxt, p_by, t_temp_items[i]))
+            t_capture . Begin();
+            bool t_key_ok;
+            t_key_ok = ctxt . EvalExprAsValueRef(p_by, EE_UNDEFINED, t_temp_items[i]);
+            t_capture . End(t_key_ok);
+            if (!t_key_ok)
                 t_temp_items[i] = MCValueRetain(p_items[i]);
             if (MCValueGetTypeCode(t_temp_items[i]) != kMCValueTypeCodeString)
                 t_all_strings = false;
         }
+        MCerrorlock--;
+        t_capture . Finish(ctxt);
         t_items = t_temp_items;
     }
     else
