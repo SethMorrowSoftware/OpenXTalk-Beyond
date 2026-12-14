@@ -158,7 +158,7 @@ def run(steps, active=True):
         with open(harness, 'w', encoding='utf-8') as f:
             f.write(NODE_HARNESS)
         proc = subprocess.run([node, harness, LIBRARY, json.dumps({'active': active, 'steps': steps})],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, encoding='utf-8', timeout=60)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if proc.returncode != 0:
