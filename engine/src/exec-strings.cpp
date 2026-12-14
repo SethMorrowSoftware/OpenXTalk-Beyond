@@ -2274,6 +2274,27 @@ void MCStringsSort(MCSortnode *p_items, uint4 nitems, Sort_type p_dir, Sort_type
     }
 }
 
+// QC 24321 (neville, openxtalk.org p=27608): a "sort ... by" key that
+// fails (a runtime error in the function it calls) has always ended the
+// sort statement with an error and left the target as it was, but the
+// keys were evaluated with errors locked, so the error that came out was
+// empty: a try caught nothing it could show, and the IDE had nothing to
+// report. The FIRST failing key now keeps its error, so the script sees
+// where it went wrong; every key is still evaluated, as before, and any
+// later failure stays locked (one error, not one per item).
+static bool MCStringsEvalSortKey(MCExecContext& ctxt, MCExpression *p_by, MCValueRef& r_value)
+{
+    bool t_lock;
+    t_lock = ctxt . HasError();
+    if (t_lock)
+        MCerrorlock++;
+    bool t_success;
+    t_success = ctxt . EvalExprAsValueRef(p_by, EE_UNDEFINED, r_value);
+    if (t_lock)
+        MCerrorlock--;
+    return t_success;
+}
+
 void MCStringsSortAddItem(MCExecContext &ctxt, MCSortnode *items, uint4 &nitems, int form, MCValueRef p_input, MCExpression *by)
 {
     bool t_success;
@@ -2282,11 +2303,9 @@ void MCStringsSortAddItem(MCExecContext &ctxt, MCSortnode *items, uint4 &nitems,
 	MCAutoValueRef t_output;
 	if (by != NULL)
 	{
-		MCerrorlock++;
         if (p_input != nil)
             MCeach->set(ctxt, p_input);
-        t_success = ctxt . EvalExprAsValueRef(by, EE_UNDEFINED, &t_output);
-		MCerrorlock--;
+        t_success = MCStringsEvalSortKey(ctxt, by, &t_output);
 	}
 	else
         t_output = p_input;
@@ -2520,16 +2539,14 @@ void MCStringsExecSort(MCExecContext& ctxt, Sort_type p_dir, Sort_type p_form, M
     if (p_by != nil)
     {
         t_temp_items = new (nothrow) MCValueRef[p_count];
-        MCerrorlock++;
         for(uindex_t i = 0; i < p_count; i++)
         {
             MCeach -> set(ctxt, p_items[i]);
-            if (!ctxt . EvalExprAsValueRef(p_by, EE_UNDEFINED, t_temp_items[i]))
+            if (!MCStringsEvalSortKey(ctxt, p_by, t_temp_items[i]))
                 t_temp_items[i] = MCValueRetain(p_items[i]);
             if (MCValueGetTypeCode(t_temp_items[i]) != kMCValueTypeCodeString)
                 t_all_strings = false;
         }
-        MCerrorlock--;
         t_items = t_temp_items;
     }
     else

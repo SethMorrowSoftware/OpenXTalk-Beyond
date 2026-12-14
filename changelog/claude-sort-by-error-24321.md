@@ -1,0 +1,1 @@
+- A sort by a function that hits a runtime error now reports that function's error. It always ended the sort with an error, but the error was empty, so a try caught nothing it could show and it looked as though nothing had happened. What the sort leaves in its target is unchanged (neville, openxtalk.org p=27608, QC 24321) (#752)
