@@ -224,8 +224,16 @@ bool MCErrorKeyCapture::Capture(MCError *p_error, uint2 id, uint2 line, uint2 po
 	return true;
 }
 
-void MCErrorKeyCapture::Caught(void)
+bool MCErrorKeyCapture::Mark(MCError& r_mark)
+{
+	if (s_current == nil || int(MCerrorlock) != s_current -> m_level)
+		return false;
+	r_mark . copyfrom(s_current -> m_current);
+	return true;
+}
+
+void MCErrorKeyCapture::Caught(MCError& p_mark)
 {
 	if (s_current != nil && int(MCerrorlock) == s_current -> m_level)
-		s_current -> m_current . clear();
+		s_current -> m_current . copyfrom(p_mark);
 }

@@ -71,6 +71,24 @@ private function _CatchThenFailKey pValue
    return pValue
 end _CatchThenFailKey
 
+private function _CatchFailsKey pValue
+   -- for 2: the catch fails, and the finally catches another error of its
+   -- own; the catch's failure is the key's error
+   if pValue is 2 then
+      try
+         get "first" + 1
+      catch tFirst
+         get __NoSuchHandlerInTheCatch(pValue)
+      finally
+         try
+            get "third" + 1
+         catch tThird
+         end try
+      end try
+   end if
+   return pValue
+end _CatchFailsKey
+
 private function _GoodKey pValue
    add 1 to sCalls
    return pValue
@@ -152,6 +170,18 @@ on TestAnErrorTheKeyCaughtIsNotReported
          item 1 of line 1 of tError is not item 1 of line 1 of tCaught
    TestAssert "the list is left as it was", tList is "3,1,2"
 end TestAnErrorTheKeyCaughtIsNotReported
+
+on TestAFailurePendingAroundACaughtErrorIsReported
+   local tList, tError
+   put "3,1,2" into tList
+   try
+      sort items of tList numeric by _CatchFailsKey(each)
+   catch tError
+   end try
+   TestAssert "the error names the handler the catch could not find", \
+         tError contains "__NoSuchHandlerInTheCatch"
+   TestAssert "the list is left as it was", tList is "3,1,2"
+end TestAFailurePendingAroundACaughtErrorIsReported
 
 on TestSortByGoodKeyAsBefore
    local tList, tError

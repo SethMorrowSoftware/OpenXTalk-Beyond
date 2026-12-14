@@ -109,9 +109,12 @@ public:
 
 	// MCError::add: whether a line added under MCerrorlock is kept
 	static bool Capture(MCError *p_error, uint2 id, uint2 line, uint2 pos, MCStringRef p_token);
-	// MCKeywordsExecTry: a try at the capture's level caught what the key
-	// had added so far, so it is dropped (it is no longer the key's error)
-	static void Caught(void);
+	// MCKeywordsExecTry: Mark, as a try starts, copies what a capture at
+	// the current lock level holds (false when there is none); Caught, when
+	// that try catches, puts it back, so only what the try itself caught
+	// is dropped and a failure still pending around it is kept
+	static bool Mark(MCError& r_mark);
+	static void Caught(MCError& p_mark);
 
 private:
 	MCError m_current;
