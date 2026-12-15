@@ -106,9 +106,19 @@ class CheckNotAStackTest(unittest.TestCase):
         self.assertEqual((code, out, err), (255, [], STARTUP_ERROR))
 
     def test_the_file_is_removed(self):
-        before = set(os.listdir(tempfile.gettempdir()))
-        run_livecode_check.check_not_a_stack(self.engine, {}, self.folder, 60)
-        left = [x for x in set(os.listdir(tempfile.gettempdir())) - before if x.startswith('oxt-not-a-stack-')]
+        # The temporary folder is this test's own: the suite runs its
+        # tests in several processes at once, and another test's check
+        # made its folder in the shared one between the two listings
+        # (PR #752's run of "Workflows and CI scripts", 14 Dec 2026)
+        own = os.path.join(self.folder, 'tmp')
+        os.mkdir(own)
+        saved = tempfile.tempdir
+        tempfile.tempdir = own
+        try:
+            run_livecode_check.check_not_a_stack(self.engine, {}, self.folder, 60)
+        finally:
+            tempfile.tempdir = saved
+        left = [x for x in os.listdir(own) if x.startswith('oxt-not-a-stack-')]
         self.assertEqual(left, [])
 
 
