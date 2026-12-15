@@ -114,6 +114,7 @@ static MCObjectPropertyTable s_grand =
 	nil,
 	sizeof(s_grand_entries) / sizeof(s_grand_entries[0]),
 	&s_grand_entries[0],
+	nil,
 };
 
 static MCObjectPropertyTable s_parent =
@@ -121,6 +122,7 @@ static MCObjectPropertyTable s_parent =
 	&s_grand,
 	sizeof(s_parent_entries) / sizeof(s_parent_entries[0]),
 	&s_parent_entries[0],
+	nil,
 };
 
 static MCObjectPropertyTable s_child =
@@ -128,6 +130,7 @@ static MCObjectPropertyTable s_child =
 	&s_parent,
 	sizeof(s_child_entries) / sizeof(s_child_entries[0]),
 	&s_child_entries[0],
+	nil,
 };
 
 // A table with no entries, as a parent and as the one asked
@@ -141,6 +144,7 @@ static MCObjectPropertyTable s_empty =
 	nil,
 	0,
 	&s_one_entry[0],
+	nil,
 };
 
 static MCObjectPropertyTable s_over_empty =
@@ -148,6 +152,7 @@ static MCObjectPropertyTable s_over_empty =
 	&s_empty,
 	1,
 	&s_one_entry[0],
+	nil,
 };
 
 static void expect_same_everywhere(const MCObjectPropertyTable *p_table, const char *p_name)
