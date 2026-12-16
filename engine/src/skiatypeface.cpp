@@ -98,6 +98,11 @@ void MCSkiaTypefaceRelease(MCSkiaTypefaceRef p_typeface)
 		((SkTypeface*)p_typeface)->unref();
 }
 
+bool MCSkiaTypefaceIsItalic(MCSkiaTypefaceRef p_typeface)
+{
+	return p_typeface != nil && ((SkTypeface*)p_typeface)->isItalic();
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 
 bool MCSkiaTypefaceGetMetrics(MCSkiaTypefaceRef p_typeface, uint32_t p_size, float &r_ascent, float &r_descent, float &r_leading, float &r_xheight)
