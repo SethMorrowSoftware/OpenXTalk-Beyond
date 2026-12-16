@@ -128,8 +128,18 @@ on TestAnswerWithNoSizeIsAsBefore
          TestAssert "button" && tButton && "is 20 high, as before", the height of button tButton of card 1 of stack kAnswer is 20
       end if
    end repeat
-   TestAssert "the height: the message's and 58", \
-         the height of stack kAnswer is the formattedHeight of field 1 of card 1 of stack kAnswer + 58
+   -- the message's height and 58, or more for an icon taller than that
+   -- (a Mac shows the application's icon: Bug 17001 in the card script)
+   if there is a button "Icon" of card 1 of stack kAnswer \
+         and the visible of button "Icon" of card 1 of stack kAnswer then
+      TestAssert "the height: at least the message's and 58", \
+            the height of stack kAnswer >= the formattedHeight of field 1 of card 1 of stack kAnswer + 58
+      TestAssert "the height: at least the icon's", \
+            the height of stack kAnswer >= the bottom of button "Icon" of card 1 of stack kAnswer
+   else
+      TestAssert "the height: the message's and 58", \
+            the height of stack kAnswer is the formattedHeight of field 1 of card 1 of stack kAnswer + 58
+   end if
    __Close kAnswer
 end TestAnswerWithNoSizeIsAsBefore
 
