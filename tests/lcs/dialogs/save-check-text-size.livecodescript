@@ -34,9 +34,11 @@ preferences are the user's: not this test's to change).
 local sLibrary, sStubSize
 
 on TestSetup
-   local tText, tStart, tEnd, tStubs
-   put textDecode(url ("binfile:" & TestGetIDERepositoryPath() & \
-         "/Toolset/libraries/revbackscriptlibrary.livecodescript"), "UTF-8") into tText
+   local tPath, tText, tStart, tEnd, tStubs
+   -- (on one line: the Android and web runners copy into their packages
+   -- the checkout files a test names this way, tools/ci/android_tests.py)
+   put TestGetIDERepositoryPath() & "/Toolset/libraries/revbackscriptlibrary.livecodescript" into tPath
+   put textDecode(url ("binfile:" & tPath), "UTF-8") into tText
    -- (a checkout on Windows ends its lines with CR LF)
    replace numToChar(13) & numToChar(10) with return in tText
    put offset(return & "function revSaveCheckSmallSize" & return, tText) into tStart
