@@ -71,16 +71,21 @@ class ThePage(unittest.TestCase):
         # never from a control of the page or a dialog of the engine's
         # (check_bare presses the keys in a browser)
         page = self.page
-        take = page[page.index('function takeKeys()'):]
+        take = page[page.index('function takeKeys(again)'):]
         take = take[:take.index('\n  }\n') ]
         self.assertIn("document.querySelector('.oxt-dialog-backdrop')", take)
         self.assertIn('a === document.body', take)
         self.assertIn("canvas.focus({ preventScroll: true })", take)
         self.assertNotIn('click()', take)
-        playing = page[page.index('function setPlaying('):page.index('function takeKeys()')]
+        playing = page[page.index('function setPlaying('):page.index('function takeKeys(again)')]
         self.assertIn("$('canvas').focus({ preventScroll: true });", playing)
-        self.assertEqual(playing.count('setTimeout(function () { if (keysDue) takeKeys();'), 2)
-        self.assertIn("window.addEventListener('focus', function (e) { if (e.target === window) takeKeys(); });", page)
+        self.assertEqual(playing.count('setTimeout(function () { if (keysDue) takeKeys(true);'), 2)
+        self.assertIn("window.addEventListener('focus', function (e) { if (e.target === window) takeKeys(false); });", page)
+        # the engine's input, which a second window of the stacks may be
+        # typing through, is left alone when the keyboard comes back to
+        # the page, and on the second try unless this canvas is the one
+        # window there is
+        self.assertIn("if (!free && again && document.querySelectorAll('canvas').length == 1) {", take)
         self.assertIn("window.addEventListener('pointerdown', function () { keysDue = false; }, true);", page)
 
     def test_the_whole_screen_only_on_a_phone(self):
