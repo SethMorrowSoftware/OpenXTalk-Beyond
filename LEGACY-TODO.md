@@ -636,7 +636,7 @@ Work left for later. 423 notes, by part of the repository:
 - [tests/_testlib.livecodescript:761](tests/_testlib.livecodescript#L761) `TODO: make externals tests work in standalone test builder`
 - [tests/lcb/stdlib/char.lcb:277](tests/lcb/stdlib/char.lcb#L277) `test diagnostic "TODO 'y' is not in 'xyz'"`
 - [tests/lcb/stdlib/sort.lcb:42](tests/lcb/stdlib/sort.lcb#L42) `TODO allow generation of *any* codepoint`
-- [tests/lcb/stdlib/string.lcb:92](tests/lcb/stdlib/string.lcb#L92) `test diagnostic "TODO case sensitivity options"`
+- [tests/lcb/stdlib/string.lcb:96](tests/lcb/stdlib/string.lcb#L96) `test diagnostic "TODO case sensitivity options"`
 - [tests/lcs/docs/validate-dictionary.livecodescript:232](tests/lcs/docs/validate-dictionary.livecodescript#L232) `!TODO test associations are valid`
 - [tests/lcs/docs/validate-dictionary.livecodescript:291](tests/lcs/docs/validate-dictionary.livecodescript#L291) `TODO this should not be necessary if we fix all these docs but baby steps!!!`
 - [tests/lcs/docs/validate-dictionary.livecodescript:300](tests/lcs/docs/validate-dictionary.livecodescript#L300) `TODO this should not be necessary if we fix all these docs but baby steps!!!`
