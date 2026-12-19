@@ -11078,7 +11078,7 @@ end revIDEActionSaveStackAs
 -- answered. Outside macOS (whose dialog adds the type's extension itself)
 -- a path with none of a stack's extensions is given one: .oxtstack for a
 -- stack, .livecodescript for a script only stack, as LiveCode Community
--- gave .livecode and .livecodescript. OpenXTalk Lite (1.02) accepted only
+-- gave .livecode and .livecodescript. OpenXTalk Lite (0.91) accepted only
 -- .rev, .oxtstack and .livecodescript, so a stack saved as "x.livecode"
 -- became "x.livecode.oxtstack" and "x.oxtscript" "x.oxtscript.oxtstackscript",
 -- and gave a script only stack typed without an extension ".oxtstackscript",
@@ -11693,7 +11693,7 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
          if pValue is "Use Owner's Color" then
             set the textColor of tTarget to empty  --remove text color
             -- OXT-Beyond: and the Yellow Hilite below, where the text has
-            -- it. OpenXTalk Lite emptied the backColor of whatever was
+            -- it. OpenXTalk Lite (.91) emptied the backColor of whatever was
             -- selected, so with an object selected (a button, a field, a
             -- graphic) this item also took away the object's own background
             -- colour; LiveCode Community changed only the text colour.
@@ -12087,7 +12087,10 @@ on revIDETogglePalette pPaletteName
       if the platform contains "linux" then -- check to see if we are linux
          put "icewm,xubuntu,ubuntu,xfce" into tFixDistros -- these are the distros (sessions) to adjust
          set the itemdelimiter to ","
-         if $DESKTOP_SESSION_WM or $DESKTOP_SESSION is among the items of tFixDistros then put true into tChangeWDMode
+         -- OXT-Beyond: either variable named among them, as in the front
+         -- script. OpenXTalk Lite (1.06) never looked $DESKTOP_SESSION_WM up
+         if $DESKTOP_SESSION_WM is among the items of tFixDistros \
+               or $DESKTOP_SESSION is among the items of tFixDistros then put true into tChangeWDMode
       end if -- not linux
       if tChangeWDMode is true then -- we should change the mode
          -- OXT-Beyond: the window is opened modeless at once. It was opened

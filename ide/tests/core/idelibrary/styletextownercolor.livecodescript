@@ -18,7 +18,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 -- OXT-Beyond: Text > Color > Use Owner's Color (ideStyleText) takes the
 -- text colour off, and the Text menu's Yellow Hilite where the selected
--- text has it. OpenXTalk Lite emptied the backColor of whatever was
+-- text has it. OpenXTalk Lite (.91) emptied the backColor of whatever was
 -- selected, so with an object selected it also took the object's own
 -- background colour away, and with text selected any background colour the
 -- text had; LiveCode Community changed only the text colour.

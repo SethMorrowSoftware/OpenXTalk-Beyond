@@ -572,7 +572,12 @@ on mouseDown pWhich
          put "icewm,xubuntu,ubuntu,xfce" into tFixDistros -- these are the distros (sessions) to adjust
          lock screen
          set the itemdelimiter to ","
-         if $DESKTOP_SESSION_WM or $DESKTOP_SESSION is among the items of tFixDistros then
+         -- OXT-Beyond: either variable named among them. OpenXTalk Lite
+         -- (1.06) wrote "$DESKTOP_SESSION_WM or $DESKTOP_SESSION is among
+         -- ...", which reads $DESKTOP_SESSION_WM as true or false and
+         -- never looks it up in the list
+         if $DESKTOP_SESSION_WM is among the items of tFixDistros \
+               or $DESKTOP_SESSION is among the items of tFixDistros then
             put "revPropertyInspector 1,message box,revTools,App Browser" into tStacksToFix
             put 0 into tStFixCount
             repeat the number of items in tStacksToFix

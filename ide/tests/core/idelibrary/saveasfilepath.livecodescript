@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 -- OXT-Beyond: the extension File > Save As gives a stack's file outside
--- macOS (revIDESaveAsFilePath). OpenXTalk Lite 1.02 took only .rev,
+-- macOS (revIDESaveAsFilePath). OpenXTalk Lite 0.91 took only .rev,
 -- .oxtstack and .livecodescript as an extension, so "x.livecode" was saved
 -- as "x.livecode.oxtstack", and a script only stack named without one got
 -- ".oxtstackscript". LiveCode Community took .livecode as it was and gave a
