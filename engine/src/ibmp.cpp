@@ -2307,7 +2307,11 @@ bool xpm_read_v3_header(IO_handle p_stream, uindex_t &r_width, uindex_t &r_heigh
 		}
 	}
 
-	if (t_success) /* TODO - this will fail if the x, y hotspot or any extension is specified */
+	/* The values line may go on after these four numbers with an x, y
+	 * hotspot and "XPMEXT"; sscanf() stops once it has the four and the
+	 * rest is ignored, so such a picture loads
+	 * (tests/lcs/core/graphics/xpm-header.livecodescript). */
+	if (t_success)
 		t_success = 4 == sscanf(t_line, "\"%d %d %d %d\",", &t_width, &t_height, &t_color_count, &t_chars_per_pixel);
 
 	if (t_success)
