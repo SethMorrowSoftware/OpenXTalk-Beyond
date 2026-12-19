@@ -285,7 +285,7 @@ Work left for later. 423 notes, by part of the repository:
 - [engine/src/fields.cpp:289](engine/src/fields.cpp#L289) `TODO: this will become useful again for surrogate pairs`
 - [engine/src/graphicscontext.cpp:561](engine/src/graphicscontext.cpp#L561) `TODO`
 - [engine/src/ibmp.cpp:2200](engine/src/ibmp.cpp#L2200) `TODO - color parsing code is incomplete - ignores the key type`
-- [engine/src/ibmp.cpp:2966](engine/src/ibmp.cpp#L2966) `TODO`
+- [engine/src/ibmp.cpp:2974](engine/src/ibmp.cpp#L2974) `TODO`
 - [engine/src/ifile.cpp:133](engine/src/ifile.cpp#L133) `TODO - may be able to improve this now by rasterizing the metafile`
 - [engine/src/image_rep.cpp:914](engine/src/image_rep.cpp#L914) `TODO - support other metadata fields`
 - [engine/src/imagelist.cpp:133](engine/src/imagelist.cpp#L133) `TODO - determine if source rep is opaque`

@@ -22,7 +22,8 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- extension there would make the picture fail to load; it never did,
 -- because the reader takes the first four numbers and ignores the rest.
 -- These tests hold that, and that a values line the reader cannot use
--- leaves the image empty, as before.
+-- leaves the image empty, as before (the reader now refuses a negative
+-- number there before it sets any memory aside).
 
 -- A two-by-two XPM picture, red and blue, with pValues as its values line
 private function _XPM pValues
@@ -64,9 +65,26 @@ on TestXPMWithAnExtension
          _Outcome(_XPM("2 2 2 1 1 0 XPMEXT")) is "2x2 255,0,0"
 end TestXPMWithAnExtension
 
-on TestXPMBadValuesAreNotTaken
+-- A negative number in the values line was read as a huge one: the 64-bit
+-- ARM Linux engine went on to set aside gigabytes and was killed before it
+-- gave up. Such a picture never loaded, and now it is refused at once
+on TestXPMNegativeColoursAreNotTaken
    TestAssert "a negative number of colours is not taken", _Outcome(_XPM("2 2 -2 1")) is "not taken"
-   TestAssert "no characters a pixel is not taken", _Outcome(_XPM("2 2 2 0")) is "not taken"
+end TestXPMNegativeColoursAreNotTaken
+
+on TestXPMNegativeWidthIsNotTaken
    TestAssert "a negative width is not taken", _Outcome(_XPM("-2 2 2 1")) is "not taken"
+end TestXPMNegativeWidthIsNotTaken
+
+on TestXPMNegativeHeightIsNotTaken
+   TestAssert "a negative height is not taken", _Outcome(_XPM("2 -2 2 1")) is "not taken"
+end TestXPMNegativeHeightIsNotTaken
+
+on TestXPMNegativeCharsPerPixelAreNotTaken
+   TestAssert "a negative number of characters a pixel is not taken", _Outcome(_XPM("2 2 2 -1")) is "not taken"
+end TestXPMNegativeCharsPerPixelAreNotTaken
+
+on TestXPMOtherBadValuesAreNotTaken
+   TestAssert "no characters a pixel is not taken", _Outcome(_XPM("2 2 2 0")) is "not taken"
    TestAssert "three numbers are not taken", _Outcome(_XPM("2 2 2")) is "not taken"
-end TestXPMBadValuesAreNotTaken
+end TestXPMOtherBadValuesAreNotTaken
