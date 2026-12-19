@@ -24,7 +24,11 @@
   saved preference first);
 - Preferences > Files & Memory: the "MacOS?" and "Developer tools?" boxes,
   which OpenXTalk Lite paints red or dark green, had labels in the theme's
-  dark text colour on that fill; their labels are white.
+  dark text colour on that fill; their labels are white;
+- Preferences > Compatibility on Linux: the "Check Dependencies" button was
+  saved white with black text, a white block in a dark appearance, and its
+  "Success?" box black text on the green or red result; the button takes the
+  theme's colours and the box's label is white.
 
 tools/oxt/ide-stack-patch.sh --check, which CI runs, holds the stack to the
 patch; this holds the patch and the script to what they fix.
@@ -43,6 +47,8 @@ SE_STACK = os.path.join('ide', 'Toolset', 'palettes', 'script editor', 'behavior
                         'revsestackbehavior.livecodescript')
 MAC_ICONS_PATCH = os.path.join('tools', 'oxt', 'ide-stack-patches',
                                'revpreferencesgui-mac-icons-label-colour.txt')
+LINUX_DEPS_PATCH = os.path.join('tools', 'oxt', 'ide-stack-patches',
+                                'revpreferencesgui-linux-dependencies-colours.txt')
 MAC_ICONS_SCRIPT = os.path.join('stack-scripts', 'ide', 'Toolset', 'palettes', 'revpreferencesgui.rev.bst',
                                 'scripts', 'stack_revPreferencesGUI_button_id_1525.livecodescript')
 
@@ -81,6 +87,21 @@ class MacIconsLabels(unittest.TestCase):
                      'set the backgroundColor of me to "red"',
                      'xcode-select -p'):
             self.assertIn(line, script)
+
+
+class LinuxDependencyColours(unittest.TestCase):
+
+    def test_the_button_takes_the_themes_colours(self):
+        # an empty colour inherits, so the button follows light and dark
+        block = re.search(r'object: button "test" of group "depbit" of card "Compatibility"\n'
+                          r'property: backgroundColor\nfrom: 255,255,255\nto: \n'
+                          r'property: foregroundColor\nfrom: 0,0,0\nto: \n', read(LINUX_DEPS_PATCH))
+        self.assertIsNotNone(block)
+
+    def test_the_result_label_is_white(self):
+        block = re.search(r'object: button "Success" of group "depbit" of card "Compatibility"\n'
+                          r'property: foregroundColor\nfrom: 0,0,0\nto: white\n', read(LINUX_DEPS_PATCH))
+        self.assertIsNotNone(block)
 
 
 if __name__ == '__main__':
