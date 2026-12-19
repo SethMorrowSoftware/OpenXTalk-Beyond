@@ -284,6 +284,53 @@ class EveryDemoIsWhole(unittest.TestCase):
         self.assertNotRegex(opening, r'\b(?:%s)[A-Z]\w+' % '|'.join(PREFIXES))
 
 
+class KeepsWhatAVisitorMade(unittest.TestCase):
+    """The stage is made again when the window changes size or the look
+    changes (a phone turned on its side). That closed the demo and opened
+    it again: two joined peers were hung up, and rows added to the table
+    were gone. And a workbook made before a row was added was the one
+    downloaded after it."""
+
+    def keeps(self):
+        m = re.search(r'^constant kKeepsState = "([a-z0-9,]+)"$', script(), re.M)
+        self.assertIsNotNone(m)
+        return m.group(1).split(',')
+
+    def test_a_restage_does_not_close_them(self):
+        restage = body(script(), 'command', 'ssRestage')
+        guard = restage.index('if sDemo is not among the items of kKeepsState then')
+        close = restage.index('dispatch ("ssClose_" & sDemo) to me')
+        self.assertLess(guard, close)
+        self.assertEqual(restage[guard:close].count('\n'), 1)
+        self.assertLess(close, restage.index('dispatch ("ssOpen_" & sDemo) to me'))
+
+    def test_every_demo_but_the_three_worlds(self):
+        self.assertEqual(sorted(self.keeps() + ['box2d', 'box3d', 'render3d']), sorted(demos()))
+
+    def test_their_open_starts_nothing_twice(self):
+        text = script()
+        # each keeps what it has: it reads its state before it sets any
+        for demo, state in (('audio', 'sAu["engine"]'), ('midi', 'tWas["out"]'), ('gamepad', 'sGp["virtual"]'),
+                            ('datachannel', 'if tWas["a"] is not empty then'), ('sodium', 'if sSx["key"] is empty'),
+                            ('coin', 'if sCx["words"] is empty'), ('barcode', 'if sBc["format"] is empty'),
+                            ('webp', 'if sWp["quality"] is empty'), ('xlsx', 'if sXl["table"] is empty')):
+            self.assertIn(demo, self.keeps())
+            self.assertIn(state, body(text, 'command', 'ssOpen_' + demo), demo)
+
+    def test_a_row_added_forgets_the_file(self):
+        acts = body(script(), 'command', 'ssAct_xlsx')
+        add = acts[acts.index('case 2'):acts.index('case 3')]
+        self.assertLess(add.index('after sXl["table"]'), add.index('put empty into sXl["path"]'))
+        save = acts[acts.index('case 3'):]
+        self.assertLess(save.index('if sXl["path"] is empty then'), save.index('ssSave('))
+
+    def test_the_check_changes_the_window(self):
+        check = read('tools', 'ci', 'suite_showcase_check.py')
+        for name in ('datachannel-kept-when-the-window-changes', 'xlsx-row-kept-when-the-window-changes',
+                     'xlsx-download-has-the-added-row'):
+            self.assertIn("ok('%s'" % name, check)
+
+
 class LaidOutForEveryScreen(unittest.TestCase):
 
     def test_the_library_lays_it_out(self):

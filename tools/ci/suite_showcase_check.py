@@ -62,6 +62,7 @@ player may report no script error. Screenshots go in --shots. Ends with
 import argparse
 import functools
 import http.server
+import io
 import os
 import re
 import sys
@@ -207,6 +208,11 @@ class Screen:
         self.call('ssCheckType', text)
         return self.wait(test)
 
+    def resize(self, width, height):
+        """The window at another size, once the stack has it"""
+        self.page.set_viewport_size({'width': width, 'height': height})
+        return self.wait(lambda s: rect(s['rect'])[2:] == [width, height])
+
     def shot(self, what):
         if self.shots:
             self.page.screenshot(path=os.path.join(self.shots, '%s-%s.png' % (self.name, what)))
@@ -307,6 +313,20 @@ def check_demos(screen):
     s = screen.act(3, lambda s: s['out'].startswith('Twenty messages'), 20)
     ok('datachannel-ping', s['out'].startswith('Twenty messages'), said(s))
     screen.shot('datachannel')
+    # the window changes size and the look changes: the stage is made again
+    # and the two peers stay joined (a demo closed and opened again says
+    # "Connect joins the two peers")
+    s = screen.resize(1100, 720)
+    screen.call('ssToggleTheme')
+    screen.page.wait_for_timeout(1200)
+    s = screen.state()
+    ok('datachannel-kept-when-the-window-changes', rect(s['rect'])[2:] == [1100, 720] and
+       s['out'].startswith('Twenty messages'), '%s %s' % (s['rect'], said(s)))
+    screen.call('ssToggleTheme')
+    screen.resize(1280, 800)
+    s = screen.act(4, lambda s: not s['out'].startswith('Twenty messages'))
+    s = screen.act(1, lambda s: s['out'].startswith('Joined in'), 20)
+    ok('datachannel-joined-again', s['out'].startswith('Joined in'), said(s))
     screen.call('ssCheckAct', 4)
 
     s = screen.open('sodium')
@@ -364,10 +384,20 @@ def check_demos(screen):
     ok('xlsx-table', not trouble(s) and s.get('paper', '').startswith('Month\tUnits\tPrice'), said(s))
     s = screen.act(1, lambda s: 'Read back' in s['out'])
     ok('xlsx-written-and-read-back', '=SUM(B2:B4) = 34' in s['out'] and 'came back the same' in s['out'], said(s))
+    # a row added after the file was made is in the file that is downloaded,
+    # and still in the table when the window has changed size
+    s = screen.act(2, lambda s: 'April' in s.get('paper', ''))
+    screen.resize(1100, 720)
+    screen.page.wait_for_timeout(800)
+    s = screen.state()
+    ok('xlsx-row-kept-when-the-window-changes', 'April' in s.get('paper', ''), s.get('paper', '')[-60:])
+    screen.resize(1280, 800)
     try:
         name, data = download(screen, 3)
-        ok('xlsx-download', name == 'suite-showcase.xlsx' and data[:2] == b'PK' and b'xl/worksheets/sheet1.xml' in data,
-           '%s, %d bytes' % (name, len(data)))
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            words, sheet = z.read('xl/sharedStrings.xml'), z.read('xl/worksheets/sheet1.xml')
+        ok('xlsx-download', name == 'suite-showcase.xlsx' and b'January' in words, '%s, %d bytes' % (name, len(data)))
+        ok('xlsx-download-has-the-added-row', b'April' in words and b'SUM(B2:B5)' in sheet, '%d bytes' % len(data))
     except Exception as e:  # noqa: BLE001
         ok('xlsx-download', False, str(e)[:200])
 

@@ -22,6 +22,8 @@ script "xTalk Suite Showcase"
 -- Where one is missing, its demo says so and the others go on.
 
 constant kDemos = "box2d,box3d,render3d,audio,midi,gamepad,datachannel,sodium,coin,barcode,webp,xlsx"
+-- the demos that keep what they have while the stage is made again
+constant kKeepsState = "audio,midi,gamepad,datachannel,sodium,coin,barcode,webp,xlsx"
 constant kMaxBodies = 36
 constant kPi = 3.14159265358979
 
@@ -749,15 +751,20 @@ command ssCloseDemo
    unlock screen
 end ssCloseDemo
 
--- The stage's size changed: the demo is made again for it (its state is
--- its own to keep: a world is rebuilt, a page of words is laid out again)
+-- The stage's size changed, or its look: what the demo drew is made again
+-- for it. A demo of kKeepsState is opened again without being closed, and
+-- its ssOpen_ keeps what a visitor has made (two peers joined, the rows
+-- added to a table, a wallet, a sound device); the three with a world are
+-- closed first and build it again.
 private command ssRestage
    local tError
    set the defaultStack to the short name of me
    try
       dispatch ("ssResize_" & sDemo) to me
       if it is not "handled" then
-         dispatch ("ssClose_" & sDemo) to me
+         if sDemo is not among the items of kKeepsState then
+            dispatch ("ssClose_" & sDemo) to me
+         end if
          lock screen
          ssStageClear
          dispatch ("ssOpen_" & sDemo) to me
@@ -2809,6 +2816,11 @@ command ssAct_xlsx pNumber
          end if
          put return & item (the number of lines of sXl["table"] - 3) of tMonths & tab & 5 + random(15) & tab & \
                (36 + random(8)) / 4 after sXl["table"]
+         -- (the file made before is not this table any more)
+         if sXl["path"] is not empty and there is a file sXl["path"] then
+            delete file sXl["path"]
+         end if
+         put empty into sXl["path"]
          ssXlShow
          break
       case 3
