@@ -11600,6 +11600,35 @@ end ideActionStyleText
 -- takes off again
 constant kIDEYellowHilite = "255,255,170"
 
+-- Takes the Yellow Hilite off chars pFrom to pTo of field pField (a
+-- reference), run by run, and leaves any other background colour there.
+-- A selection whose chars have more than one background colour, the
+-- hilite on one word and none on the rest, say, reports "mixed", so the
+-- selection's own backColor cannot say where the hilite is
+private command ideClearYellowHilite pField, pFrom, pTo
+   local tRunStart, tChunk, tChar
+   if pFrom is not an integer or pTo is not an integer or pFrom > pTo then
+      exit ideClearYellowHilite
+   end if
+   put "char" && pFrom && "to" && pTo && "of" && pField into tChunk
+   if the backColor of tChunk is kIDEYellowHilite then
+      set the backColor of tChunk to empty
+      exit ideClearYellowHilite
+   end if
+   repeat with tChar = pFrom to pTo + 1
+      put "char" && tChar && "of" && pField into tChunk
+      if tChar <= pTo and the backColor of tChunk is kIDEYellowHilite then
+         if tRunStart is empty then
+            put tChar into tRunStart
+         end if
+      else if tRunStart is not empty then
+         put "char" && tRunStart && "to" && tChar - 1 && "of" && pField into tChunk
+         set the backColor of tChunk to empty
+         put empty into tRunStart
+      end if
+   end repeat
+end ideClearYellowHilite
+
 on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
    local tSelectedObject, tSelectedChunk, tTarget, tTargetStack, tFieldVScrollPosition, tFieldHScrollPosition,
    
@@ -11697,9 +11726,8 @@ on ideStyleText pSelectedChunk, pSelectedObject, pIsField, pWhich, pValue
             -- selected, so with an object selected (a button, a field, a
             -- graphic) this item also took away the object's own background
             -- colour; LiveCode Community changed only the text colour.
-            if pIsField and pSelectedChunk is not empty and \
-                  the backColor of tTarget is kIDEYellowHilite then
-               set the backColor of tTarget to empty  --remove hilite
+            if pIsField and pSelectedChunk is not empty then
+               ideClearYellowHilite pSelectedObject, word 2 of pSelectedChunk, word 4 of pSelectedChunk  --remove hilite
             end if
          else if pValue is "Pen Color" then set the textColor of tTarget to the penColor
          else if pValue is "Yellow Hilite" then

@@ -24,7 +24,8 @@ that is LiveCode Community's again (an audit of the Lite imports, December
   a script only stack .livecodescript (revIDESaveAsFilePath; Lite made
   "x.livecode.oxtstack" and "x.oxtstackscript");
 - Text > Color > Use Owner's Color leaves an object's background colour
-  alone (Lite emptied it);
+  alone (Lite emptied it), and takes the Yellow Hilite off selected text
+  char by char, so another background colour in the selection stays;
 - the IDE leaves the raisePalettes and the raiseWindows as the engine and
   the stacks set them, unless Preferences > Compatibility was used (Lite
   1.10 set the raisePalettes false on every switch away from the IDE, and
@@ -128,13 +129,22 @@ class UseOwnersColor(unittest.TestCase):
         branch = style[style.index('if pValue is "Use Owner\'s Color" then'):]
         branch = branch[:branch.index('else if pValue is "Pen Color"')]
         self.assertIn('set the textColor of tTarget to empty', branch)
-        # the backColor is emptied only inside the guard
-        guard = branch.index('if pIsField and pSelectedChunk is not empty and')
-        self.assertIn('the backColor of tTarget is kIDEYellowHilite then', branch)
-        self.assertGreater(branch.index('set the backColor of tTarget to empty'), guard)
-        self.assertEqual(branch.count('set the backColor of tTarget to empty'), 1)
+        # the backColor is left to the helper, and only for selected text
+        self.assertNotIn('set the backColor of tTarget to empty', branch)
+        self.assertIn('if pIsField and pSelectedChunk is not empty then\n'
+                      '               ideClearYellowHilite pSelectedObject, word 2 of pSelectedChunk, '
+                      'word 4 of pSelectedChunk', branch)
         self.assertIn('set the backColor of tTarget to kIDEYellowHilite', style)
         self.assertIn('constant kIDEYellowHilite = "255,255,170"', read(IDELIB))
+
+    def test_the_helper_takes_off_only_the_hilite(self):
+        # char by char where the selection's backColor is "mixed"
+        clear = code(handler(read(IDELIB), 'private command', 'ideClearYellowHilite'))
+        self.assertIn('if the backColor of tChunk is kIDEYellowHilite then', clear)
+        self.assertIn('repeat with tChar = pFrom to pTo + 1', clear)
+        self.assertIn('if tChar <= pTo and the backColor of tChunk is kIDEYellowHilite then', clear)
+        self.assertEqual(clear.count('set the backColor of tChunk to empty'), 2)
+        self.assertNotIn('set the backColor of tChunk to kIDEYellowHilite', clear)
 
 
 def model(body, prop, pref):
