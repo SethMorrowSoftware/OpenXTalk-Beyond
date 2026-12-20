@@ -170,6 +170,9 @@ SERIAL_FILES = (
     'core/chunks/cut',      # the clipboard
     'core/files/files',     # Notepad or TextEdit, Test.txt on the Desktop, the registry
     'core/files/process-list',  # programs it starts and the list of them
+    # exec: the legacy file tests make, rename and delete the same test.tmp
+    # and folders in the one working folder all the tests share
+    'files/',
 )
 
 # Tests that act on the desktop of the computer they run on (see the

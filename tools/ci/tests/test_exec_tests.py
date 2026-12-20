@@ -168,3 +168,19 @@ class Workflow(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Serial(unittest.TestCase):
+    """The legacy file tests make, rename and delete the same test.tmp and
+    folders in the one working folder the tests share: with --jobs they run
+    one after the other, never beside each other."""
+
+    def test_the_file_tests_run_one_after_the_other(self):
+        source = os.path.join(REPO, 'engine', 'exec-tests', 'files')
+        names = ['files/' + n[:-len('.test')] for n in os.listdir(source) if n.endswith('.test')]
+        self.assertIn('files/ExecOpenFile', names)
+        for name in names:
+            self.assertTrue(name.startswith(run_engine_tests.SERIAL_FILES), name)
+
+    def test_the_other_legacy_tests_still_run_beside_each_other(self):
+        self.assertFalse('math/EvalAbs'.startswith(run_engine_tests.SERIAL_FILES))

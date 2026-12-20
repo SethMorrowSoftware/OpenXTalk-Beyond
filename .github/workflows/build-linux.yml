@@ -830,19 +830,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+        # (the job's Ubuntu 20.04 container has no GitHub CLI: the release
+        # is found and fetched with Python's standard library)
         run: |
-          mkdir -p "$RUNNER_TEMP/compat-release"
-          for tag in $(gh release list --repo "$REPO" --exclude-drafts --limit 30 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]'); do
-            if gh release download "$tag" --repo "$REPO" --pattern '*-linux-x86_64-binaries.tar.xz' --dir "$RUNNER_TEMP/compat-release"; then
-              echo "Release: $tag"
-              break
-            fi
-          done
-          if ! ls "$RUNNER_TEMP"/compat-release/*-linux-x86_64-binaries.tar.xz >/dev/null 2>&1; then
+          found=$(python3 tools/ci/fetch_newest_release.py --repo "$REPO" \
+            --suffix=-linux-x86_64-binaries.tar.xz --dir "$RUNNER_TEMP/compat-release")
+          if [ -z "$found" ]; then
             echo "::warning::No release with Linux binaries was found: nothing was compared with a release"
             exit 0
           fi
-          tar -xJf "$RUNNER_TEMP"/compat-release/*-linux-x86_64-binaries.tar.xz -C "$RUNNER_TEMP/compat-release"
+          echo "Release: ${found%% *}"
+          tar -xJf "${found#* }" -C "$RUNNER_TEMP/compat-release"
           bin=$(dirname "$(find "$RUNNER_TEMP/compat-release" -type f -name LiveCode-Community | head -n 1)")
           echo "RELEASE_BIN=$bin" >> "$GITHUB_ENV"
 
