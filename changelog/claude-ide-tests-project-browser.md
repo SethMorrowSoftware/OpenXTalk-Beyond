@@ -1,0 +1,2 @@
+- IDE: the Project Browser opens when the IDE runs without a screen (-ui), where the window colour is a name, not three numbers; ten of the IDE tests that open it now pass in CI
+- Tests: the Script Editor's default-size tests skip when there is no screen to measure against, instead of failing
