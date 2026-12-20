@@ -53,10 +53,12 @@ def read(path):
         return f.read()
 
 
-def runner_output(lines, summary=True):
+def runner_output(lines, summary='1 OF 9 TESTS FAILED'):
+    """What the runner prints: lines, then TesterRunPrintSummary's summary
+    (tests/_testerlib.livecodescript) unless summary is None."""
     text = '\n'.join(lines) + '\n'
     if summary:
-        text += '\n' + '=' * 64 + '\n1 OF 9 TESTS FAILED\n' + '=' * 64 + '\n'
+        text += '\n' + '=' * 64 + '\n' + summary + '\n' + '=' * 64 + '\n'
     return text
 
 
@@ -115,10 +117,21 @@ class IdeSuite(unittest.TestCase):
     def test_a_run_that_never_finished_fails(self):
         # The runner quits with 0 whatever its tests did: only its summary
         # shows that it got to the end
-        out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'], summary=False)
+        out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'], summary=None)
         results, _ = self.run_suite(out)
         self.assertEqual(results[-1].ident, 'ide: (the test runner)')
         self.assertEqual(results[-1].outcome, 'fail')
+
+    def test_every_summary_the_runner_prints_ends_a_run(self):
+        # TesterRunPrintSummary's three forms
+        for summary in ('All 9 tests passed', 'All 9 tests behaved as expected', '1 OF 9 TESTS FAILED'):
+            out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'], summary=summary)
+            results, _ = self.run_suite(out)
+            self.assertEqual([r.ident for r in results], ['ide: ide/tests/core/ownwindows: TestOwnWindows'],
+                             summary)
+        lib = read(os.path.join(REPO, 'tests', '_testerlib.livecodescript'))
+        for form in ('"tests passed"', '"tests behaved as expected"', '"TESTS FAILED"'):
+            self.assertIn(form, lib)
 
     def test_a_run_that_ran_out_of_time_fails(self):
         out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'])

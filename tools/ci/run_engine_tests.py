@@ -732,7 +732,7 @@ def run_lcb(tools, repo, family, args, symbol_dirs, known):
 # The line the test runners end with (TesterRunPrintSummary): the ide
 # suite's runner quits with 0 whatever the tests did, so only this line
 # shows that it got to the end
-SUMMARY_LINE = re.compile(r'^(ALL TESTS PASSED|\d+ OF \d+ TESTS FAILED)', re.M)
+SUMMARY_LINE = re.compile(r'^(All \d+ tests (passed|behaved as expected)|\d+ OF \d+ TESTS FAILED)\s*$', re.M)
 
 
 def run_runner_suite(suite, tools, repo, args):
