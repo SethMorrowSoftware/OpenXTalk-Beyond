@@ -210,8 +210,10 @@ class Workflow(unittest.TestCase):
         # the release: a release, not a nightly, found before
         release = text.index('- name: The newest release\n')
         rstep = text[release:text.index('\n\n', release)]
-        self.assertIn("grep -E '^v[0-9]'", rstep)
-        self.assertIn('--pattern \'*-linux-x86_64-binaries.tar.xz\'', rstep)
+        # (fetch_newest_release.py takes only tags like v1.2.3: no nightly;
+        # test_fetch_newest_release.py holds that)
+        self.assertIn('python3 tools/ci/fetch_newest_release.py', rstep)
+        self.assertIn('--suffix=-linux-x86_64-binaries.tar.xz', rstep)
         self.assertIn('echo "RELEASE_BIN=$bin" >> "$GITHUB_ENV"', rstep)
         self.assertLess(text.index('- name: IDE tests\n'), release)
         self.assertLess(release, start)
