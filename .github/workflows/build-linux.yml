@@ -808,6 +808,19 @@ jobs:
         run: python3 tools/ci/run_engine_tests.py --bin "linux-$ARCH-bin" --suite ide
           --baseline tools/ci/ide-tests-baseline.txt --log ide-tests.log
 
+      # The legacy engine tests of engine/exec-tests (about 390 blocks of
+      # checks written for LiveCode 5.5 in 2012, never run until now), made
+      # into LiveCode Script tests by tools/ci/exec_tests.py and run like
+      # those of tests/lcs (tools/ci/run_engine_tests.py --suite exec),
+      # against their own baseline, tools/ci/exec-tests-baseline.txt, which
+      # says why each entry fails. A few seconds. On x86_64 only: its
+      # baseline comes from that build.
+      - name: Legacy engine tests
+        if: matrix.arch == 'x86_64'
+        timeout-minutes: 15
+        run: python3 tools/ci/run_engine_tests.py --bin "linux-$ARCH-bin" --suite exec --jobs 4
+          --baseline tools/ci/exec-tests-baseline.txt --log exec-tests.log
+
       # The newest release (or release candidate) with Linux binaries, for
       # the two comparisons below (CLAUDE.md: run what a change touches on
       # the released build and on the changed one, and compare)
@@ -956,6 +969,7 @@ jobs:
             ide-compile-check.log
             engine-tests.log
             ide-tests.log
+            exec-tests.log
             memcheck.log
             build-linux-*/livecode/out/Release/test-*.log
           if-no-files-found: ignore
