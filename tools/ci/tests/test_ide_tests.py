@@ -69,9 +69,14 @@ class Args:
 
 class IdeSuite(unittest.TestCase):
     def setUp(self):
-        self.repo = '/r'
-        self.tools = {'engine': '/r/linux-x86_64-bin/standalone-community',
-                      'development': '/r/linux-x86_64-bin/LiveCode-Community'}
+        # a checkout as the runner names it, on Windows too ("C:/r")
+        self.repo = os.path.abspath('/r')
+        self.r = run_engine_tests.lc_path(self.repo)
+        self.tools = {'engine': self.r + '/linux-x86_64-bin/standalone-community',
+                      'development': self.r + '/linux-x86_64-bin/LiveCode-Community'}
+
+    def lines(self, *lines):
+        return [x.replace('/r/', self.r + '/') for x in lines]
 
     def run_suite(self, out, status=0, exists=True):
         calls = []
@@ -91,22 +96,22 @@ class IdeSuite(unittest.TestCase):
         self.assertEqual(set(run_engine_tests.SUITES) - {'ide'}, set(run_engine_tests.DEFAULT_SUITES))
 
     def test_the_development_engine_runs_the_ide_runner_in_ide_tests(self):
-        out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'])
+        out = runner_output(self.lines('PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'))
         results, calls = self.run_suite(out)
         cmd, cwd, timeout = calls[0]
-        self.assertEqual(cmd, ['/r/linux-x86_64-bin/LiveCode-Community', '-ui',
-                               '/r/ide/tests/_testrunner.livecodescript'])
-        self.assertEqual(os.path.normpath(cwd), os.path.normpath('/r/ide/tests'))
+        self.assertEqual(cmd, self.lines('/r/linux-x86_64-bin/LiveCode-Community', '-ui',
+                                         '/r/ide/tests/_testrunner.livecodescript'))
+        self.assertEqual(os.path.normpath(cwd), os.path.normpath(os.path.join(self.repo, 'ide', 'tests')))
         self.assertGreaterEqual(timeout, 900, 'the standalone builder tests build standalones')
         self.assertEqual([(r.ident, r.outcome) for r in results],
                          [('ide: ide/tests/core/ownwindows: TestOwnWindows', 'pass')])
 
     def test_names_are_paths_in_the_checkout(self):
-        out = runner_output([
+        out = runner_output(self.lines(
             'PASS:  /r/ide/tests/projectbrowser/hilite: TestHilite [5/5]',
             'FAIL:  /r/tests/ide-support/standalonebuilder/java: TestStandaloneInclusions [1/4]',
             'not ok - setup test',
-        ])
+        ))
         results, _ = self.run_suite(out)
         self.assertEqual([r.ident for r in results],
                          ['ide: ide/tests/projectbrowser/hilite: TestHilite',
@@ -117,7 +122,7 @@ class IdeSuite(unittest.TestCase):
     def test_a_run_that_never_finished_fails(self):
         # The runner quits with 0 whatever its tests did: only its summary
         # shows that it got to the end
-        out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'], summary=None)
+        out = runner_output(self.lines('PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'), summary=None)
         results, _ = self.run_suite(out)
         self.assertEqual(results[-1].ident, 'ide: (the test runner)')
         self.assertEqual(results[-1].outcome, 'fail')
@@ -125,7 +130,7 @@ class IdeSuite(unittest.TestCase):
     def test_every_summary_the_runner_prints_ends_a_run(self):
         # TesterRunPrintSummary's three forms
         for summary in ('All 9 tests passed', 'All 9 tests behaved as expected', '1 OF 9 TESTS FAILED'):
-            out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'], summary=summary)
+            out = runner_output(self.lines('PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'), summary=summary)
             results, _ = self.run_suite(out)
             self.assertEqual([r.ident for r in results], ['ide: ide/tests/core/ownwindows: TestOwnWindows'],
                              summary)
@@ -134,7 +139,7 @@ class IdeSuite(unittest.TestCase):
             self.assertIn(form, lib)
 
     def test_a_run_that_ran_out_of_time_fails(self):
-        out = runner_output(['PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'])
+        out = runner_output(self.lines('PASS:  /r/ide/tests/core/ownwindows: TestOwnWindows [2/2]'))
         results, _ = self.run_suite(out, status=None)
         self.assertEqual(results[-1].ident, 'ide: (the test runner)')
 
