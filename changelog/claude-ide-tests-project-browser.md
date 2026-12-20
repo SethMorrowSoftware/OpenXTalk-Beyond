@@ -1,2 +1,2 @@
-- IDE: the Project Browser opens when the IDE runs without a screen (-ui), where the window colour is a name, not three numbers; ten of the IDE tests that open it now pass in CI
-- Tests: the Script Editor's default-size tests skip when there is no screen to measure against, instead of failing
+- IDE: the Project Browser, the Quick Dictionary and the Report Builder open when the IDE runs without a screen (-ui), where the window colour is a name, not three numbers
+- CI: the IDE tests package LiveCode's test extensions first, as LiveCode's own test Makefile does, and the Script Editor's size tests skip with no screen; 202 of the 204 IDE tests now pass in CI, and the known failures went from 18 to 1

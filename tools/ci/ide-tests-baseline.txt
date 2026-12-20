@@ -9,12 +9,3 @@
 
 # With -ui the App Browser lists itself (with a screen it does not)
 ide: ide/tests/appbrowser/updates: TestAppBrowserIsAnIDEStack
-
-# The test extensions of tests/ide-support are packaged by tests/Makefile
-# (buildlcbextensions) before LiveCode's runs, which run_engine_tests.py
-# does not do: "No extension name found", then "could not open module file"
-ide: tests/ide-support/standalonebuilder/androidpermissions: TestStandaloneAndroidPermissionsSettings
-ide: tests/ide-support/standalonebuilder/assembly: TestStandaloneAssemblyInclusion
-ide: tests/ide-support/standalonebuilder/assembly: TestStandaloneAssemblySupportDepsInclusion
-ide: tests/ide-support/standalonebuilder/java: TestStandaloneInclusions
-ide: tests/ide-support/standalonebuilder/resources: TestStandaloneInclusions
