@@ -13129,6 +13129,16 @@ on tour_minimize_restore
    -- back (bwmilby, openxtalk.org p=27815)
    if not the iconic of stack "revMenuBar" then put "revMenuBar (not minimized)" & return after tBad
    if tBad is not empty then
+      -- what was shown, and by what, for a run on a machine nobody here has
+      tourRecord "INFO minimize-restore: the menu bar iconic" && the iconic of stack "revMenuBar" \
+            & ", mode" && the mode of stack "revMenuBar" & ", the topStack" && the short name of the topStack \
+            & ", the defaultStack" && the defaultStack & ", the pending messages:" && tourJoin(the pendingMessages)
+      repeat for each line tStack in tShown
+         tourRecord "INFO minimize-restore:" && tStack && "visible" && the visible of stack tStack \
+               && "mode" && the mode of stack tStack && "AlreadyHidden" \
+               && revMetaDataGet(the name of stack tStack, "general", "AlreadyHidden")
+      end repeat
+      tourRecord "INFO minimize-restore: the list to show again:" && tourJoin(the cREVMaxList of stack "revMenuBar")
       send "unIconifyStack" to stack "revMenuBar"
       tourCloseInspectors
       throw "minimizing the menu bar left shown:" && tourJoin(line 1 to -1 of tBad)
