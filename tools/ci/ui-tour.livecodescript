@@ -13110,6 +13110,16 @@ end tour_code_font
 -- The handlers are sent as the engine sends them when the window is
 -- minimized and restored, so that no window manager is needed. On a Mac
 -- too since the menu bar is minimized there as everywhere (p=27815).
+-- the stacks of pList that are shown, as one line
+private function __tourShownOf pList
+   local tShown
+   repeat for each line tStack in pList
+      if there is a stack tStack and the visible of stack tStack then put tStack & "," after tShown
+   end repeat
+   if tShown is empty then return "none"
+   return char 1 to -2 of tShown
+end __tourShownOf
+
 on tour_minimize_restore
    local tPI, tShown, tHidden, tStack, tBad
    put tourInspect(tourSample("Push")) into tPI
@@ -13120,7 +13130,18 @@ on tour_minimize_restore
    end repeat
    if the visible of stack tHidden then throw tHidden && "is shown before the menu bar is minimized"
    send "iconifyStack" to stack "revMenuBar"
-   wait 500 milliseconds with messages
+   -- when each window came back, if one does (a Mac shows one that
+   -- iconifyStack hid; nobody here has a Mac to see it on)
+   local tTimeline, tSeen, tTick
+   put "0 ms:" && __tourShownOf(tShown) into tTimeline
+   put __tourShownOf(tShown) into tSeen
+   repeat with tTick = 1 to 10
+      wait 50 milliseconds with messages
+      if __tourShownOf(tShown) is not tSeen then
+         put __tourShownOf(tShown) into tSeen
+         put " | about" && (tTick * 50) && "ms:" && tSeen && "(pending:" && tourJoin(the pendingMessages) & ")" after tTimeline
+      end if
+   end repeat
    repeat for each line tStack in tShown
       if the visible of stack tStack then put tStack & return after tBad
    end repeat
@@ -13138,6 +13159,7 @@ on tour_minimize_restore
                && "mode" && the mode of stack tStack && "AlreadyHidden" \
                && revMetaDataGet(the name of stack tStack, "general", "AlreadyHidden")
       end repeat
+      tourRecord "INFO minimize-restore: shown after iconifyStack," && tTimeline
       tourRecord "INFO minimize-restore: the list to show again:" && tourJoin(the cREVMaxList of stack "revMenuBar")
       send "unIconifyStack" to stack "revMenuBar"
       tourCloseInspectors
