@@ -7739,7 +7739,16 @@ command tourDictionaryHistory pStack
       throw "LiveCode's Dictionary, opened again: " & tourJoin(tError)
    end if
    if line 1 of tReport is not "try" then
-      throw "LiveCode's Dictionary opened again on" && quote & line 1 of tReport & quote & ", not on the entry it showed last, try"
+      -- (what the page knows of its history, so that a failure says why)
+      local tState
+      try
+         put tourPageReport(pStack, "liveCode.oxtTourReport('asked ' + tHistoryAsked + ', given ' + tHistoryGiven + " & \
+               "', ready ' + tHistoryReady + ', shown ' + tState.history.selected_index + " & \
+               "', asks ' + (typeof liveCode.dictionaryHistoryWanted))") into tState
+      catch tError
+         put "no answer" into tState
+      end try
+      throw "LiveCode's Dictionary opened again on" && quote & line 1 of tReport & quote & ", not on the entry it showed last, try (page:" && tState & ")"
    end if
    if not (line 2 of tReport begins with "try ") or not (line 3 of tReport begins with "answer ") then
       throw "LiveCode's Dictionary's History does not list the newest first: " & line 2 of tReport & "; " & line 3 of tReport
