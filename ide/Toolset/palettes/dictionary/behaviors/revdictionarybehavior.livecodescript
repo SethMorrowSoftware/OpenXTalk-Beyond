@@ -196,6 +196,10 @@ private command dictRestoreHistory
       -- for its history itself once it has shown its first entry
       -- (dictionaryHistoryWanted), and gets it then. A page from before
       -- this never asks, and opens as before.
+      -- It is also offered its history again, as a page that answers
+      -- 'later' is: the page takes it once only, so an offer that did
+      -- reach it does no harm.
+      dictOfferHistoryAgain
    end try
 end dictRestoreHistory
 
