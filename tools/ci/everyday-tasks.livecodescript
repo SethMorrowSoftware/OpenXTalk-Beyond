@@ -26,7 +26,9 @@ script "oxt_everyday"
 --   - a control from the Tools palette: the system's mouse drags its tile
 --     onto the stack (xdotool, PowerShell's mouse_event or CGEventPost);
 --     where the system's mouse does not reach the IDE (edInputWorks) the
---     tile gets the double-click that also makes one, and that is noted
+--     tile gets the double-click that also makes one, which makes it at
+--     the card's middle, and the control is then put at its place by
+--     script; both are noted
 --   - a shortcut: its keys pressed on the system's keyboard (xdotool,
 --     SendKeys or CGEventPost) where they reach the IDE (edKeysWork), so
 --     that the menu bar's own accelerator answers them; else typed by the
@@ -2630,6 +2632,23 @@ command edMake pType, pWord, pShot
    if sInput is true and not (tTo is within the rect of tNew) then
       -- (dropped at tTo, it has tTo inside it)
       throw "the" && pType && "dropped at" && tTo && "is at" && the rect of tNew
+   end if
+   if sInput is not true then
+      -- The tile's double-click makes its control at the card's middle,
+      -- each one over the ones before, where a drop puts each at a place
+      -- of its own. Left there, the tasks after click the wrong control:
+      -- on main 0273c74 (run 50677859795, Windows, light), where the
+      -- system's mouse was taken not to reach the IDE, "made Button ...
+      -- at 159,189,241,212" and seven more over it, the last
+      -- "Label Field ... at 150,190,250,211", and then "a click with the
+      -- Pointer tool did not select Button (field id 1010 ...)", the
+      -- label, for every task that clicks a control: 22 failed. So the
+      -- control is put where the drop would have put it. By script, and
+      -- the record says so: this is no drag, of the system's mouse or the
+      -- engine's, and nothing is claimed of where a control lands
+      set the loc of tNew to tTo
+      put " and put at" && tTo && "by script" after tVia
+      if not (tTo is within the rect of tNew) then throw "the" && pType && "put at" && tTo && "is at" && the rect of tNew
    end if
    if not (the loc of tNew is within the rect of card 1 of stack sStack) then
       throw "the new" && pType && "is off the card:" && the rect of tNew

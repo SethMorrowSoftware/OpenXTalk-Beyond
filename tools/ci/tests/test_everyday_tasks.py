@@ -358,6 +358,47 @@ class DragWaitStartsAtTheRelease(unittest.TestCase):
         self.assertLess(start.index('put edInputWorks() into sInput'),
                         start.index('edRecord "INFO the click that asked:" && sKeep["inputDrag"]'))
 
+    def test_a_control_made_by_a_double_click_gets_a_place_of_its_own(self):
+        # main 0273c74 (run 50677859795, Windows, light): without the
+        # system's mouse every control was made at the card's middle, the
+        # label last and on top ("made Label Field ... at 150,190,250,211"
+        # over "made Button ... at 159,189,241,212"), and each task that
+        # clicks a control selected the label: 22 tasks failed
+        body = self.handlers['edMake']
+        made = body.index('put the long id of control (tCount + 1) of card 1 of stack sStack into tNew')
+        placed = body.index('set the loc of tNew to tTo')
+        record = body.index('edRecord "INFO made"')
+        self.assertLess(made, placed)
+        self.assertLess(placed, record)
+        # only where the system's mouse did not drop it, and it is said
+        block = body[body.index('if sInput is not true then', made):record]
+        self.assertIn('set the loc of tNew to tTo', block)
+        self.assertIn('put " and put at" && tTo && "by script" after tVia', block)
+        self.assertRegex(body[body.index('if sInput is true then', body.index('edToolFilter pType')):made],
+                         r'edSystemDrag tFrom, tDrop')
+        self.assertNotIn('set the loc of tNew', body[:made])
+        # a dropped control is still held to where it was dropped
+        self.assertIn('if sInput is true and not (tTo is within the rect of tNew) then', body)
+        # and the places are apart: the point a task clicks a control at
+        # (edInside: 12 in from its left, half way down) is in no control
+        # made after it, which would be over it (the sizes are that run's
+        # record's: the scrollbar 200 by 16, the graphic 120 by 120)
+        m = re.search(r'^function edSpot pIndex\n(.*?)^end edSpot', self.text, re.M | re.S)
+        self.assertIn('if pIndex < 5 then return (80 & "," & (40 + pIndex * 60))', m.group(1))
+        self.assertIn('return (260 & "," & (40 + (pIndex - 5) * 60))', m.group(1))
+        sizes = [(82, 23), (100, 21), (82, 23), (82, 23), (102, 22), (200, 16), (120, 120), (100, 21)]
+        spots = [(80, 40 + i * 60) if i < 5 else (260, 40 + (i - 5) * 60) for i in range(len(sizes))]
+        rects = [(x - w / 2, y - h / 2, x + w / 2, y + h / 2) for (x, y), (w, h) in zip(spots, sizes)]
+        inside = self.text[self.text.index('function edInside pObject'):]
+        self.assertIn('return (item 1 of the topLeft of pObject + min(12, the width of pObject div 3)) & "," & '
+                      '(item 2 of the loc of pObject)', inside[:inside.index('end edInside')])
+        for i, (left, _, _, _) in enumerate(rects):
+            x, y = left + 12, spots[i][1]
+            for j in range(i + 1, len(rects)):
+                l, t, r, b = rects[j]
+                self.assertFalse(l <= x <= r and t <= y <= b,
+                                 'control %d is clicked at %d,%d, under control %d' % (i + 1, x, y, j + 1))
+
     def test_the_filter_says_when_its_tile_did_not_show(self):
         body = self.handlers['edToolFilter']
         self.assertNotIn('get edWaitFor("edTileShown(', body)
