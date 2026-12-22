@@ -246,6 +246,7 @@ on ed_start
    if not edWaitFor("edOpen(" & quote & "revTools" & quote & ")", 5000) then throw "the Tools palette is not open"
    put edInputWorks() into sInput
    edRecord "INFO the system's mouse reaches the IDE:" && sInput
+   edRecord "INFO the click that asked:" && sKeep["inputDrag"]
 end ed_start
 
 -- File > New Stack > Default Size: a new stack, in front, to edit
@@ -3288,9 +3289,24 @@ end edDragWasOver
 
 -- Whether a click of the system's mouse reaches the IDE here: a button
 -- of a stack of this script's must get its mouseUp (as the tour's
--- tourClickWorks); the click is a drag of no length
+-- tourClickWorks); the click is a drag of no length.
+--
+-- The wait for the mouseUp starts when the helper has released the
+-- mouse (edDragDone, 20 s at most), as edMake's wait for its control
+-- does, and then has 4 s. It was 4 s from the helper's launch, and on
+-- Windows the helper is a PowerShell that compiles its Add-Type before
+-- it touches the mouse: about 2.0 s to its release in every drag on
+-- record, and this click is the first PowerShell the task starts. On
+-- main 0273c74 (run 50677859795, Windows, light) the answer was false
+-- with the 4 s used up ("time start 4555 ms", where the dark run of the
+-- same job said true in 2665), and nothing recorded could say whether
+-- the helper had pressed the mouse by then: every control was then made
+-- by the tile's double-click and 22 tasks failed. The tour's own check
+-- waits on its helper before it counts (tourClick is a shell). What the
+-- helper did, and when, is now in the record whatever the answer
+-- (sKeep["inputDrag"], ed_start's line)
 function edInputWorks
-   local tStack, tDefault, tLoc, tWorks
+   local tStack, tDefault, tLoc, tWorks, tError
    put "OXT Everyday Click Check" into tStack
    if there is a stack tStack then delete stack tStack
    put the defaultStack into tDefault
@@ -3307,6 +3323,13 @@ function edInputWorks
    edPause 500
    put edScreenLoc(the long id of button "Click" of card 1 of stack tStack, tStack) into tLoc
    edSystemDrag tLoc, tLoc
+   try
+      put edDragDone(20000) into sKeep["inputDrag"]
+   catch tError
+      -- (macOS: a press the engine has not let go of; the answer is the
+      -- button's all the same)
+      put tError into sKeep["inputDrag"]
+   end try
    get edWaitFor("the cClicked of button " & quote & "Click" & quote & " of card 1 of stack pAx is true", 4000, tStack)
    put the cClicked of button "Click" of card 1 of stack tStack is true into tWorks
    choose pointer tool

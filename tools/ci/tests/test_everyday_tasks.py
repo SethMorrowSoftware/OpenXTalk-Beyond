@@ -335,6 +335,29 @@ class DragWaitStartsAtTheRelease(unittest.TestCase):
                      'a control came', 'none came 3 s later either'):
             self.assertIn(part, miss, 'the miss does not record %s' % part)
 
+    def test_the_click_that_asks_about_the_mouse_is_waited_for_from_its_release_too(self):
+        # main 0273c74 (run 50677859795, Windows, light): "the system's
+        # mouse reaches the IDE: false" after the 4 s counted from the
+        # helper's launch ("time start 4555 ms"; 2665 in the dark run of
+        # the same job, which said true), and every control was then made
+        # by its tile's double-click. The 4 s are the click's own, after
+        # the helper's release, and the record says what the helper did
+        m = re.search(r'^function edInputWorks\n(.*?)^end edInputWorks', self.text, re.M | re.S)
+        body = m.group(1)
+        drag = body.index('edSystemDrag tLoc, tLoc')
+        done = body.index('put edDragDone(20000) into sKeep["inputDrag"]')
+        wait = body.index('edWaitFor("the cClicked of button "')
+        self.assertLess(drag, done)
+        self.assertLess(done, wait)
+        # the click's own wait is no longer than it was
+        self.assertIn('of card 1 of stack pAx is true", 4000, tStack)', body)
+        # and the answer is still the button's alone
+        self.assertIn('put the cClicked of button "Click" of card 1 of stack tStack is true into tWorks', body)
+        self.assertEqual(re.findall(r'^\s*return [^\n]*', body, re.M)[-1].strip(), 'return tWorks')
+        start = self.handlers['ed_start']
+        self.assertLess(start.index('put edInputWorks() into sInput'),
+                        start.index('edRecord "INFO the click that asked:" && sKeep["inputDrag"]'))
+
     def test_the_filter_says_when_its_tile_did_not_show(self):
         body = self.handlers['edToolFilter']
         self.assertNotIn('get edWaitFor("edTileShown(', body)
