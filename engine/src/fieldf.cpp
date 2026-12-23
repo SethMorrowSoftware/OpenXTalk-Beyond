@@ -1283,8 +1283,9 @@ void MCField::setfocus(int2 x, int2 y)
 	//   selection started in, it goes on nowhere yet, but the flag of the side
 	//   the focus came back from stayed when the anchor was at the very start
 	//   or end of the text. Dragging to and fro over that paragraph then took
-	//   it out too, while it was still in the range: copy put an empty line
-	//   there (Skids, forum p=27869). And a paragraph that the selection comes
+	//   it out too, while it was still in the range, and the selectedChunk had
+	//   the whole of it where nothing of it was selected or copied. And a
+	//   paragraph that the selection comes
 	//   to anew starts with nothing of it selected, whatever an earlier
 	//   selection left there.
 	//   (Nothing is above the first line of the field or below the last, and

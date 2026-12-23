@@ -25,8 +25,9 @@ selection was then extended with Shift (the arrow keys or a Shift-click), up
 to 0.2.9 the engine moved the wrong end of it: upwards, copy put an empty
 line where the clicked line was, and downwards the clicked line dropped out
 of the selection (openxtalk.org p=27869). A drag from a triple-click could
-copy only part of its last line, and an ordinary drag that went to and fro
-over the line it started on could leave that line wrong too.
+copy only part of its last line, and after an ordinary drag that went to and
+fro over the line it started on, the selectedChunk could have the whole of
+that line where nothing of it was selected or copied.
 
 The standalone engine runs tools/ci/line-selection-check.livecodescript on
 an Xvfb screen of its own. This script makes each selection of CASES with
