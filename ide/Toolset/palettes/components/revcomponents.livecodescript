@@ -1,5 +1,5 @@
 script "revComponents"
--- OXT-Beyond Experimental: Tools > Components..., which adds what a Core
+-- OXT-Beyond: Tools > Components..., which adds what a Core
 -- download leaves out: the standalone runtimes for other platforms, and
 -- the xTalk Suite's extensions.
 --
@@ -1059,7 +1059,7 @@ private command cpFromFile
    if sBusy is true then
       exit cpFromFile
    end if
-   answer file "Choose a component of OXT-Beyond Experimental" with type ("Component|zip|")
+   answer file "Choose a component of OXT-Beyond" with type ("Component|zip|")
    if it is empty then
       exit cpFromFile
    end if
@@ -1357,7 +1357,7 @@ private function cpEntryHtml pEntry, pState
    if pEntry["kind"] is "runtime" then
       switch pState
          case "added"
-            put "Added. Standalones for" && pEntry["title"] && "can be built. It serves this version of OXT-Beyond Experimental, as a runtime must match the IDE's engine." into tText
+            put "Added. Standalones for" && pEntry["title"] && "can be built. It serves this version of OXT-Beyond, as a runtime must match the IDE's engine." into tText
             break
          case "program"
             put "Part of this install. Standalones for" && pEntry["title"] && "can be built." into tText
@@ -1392,7 +1392,7 @@ private function cpEntryHtml pEntry, pState
       put "<p><font color=" & quote & tInk & quote & ">" & lkEscape(pEntry["about"]) & "</font></p>" after tHtml
    end if
    if pEntry["kind"] is "runtime" then
-      put "<p>The engine that OXT-Beyond Experimental builds standalones for" && lkEscape(pEntry["title"]) && "on: the folder Runtime/" & \
+      put "<p>The engine that OXT-Beyond builds standalones for" && lkEscape(pEntry["title"]) && "on: the folder Runtime/" & \
             lkEscape(pEntry["contents"]) & ".</p>" after tHtml
       if pState is "added" then
          -- A field breaks a line only at a space, and a folder path has
@@ -1453,7 +1453,7 @@ end cpEntryHtml
 
 -- The versions of an extension component's extensions, as a paragraph:
 -- the release's, and the one installed where it differs (empty when the
--- release's list gives none, as an index before 0.2.8-experimental.5)
+-- release's list gives none, as an index of eleven fields)
 private function cpVersionsHtml pEntry, pState
    local tHave, tIds, tIndex, tLine, tOut, tCount
    if pEntry["versions"] is empty then

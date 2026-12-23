@@ -2046,7 +2046,7 @@ private function revMenubarToolsMenu pContext
    put toggleMenuItem("&Message Box/M", revIDEPaletteIsVisible("message box")) & return after tTools
    put toggleMenuItem("Extension Manager", revIDEPaletteIsVisible("extension manager")) & return after tTools
    put toggleMenuItem("Extension Builder", revIDEPaletteIsVisible("extension builder")) & return after tTools
-   -- OXT-Beyond Experimental: the runtimes and extensions a Core download
+   -- OXT-Beyond: the runtimes and extensions a Core download
    -- leaves out (oxtComponents), not in the web IDE (revWebIDEMenu)
    put "Components..." & return after tTools
    put "-" & return after tTools
@@ -3481,7 +3481,7 @@ on revMenubarToolsMenuPick pWhich
          revIDETogglePalette pWhich
          break
       case "Components..."
-         -- OXT-Beyond Experimental: the window of the components a Core
+         -- OXT-Beyond: the window of the components a Core
          -- download leaves out
          try
             oxtComponentsShow "runtimes"

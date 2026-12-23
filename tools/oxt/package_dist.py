@@ -45,11 +45,10 @@ Written to --out, where <root> is OXT-Beyond-<version>:
   mac-<arch>
     <root>-mac-<arch>.dmg                with --dmg (macOS only): a disk
                                          image (hdiutil, ULMO, HFS+, volume
-                                         "OXT-Beyond Experimental
-                                         <version>") holding OXT-Beyond
-                                         Experimental.app and a link to
+                                         "OXT-Beyond <version>") holding
+                                         OXT-Beyond.app and a link to
                                          /Applications to drag it onto
-    <root>-mac-<arch>.zip                the app: on macOS written by
+    <root>-mac-<arch>.zip                OXT-Beyond.app: on macOS written by
                                          "ditto -c -k --sequesterRsrc
                                          --keepParent", elsewhere by this
                                          script as ditto stores it
@@ -63,7 +62,7 @@ Written to --out, where <root> is OXT-Beyond-<version>:
   --flavor core (a Core layout, tools/oxt/components.py core): the package
   alone (and on macOS the disk image), with "-core" after the platform:
     <root>-win-x86_64-core-portable.zip, <root>-linux-<arch>-core.tar.xz,
-    <root>-mac-<arch>-core.dmg (volume "OXT-Beyond Experimental Core
+    <root>-mac-<arch>-core.dmg (volume "OXT-Beyond Core
     <version>") and <root>-mac-<arch>-core.zip; their lines are added to
     the SHA256SUMS already in --out (the full layout's)
   all
@@ -723,9 +722,7 @@ def write_dmg(p, stage, out, version, log, attempts=4, flavor='full', fast=False
     app = os.path.join(stage, p.engine)
     if not os.path.isdir(app):
         raise DistError('%s has no %s' % (stage, p.engine))
-    # (beyond-experimental: the disk is named as the app is, so that it is
-    # never taken for OXT-Beyond's)
-    volume = '%s%s %s' % (package.DISPLAY_NAME, ' Core' if flavor == 'core' else '', version)
+    volume = '%s%s %s' % (package.PRODUCT, ' Core' if flavor == 'core' else '', version)
     src = tempfile.mkdtemp(prefix='oxt-dmg-')
     tmp = out[:-len('.dmg')] + '.part.dmg'     # hdiutil wants the suffix
     try:

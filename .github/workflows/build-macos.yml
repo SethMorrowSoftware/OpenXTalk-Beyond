@@ -1099,7 +1099,7 @@ jobs:
           python3 tools/oxt/package_server.py --platform mac-universal --bin "$MAC/universal/Release" \
             --out "$RUNNER_TEMP/dist" --sums 2>&1 | tee "$LOGS/server-zip.log"
 
-      # The Core download (beyond-experimental): the signed app without the
+      # The Core download: the signed app without the
       # standalone runtimes for Windows, Linux, Android and the web and the
       # xTalk Suite extensions, with Extensions/XTALK-COMPONENTS.txt
       # naming what the IDE's Components window can add
@@ -1123,7 +1123,7 @@ jobs:
           python3 tools/oxt/components.py core --platform mac-universal --stage "$RUNNER_TEMP/stage/OXT-Beyond-$VERSION" \
             --out "$RUNNER_TEMP/core-stage" 2>&1 | tee "$LOGS/core-package.log"
           core="$RUNNER_TEMP/core-stage/OXT-Beyond-$VERSION"
-          python3 tools/ci/sign_mac_app.py "$core/OXT-Beyond Experimental.app" 2>&1 | tee -a "$LOGS/core-package.log"
+          python3 tools/ci/sign_mac_app.py "$core/OXT-Beyond.app" 2>&1 | tee -a "$LOGS/core-package.log"
           python3 tools/oxt/package_dist.py --platform mac-universal --stage "$core" --no-binaries --flavor core \
             --out "$RUNNER_TEMP/dist" --dmg 2>&1 | tee -a "$LOGS/core-package.log"
           (cd "$RUNNER_TEMP/dist" && shasum -a 256 -c SHA256SUMS)
@@ -1131,11 +1131,11 @@ jobs:
           rm -rf "$dest"
           mkdir -p "$dest"
           ditto -x -k "$RUNNER_TEMP/dist/OXT-Beyond-$VERSION-mac-universal-core.zip" "$dest"
-          codesign --verify --deep --strict "$dest/OXT-Beyond Experimental.app"
-          if [ -e "$dest/OXT-Beyond Experimental.app/Contents/Tools/Extensions/XTALK-EXTENSIONS.txt" ]; then
+          codesign --verify --deep --strict "$dest/OXT-Beyond.app"
+          if [ -e "$dest/OXT-Beyond.app/Contents/Tools/Extensions/XTALK-EXTENSIONS.txt" ]; then
             echo "::error::the Core app has the xTalk Suite extensions' list"; exit 1
           fi
-          test -f "$dest/OXT-Beyond Experimental.app/Contents/Tools/Extensions/XTALK-COMPONENTS.txt"
+          test -f "$dest/OXT-Beyond.app/Contents/Tools/Extensions/XTALK-COMPONENTS.txt"
           echo "made=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload the packages

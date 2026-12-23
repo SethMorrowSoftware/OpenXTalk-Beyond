@@ -973,7 +973,7 @@ command xtcwGoOnline
    local tName, tMissing, tResult, tFirst
    put xtcMissing() into tMissing
    if tMissing is not empty then
-      -- (a Core install of OXT-Beyond Experimental leaves the xTalk
+      -- (a Core install of OXT-Beyond leaves the xTalk
       -- Suite out: it offers to install what the chat needs, and the
       -- chat goes on once they are here)
       if xtcOfferSuite() then

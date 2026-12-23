@@ -1714,8 +1714,7 @@ class Engine(unittest.TestCase):
         # revMobileRuntimeFolder answers what it did, for its other callers
         # (the device configuration file, and anyone's script), wherever the
         # program has an Android runtime folder; only where it has none does
-        # it answer the runtime pack's (beyond-experimental,
-        # tools/ci/tests/test_runtime_packs.py)
+        # it answer the runtime pack's (tools/ci/tests/test_runtime_packs.py)
         folder = handler(self.src, 'revMobileRuntimeFolder')
         self.assertRegex(folder, r'^function revMobileRuntimeFolder pTarget\s')
         self.assertIn('put revEnvironmentRuntimePath() & slash & "Android" into tSystemPath\n'

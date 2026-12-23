@@ -357,24 +357,24 @@ version, for example `0.1.0`:
 | --- | --- | --- |
 | Windows 10 or later, 64-bit (x64) | `OXT-Beyond-<version>-win-x86_64-setup.exe` | The installer. Use this unless you have a reason not to. |
 | | `OXT-Beyond-<version>-win-x86_64-portable.zip` | The same program folder without an installer. |
-| | `OXT-Beyond-<version>-win-x86_64-core-setup.exe`, `OXT-Beyond-<version>-win-x86_64-core-portable.zip` | The Core download: the same program without the standalone runtimes for other platforms and without the xTalk Suite's extensions, which Tools > Components... adds when they are wanted (see [Core downloads and components](#core-downloads-and-components)). It installs where the full one does. From 0.2.8-experimental.2. |
+| | `OXT-Beyond-<version>-win-x86_64-core-setup.exe`, `OXT-Beyond-<version>-win-x86_64-core-portable.zip` | The Core download: the same program without the standalone runtimes for other platforms and without the xTalk Suite's extensions, which Tools > Components... adds when they are wanted (see [Core downloads and components](#core-downloads-and-components)). It installs where the full one does. New after 0.2.9. |
 | | `OXT-Beyond-<version>-win-x86_64-binaries.zip` | Only the built engine, externals and tools (`win-x86_64-bin`, without debug symbols) and the licence files, for use with a source checkout. |
 | | `OXT-Beyond-<version>-win-x86_64-symbols.zip` | Debug symbols (`.pdb`), for developers. |
 | | `OXT-Beyond-<version>-win-x86_64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | macOS 11 or later on Apple Silicon and Intel | `OXT-Beyond-<version>-mac-universal.dmg` | A disk image with `OXT-Beyond.app`, one app for Apple Silicon and Intel Macs, to drag to Applications (see [macOS](#macos)). |
 | | `OXT-Beyond-<version>-mac-universal.zip` | The same app, for scripted installs. |
-| | `OXT-Beyond-<version>-mac-universal-core.dmg`, `OXT-Beyond-<version>-mac-universal-core.zip` | The Core download of the app (see [Core downloads and components](#core-downloads-and-components)). From 0.2.8-experimental.2. |
+| | `OXT-Beyond-<version>-mac-universal-core.dmg`, `OXT-Beyond-<version>-mac-universal-core.zip` | The Core download of the app (see [Core downloads and components](#core-downloads-and-components)). New after 0.2.9. |
 | | `OXT-Beyond-<version>-mac-universal-binaries.tar.xz` | Only the built engine, externals and tools (`Release/`, both architectures joined), without debug symbols and the build's own tools, and the licence files. |
 | | `OXT-Beyond-<version>-mac-universal-symbols.zip` | Debug symbols (`.dSYM`), for developers. |
 | | `OXT-Beyond-<version>-mac-universal-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | Linux x86-64 with glibc 2.31 or later | `OXT-Beyond-<version>-linux-x86_64.tar.xz` | The program folder, with a launcher and `install.sh` for a per-user install (see [Linux](#linux-x86-64)). |
-| | `OXT-Beyond-<version>-linux-x86_64-core.tar.xz` | The Core download of the program folder (see [Core downloads and components](#core-downloads-and-components)). From 0.2.8-experimental.2. |
+| | `OXT-Beyond-<version>-linux-x86_64-core.tar.xz` | The Core download of the program folder (see [Core downloads and components](#core-downloads-and-components)). New after 0.2.9. |
 | | `OXT-Beyond-<version>-linux-x86_64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-x86_64-bin`), without debug symbols and the build's own tools, and the licence files. |
 | | `OXT-Beyond-<version>-linux-x86_64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-x86_64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | | `OXT-Beyond-<version>-linux-x86_64.AppImage` | The same program folder as one file that runs where you save it, nothing to extract or install (see [AppImage](#appimage)). After 0.2.8-dp.3; experimental. |
 | 64-bit ARM Linux with glibc 2.31 or later (from 0.2.4-rc.2) | `OXT-Beyond-<version>-linux-arm64.tar.xz` | The same program folder for 64-bit ARM, such as a Raspberry Pi 3, 4 or 5 on a 64-bit system, whose browser widget uses WebKitGTK and which has no revBrowser (see [Linux (64-bit ARM)](#linux-64-bit-arm)). |
-| | `OXT-Beyond-<version>-linux-arm64-core.tar.xz` | The Core download of the program folder for 64-bit ARM. From 0.2.8-experimental.2. |
+| | `OXT-Beyond-<version>-linux-arm64-core.tar.xz` | The Core download of the program folder for 64-bit ARM. New after 0.2.9. |
 | | `OXT-Beyond-<version>-linux-arm64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-arm64-bin`), as for x86-64. |
 | | `OXT-Beyond-<version>-linux-arm64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-arm64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
@@ -384,7 +384,7 @@ version, for example `0.1.0`:
 | | `OXT-Beyond-<version>-web-bundle.zip` | The web IDE and the Stack Player ready for your own web site, with compressed copies and the settings Apache, nginx, Caddy and GitHub Pages need. Put the two on two host names, as its `README.txt` says (see [tools/web-host](tools/web-host/README.md)). From 0.2.8-dp.1; experimental. |
 | Other xTalks' IDEs (LiveCode Community 9, HyperXTalk, OpenXTalk) | `OXT-Beyond-<version>-xtalk-assistant-plugin.lce`, `OXT-Beyond-<version>-mcp-bridge-plugin.lce` | The xTalk Assistant and the xTalk MCP Bridge as extension packages, to install with that IDE's Extension Manager (see [tools/plugins](tools/plugins/README.md)). OXT-Beyond has both built in. Experimental. |
 | All | `OXT-Beyond-<version>-xtalk-sources.zip` | Every file of the bundled xTalk Suite extensions as the release took it from their repositories, so that it can be rebuilt without them. |
-| All | `OXT-Beyond-<version>-components.txt`, `OXT-Beyond-<version>-runtime-<id>.zip`, `OXT-Beyond-<version>-extension-<member>.zip` | The components a Core download leaves out, one zip a standalone runtime and one an xTalk Suite member, and their list with each one's size and SHA-256 (and, in releases after 0.2.8-experimental.2, what each one is and an extension's repository and documentation), which Tools > Components... reads. From 0.2.8-experimental.2. |
+| All | `OXT-Beyond-<version>-components.txt`, `OXT-Beyond-<version>-runtime-<id>.zip`, `OXT-Beyond-<version>-extension-<member>.zip` | The components a Core download leaves out, one zip a standalone runtime and one an xTalk Suite member, and their list with each one's size and SHA-256 (and what each one is, and an extension's version, repository and documentation), which Tools > Components... reads. New after 0.2.9. |
 | All | `SHA256SUMS` | SHA-256 checksums of all the files above. |
 
 The bundled xTalk Suite extensions need nothing newer than the IDE
@@ -451,7 +451,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 ### Core downloads and components
 
-From 0.2.8-experimental.2 each desktop platform also has a **Core**
+After 0.2.9 each desktop platform also has a **Core**
 download (the files with `-core` in their names): the whole IDE, with
 the standalone runtime for its own platform, but without the runtimes
 for the other platforms and without the xTalk Suite's extensions. It is
@@ -481,8 +481,7 @@ missing says which runtime to add.
 An extension the release has a newer version of than the one installed
 says **Update available** in the list, and has a box like one that is
 not installed: Install Selected updates it. Its page gives the release's
-version, and the installed one where they differ. Releases before this
-one list no versions, so the list can only say an extension is added.
+version, and the installed one where they differ.
 
 Each component's page says what it is, gives an extension's version, and
 links to its documentation and its source code, in that member's repository on

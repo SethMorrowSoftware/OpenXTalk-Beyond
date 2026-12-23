@@ -11431,7 +11431,7 @@ on tour_community_libraries
    if tError is not empty then throw tError
 end tour_community_libraries
 
--- OXT-Beyond Experimental: Tools > Components... (palettes/components,
+-- OXT-Beyond: Tools > Components... (palettes/components,
 -- the library oxtComponents), which adds the runtimes and extensions a
 -- Core download leaves out, on a release of the tour's own: a folder with
 -- a list of components for this IDE's version and one runtime pack, made

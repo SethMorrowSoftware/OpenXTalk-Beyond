@@ -306,7 +306,7 @@ on preOpenStack
          end if
       catch tFontError
       end try
-      -- OXT-Beyond Experimental: in a Core install, a stack whose scripts
+      -- OXT-Beyond: in a Core install, a stack whose scripts
       -- call an xTalk Suite extension that is not installed is told of,
       -- once a stack file, after it has opened (oxtComponentsCheckStack,
       -- which does nothing in a full install)

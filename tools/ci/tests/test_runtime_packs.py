@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.
 
-"""Runtime packs (beyond-experimental): the standalone builders also find
+"""Runtime packs: the standalone builders also find
 a target's runtime in the user's own folder,
 revEnvironmentUserRuntimePackPath() ("<user Runtime folder>/<version>"),
 where the Components window will install the runtimes a Core download

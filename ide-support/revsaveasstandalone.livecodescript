@@ -24,7 +24,7 @@
 #
 #####################################################################
 
--- OXT-Beyond Experimental: what a build says when the engine it attaches
+-- OXT-Beyond: what a build says when the engine it attaches
 -- is not there. A runtime that a Core download leaves out (one of
 -- oxtComponents' runtimes, looked for in the program's Runtime folder or
 -- in the runtimes added with Tools > Components...) is named, with where
@@ -48,7 +48,7 @@ private function revSBNoEngineMessage pEngineSourceFile
          & return & pEngineSourceFile
 end revSBNoEngineMessage
 
--- OXT-Beyond Experimental: the warning a build gives for a target it
+-- OXT-Beyond: the warning a build gives for a target it
 -- skips because the runtime it builds on is not there (revDownloadEngine
 -- is false), before revSBNoEngineMessage can be reached. A runtime that a
 -- Core download leaves out (one of oxtComponents' runtimes) is named, with

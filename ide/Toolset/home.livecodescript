@@ -1664,7 +1664,7 @@ command revInternal__InstallFileAssociations
          put return & "ideAutoCompleteLibrary" after tLoadList
       end if
 
-      -- OXT-Beyond Experimental: the components a Core download leaves
+      -- OXT-Beyond: the components a Core download leaves
       -- out (standalone runtimes, xTalk Suite extensions), which Tools >
       -- Components... adds, on the desktop
       if not revEnvironmentIsWeb() then

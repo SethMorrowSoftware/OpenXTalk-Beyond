@@ -260,7 +260,7 @@ function xtcHasNostr
 end xtcHasNostr
 
 -- The members of kXtcSuite that a Core install of OXT-Beyond
--- Experimental leaves out and does not have yet (oxtComponentsMissing);
+-- leaves out and does not have yet (oxtComponentsMissing);
 -- empty in any other IDE
 function xtcSuiteLeftOut
    local tError

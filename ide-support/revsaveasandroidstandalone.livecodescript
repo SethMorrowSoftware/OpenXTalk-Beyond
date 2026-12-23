@@ -183,7 +183,7 @@ end __ArchABI
 constant kAndroidExternals = "revzip revxml dbsqlite dbmysql dbodbc dbpostgresql revpdfprinter"
 
 
--- OXT-Beyond Experimental: what a build says when the Android engine it
+-- OXT-Beyond: what a build says when the Android engine it
 -- attaches is not there. When it is the Android runtime that a Core
 -- download leaves out (oxtComponents), it says so, and where to add it;
 -- else the words it always said.

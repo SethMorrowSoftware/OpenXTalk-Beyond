@@ -1672,7 +1672,7 @@ end csPlace
 # The list, from the site
 #
 
--- Whether a Core install of OXT-Beyond Experimental left out SodiumXT,
+-- Whether a Core install of OXT-Beyond left out SodiumXT,
 -- which checks the list's signature, and it is not installed yet
 -- (oxtComponentsMissing); false in any other IDE
 private function csSodiumLeftOut

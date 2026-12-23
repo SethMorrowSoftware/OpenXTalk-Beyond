@@ -105,7 +105,7 @@ ASSETS = (
     ('OXT-Beyond-win-x86_64', 'win-x86_64', (
         '-win-x86_64-setup.exe',
         '-win-x86_64-portable.zip',
-        # The Core download (beyond-experimental): the same program
+        # The Core download: the same program
         # without the other platforms' runtimes and the xTalk Suite
         # extensions, which Tools > Components... adds from the
         # OXT-Beyond-components packs (tools/oxt/components.py core)
@@ -183,8 +183,7 @@ ASSETS = (
     # The components a Core download leaves out, one pack a runtime and
     # one an xTalk Suite member, with the index the Components window
     # reads; built by the publish job itself (tools/oxt/components.py
-    # packs) from the Windows and Linux packages above; beyond-experimental
-    # since 0.2.8-experimental.2
+    # packs) from the Windows and Linux packages above
     ('OXT-Beyond-components', 'components', components.suffixes()),
 )
 

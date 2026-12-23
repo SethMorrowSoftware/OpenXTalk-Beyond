@@ -1,5 +1,5 @@
 script "revComponentsProgress"
--- OXT-Beyond Experimental: the small window of Install All. When a stack
+-- OXT-Beyond: the small window of Install All. When a stack
 -- that opens calls extensions this Core install does not have yet, the
 -- IDE asks (oxtComponentsCheckStack, in the library oxtComponents), and
 -- Install All installs every one of them on the spot, with the members of

@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.
 
-"""tools/oxt/components.py (beyond-experimental): the Core layout made from
+"""tools/oxt/components.py: the Core layout made from
 a full one, and the runtime and extension packs and their index made from
 the full packages, on made-up layouts and packages. The IDE side (the
 Components window, which reads the index and the packs) is held to the
@@ -323,7 +323,7 @@ class Core(unittest.TestCase):
 
     def test_a_mac_core_is_the_app_in_its_folder(self):
         plat, stage, tools = self.make('mac-universal')
-        self.assertTrue(tools.endswith(os.path.join('OXT-Beyond Experimental.app', 'Contents', 'Tools')))
+        self.assertTrue(tools.endswith(os.path.join('OXT-Beyond.app', 'Contents', 'Tools')))
         write(os.path.join(stage, plat.engine, 'Contents', 'Info.plist'), '<plist/>')
         out = components.write_core(plat, stage, os.path.join(self.tmp, 'core'), groups(), log=lambda *a: None)
         app = os.path.join(out, plat.engine, 'Contents')
@@ -863,7 +863,7 @@ class TheBuilds(unittest.TestCase):
         self.assertIn('--flavor core', core)
         self.assertIn('--dmg', core)
         self.assertIn('codesign --verify --deep --strict', core)
-        self.assertLess(wf.index('      - name: Sign OXT-Beyond Experimental.app\n'),
+        self.assertLess(wf.index('      - name: Sign OXT-Beyond.app\n'),
                         wf.index('      - name: Core disk image and zip\n'))
         self.assertLess(wf.index('      - name: Core disk image and zip\n'),
                         wf.index('      - name: Upload the packages\n'))

@@ -218,7 +218,7 @@ class TheLibrary(unittest.TestCase):
     def test_the_release_it_fetches_from(self):
         # This repository's releases, tagged "v" and the version
         self.assertEqual(constant(self.text, 'kReleases'),
-                         'https://github.com/SethMorrowSoftware/beyond-experimental/releases/download/v')
+                         'https://github.com/SethMorrowSoftware/OpenXTalk-Beyond/releases/download/v')
         self.assertIn('one tag "v<version>"', read('.github', 'workflows', 'release.yml'))
         self.assertIn('OXT-Beyond-components', read('tools', 'ci', 'release_assets.py'))
 

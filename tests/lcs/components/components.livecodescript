@@ -1,5 +1,5 @@
 script "TestComponents"
--- OXT-Beyond Experimental: tests of the components a Core download leaves
+-- OXT-Beyond: tests of the components a Core download leaves
 -- out (ide/Toolset/libraries/oxtcomponents.livecodescript, the library of
 -- Tools > Components...): that the release's list of components is read
 -- only as the release tools write it, that a download is used only when
@@ -274,7 +274,7 @@ on TestIndex
    put tab & "x" after line -1 of tText
    set the itemDelimiter to comma
    TestAssert "a thirteenth field", __Problem(tText, kVersion) contains "fields"
-   -- a list of eleven fields, as 0.2.8-experimental.4's, is read as before
+   -- a list of eleven fields, as OXT-Beyond Experimental 0.2.8-experimental.4's, is read as before
    put __IndexText() into tText
    replace (tab & "1.0.0,2.1.0") with empty in tText
    put oxtComponentsParseIndex(tText, kVersion) into tIndex
@@ -283,7 +283,7 @@ on TestIndex
 end TestIndex
 
 -- pText with every component line cut to its first eight fields, as
--- releases before 0.2.8-experimental.3 wrote them
+-- OXT-Beyond Experimental's releases before 0.2.8-experimental.3 wrote them
 private function __EightFields pText
    local tLine, tOut
    set the itemDelimiter to tab

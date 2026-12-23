@@ -15,7 +15,7 @@
 # You should have received a copy of the GNU General Public License
 # along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.
 
-"""The Core download and the components of OXT-Beyond Experimental: what a
+"""The Core download and the components of OXT-Beyond: what a
 person can leave out when they install it, and add later from the IDE
 (Tools > Components...).
 
@@ -96,8 +96,8 @@ then one line a component, its fields separated by tabs:
             runtime: empty. The Components window says which version is
             installed and which the release has, and offers an update
             (bwmilby, openxtalk.org p=27366)
-about, home and docs are new after 0.2.8-experimental.2, and versions
-after 0.2.8-experimental.4. An IDE reads only its own version's index, so
+about, home and docs came after OXT-Beyond Experimental's
+0.2.8-experimental.2, and versions after its 0.2.8-experimental.4. An IDE reads only its own version's index, so
 no IDE before them meets a line of eleven or twelve fields.
 
 Every pack holds PACK.txt (the same format: "format", "version", "kind",
@@ -734,7 +734,8 @@ class Package(object):
         case alike (package_dist.py), and a hard link's bytes are at the
         file it links to, mostly the IDE's own copy of a runtime's library,
         far before the runtime. Read that way, the packs took 20 of the
-        60 minutes the release's publishing job has (0.2.8-experimental.2);
+        60 minutes the release's publishing job has (OXT-Beyond Experimental's
+        0.2.8-experimental.2);
         read this way, the Linux x86-64 package's four take 90 seconds."""
         for kind, info in entries:
             if kind == 'link':
@@ -976,7 +977,7 @@ def write_packs(version, artifacts, out, groups=None, log=print):
 
 
 def index_text(version, rows):
-    lines = ['# The components of OXT-Beyond Experimental %s, which Tools > Components... installs'
+    lines = ['# The components of OXT-Beyond %s, which Tools > Components... installs'
              % version, '# (tools/oxt/components.py)', 'format\t%d' % FORMAT, 'version\t%s' % version]
     for row in rows:
         fields = [str(x) for x in row]
@@ -1019,7 +1020,7 @@ def parse_index(text):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='The Core download and the components of OXT-Beyond Experimental.')
+    ap = argparse.ArgumentParser(description='The Core download and the components of OXT-Beyond.')
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('core', help='write the Core layout of a full layout')
     c.add_argument('--platform', required=True, choices=list(package.PLATFORMS))

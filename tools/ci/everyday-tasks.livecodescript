@@ -2403,7 +2403,7 @@ on ed_standalone_engine_missing
    edShotStack sStack, "41-standalone-engine-missing"
 end ed_standalone_engine_missing
 
--- Runtime packs (beyond-experimental): a runtime the Components window
+-- Runtime packs: a runtime the Components window
 -- installs for this version of the IDE, in the user's own folder
 -- (revEnvironmentUserRuntimePackPath, "<user Runtime folder>/<version>"),
 -- is what the builder attaches for a target the program's Runtime folder

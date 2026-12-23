@@ -3702,7 +3702,7 @@ private function acRunCode pCode, pStage
    if acIsGameKind(pStage) then
       put pStage into sStageKind
       put acKitProblem(pStage) into tProblem
-      -- (a Core install of OXT-Beyond Experimental leaves the Kits out:
+      -- (a Core install of OXT-Beyond leaves the Kits out:
       -- it offers to install them, and the game runs once they are here)
       if tProblem is not empty and acKitOffer(pStage) then
          put acKitProblem(pStage) into tProblem
@@ -4472,7 +4472,7 @@ private function acKitMember pKind
 end acKitMember
 
 -- The member a kind of game needs when a Core install of OXT-Beyond
--- Experimental leaves it out and it is not installed yet
+-- leaves it out and it is not installed yet
 -- (oxtComponentsMissing); empty in any other IDE
 private function acKitLeftOut pKind
    local tError

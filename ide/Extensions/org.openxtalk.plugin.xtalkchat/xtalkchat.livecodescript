@@ -80,7 +80,7 @@ command xtalkChatMenuPick
       exit xtalkChatMenuPick
    end try
    -- (the window reads its rooms with NostrXT. A Core install of
-   -- OXT-Beyond Experimental leaves the xTalk Suite out: it says what the
+   -- OXT-Beyond leaves the xTalk Suite out: it says what the
    -- chat needs and offers to install it, and Not Now opens nothing, as
    -- the offer has said why. Where NostrXT is still not loaded, it says
    -- so, where the window could not open before)

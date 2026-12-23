@@ -1,5 +1,5 @@
 script "oxtComponents"
--- OXT-Beyond Experimental: the components that a Core download leaves out,
+-- OXT-Beyond: the components that a Core download leaves out,
 -- and Tools > Components..., which adds them.
 --
 -- A Core download is the whole program without the standalone runtimes
@@ -51,7 +51,7 @@ script "oxtComponents"
 
 constant kFormat = 1
 constant kProduct = "OXT-Beyond"
-constant kReleases = "https://github.com/SethMorrowSoftware/beyond-experimental/releases/download/v"
+constant kReleases = "https://github.com/SethMorrowSoftware/OpenXTalk-Beyond/releases/download/v"
 constant kCatalogName = "XTALK-COMPONENTS.txt"
 constant kRecords = "_components"
 -- No index is larger than this, and no pack
@@ -754,7 +754,7 @@ private function cpUnpackRuntime pZip, pEntry, pVersion, pStage
       return "The file is an extension component, not a runtime."
    end if
    if tPack["version"] is not pVersion then
-      return "The file is a runtime for OXT-Beyond Experimental" && tPack["version"] & ", not for this version (" & pVersion & ")."
+      return "The file is a runtime for OXT-Beyond" && tPack["version"] & ", not for this version (" & pVersion & ")."
    end if
    if oxtComponentsRuntimeFolder(tPack["id"]) is empty or tPack["folder"] is not oxtComponentsRuntimeFolder(tPack["id"]) then
       return "The file is not a runtime this IDE knows."
@@ -1044,7 +1044,7 @@ private function cpUnpackExtensions pZip, pEntry, pVersion, pFolder, @rLces
       return "The file is a runtime, not an extension component."
    end if
    if tPack["version"] is not pVersion then
-      return "The file is an extension component for OXT-Beyond Experimental" && tPack["version"] & ", not for this version (" & pVersion & ")."
+      return "The file is an extension component for OXT-Beyond" && tPack["version"] & ", not for this version (" & pVersion & ")."
    end if
    if pEntry is an array and (pEntry["kind"] is not "extension" or pEntry["id"] is not tPack["id"]) then
       return "The file is another component than" && pEntry["title"] & "."
@@ -1326,11 +1326,11 @@ command oxtComponentsCheckStack pStack
       put "They are" && cpAndList(tNames) & "." & return & return into tSpec["text"]
    end if
    if tThem is "them" then
-      put "Its scripts call" && tCalls && "and more from the xTalk Suite, which this Core install of OXT-Beyond Experimental does not have yet. " & \
+      put "Its scripts call" && tCalls && "and more from the xTalk Suite, which this Core install of OXT-Beyond does not have yet. " & \
             "Until they are installed, those calls stop the scripts with an error." & return & return & \
             "Install All installs all" && the number of lines of tUsed && "now, from this version's release, each checked before it is installed." after tSpec["text"]
    else
-      put "Its scripts call" && tCalls && "from the xTalk Suite, which this Core install of OXT-Beyond Experimental does not have yet. " & \
+      put "Its scripts call" && tCalls && "from the xTalk Suite, which this Core install of OXT-Beyond does not have yet. " & \
             "Until it is installed, those calls stop the scripts with an error." & return & return & \
             "Install installs it now, from this version's release, checked before it is installed." into tSpec["text"]
    end if
@@ -1412,7 +1412,7 @@ command oxtComponentsOffer pIds, pFeature, pWhy
    end if
    put "package" into tSpec["icon"]
    put "violet" into tSpec["tone"]
-   put pWhy && "This Core install of OXT-Beyond Experimental leaves" && tThem && "out." & return & return & \
+   put pWhy && "This Core install of OXT-Beyond leaves" && tThem && "out." & return & return & \
          tAdd && "installs" && tThem && "now, from this version's release," && tEach & "." into tSpec["text"]
    put "Not Now" & return & tAdd into tSpec["buttons"]
    put "Not Now" into tSpec["cancel"]

@@ -998,7 +998,7 @@ jobs:
           ./tools/ci/test-installer.ps1 -Setup $setup *>&1 | Tee-Object -FilePath $log
           if ($LASTEXITCODE -ne 0) { throw "test-installer.ps1 failed with exit code $LASTEXITCODE" }
 
-      # beyond-experimental: the Core download, the same program with only
+      # The Core download: the same program with only
       # the Windows x86-64 runtime and none of the xTalk Suite extensions,
       # which Tools > Components... adds (tools/oxt/components.py): its
       # layout made from the staged one, its portable zip

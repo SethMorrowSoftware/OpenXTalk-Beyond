@@ -1736,6 +1736,7 @@ jobs:
             --flavor core --out dist 2>&1 | tee -a "$RUNNER_TEMP/logs/core-package.log"
           echo "package=dist/$(basename "$stage")-linux-$ARCH-core.tar.xz" >> "$GITHUB_OUTPUT"
           echo "made=true" >> "$GITHUB_OUTPUT"
+
       # The AppImage: the tar.xz's program folder, unchanged, as one file
       # that runs where it is downloaded, <root>-linux-<arch>.AppImage, a
       # release file beside the tar.xz added to SHA256SUMS. The runtime in
@@ -2015,6 +2016,23 @@ jobs:
           chmod 0755 "$appimage"
           echo "appimage=$appimage" >> "$GITHUB_OUTPUT"
 
+      # The Core archive make-package made (its "Core package" step), with
+      # the outputs that step gave: none when the full package left
+      # components out, and then the Core's check is left out
+      - name: The Core package
+        id: core
+        run: |
+          shopt -s nullglob
+          cores=(dist/*-linux-"$ARCH"-core.tar.xz)
+          if [ ${#cores[@]} -eq 0 ]; then
+            echo "made=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "package=${cores[0]}"
+            echo "made=true"
+          } >> "$GITHUB_OUTPUT"
+
       # The checks below run once the package is extracted (OXT_ROOT set),
       # each even when one before it failed, so that one run reports every
       # problem; the job fails if any did, and the package is uploaded only
@@ -2069,7 +2087,7 @@ jobs:
       # externals and the IDE's libraries load without the xTalk Suite
       # extensions and the other platforms' runtimes
       - name: Smoke test (Core package, headless)
-        if: ${{ !cancelled() && steps.core.outputs.made == 'true' }}
+        if: ${{ !cancelled() && steps.core.outputs.made == 'true' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 15
         env:
           PACKAGE: ${{ steps.core.outputs.package }}
@@ -2077,6 +2095,7 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           python3 tools/ci/run_livecode_check.py smoke --package "$PACKAGE" --platform "linux-$ARCH" \
             --log "$RUNNER_TEMP/logs/smoke-test-core.log"
+
       # The AppImage as a user gets it, headless (tools/ci/appimage_check.py):
       # an ELF program of the architecture with the AppImage mark; its
       # program folder, extracted by its own runtime, the same as the

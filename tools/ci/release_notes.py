@@ -107,7 +107,7 @@ Needs 64-bit Windows 10 or later.
 
 - `{root}-win-x86_64-setup.exe`: the installer. It installs for all users or only for you, and adds a Start menu shortcut and the .oxtstack and .oxtscript file types.
 - `{root}-win-x86_64-portable.zip`: the same program folder without an installer. Extract it and run `OXT-Beyond.exe`.
-- `{root}-win-x86_64-core-setup.exe` and `{root}-win-x86_64-core-portable.zip`: the Core download, the same program without the standalone runtimes for other platforms and without the xTalk Suite extensions. The Core installer installs the same OXT-Beyond Experimental as the full one, in the same folder. Tools > Components... adds what it leaves out (see *Components* below).
+- `{root}-win-x86_64-core-setup.exe` and `{root}-win-x86_64-core-portable.zip`: the Core download, the same program without the standalone runtimes for other platforms and without the xTalk Suite extensions. The Core installer installs the same OXT-Beyond as the full one, in the same folder. Tools > Components... adds what it leaves out (see *Components* below).
 - `{root}-win-x86_64-binaries.zip`: the engine, externals and tools as built (`win-x86_64-bin`), without debug symbols, plus the licence files.
 - `{root}-win-x86_64-symbols.zip`: debug symbols (`*.pdb`) for the binaries.
 - `{root}-win-x86_64-server.zip`: OXT-Beyond Server, the server engine that runs `.lc` pages on a web server (see *Server* below).
