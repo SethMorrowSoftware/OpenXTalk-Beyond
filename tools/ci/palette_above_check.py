@@ -217,9 +217,13 @@ def run(engine, wm_name, late=False):
         note('B changed, A in use')
         screen.focus(b)
         note('B clicked')
-        do('raise off')
+        do('backdrop')
+        note('a backdrop shown and taken away')
         screen.focus(a)
-        note('A clicked, raisePalettes false')
+        note('A clicked after the backdrop')
+        do('raise off')
+        screen.focus(b)
+        note('B clicked, raisePalettes false')
         with open(do_file, 'w') as f:
             f.write('quit')
         return seen
@@ -249,7 +253,9 @@ LABWC = {
     # as the IDE changes its menu bar just after a stack is clicked
     'B changed, A in use': ('A', []),
     'B clicked': ('B', ['P', 'B']),
-    'A clicked, raisePalettes false': ('B', []),
+    'a backdrop shown and taken away': ('none', []),  # until the next click
+    'A clicked after the backdrop': ('A', ['P', 'A']),
+    'B clicked, raisePalettes false': ('A', []),
 }
 # (as they open there is no window manager to go by yet)
 LATE = {step: want for step, want in LABWC.items() if step != 'opened'}
@@ -261,7 +267,9 @@ OTHER = {
     'A clicked again': ('none', []),
     'B changed, A in use': ('B', []),
     'B clicked': ('B', []),
-    'A clicked, raisePalettes false': ('B', []),
+    'a backdrop shown and taken away': ('none', []),  # until the next click
+    'A clicked after the backdrop': ('none', []),
+    'B clicked, raisePalettes false': ('none', []),
 }
 
 
