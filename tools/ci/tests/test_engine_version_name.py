@@ -84,6 +84,16 @@ class TheToolsThatReadIt(unittest.TestCase):
         # with "." and "-" as "_"; the desktop file's StartupWMClass
         self.assertEqual(package.ide_window_class(REPO), 'livecodecommunity_9_7_1_BeyondEngine')
 
+    def test_a_launcher_can_add_a_suffix(self):
+        # MCLinuxAppendWindowClassSuffix appends OXT_WM_CLASS_SUFFIX to the
+        # IDE's class, so that OXT-Beyond Experimental's launcher can give
+        # its windows a class of their own; OXT-Beyond's sets none, and its
+        # class stays the one above
+        with open(os.path.join(REPO, 'engine', 'src', 'lnxmisc.cpp'), encoding='utf-8') as f:
+            self.assertIn('getenv("OXT_WM_CLASS_SUFFIX")', f.read())
+        with open(os.path.join(REPO, 'Installer', 'linux', 'oxt-beyond'), encoding='utf-8') as f:
+            self.assertNotIn('OXT_WM_CLASS_SUFFIX', f.read())
+
 
 class TheEngineTest(unittest.TestCase):
     def test_testversion_expects_the_name(self):
