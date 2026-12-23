@@ -103,6 +103,10 @@ CASES = [
     ('a triple-click, Shift+Down, a Shift-click below',
      [TRIPLE, ('shift', 'Down'), BELOW], lines(10, 13, LINES[13])),
     ('a click after that', [CLICK], ''),
+    # The report: two lines came out empty in one copy. The first of them was
+    # triple-clicked in an earlier selection
+    ('a triple-click, Shift+Down, a click, then a triple-click below and a Shift-click above',
+     [('triple', 8, 'middle'), ('shift', 'Down'), ('click', 20, 'start'), TRIPLE, ABOVE], lines(6, 10)),
     ('a triple-click dragged down', [DOWN], lines(10, 12)),
     ('a triple-click dragged down, Shift+Down', [DOWN, ('shift', 'Down')], lines(10, 13)),
     ('a triple-click dragged down, Shift+Up', [DOWN, ('shift', 'Up')], lines(10, 11)),
