@@ -263,7 +263,25 @@ class CaseInsensitiveFolder(unittest.TestCase):
 
 
 class Staged(unittest.TestCase):
-    """package.py stages the engine under both names on Linux."""
+    """package.py stages the engine under both names on Linux, and the
+    other platforms' engines as before."""
+
+    def test_windows_engine_as_before(self):
+        for name in [n for n, p in package.PLATFORMS.items() if p.family == 'windows']:
+            p = package.PLATFORMS[name]
+            tmp = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, tmp)
+            pl = package.Planner(p, tmp)
+            pl.repo = REPO
+            write(os.path.join(tmp, *p.dev_engine.split('/')), 'engine', 0o755)
+            for _, rel in p.engine_support:
+                write(os.path.join(tmp, *rel.split('/')), 'support', 0o755)
+            package.plan_engine(pl)
+            targets = [it.target for it in pl.items]
+            self.assertIn(p.engine, targets, name)
+            self.assertNotIn(package.LINUX_SPARE_ENGINE, targets, name)
+            self.assertFalse([t for t in targets if '/Contents/' in t], name)
+            self.assertFalse([e for e in pl.problems if 'Contents' in e or 'Info.plist' in e], (name, pl.problems))
 
     def test_spare_engine_on_linux_only(self):
         linux = [n for n, p in package.PLATFORMS.items() if p.family == 'linux']

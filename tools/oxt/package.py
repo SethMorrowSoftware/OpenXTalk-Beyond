@@ -1220,8 +1220,8 @@ def plan_engine(pl):
     note = 'Engine.' + p.component
     if p.family != 'mac':
         pl.file(p.engine, p.dev_engine, note + ' (renamed)')
-    if p.family == 'linux':
-        pl.file(LINUX_SPARE_ENGINE, p.dev_engine, note + ' (the engine again, for case-insensitive folders)')
+        if p.family == 'linux':
+            pl.file(LINUX_SPARE_ENGINE, p.dev_engine, note + ' (the engine again, for case-insensitive folders)')
     else:
         # The app bundle, with Contents/MacOS/LiveCode-Community renamed
         # and an Info.plist that says so. The engine finds its tools from
