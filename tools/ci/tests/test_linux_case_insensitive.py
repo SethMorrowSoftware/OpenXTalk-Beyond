@@ -98,8 +98,20 @@ def run(cmd, **extra):
 class CaseInsensitiveFolder(unittest.TestCase):
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        # realpath: macOS's temporary folder is under a link (/var ->
+        # /private/var), and the launcher reports the path with it followed
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
+        # A Linux stage holds OXT-Beyond and oxt-beyond side by side, which
+        # a folder that does not tell case apart cannot (macOS's APFS by
+        # default); package.py refuses to stage one there too
+        # (unix_tree_problem)
+        probe = os.path.join(self.tmp, 'Case')
+        open(probe, 'w').close()
+        insensitive = os.path.exists(os.path.join(self.tmp, 'case'))
+        os.remove(probe)
+        if insensitive:
+            self.skipTest('the temporary folder does not tell upper from lower case, so it cannot hold a Linux stage')
 
     def stage(self, spare=True):
         stage = os.path.join(self.tmp, 'stage', ROOT)
