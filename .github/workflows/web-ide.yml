@@ -978,7 +978,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [webkit]
-        leg: [full, only, full-noomg, full-nobbqosr]
+        leg: [full-a, full-b, full-c, full-noomg-a, full-noomg-b, full-noomg-c]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -1053,11 +1053,9 @@ jobs:
           # DIAGNOSTIC BRANCH, not for main: the check many times over, each
           # on a fresh page, counting the tries whose coinxt step is wrong
           files="$RUNNER_TEMP/xtalk-files"
-          rounds=14; only=""
+          rounds=40; only=""
           case "$LEG" in
-            only) rounds=40; only="--only coinxt" ;;
-            full-noomg) export JSC_useOMGJIT=0 ;;
-            full-nobbqosr) export JSC_useWasmOSR=0 ;;
+            full-noomg-*) export JSC_useOMGJIT=0 ;;
           esac
           mkdir -p "$RUNNER_TEMP/web-ide-xtalk"
           wrong=0; other=0; ok=0
@@ -1072,7 +1070,7 @@ jobs:
             if grep -q "STEP coinxt FAILED" "$RUNNER_TEMP/web-ide-xtalk/round-$i.log"; then
               wrong=$((wrong+1)); echo "ROUND $i WRONG: $(grep -m1 'STEP coinxt FAILED' "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-260)"
             elif [ "$status" != 0 ]; then
-              other=$((other+1)); echo "ROUND $i OTHER (status $status): $(grep -m1 -E 'FAILED|rror' "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-260)"
+              other=$((other+1)); echo "ROUND $i OTHER (status $status): $(grep -m1 -E 'FAILED|step failed|Traceback|Error:' "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-260)"
             else
               ok=$((ok+1)); echo "ROUND $i ok: $(grep -m1 "vector 0's signature" "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-60)"
             fi
