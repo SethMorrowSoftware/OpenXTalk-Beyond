@@ -83,6 +83,11 @@ Parse_stat MCAdd::parse(MCScriptPoint &sp)
 	if (dest != NULL && dest -> isvarchunk())
 		destvar = dest -> getrootvarref();
 
+	// OXT-Beyond: the compile step (globals.h, MCfastpaths): a destination
+	// that is a whole local of the handler is read and given its result
+	// directly while it holds a number (exec_ctxt).
+	m_fast_dest = MCfastpaths && destvar != NULL && destvar -> islocal();
+
 	return PS_NORMAL;
 }
 
@@ -97,6 +102,26 @@ void MCAdd::exec_ctxt(MCExecContext &ctxt)
 	{
 		ctxt.LegacyThrow(EE_ADD_BADSOURCE);
         return;
+    }
+    // OXT-Beyond: the compile step's fast path (m_fast_dest; globals.h,
+    // MCfastpaths). A number added to a whole local of the handler that holds
+    // a number: the same function as below works out the sum, and the
+    // same variable is given it and synchronized, as below, without the
+    // container, the copy, the conversion and the releases, which change
+    // nothing when both are numbers already. An error (a number too large)
+    // leaves the variable as it was, as below.
+    if (m_fast_dest && t_src . type == kMCExecValueTypeDouble)
+    {
+        MCVariable *t_var = destvar -> gethandler() -> getvar(destvar -> getindex(), False);
+        double t_dst_number;
+        if (t_var -> fetchdouble(t_dst_number))
+        {
+            double t_result;
+            MCMathExecAddNumberToNumber(ctxt, t_src . double_value, t_dst_number, t_result);
+            if (!ctxt . HasError())
+                t_var -> replacedouble(ctxt, t_result);
+            return;
+        }
     }
 	
 	MCExecValue t_dst;
@@ -212,6 +237,11 @@ Parse_stat MCDivide::parse(MCScriptPoint &sp)
 	if (dest != NULL && dest -> isvarchunk())
 		destvar = dest -> getrootvarref();
 
+	// OXT-Beyond: the compile step (globals.h, MCfastpaths): a destination
+	// that is a whole local of the handler is read and given its result
+	// directly while it holds a number (exec_ctxt).
+	m_fast_dest = MCfastpaths && destvar != NULL && destvar -> islocal();
+
 	return PS_NORMAL;
 }
 
@@ -226,6 +256,20 @@ void MCDivide::exec_ctxt(MCExecContext &ctxt)
 	{
 		ctxt.LegacyThrow(EE_DIVIDE_BADSOURCE);
         return;
+    }
+    // OXT-Beyond: the compile step's fast path, as in MCAdd::exec_ctxt.
+    if (m_fast_dest && t_src . type == kMCExecValueTypeDouble)
+    {
+        MCVariable *t_var = destvar -> gethandler() -> getvar(destvar -> getindex(), False);
+        double t_dst_number;
+        if (t_var -> fetchdouble(t_dst_number))
+        {
+            double t_result;
+            MCMathExecDivideNumberByNumber(ctxt, t_dst_number, t_src . double_value, t_result);
+            if (!ctxt . HasError())
+                t_var -> replacedouble(ctxt, t_result);
+            return;
+        }
     }
     
     MCExecValue t_dst;
@@ -344,6 +388,11 @@ Parse_stat MCMultiply::parse(MCScriptPoint &sp)
 	if (dest != NULL && dest -> isvarchunk())
 		destvar = dest -> getrootvarref();
 
+	// OXT-Beyond: the compile step (globals.h, MCfastpaths): a destination
+	// that is a whole local of the handler is read and given its result
+	// directly while it holds a number (exec_ctxt).
+	m_fast_dest = MCfastpaths && destvar != NULL && destvar -> islocal();
+
 	return PS_NORMAL;
 }
 
@@ -358,6 +407,20 @@ void MCMultiply::exec_ctxt(MCExecContext &ctxt)
 	{
 		ctxt.LegacyThrow(EE_MULTIPLY_BADSOURCE);
         return;
+    }
+    // OXT-Beyond: the compile step's fast path, as in MCAdd::exec_ctxt.
+    if (m_fast_dest && t_src . type == kMCExecValueTypeDouble)
+    {
+        MCVariable *t_var = destvar -> gethandler() -> getvar(destvar -> getindex(), False);
+        double t_dst_number;
+        if (t_var -> fetchdouble(t_dst_number))
+        {
+            double t_result;
+            MCMathExecMultiplyNumberByNumber(ctxt, t_dst_number, t_src . double_value, t_result);
+            if (!ctxt . HasError())
+                t_var -> replacedouble(ctxt, t_result);
+            return;
+        }
     }
     
     MCExecValue t_dst;
@@ -476,6 +539,11 @@ Parse_stat MCSubtract::parse(MCScriptPoint &sp)
 	if (dest != NULL && dest -> isvarchunk())
 		destvar = dest -> getrootvarref();
 
+	// OXT-Beyond: the compile step (globals.h, MCfastpaths): a destination
+	// that is a whole local of the handler is read and given its result
+	// directly while it holds a number (exec_ctxt).
+	m_fast_dest = MCfastpaths && destvar != NULL && destvar -> islocal();
+
 	return PS_NORMAL;
 }
 
@@ -490,6 +558,20 @@ void MCSubtract::exec_ctxt(MCExecContext &ctxt)
 	{
 		ctxt.LegacyThrow(EE_SUBTRACT_BADSOURCE);
         return;
+    }
+    // OXT-Beyond: the compile step's fast path, as in MCAdd::exec_ctxt.
+    if (m_fast_dest && t_src . type == kMCExecValueTypeDouble)
+    {
+        MCVariable *t_var = destvar -> gethandler() -> getvar(destvar -> getindex(), False);
+        double t_dst_number;
+        if (t_var -> fetchdouble(t_dst_number))
+        {
+            double t_result;
+            MCMathExecSubtractNumberFromNumber(ctxt, t_src . double_value, t_dst_number, t_result);
+            if (!ctxt . HasError())
+                t_var -> replacedouble(ctxt, t_result);
+            return;
+        }
     }
     
     MCExecValue t_dst;
