@@ -81,6 +81,7 @@ on:
       - tools/ci/retry_check.py
       - tools/ci/web-ide-tour.livecodescript
       - tools/ci/web-ide-idle.livecodescript
+      - tools/ci/web-ide-debugger.livecodescript
       - tools/ci/build-web-ide.sh
       - tools/ci/build-web.sh
       - tools/web-ide/**
@@ -128,6 +129,7 @@ on:
       - tools/ci/retry_check.py
       - tools/ci/web-ide-tour.livecodescript
       - tools/ci/web-ide-idle.livecodescript
+      - tools/ci/web-ide-debugger.livecodescript
       - tools/ci/build-web-ide.sh
       - tools/ci/build-web.sh
       - tools/web-ide/**
@@ -704,6 +706,20 @@ jobs:
             --out "$RUNNER_TEMP/web-ide-chromebook" --browser "$BROWSER" \
             --only start,answer-mouse,page-keys,keep-picked --timeout 480
 
+      # The Script Editor's debugger (tools/ci/web-ide-debugger.livecodescript):
+      # a breakpoint, the lines stepped with a Chromebook's keys, and the
+      # editor back in its editing mode when the handler has ended, which
+      # the web engine never told it. Once for each browser.
+      - name: Web IDE's debugger
+        if: ${{ matrix.size == '800x500' }}
+        timeout-minutes: 10
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          "$RUNNER_TEMP/playwright/bin/python" tools/ci/web_ide_tour.py --site "$RUNNER_TEMP/site" \
+            --out "$RUNNER_TEMP/web-ide-debugger" --browser "$BROWSER" \
+            --tour tools/ci/web-ide-debugger.livecodescript --timeout 480
+
       # A load that stops (ide.zip never arrives): the page says so and
       # offers Reload, instead of a bar that never ends (jacque's tab left
       # for days, openxtalk.org p=27442). Once for each browser.
@@ -753,6 +769,7 @@ jobs:
             ${{ runner.temp }}/web-ide-stray-errors
             ${{ runner.temp }}/web-ide-own-error
             ${{ runner.temp }}/web-ide-chromebook
+            ${{ runner.temp }}/web-ide-debugger
             ${{ runner.temp }}/web-ide-stall
           if-no-files-found: ignore
           retention-days: 14
