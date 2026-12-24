@@ -225,7 +225,7 @@ static bool MCLinuxPalettesNeedOwner(MCStack *p_owner)
 	if (t_mode < WM_TOP_LEVEL || t_mode > WM_MODELESS)
 		return false;
 
-	return ((MCScreenDC*)MCscreen)->get_backdrop() == DNULL && MCLinuxWindowManagerIsWlroots();
+	return !((MCScreenDC*)MCscreen)->isbackdropshown() && MCLinuxWindowManagerIsWlroots();
 }
 
 // labwc minimizes a stack's palettes with it, and brings them back with it: a
