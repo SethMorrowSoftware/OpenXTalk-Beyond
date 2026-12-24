@@ -978,7 +978,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [webkit]
-        leg: [full-a, full-b, full-c, full-noomg-a, full-noomg-b, full-noomg-c]
+        leg: [a, b, c, d, e, f]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -1045,38 +1045,51 @@ jobs:
       # run, where the next run, Chromium and Firefox had it right. A
       # pass takes about two minutes, so the step has room for two tries.
       - name: Web IDE xTalk Suite check
-        timeout-minutes: 110
+        timeout-minutes: 115
         env:
           BROWSER: ${{ matrix.browser }}
           LEG: ${{ matrix.leg }}
         run: |
-          # DIAGNOSTIC BRANCH, not for main: the check many times over, each
-          # on a fresh page, counting the tries whose coinxt step is wrong
+          # DIAGNOSTIC BRANCH, not for main: the check many times over on one
+          # runner, each on a fresh page, in three ways turn by turn (as
+          # built; with WebKit's wasm compilers off; the coinxt step alone),
+          # with the runner's processor, counting the tries that go wrong
+          echo "CPU $LEG: $(lscpu | grep -m1 'Model name' | sed 's/.*: *//') | $(nproc) cores"
+          echo "CPUFLAGS $LEG: $(grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx|avx2|avx512f|bmi1|bmi2|adx|sha_ni|vaes|lzcnt|popcnt|erms|fsrm)$' | sort | tr '\n' ' ')"
           files="$RUNNER_TEMP/xtalk-files"
-          rounds=40; only=""
-          case "$LEG" in
-            full-noomg-*) export JSC_useOMGJIT=0 ;;
-          esac
           mkdir -p "$RUNNER_TEMP/web-ide-xtalk"
-          wrong=0; other=0; ok=0
-          for i in $(seq 1 "$rounds"); do
-            "$RUNNER_TEMP/playwright/bin/python" tools/ci/web_ide_tour.py --site "$RUNNER_TEMP/site" \
-              --out "$RUNNER_TEMP/round" --browser "$BROWSER" --timeout 900 \
-              --tour tools/ci/web-ide-xtalk.livecodescript --relay $only \
-              --add "$files/holdem.livecodescript" --add "$files/box2dxt-platformer.livecodescript" \
-              --add "$files/datachannel-selftest.livecodescript" \
-              --replace "boot/Extensions/nostr-relay/nostr-relay.livecodescript=$files/nostr-relay.livecodescript" \
-              > "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" 2>&1 && status=0 || status=$?
-            if grep -q "STEP coinxt FAILED" "$RUNNER_TEMP/web-ide-xtalk/round-$i.log"; then
-              wrong=$((wrong+1)); echo "ROUND $i WRONG: $(grep -m1 'STEP coinxt FAILED' "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-260)"
-            elif [ "$status" != 0 ]; then
-              other=$((other+1)); echo "ROUND $i OTHER (status $status): $(grep -m1 -E 'FAILED|step failed|Traceback|Error:' "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-260)"
-            else
-              ok=$((ok+1)); echo "ROUND $i ok: $(grep -m1 "vector 0's signature" "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-60)"
-            fi
+          declare -A wrong other ok
+          for way in built nojit only; do wrong[$way]=0; other[$way]=0; ok[$way]=0; done
+          end=$(( $(date +%s) + 95*60 ))
+          for i in $(seq 1 30); do
+            for way in built nojit only; do
+              [ "$(date +%s)" -lt "$end" ] || break 2
+              only=""; unset JSC_useBBQJIT JSC_useOMGJIT
+              case "$way" in
+                nojit) export JSC_useBBQJIT=0 JSC_useOMGJIT=0 ;;
+                only) only="--only coinxt" ;;
+              esac
+              log="$RUNNER_TEMP/web-ide-xtalk/round-$i-$way.log"
+              "$RUNNER_TEMP/playwright/bin/python" tools/ci/web_ide_tour.py --site "$RUNNER_TEMP/site" \
+                --out "$RUNNER_TEMP/round" --browser "$BROWSER" --timeout 900 \
+                --tour tools/ci/web-ide-xtalk.livecodescript --relay $only \
+                --add "$files/holdem.livecodescript" --add "$files/box2dxt-platformer.livecodescript" \
+                --add "$files/datachannel-selftest.livecodescript" \
+                --replace "boot/Extensions/nostr-relay/nostr-relay.livecodescript=$files/nostr-relay.livecodescript" \
+                > "$log" 2>&1 && status=0 || status=$?
+              if grep -qE "STEP (coinxt|nostr|chat) FAILED" "$log"; then
+                wrong[$way]=$((wrong[$way]+1)); echo "ROUND $i $way WRONG: $(grep -m1 -E 'STEP (coinxt|nostr|chat) FAILED' "$log" | cut -c1-200)"
+              elif [ "$status" != 0 ]; then
+                other[$way]=$((other[$way]+1)); echo "ROUND $i $way OTHER (status $status): $(grep -m1 -E 'FAILED|step failed|Traceback|Error:' "$log" | cut -c1-200)"
+              else
+                ok[$way]=$((ok[$way]+1)); echo "ROUND $i $way ok"
+              fi
+            done
           done
-          echo "STRESS $LEG: $rounds rounds, coinxt wrong $wrong, other failures $other, ok $ok"
-          echo "STRESS $LEG: $rounds rounds, coinxt wrong $wrong, other failures $other, ok $ok" >> "$GITHUB_STEP_SUMMARY"
+          for way in built nojit only; do
+            line="STRESS $LEG $way: crypto wrong ${wrong[$way]}, other failures ${other[$way]}, ok ${ok[$way]}"
+            echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Upload the record
         if: always()
