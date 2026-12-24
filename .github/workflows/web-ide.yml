@@ -53,7 +53,9 @@
 # on their own web server.
 #
 # It runs on a pull request or a push to main that changes the IDE, the web
-# IDE or the web engine's own files, and by hand. Nothing else waits on it
+# IDE, the web engine's own files or the engine's sources that every
+# platform shares (engine/src, libfoundation, libscript, libgraphics), and
+# by hand. Nothing else waits on it
 # there, and it changes nothing in the builds.
 #
 # Releases: .github/workflows/release.yml calls this workflow
@@ -105,6 +107,15 @@ on:
       - engine/src/em-*
       - engine/src/minizip.cpp
       - engine/src/mode_development.cpp
+      # The rest of what the web engine is compiled from. A change to the
+      # script engine alone once merged without these checks, and Safari's
+      # engine then got wrong answers from coinxt that no desktop test saw
+      # (#797, taken out again by #805).
+      - engine/src/**
+      - engine/include/**
+      - libfoundation/**
+      - libscript/**
+      - libgraphics/**
       - config/emscripten-version
   # DRAFT PULL REQUESTS (2026-11-06). A draft runs none of this workflow's
   # jobs but the first, `gate`, which asks GitHub whether the pull request
@@ -153,6 +164,15 @@ on:
       - engine/src/em-*
       - engine/src/minizip.cpp
       - engine/src/mode_development.cpp
+      # The rest of what the web engine is compiled from. A change to the
+      # script engine alone once merged without these checks, and Safari's
+      # engine then got wrong answers from coinxt that no desktop test saw
+      # (#797, taken out again by #805).
+      - engine/src/**
+      - engine/include/**
+      - libfoundation/**
+      - libscript/**
+      - libgraphics/**
       - config/emscripten-version
   workflow_dispatch:
     inputs:
