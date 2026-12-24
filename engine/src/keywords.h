@@ -14,10 +14,6 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
-/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
-   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
-   Seth Morrow (2026); its Git history and CHANGELOG.md say what changed. */
-
 //
 // Keyword class declarations
 //
@@ -104,8 +100,6 @@ class MCRepeat : public MCStatement
 	MCExpression *step;
 	MCStatement *statements;
 	File_unit each;
-	// OXT-Beyond: the compile step's choice for the "with" form (parse).
-	bool m_fast_counter;
 public:
 	MCRepeat();
 	~MCRepeat();
