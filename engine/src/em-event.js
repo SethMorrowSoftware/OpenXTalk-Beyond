@@ -961,16 +961,6 @@ mergeInto(LibraryManager.library, {
 			if (e.key == 'Tab' || e.key == 'PageUp' || e.key == 'PageDown') {
 				return true;
 			}
-			// OXT-Beyond: on a page whose stacks have its keys (the web
-			// IDE, _stacksHaveKeys) the function keys too, but for F12
-			// (the developer tools): F5 runs a paused script, where the
-			// browser loaded the page again and lost what was not
-			// saved, and F11 steps into a line, where the browser went
-			// full screen
-			if (LiveCodeEvents._stacksHaveKeys && /^F([1-9]|1[01])$/.test(e.key) &&
-				!e.ctrlKey && !e.altKey && !e.metaKey) {
-				return true;
-			}
 			if (!LiveCodeEvents._isCommandKey(e) || typeof e.key != 'string' || e.key.length != 1) {
 				return false;
 			}

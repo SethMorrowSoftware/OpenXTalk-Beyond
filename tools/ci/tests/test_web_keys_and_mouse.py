@@ -153,7 +153,6 @@ out.ideListens = p.listens();
 out.ideDigits = [p.key(p.input, '9', true), p.key(p.input, '0', true),
                  p.key(p.input, '9', true, true), p.key(p.input, 'w', true), p.key(p.input, 's', true)];
 out.ideFunctionKeys = ['F5', 'F10', 'F11', 'F12'].map(function(k) { return p.key(p.input, k); });
-out.ideFunctionKeysCtrl = p.key(p.input, 'F5', true);
 // the keyboard on a window, then on nothing of the page
 p.events._setInputFocus(p.canvas);
 p.input.blur();
@@ -226,11 +225,9 @@ class KeysAndMouse(unittest.TestCase):
     def test_a_standalone_s_digits_are_as_they_were(self):
         self.assertEqual(self.out['standaloneDigits'], [False, False, True])
 
-    def test_the_function_keys_are_the_ide_s(self):
-        # F5 runs a paused script and does not load the page again; F12 is
-        # the browser's developer tools, and Ctrl+F5 its reload
-        self.assertEqual(self.out['ideFunctionKeys'], [True, True, True, False])
-        self.assertFalse(self.out['ideFunctionKeysCtrl'])
+    def test_the_ide_s_function_keys_are_as_they_were(self):
+        # the browser still has them too: F5 loads the page again
+        self.assertEqual(self.out['ideFunctionKeys'], [False] * 4)
 
     def test_a_standalone_s_function_keys_are_as_they_were(self):
         self.assertEqual(self.out['standaloneFunctionKeys'], [False] * 4)
