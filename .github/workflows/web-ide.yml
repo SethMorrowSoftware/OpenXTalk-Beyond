@@ -480,7 +480,7 @@ jobs:
   tour:
     name: Web IDE screenshots (${{ matrix.scheme }})
     needs: [gate, engine]
-    if: ${{ (!inputs.release) && needs.gate.outputs.build != 'false' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -595,7 +595,7 @@ jobs:
   small:
     name: Web IDE small window (${{ matrix.browser }}, ${{ matrix.size }})
     needs: [gate, engine]
-    if: ${{ (!inputs.release) && needs.gate.outputs.build != 'false' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -785,7 +785,7 @@ jobs:
   upgrade:
     name: Web IDE update in a kept profile (${{ matrix.browser }})
     needs: [gate, engine]
-    if: ${{ (!inputs.release) && needs.gate.outputs.build != 'false' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -880,7 +880,7 @@ jobs:
   soak:
     name: Web IDE soak (${{ matrix.browser }})
     needs: [gate, engine]
-    if: ${{ (!inputs.release) && needs.gate.outputs.build != 'false' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.browser == 'webkit' && 40 || 30 }}
     strategy:
@@ -969,15 +969,16 @@ jobs:
   # library (with its browser transport) come from the suite at the commit
   # the libraries are pinned at.
   xtalk:
-    name: Web IDE xTalk Suite (${{ matrix.browser }})
+    name: Web IDE xTalk Suite (${{ matrix.browser }}, ${{ matrix.leg }})
     needs: [gate, engine]
     if: ${{ (!inputs.release) && needs.gate.outputs.build != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        browser: [webkit]
+        leg: [full, only, full-noomg, full-nobbqosr]
     steps:
       - name: Check out
         uses: actions/checkout@v7
@@ -1044,26 +1045,46 @@ jobs:
       # run, where the next run, Chromium and Firefox had it right. A
       # pass takes about two minutes, so the step has room for two tries.
       - name: Web IDE xTalk Suite check
-        timeout-minutes: 45
+        timeout-minutes: 110
         env:
           BROWSER: ${{ matrix.browser }}
-          TRIES: ${{ matrix.browser == 'webkit' && 2 || 1 }}
+          LEG: ${{ matrix.leg }}
         run: |
+          # DIAGNOSTIC BRANCH, not for main: the check many times over, each
+          # on a fresh page, counting the tries whose coinxt step is wrong
           files="$RUNNER_TEMP/xtalk-files"
-          python3 tools/ci/retry_check.py --tries "$TRIES" --files "$RUNNER_TEMP/web-ide-xtalk" \
-            --what "The web IDE xTalk Suite check in $BROWSER" -- \
+          rounds=14; only=""
+          case "$LEG" in
+            only) rounds=40; only="--only coinxt" ;;
+            full-noomg) export JSC_useOMGJIT=0 ;;
+            full-nobbqosr) export JSC_useWasmOSR=0 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/web-ide-xtalk"
+          wrong=0; other=0; ok=0
+          for i in $(seq 1 "$rounds"); do
             "$RUNNER_TEMP/playwright/bin/python" tools/ci/web_ide_tour.py --site "$RUNNER_TEMP/site" \
-            --out "$RUNNER_TEMP/web-ide-xtalk" --browser "$BROWSER" --timeout 2400 \
-            --tour tools/ci/web-ide-xtalk.livecodescript --relay \
-            --add "$files/holdem.livecodescript" --add "$files/box2dxt-platformer.livecodescript" \
-            --add "$files/datachannel-selftest.livecodescript" \
-            --replace "boot/Extensions/nostr-relay/nostr-relay.livecodescript=$files/nostr-relay.livecodescript"
+              --out "$RUNNER_TEMP/round" --browser "$BROWSER" --timeout 900 \
+              --tour tools/ci/web-ide-xtalk.livecodescript --relay $only \
+              --add "$files/holdem.livecodescript" --add "$files/box2dxt-platformer.livecodescript" \
+              --add "$files/datachannel-selftest.livecodescript" \
+              --replace "boot/Extensions/nostr-relay/nostr-relay.livecodescript=$files/nostr-relay.livecodescript" \
+              > "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" 2>&1 && status=0 || status=$?
+            if grep -q "STEP coinxt FAILED" "$RUNNER_TEMP/web-ide-xtalk/round-$i.log"; then
+              wrong=$((wrong+1)); echo "ROUND $i WRONG: $(grep -m1 'STEP coinxt FAILED' "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-260)"
+            elif [ "$status" != 0 ]; then
+              other=$((other+1)); echo "ROUND $i OTHER (status $status): $(grep -m1 -E 'FAILED|rror' "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-260)"
+            else
+              ok=$((ok+1)); echo "ROUND $i ok: $(grep -m1 "vector 0's signature" "$RUNNER_TEMP/web-ide-xtalk/round-$i.log" | cut -c1-60)"
+            fi
+          done
+          echo "STRESS $LEG: $rounds rounds, coinxt wrong $wrong, other failures $other, ok $ok"
+          echo "STRESS $LEG: $rounds rounds, coinxt wrong $wrong, other failures $other, ok $ok" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the record
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: web-ide-xtalk-${{ matrix.browser }}
+          name: web-ide-xtalk-${{ matrix.browser }}-${{ matrix.leg }}
           path: ${{ runner.temp }}/web-ide-xtalk
           if-no-files-found: ignore
           retention-days: 14
@@ -1075,7 +1096,7 @@ jobs:
   # (tools/ci/release_assets.py checks it against that file).
   download:
     name: Web IDE download
-    if: ${{ needs.gate.outputs.build != 'false' }}
+    if: ${{ false }}
     needs: [gate, engine]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
