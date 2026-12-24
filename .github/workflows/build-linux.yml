@@ -650,8 +650,16 @@ jobs:
           # prebuilt files such as CEF or extension libraries, and a change
           # of build image. The report lists the highest version each file
           # needs.
+          #
+          # The files of the server zip (server-community and the
+          # server-<name>.so externals and database drivers) are held to
+          # glibc 2.28, the Linux of most shared web hosts (CloudLinux 8,
+          # AlmaLinux 8, RHEL 8): config/linux-glibc-floor.c says how
+          # they are linked for it. A call in them of a function newer
+          # than that fails here, not on somebody's host.
           python3 tools/ci/check_elf_floor.py "$B" --machine "$ARCH" --exclude '*.dbg' \
-            --max GLIBC=2.31 --max GLIBCXX=3.4.28 --max CXXABI=1.3.12 --max GCC=7.0.0
+            --max GLIBC=2.31 --max GLIBCXX=3.4.28 --max CXXABI=1.3.12 --max GCC=7.0.0 \
+            --file-max 'server-*=GLIBC:2.28'
 
       - name: Smoke test (server engine)
         run: |
@@ -1103,7 +1111,8 @@ jobs:
             file "$B/LiveCode-Community" "$B/standalone-community"
             readelf -h "$B/standalone-community" | grep "EXEC (Executable file)"
             python3 tools/ci/check_elf_floor.py "$B" --machine x86 --exclude "*.dbg" \
-              --max GLIBC=2.31 --max GLIBCXX=3.4.28 --max CXXABI=1.3.12 --max GCC=7.0.0'
+              --max GLIBC=2.31 --max GLIBCXX=3.4.28 --max CXXABI=1.3.12 --max GCC=7.0.0 \
+              --file-max "server-*=GLIBC:2.28"'
 
       - name: Smoke test (server engine)
         run: |
@@ -1708,6 +1717,35 @@ jobs:
           python3 tools/oxt/package_server.py --platform "linux-$ARCH" --bin-tar "$BIN_TAR" --out dist --sums \
             2>&1 | tee "$RUNNER_TEMP/logs/server-zip.log"
 
+      # The Core download: the staged layout without
+      # the other platforms' runtimes and the xTalk Suite extensions, with
+      # Extensions/XTALK-COMPONENTS.txt naming what the IDE's Components
+      # window can add (tools/oxt/components.py core), archived as
+      # <root>-linux-<arch>-core.tar.xz and added to SHA256SUMS. Only when
+      # the full package has everything a Core leaves out.
+      - name: Core package
+        id: core
+        timeout-minutes: 20
+        env:
+          NO_EXTERNAL_ASSETS: ${{ github.ref_type != 'tag' && !inputs.release && (inputs.no_external_assets == true || vars.OXT_NO_EXTERNAL_ASSETS == '1') }}
+          NO_XTALK_EXTENSIONS: ${{ github.ref_type != 'tag' && !inputs.release && (inputs.no_xtalk_extensions == true || vars.OXT_NO_XTALK_EXTENSIONS == '1') }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          if [ "$NO_EXTERNAL_ASSETS" = true ] || [ "$NO_XTALK_EXTENSIONS" = true ]; then
+            echo "The full package leaves components out already; no Core package."
+            echo "made=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          stage=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["stage_dir"])' "$RUNNER_TEMP/stage-summary.json")
+          rm -rf "$RUNNER_TEMP/core-stage"
+          python3 tools/oxt/components.py core --platform "linux-$ARCH" --stage "$stage" \
+            --out "$RUNNER_TEMP/core-stage" --github-output 2>&1 | tee "$RUNNER_TEMP/logs/core-package.log"
+          core_stage="$RUNNER_TEMP/core-stage/$(basename "$stage")"
+          python3 tools/oxt/package_dist.py --platform "linux-$ARCH" --stage "$core_stage" --no-binaries \
+            --flavor core --out dist 2>&1 | tee -a "$RUNNER_TEMP/logs/core-package.log"
+          echo "package=dist/$(basename "$stage")-linux-$ARCH-core.tar.xz" >> "$GITHUB_OUTPUT"
+          echo "made=true" >> "$GITHUB_OUTPUT"
+
       # The AppImage: the tar.xz's program folder, unchanged, as one file
       # that runs where it is downloaded, <root>-linux-<arch>.AppImage, a
       # release file beside the tar.xz added to SHA256SUMS. The runtime in
@@ -1987,6 +2025,23 @@ jobs:
           chmod 0755 "$appimage"
           echo "appimage=$appimage" >> "$GITHUB_OUTPUT"
 
+      # The Core archive make-package made (its "Core package" step), with
+      # the outputs that step gave: none when the full package left
+      # components out, and then the Core's check is left out
+      - name: The Core package
+        id: core
+        run: |
+          shopt -s nullglob
+          cores=(dist/*-linux-"$ARCH"-core.tar.xz)
+          if [ ${#cores[@]} -eq 0 ]; then
+            echo "made=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "package=${cores[0]}"
+            echo "made=true"
+          } >> "$GITHUB_OUTPUT"
+
       # The checks below run once the package is extracted (OXT_ROOT set),
       # each even when one before it failed, so that one run reports every
       # problem; the job fails if any did, and the package is uploaded only
@@ -2036,6 +2091,19 @@ jobs:
         run: |
           python3 tools/ci/run_livecode_check.py smoke --package "$PACKAGE" --platform "linux-$ARCH" \
             --log "$RUNNER_TEMP/logs/smoke-test.log"
+
+      # The Core package, headless, as the full one: the engine, its
+      # externals and the IDE's libraries load without the xTalk Suite
+      # extensions and the other platforms' runtimes
+      - name: Smoke test (Core package, headless)
+        if: ${{ !cancelled() && steps.core.outputs.made == 'true' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 15
+        env:
+          PACKAGE: ${{ steps.core.outputs.package }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          python3 tools/ci/run_livecode_check.py smoke --package "$PACKAGE" --platform "linux-$ARCH" \
+            --log "$RUNNER_TEMP/logs/smoke-test-core.log"
 
       # The AppImage as a user gets it, headless (tools/ci/appimage_check.py):
       # an ELF program of the architecture with the AppImage mark; its
@@ -2458,6 +2526,19 @@ jobs:
           python3 tools/ci/palette_border_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --log "$RUNNER_TEMP/logs/palette-border-check.log"
 
+      # Palettes stay above the stack in use under labwc, the Raspberry Pi
+      # OS desktop, where the Property Inspector went behind the stack that
+      # was clicked (forum p27887). The check stands in for the window
+      # manager; under one of another name nothing may differ from before
+      # (tools/ci/palette_above_check.py)
+      - name: Palette above check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
+          python3 tools/ci/palette_above_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
+            --log "$RUNNER_TEMP/logs/palette-above-check.log"
+
       # JPEGs with an embedded colour profile, as an image shows them (a
       # ROMM RGB one as macOS's sips writes, Display P3, sRGB and none),
       # through LittleCMS, which the engine loads when the machine has it.
@@ -2486,6 +2567,18 @@ jobs:
           case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
           python3 tools/ci/grab_menu_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --log "$RUNNER_TEMP/logs/grab-menu-check.log" --shots "$RUNNER_TEMP/logs/grab-menu-shots"
+
+      # What a user selects with a triple-click, or a drag from one, and then
+      # extends with Shift is what Copy copies, made with the system's mouse
+      # and keyboard: up to 0.2.9 the clicked line was copied empty or
+      # dropped out of the selection (tools/ci/line_selection_check.py)
+      - name: Line selection check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
+          python3 tools/ci/line_selection_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
+            --log "$RUNNER_TEMP/logs/line-selection-check.log"
 
       # The IDE itself, started through the launcher as a user does, on an
       # Xvfb screen under openbox with a scratch home folder: still running

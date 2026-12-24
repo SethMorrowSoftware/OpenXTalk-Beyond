@@ -85,7 +85,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 -- the card's own colour in the step controls (tourNearCardColour)
@@ -11430,6 +11430,217 @@ on tour_community_libraries
    tourCsRemove tFolder
    if tError is not empty then throw tError
 end tour_community_libraries
+
+-- OXT-Beyond: Tools > Components... (palettes/components,
+-- the library oxtComponents), which adds the runtimes and extensions a
+-- Core download leaves out, on a release of the tour's own: a folder with
+-- a list of components for this IDE's version and one runtime pack, made
+-- here. The window lists every runtime with what this install has of it,
+-- reads the list, and installs the pack from its file, checked against
+-- the list, where the standalone builders look (the runtime packs of the
+-- user's Runtime folder); the step then removes it. In a full install
+-- every extension is part of the program, which the Extensions page says.
+on tour_components
+   local tFolder, tVersion, tPack, tPackText, tEngine, tData, tHex, tIndex, tWin, tState, tTries, tListed, tError
+   local tRoot, tShown, tWait, tSelected, tId, tTitle, tRel, tLine, tLacks
+   put "revComponents" into tWin
+   if there is not a stack "oxtComponents" then throw "the IDE did not load the library oxtComponents"
+   put oxtComponentsVersion() into tVersion
+   if tVersion is empty then throw "the library read no version of this IDE"
+   -- a runtime this install does not have, so that Select All has a box
+   -- to tick: Linux (ARM 64-bit) wherever that is not the program's own,
+   -- and otherwise the next of them. The linux-arm64 package has all
+   -- seven, so there the step installs Linux (ARM 64-bit) from its file
+   -- as before and checks that Select All ticks none
+   put false into tLacks
+   repeat for each item tLine in "linux-arm64,linux-x86-32,windows-x86-32,windows-x86-64,linux-x86-64"
+      if oxtComponentsRuntimeState(tLine) is "missing" then
+         put tLine into tId
+         put true into tLacks
+         exit repeat
+      end if
+   end repeat
+   if not tLacks then put "linux-arm64" into tId
+   set the itemDelimiter to tab
+   repeat for each line tLine in oxtComponentsRuntimes()
+      if item 1 of tLine is tId then
+         put item 2 of tLine into tTitle
+         put item 3 of tLine into tRel
+      end if
+   end repeat
+   set the itemDelimiter to comma
+   if tRel is empty then throw "the library has no folder for the runtime" && tId
+   if tLacks then
+      tourRecord "INFO components: the tour installs" && tId && "(" & tTitle & ")"
+   else
+      tourRecord "INFO components: every runtime is part of this install; the tour installs" && tId && "(" & tTitle & ") from its file"
+   end if
+   put specialFolderPath("temporary") & "/oxt_tour_components_" & the milliseconds into tFolder
+   create folder tFolder
+   if there is no folder tFolder then throw "no folder" && tFolder
+   try
+      -- the release: one runtime pack and the list of it
+      put tFolder & "/" & oxtComponentsPackName(tVersion, "runtime", tId) into tPack
+      put "format" & tab & "1" & lf & "version" & tab & tVersion & lf & "kind" & tab & "runtime" & lf & \
+            "id" & tab & tId & lf & "folder" & tab & tRel & lf & \
+            "mode" & tab & "755" & tab & tRel & "/Standalone" & lf into tPackText
+      put textEncode(tPackText, "utf-8") into tPackText
+      put "tour-engine" into tEngine
+      revZipOpenArchive tPack, "write"
+      revZipAddItemWithData tPack, "PACK.txt", "tPackText"
+      revZipAddItemWithData tPack, tRel & "/Standalone", "tEngine"
+      revZipCloseArchive tPack
+      put url ("binfile:" & tPack) into tData
+      if tData is empty then throw "the tour's pack was not written"
+      get binaryDecode("H*", messageDigest(tData, "sha-256"), tHex)
+      put "format" & tab & "1" & lf & "version" & tab & tVersion & lf & \
+            "runtime" & tab & tId & tab & tTitle & tab & oxtComponentsPackName(tVersion, "runtime", tId) & \
+            tab & the number of bytes of tData & tab & toLower(tHex) & tab & tRel & tab & lf into tIndex
+      put textEncode(tIndex, "utf-8") into url ("binfile:" & tFolder & "/" & oxtComponentsIndexName(tVersion))
+      oxtComponentsSetSite tFolder
+      if the result is not empty then throw "the library took no release folder:" && the result
+
+      -- Tools > Components..., as the menu opens it
+      if there is a stack tWin and the mode of stack tWin is not 0 then close stack tWin
+      oxtComponentsShow "runtimes", tId
+      if there is not a stack tWin or the mode of stack tWin is 0 then throw "Tools > Components... opened no window"
+      repeat with tTries = 1 to 50
+         dispatch function "revComponentsState" to stack tWin
+         put the result into tState
+         if tState is not "loading" then exit repeat
+         tourWait 200
+      end repeat
+      if tState is not "ready" then throw "the window did not read the tour's list of components: it is" && tState && "(" & tourJoin(the text of field "page" of stack tWin) & ")"
+      dispatch function "revComponentsListed" to stack tWin
+      put the result into tListed
+      tourRecord "INFO components: runtimes" && tourJoin(tListed)
+      if the number of lines of tListed is not 7 then throw "the window lists" && the number of lines of tListed && "runtimes, not 7"
+      if field "hdrTitle" of stack tWin is not tTitle then throw "the window is not on the runtime asked for: it shows" && field "hdrTitle" of stack tWin
+      if the text of field "page" of stack tWin is empty then throw "the runtime's page is empty"
+      tourRecord "INFO components: page" && tourJoin(the text of field "page" of stack tWin)
+      tourShotStack tWin, "24c13-components"
+
+      -- Install from File..., checked against the list
+      dispatch "revComponentsInstallFromFile" to stack tWin with tPack, true
+      if the result is not empty then throw "the runtime was not installed from its file:" && the result
+      put oxtComponentsUserRoot() into tRoot
+      if url ("binfile:" & tRoot & "/" & tRel & "/Standalone") is not "tour-engine" then throw "the runtime is not in" && tRoot & "/" & tRel
+      put oxtComponentsRuntimeState(tId) into tState
+      if tState is not among the items of "added,program" then throw "the runtime installed is" && tState
+      tourRecord "INFO components: installed into" && tRoot & ", now" && tState
+      tourShotStack tWin, "24c14-components-installed"
+      oxtComponentsRemoveRuntime tId
+      if the result is not empty then throw "the runtime installed was not removed:" && the result
+      if there is a folder (tRoot & "/" & tRel) then throw "the runtime removed is still in" && tRoot & "/" & tRel
+
+      -- Select All ticks every one the list has a box for (here the one
+      -- this install does not have), and Install Selected installs them
+      dispatch "revComponentsRefresh" to stack tWin
+      dispatch "lkAction" to stack tWin with "select-all"
+      dispatch function "revComponentsSelected" to stack tWin
+      put the result into tSelected
+      if not tLacks then
+         -- every runtime has come with this install: no box to tick, so
+         -- Select All ticks none and Install Selected stays hidden
+         if tSelected is not empty then throw "Select All ticked" && quote & tSelected & quote & " in an install that has every runtime"
+         if the visible of group "installSel" of stack tWin then throw "Install Selected shows with nothing ticked"
+         tourRecord "INFO components: every runtime is part of this install, and Select All ticked none"
+      else
+         if tSelected is not tId then throw "Select All ticked" && quote & tSelected & quote & ", not the runtime this install does not have"
+         if not the visible of group "installSel" of stack tWin then throw "nothing ticked shows Install Selected"
+         tourRecord "INFO components: ticked" && tSelected & ";" && field "footInfo" of stack tWin
+         tourShotStack tWin, "24c16-components-selected"
+         dispatch "revComponentsInstallSelected" to stack tWin
+         if the result is not empty then throw "Install Selected did not install:" && the result
+         if oxtComponentsRuntimeState(tId) is not "added" then throw "Install Selected left the runtime" && oxtComponentsRuntimeState(tId)
+         dispatch function "revComponentsSelected" to stack tWin
+         if the result is not empty then throw "the runtime installed is still ticked"
+         tourRecord "INFO components: Install Selected;" && field "footInfo" of stack tWin
+         tourShotStack tWin, "24c17-components-installed-selected"
+         oxtComponentsRemoveRuntime tId
+         if the result is not empty then throw "the runtime installed was not removed:" && the result
+
+         -- Install All, as a stack that uses what this install does not have
+         -- asks for it: its own small window, which says what it installed
+         oxtComponentsInstallForStack tId, "Tour Stack"
+         if the result is not empty then throw "Install All did not install:" && the result
+         if oxtComponentsRuntimeState(tId) is not "added" then throw "Install All left the runtime" && oxtComponentsRuntimeState(tId)
+         if there is not a stack "revComponentsProgress" or the mode of stack "revComponentsProgress" is 0 then throw "Install All showed no window"
+         dispatch function "revComponentsProgressState" to stack "revComponentsProgress"
+         if the result is not "done" then throw "the window of Install All is" && the result & ", not done"
+         dispatch function "revComponentsProgressText" to stack "revComponentsProgress"
+         tourRecord "INFO components: Install All;" && tourJoin(the result)
+         tourShotStack "revComponentsProgress", "24c18-components-install-all"
+         close stack "revComponentsProgress"
+         oxtComponentsRemoveRuntime tId
+         if the result is not empty then throw "the runtime installed was not removed:" && the result
+      end if
+
+      -- the extensions
+      dispatch "lkAction" to stack tWin with "mode-extensions"
+      dispatch function "revComponentsMode" to stack tWin
+      if the result is not "extensions" then throw "the window did not switch to the extensions"
+      tourRecord "INFO components: extensions" && tourJoin(the text of field "page" of stack tWin)
+      tourShotStack tWin, "24c15-components-extensions"
+
+      -- The list stays where it was scrolled to when a box is ticked or
+      -- the ticks are cleared, though the one in front is out of view
+      -- (bwmilby on the forum, p27253: it jumped back to the one in
+      -- front); a component newly in front is still brought into view.
+      -- A package with the xTalk Suite's extensions lists none of them to
+      -- add, so there the tour's release lists forty more (which nothing
+      -- installs), read again as the window's Try Again reads it
+      if the text of field "idx" of stack tWin is empty then
+         repeat with tTries = 1 to 40
+            put format("tour-ext-%02d", tTries) into tLine
+            put "extension" & tab & tLine & tab & "Tour extension" && tTries & tab & \
+                  oxtComponentsPackName(tVersion, "extension", tLine) & tab & "1" & tab & \
+                  "0000000000000000000000000000000000000000000000000000000000000000" & tab & \
+                  "org.openxtalk.tour." & tLine & tab & lf after tIndex
+         end repeat
+         put textEncode(tIndex, "utf-8") into url ("binfile:" & tFolder & "/" & oxtComponentsIndexName(tVersion))
+         dispatch "lkAction" to stack tWin with "again"
+         repeat with tTries = 1 to 50
+            dispatch function "revComponentsState" to stack tWin
+            put the result into tState
+            if tState is not "loading" then exit repeat
+            tourWait 200
+         end repeat
+         if tState is not "ready" then throw "the window did not read the tour's list again: it is" && tState && "(" & tourJoin(the text of field "page" of stack tWin) & ")"
+         if the text of field "idx" of stack tWin is empty then throw "the tour's forty extensions are not in the list"
+         tourRecord "INFO components: this install lists no extensions to add; the tour's release lists" && the number of lines of field "idx" of stack tWin
+      end if
+      dispatch "arrowKey" to stack tWin with "down"
+      if field "hdrTitle" of stack tWin is "Components" then throw "the Down arrow put no extension in front"
+      put the hilitedLine of field "idx" of stack tWin into tShown
+      if tShown is not an integer then throw "the extension in front is not marked in the list"
+      put the formattedHeight of field "idx" of stack tWin - the height of field "idx" of stack tWin into tWait
+      if tWait < 60 then
+         tourRecord "INFO components: the list of extensions does not scroll here (" & tWait & "), so the scroll is not checked"
+      else
+         set the vScroll of field "idx" of stack tWin to tWait
+         put the vScroll of field "idx" of stack tWin into tWait
+         dispatch "lkAction" to stack tWin with "select-none"
+         if the vScroll of field "idx" of stack tWin is not tWait then throw "clearing the ticks scrolled the list from" && tWait && "to" && the vScroll of field "idx" of stack tWin
+         dispatch "revComponentsSelect" to stack tWin with "no-such-component", true
+         if the vScroll of field "idx" of stack tWin is not tWait then throw "a tick scrolled the list from" && tWait && "to" && the vScroll of field "idx" of stack tWin
+         if the hilitedLine of field "idx" of stack tWin is not tShown then throw "the one in front (" & tShown & ") is no longer marked in the list:" && the hilitedLine of field "idx" of stack tWin
+         dispatch "arrowKey" to stack tWin with "down"
+         if the vScroll of field "idx" of stack tWin >= tWait then throw "the extension newly in front was not brought into view: the list stayed at" && the vScroll of field "idx" of stack tWin
+         tourRecord "INFO components: a tick leaves the list at" && tWait & "; the next one in front scrolls it to" && the vScroll of field "idx" of stack tWin
+      end if
+   catch tError
+   end try
+   try
+      oxtComponentsSetSite empty
+      if there is a stack tWin and the mode of stack tWin is not 0 then close stack tWin
+      if there is a stack "revComponentsProgress" and the mode of stack "revComponentsProgress" is not 0 then close stack "revComponentsProgress"
+      if tRoot is not empty and there is a folder (tRoot & "/" & tRel) then oxtComponentsRemoveRuntime tId
+   catch tWait
+   end try
+   tourCsRemove tFolder
+   if tError is not empty then throw tError
+end tour_components
 
 -- Install has asked: the dialog that says what installing a library
 -- means, closed without agreeing

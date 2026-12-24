@@ -339,6 +339,17 @@ lcs: core/interface/hypercard-import: TestHyperCardImportSoundHeaders
 lcs: core/interface/hypercard-import: TestHyperCardImportStack
 lcs: core/interface/hypercard-import: TestHyperCardImportStyledText
 lcs: core/interface/hypercard-import: TestHyperCardImportVersion1
+lcs: core/interface/image-paintcompression-none: TestNoneCompressesWithThePaintCompressionThen  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneGivesTheDataRleGives  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneImageClonesAndCrops  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneImageDrawsAsRleDoes  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneImageGivenText  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneImageReportsTheFormatItSaves  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneImageSetManyTimes  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneImagesAreSavedCompressed  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneIsAPaintCompression  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneKeepsThePixelsSet  # 9.6.3 has no paintCompression "none"
+lcs: core/interface/image-paintcompression-none: TestNoneMaskedPixelsKeepTheirColourWhileHeld  # 9.6.3 has no paintCompression "none"
 lcs: core/interface/image-undo: TestRotateImageGetDataWorks
 lcs: core/interface/image-undo: TestRotateImageWorks
 lcs: core/interface/interface: TestImageIntersect
@@ -392,6 +403,7 @@ lcs: core/server/sessioncookie: TestSessionCookieSecureNotABoolean
 lcs: core/server/sessioncookie: TestSessionStrictMode  # 9.6.3 cannot compile the script: the sessionStrictMode, new in 0.2.9
 lcs: core/server/sessioncookie: TestSessionStrictModeNameAsBefore  # 9.6.3 cannot compile the script: the sessionStrictMode, new in 0.2.9
 lcs: core/server/sessioncookie: TestSessionStrictModeNotABoolean  # 9.6.3 cannot compile the script: the sessionStrictMode, new in 0.2.9
+lcs: core/strings/byteoffset: TestByteOffsetSkipToTheEnd  # 9.6.3 reads past the end of the data and the app stops; fixed in OXT-Beyond's engine (December 2026, #794)
 lcs: core/strings/codepointchunk: TestCodepointChunkAfterSurrogatePair  # 9.6.3's codepoint chunks are wrong after an emoji, fixed in #694
 lcs: core/strings/codepointchunk: TestCodepointChunkChange  # 9.6.3's codepoint chunks are wrong after an emoji, fixed in #694
 lcs: core/strings/codepointchunk: TestCodepointChunkMatchesRepeatForEach  # 9.6.3's codepoint chunks are wrong after an emoji, fixed in #694

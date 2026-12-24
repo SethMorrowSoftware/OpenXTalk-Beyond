@@ -96,7 +96,12 @@ void MCExecTypeConvertToValueRefAndReleaseAlways(MCExecContext& ctxt, MCExecValu
 void MCExecTypeConvertFromValueRefAndReleaseAlways(MCExecContext& ctxt, MCValueRef p_from_value, MCExecValueType p_to_type, void *p_to_value);
 void MCExecTypeRelease(MCExecValue &self);
 void MCExecTypeSetValueRef(MCExecValue &self, MCValueRef p_value);
-bool MCExecTypeIsValueRef(MCExecValueType p_type);
+// OXT-Beyond: inline, as the comparisons and the compiled tier ask it of
+// every value they read (it was defined in exec.cpp)
+inline bool MCExecTypeIsValueRef(MCExecValueType p_type)
+{
+    return p_type > kMCExecValueTypeNone && p_type < kMCExecValueTypeUInt;
+}
 bool MCExecTypeIsNumber(MCExecValueType p_type);
 
 // If the value is a number, or is text whose numeric value has already been
@@ -1832,7 +1837,9 @@ void MCKeywordsExecSwitch(MCExecContext& ctxt, MCExpression *condition, MCExpres
 void MCKeywordsExecIf(MCExecContext& ctxt, MCExpression *condition, MCStatement *thenstatements, MCStatement *elsestatements, uint2 line, uint2 pos);
 void MCKeywordsExecRepeatCount(MCExecContext& ctxt, MCStatement *statements, MCExpression *endcond, uint2 line, uint2 pos);
 void MCKeywordsExecRepeatFor(MCExecContext& ctxt, MCStatement *statements, MCExpression *endcond, MCVarref *loopvar, File_unit each, uint2 line, uint2 pos);
-void MCKeywordsExecRepeatWith(MCExecContext& ctxt, MCStatement *statements, MCExpression *step, MCExpression *startcond, MCExpression *endcond, MCVarref *loopvar, real8 stepval, uint2 line, uint2 pos);
+// OXT-Beyond: p_fast_counter, the compile step's choice (MCRepeat::parse;
+// globals.h, MCfastpaths): loopvar is a whole local of the handler.
+void MCKeywordsExecRepeatWith(MCExecContext& ctxt, MCStatement *statements, MCExpression *step, MCExpression *startcond, MCExpression *endcond, MCVarref *loopvar, real8 stepval, uint2 line, uint2 pos, bool p_fast_counter);
 void MCKeywordsExecRepeatForever(MCExecContext& ctxt, MCStatement *statements, uint2 line, uint2 pos);
 void MCKeywordsExecRepeatUntil(MCExecContext& ctxt, MCStatement *statements, MCExpression *endcond, uint2 line, uint2 pos);
 void MCKeywordsExecRepeatWhile(MCExecContext& ctxt, MCStatement *statements, MCExpression *endcond, uint2 line, uint2 pos);
