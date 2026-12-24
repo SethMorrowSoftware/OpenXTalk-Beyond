@@ -1101,6 +1101,146 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+
+  site:
+    name: Site for the Mac
+    needs: [gate, engine]
+    if: ${{ (!inputs.release) && needs.gate.outputs.build != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the engine
+        uses: actions/download-artifact@v8
+        with:
+          name: web-ide-engine
+          path: ${{ runner.temp }}/web-ide-engine
+
+      # As the screenshots' job
+      - name: Download the release's Linux package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --repo "$REPO" --limit 30 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]' | head -n 1)
+          fi
+          echo "Release: $TAG"
+          mkdir -p "$RUNNER_TEMP/dist" "$RUNNER_TEMP/oxt"
+          gh release download "$TAG" --repo "$REPO" --pattern "*-linux-x86_64.tar.xz" --dir "$RUNNER_TEMP/dist"
+          tar -xJf "$RUNNER_TEMP"/dist/*-linux-x86_64.tar.xz -C "$RUNNER_TEMP/oxt"
+          home=$(find "$RUNNER_TEMP/oxt" -maxdepth 4 -path '*/Toolset/home.livecodescript' | head -n 1)
+          if [ -z "$home" ]; then echo "::error::the package has no Toolset/home.livecodescript"; exit 1; fi
+          echo "OXT_ROOT=$(dirname "$(dirname "$home")")" >> "$GITHUB_ENV"
+
+      - name: Fetch the suite's apps and relay library
+        run: python3 tools/web-ide/xtalk_web_libraries.py test-files --out "$RUNNER_TEMP/xtalk-files"
+
+      # The suite's extensions as this checkout pins them
+      # (tools/oxt/xtalk-extensions.json), built with the release's
+      # lc-compile into the install's Extensions in place of the release's
+      # own, as android.yml's xTalk probe does: the engine built here links
+      # the libraries of this checkout's pins, and a member the release
+      # does not have yet (box3dxt, then audioxt) would otherwise have its table in
+      # the engine and no extension to call it. The web takes no native
+      # library from them, so one platform's are enough
+      - name: Build the suite's extensions as pinned
+        run: |
+          python3 tools/oxt/xtalk_extensions.py build --bin "$OXT_ROOT/Toolchain" --out "$OXT_ROOT/Extensions" \
+            --platforms x86_64-linux
+
+      - name: Build the site
+        run: |
+          python3 tools/web-ide/build_site.py --install "$OXT_ROOT" \
+            --engine "$RUNNER_TEMP/web-ide-engine" --out "$RUNNER_TEMP/site" --repo .
+
+      - name: Upload the site
+        uses: actions/upload-artifact@v7
+        with:
+          name: xtalk-site
+          path: |
+            ${{ runner.temp }}/site
+            ${{ runner.temp }}/xtalk-files
+          retention-days: 3
+
+  mac:
+    name: Web IDE xTalk Suite (webkit on ${{ matrix.os }})
+    needs: [gate, site]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download the site
+        uses: actions/download-artifact@v8
+        with:
+          name: xtalk-site
+          path: ${{ runner.temp }}/dl
+
+      - name: Install Playwright and webkit
+        run: |
+          python3 -m venv "$RUNNER_TEMP/playwright"
+          "$RUNNER_TEMP/playwright/bin/python" -m pip install --quiet "playwright==1.56.0"
+          "$RUNNER_TEMP/playwright/bin/python" -m playwright install webkit
+
+      - name: Web IDE xTalk Suite check
+        timeout-minutes: 70
+        env:
+          LEG: ${{ matrix.os }}
+        run: |
+          # DIAGNOSTIC BRANCH, not for main: Playwright's WebKit for macOS,
+          # which is Apple's port of WebKit and JavaScriptCore, on a Mac
+          echo "CPU $LEG: $(sysctl -n machdep.cpu.brand_string) | $(sysctl -n hw.ncpu) cores | $(sw_vers -productVersion)"
+          ls "$RUNNER_TEMP/dl"
+          site="$RUNNER_TEMP/dl/site"; files="$RUNNER_TEMP/dl/xtalk-files"
+          mkdir -p "$RUNNER_TEMP/web-ide-xtalk"
+          wrong=0; other=0; ok=0
+          end=$(( $(date +%s) + 55*60 ))
+          for i in $(seq 1 200); do
+            [ "$(date +%s)" -lt "$end" ] || break
+            only="--only coinxt"; way=only
+            if [ $((i % 4)) = 0 ]; then only=""; way=built; fi
+            log="$RUNNER_TEMP/web-ide-xtalk/round-$i-$way.log"
+            "$RUNNER_TEMP/playwright/bin/python" tools/ci/web_ide_tour.py --site "$site" \
+              --out "$RUNNER_TEMP/round" --browser webkit --timeout 900 \
+              --tour tools/ci/web-ide-xtalk.livecodescript --relay $only \
+              --add "$files/holdem.livecodescript" --add "$files/box2dxt-platformer.livecodescript" \
+              --add "$files/datachannel-selftest.livecodescript" \
+              --replace "boot/Extensions/nostr-relay/nostr-relay.livecodescript=$files/nostr-relay.livecodescript" \
+              > "$log" 2>&1 && status=0 || status=$?
+            if grep -qE "STEP (coinxt|nostr|chat) FAILED" "$log"; then
+              wrong=$((wrong+1)); echo "ROUND $i $way WRONG: $(grep -m1 -E 'STEP (coinxt|nostr|chat) FAILED' "$log" | cut -c1-200)"
+            elif [ "$status" != 0 ]; then
+              other=$((other+1)); echo "ROUND $i $way OTHER (status $status): $(grep -m1 -E 'FAILED|step failed|Traceback|Error:' "$log" | cut -c1-200)"
+            else
+              ok=$((ok+1)); echo "ROUND $i $way ok"
+            fi
+            echo "ROUND $i $way $(grep -m1 -o 'PROBE .*' "$log" | cut -c1-400)"
+          done
+          line="STRESS $LEG: crypto wrong $wrong, other failures $other, ok $ok"
+          echo "$line"; echo "$line" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-ide-xtalk-${{ matrix.os }}
+          path: ${{ runner.temp }}/web-ide-xtalk
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The site as a zip to download (build_site.py --zip): its folder holds
   # the site's files, serve.py and "Start Web IDE.bat" (a web server for
   # the user's own computer) and a README. Uploaded with a SHA256SUMS, as
