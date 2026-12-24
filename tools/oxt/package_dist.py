@@ -59,6 +59,12 @@ Written to --out, where <root> is OXT-Beyond-<version>:
                                          licence files at the top
     <root>-mac-<arch>-symbols.zip        the *.dSYM bundles under Release/
                                          (not the build tools')
+  --flavor core (a Core layout, tools/oxt/components.py core): the package
+  alone (and on macOS the disk image), with "-core" after the platform:
+    <root>-win-x86_64-core-portable.zip, <root>-linux-<arch>-core.tar.xz,
+    <root>-mac-<arch>-core.dmg (volume "OXT-Beyond Core
+    <version>") and <root>-mac-<arch>-core.zip; their lines are added to
+    the SHA256SUMS already in --out (the full layout's)
   all
     <root>-xtalk-sources.zip         with --xtalk-sources: every file the
                                      xTalk manifest pins (xtalk_extensions.py
@@ -235,9 +241,12 @@ def bin_top(p):
     return {'windows': '%s-bin' % p.name, 'linux': '%s-bin' % p.name}.get(p.family, 'Release')
 
 
-def archive_names(p, root):
-    """{kind: file name} in SHA256SUMS order (package-windows.ps1's)."""
-    base = '%s-%s' % (root, p.name)
+def archive_names(p, root, flavor='full'):
+    """{kind: file name} in SHA256SUMS order (package-windows.ps1's). A
+    Core layout's (--flavor core, tools/oxt/components.py core) have
+    "-core" after the platform: <root>-win-x86_64-core-portable.zip,
+    <root>-linux-<arch>-core.tar.xz, <root>-mac-<arch>-core.dmg and .zip."""
+    base = '%s-%s' % (root, p.name) + ('-core' if flavor == 'core' else '')
     binaries, package_, symbols = {
         'windows': ('-binaries.zip', '-portable.zip', '-symbols.zip'),
         'linux': ('-binaries.tar.xz', '.tar.xz', '-symbols.tar.xz'),
@@ -704,7 +713,7 @@ def dmg_create_command(volume, src, out, fmt=DMG_FORMAT):
     return cmd + ['-ov', out]
 
 
-def write_dmg(p, stage, out, version, log, attempts=4, fast=False):
+def write_dmg(p, stage, out, version, log, attempts=4, flavor='full', fast=False):
     """The disk image of the staged app (see the module notes; fast is
     --dmg-fast). Returns the number of files and links it holds."""
     for tool in ('ditto', 'hdiutil'):
@@ -713,7 +722,7 @@ def write_dmg(p, stage, out, version, log, attempts=4, fast=False):
     app = os.path.join(stage, p.engine)
     if not os.path.isdir(app):
         raise DistError('%s has no %s' % (stage, p.engine))
-    volume = '%s %s' % (package.PRODUCT, version)
+    volume = '%s%s %s' % (package.PRODUCT, ' Core' if flavor == 'core' else '', version)
     src = tempfile.mkdtemp(prefix='oxt-dmg-')
     tmp = out[:-len('.dmg')] + '.part.dmg'     # hdiutil wants the suffix
     try:
@@ -991,6 +1000,10 @@ def main(argv=None):
                     help='with --dmg: the disk image in LZFSE (ULFO), written much faster and somewhat bigger, '
                          'for checks only, never for a release')
     ap.add_argument('--summary-json', metavar='FILE', help='write the list of archives as JSON')
+    ap.add_argument('--flavor', choices=('full', 'core'), default='full',
+                    help='core: the stage is a Core layout (tools/oxt/components.py core); its archives have '
+                         '"-core" in their names, it takes --no-binaries, and its lines are added to the '
+                         'SHA256SUMS of --out, which keeps the full layout\'s')
     args = ap.parse_args(argv)
     if args.dmg_fast and not args.dmg:
         ap.error('--dmg-fast is for the disk image: give --dmg too')
@@ -1024,6 +1037,9 @@ def main(argv=None):
             raise DistError('--bin-tar %s is not a file' % bin_tar)
         if bin_tar and p.family == 'windows' and not args.no_binaries:
             raise DistError('win-x86_64 takes the build output as a folder (--bin), as package-windows.ps1 does')
+        if args.flavor == 'core' and (not args.no_binaries or args.xtalk_sources or args.symbols_tar):
+            raise DistError('--flavor core writes the package alone: pass --no-binaries, and no --xtalk-sources '
+                            'or --symbols-tar')
         if args.dmg and p.family != 'mac':
             raise DistError('--dmg is for the macOS layouts, not %s' % p.name)
         if args.dmg and (sys.platform != 'darwin' or not shutil.which('hdiutil')):
@@ -1054,7 +1070,7 @@ def main(argv=None):
                                 'such as /tmp' % (stage, why, p.name))
         out = os.path.abspath(args.out)
         os.makedirs(out, exist_ok=True)
-        names = archive_names(p, root)
+        names = archive_names(p, root, args.flavor)
         written = collections.OrderedDict()
 
         log('Platform : %s' % p.name)
@@ -1064,6 +1080,13 @@ def main(argv=None):
             log('Symbols  : %s' % args.symbols_tar)
         log('Output   : %s' % out)
         sums = os.path.join(out, 'SHA256SUMS')
+        # A Core's lines go after the full layout's, which stay; the lines
+        # of its own names are written again
+        kept_sums = []
+        if args.flavor == 'core' and os.path.exists(sums):
+            with open(sums, encoding='utf-8') as f:
+                mine = set(names.values())
+                kept_sums = [l for l in f.read().split('\n') if l and l.split('  ', 1)[-1] not in mine]
         if os.path.exists(sums):
             os.remove(sums)
 
@@ -1079,7 +1102,7 @@ def main(argv=None):
         if args.dmg:
             log('Writing %s ...' % names['dmg'])
             entries['dmg'] = write_dmg(p, stage, os.path.join(out, names['dmg']), version, log,
-                                       fast=args.dmg_fast)
+                                       flavor=args.flavor, fast=args.dmg_fast)
         log('Writing %s ...' % names['package'])
         entries['package'] = write_package(p, stage, os.path.join(out, names['package']), levels,
                                            not args.no_hardlinks, log)
@@ -1111,7 +1134,7 @@ def main(argv=None):
                                                  ('bytes', os.path.getsize(path)),
                                                  ('entries', entries[key]), ('sha256', digest)]))
         with open(sums, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('\n'.join(lines) + '\n')
+            f.write('\n'.join(kept_sums + lines) + '\n')
 
         log('')
         log('Archives in %s:' % out)
@@ -1134,7 +1157,7 @@ def main(argv=None):
                 if 'dmg' in written:
                     f.write('dmg=%s\n' % written['dmg'])
         if os.environ.get('GITHUB_STEP_SUMMARY'):
-            md = ['### Packages (%s)' % p.name, '', '| File | Size | Entries | SHA-256 |', '| --- | --- | --- | --- |']
+            md = ['### Packages (%s%s)' % (p.name, ', Core' if args.flavor == 'core' else ''), '', '| File | Size | Entries | SHA-256 |', '| --- | --- | --- | --- |']
             md += ['| %s | %.1f MB | %d | `%s` |' % (r['name'], r['bytes'] / 1048576.0, r['entries'], r['sha256'])
                    for r in rows]
             with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8', newline='\n') as f:
