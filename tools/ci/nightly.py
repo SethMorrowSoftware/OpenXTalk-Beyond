@@ -92,7 +92,10 @@ assemble checks the four artifacts' files against their own SHA256SUMS
 and against what a release holds of them (release_assets.ASSETS) and puts
 them in one folder with one SHA256SUMS, as release_assets.py does for a
 release (without the web IDE, the web bundle and the plugin packages,
-which the release workflow builds itself).
+which the release workflow builds itself). The components a Core download
+leaves out are in it too (BUILT_HERE): the publish job packs them from
+the Windows and Linux packages, as a release does, so that a nightly's
+Tools > Components... has its own nightly's to add.
 
 notes writes the release's notes: what the nightly is, the commit and
 cutoff, the runs it took, the changes since the last release (GitHub's
@@ -140,6 +143,14 @@ NIGHTLY_PAGE = '%s/%s/releases?q=nightly&expanded=true'
 BRANCH = 'main'
 # The line of a draft's or the nightly's notes that says which commit it is
 MARK = re.compile(r'<!-- nightly: commit=([0-9a-f]{40}) cutoff=(\S+) -->')
+# What the publish job makes of the builds' packages, as release.yml
+# does, and a nightly carries as a release does: the components a Core
+# download leaves out (tools/oxt/components.py packs --commit), which a
+# nightly's IDE takes from its own nightly, found by the commit its notes
+# name (oxtComponentsNightlyTag in ide/Toolset/libraries/
+# oxtcomponents.livecodescript). Without them a Core nightly could add
+# nothing (bwmilby, openxtalk.org t=2420; seth's choice, 2026-12-24).
+BUILT_HERE = ('OXT-Beyond-components',)
 # (platform, its build workflow, the artifacts of its packages)
 PLATFORMS = (
     ('windows', 'build-windows.yml', ('OXT-Beyond-win-x86_64',)),
@@ -649,7 +660,7 @@ def assemble(version, artifacts_dir, out, log=log):
         return problems
     found = {}
     for artifact, platform, names in release_assets.expected(version):
-        if artifact not in ARTIFACTS:
+        if artifact not in ARTIFACTS and artifact not in BUILT_HERE:
             continue
         folder = os.path.join(artifacts_dir, artifact)
         for name, digest in release_assets.check_artifact(folder, artifact, names, problems).items():
@@ -686,6 +697,11 @@ def notes(commit, when, version, runs, server, repo, generated='', sums=''):
            'the ones a release would take. '
            + ', '.join('%s: [run %s](%s/actions/runs/%s)' % (TITLES[p], runs[p], url, runs[p])
                        for p, _, _ in PLATFORMS) + '.',
+           '',
+           'The components a Core download leaves out (the standalone runtimes for other platforms and '
+           'the xTalk Suite extensions) are packed from those packages, as a release packs them. In a '
+           'nightly, Tools > Components... installs them from the nightly it came from; once the next '
+           'nightly replaces this one, download that one to add components.',
            '',
            'The file names and the IDE carry the version in ide/.version at that commit, %s. A nightly '
            'is for trying fixes before they are released; it has had less testing than a release, and '
