@@ -56,6 +56,16 @@
 
 #define TYPE1_STACKSIZE 24 /* Defined in Type 1 Font Format */
 
+/* OXT-Beyond: the deepest nesting of subroutine calls a charstring may
+ * have, and the most subroutine calls one glyph may make, nested or
+ * not. A font past either is refused, as one this file cannot read.
+ * The Type 1 format allows ten levels and FreeType draws no glyph past
+ * sixteen (T1_MAX_SUBRS_CALLS), so both leave room. A subroutine that
+ * called itself recursed until the thread's stack ran out, and a few
+ * that each called the next a few times took forever. */
+#define TYPE1_MAX_SUBR_DEPTH 64
+#define TYPE1_MAX_SUBR_CALLS 65536
+
 
 typedef struct {
     int subset_index;
@@ -145,6 +155,12 @@ typedef struct _cairo_type1_font_subset {
 	int sp;
     } ps_stack;
 
+    /* OXT-Beyond: how many subroutine calls deep the charstring being
+     * read is, how many the glyph being read has made, and whether it
+     * went past either limit (TYPE1_MAX_SUBR_DEPTH, TYPE1_MAX_SUBR_CALLS) */
+    int subr_depth;
+    int subr_calls;
+    cairo_bool_t subr_refused;
 
 } cairo_type1_font_subset_t;
 
@@ -216,25 +232,45 @@ cairo_type1_font_subset_find_segments (cairo_type1_font_subset_t *font)
 {
     unsigned char *p;
     const char *eexec_token;
-    int size, i;
+    int i;
+    /* OXT-Beyond: the segments of a .pfb are looked for only inside the
+     * font's data, as cairo 1.18 does and a little more: a segment's
+     * header must be there whole, and its length must end in the data.
+     * The lengths were believed, and the segments read wherever they
+     * led. */
+    unsigned long size, left;
 
     p = (unsigned char *) font->type1_data;
     font->type1_end = font->type1_data + font->type1_length;
-    if (p[0] == 0x80 && p[1] == 0x01) {
-	font->header_segment_size =
-	    p[2] | (p[3] << 8) | (p[4] << 16) | (p[5] << 24);
+    if (font->type1_length >= 2 && p[0] == 0x80 && p[1] == 0x01) {
+	left = font->type1_length;
+	if (left < 6)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
+	size = p[2] | (p[3] << 8) | (p[4] << 16) | ((unsigned long) p[5] << 24);
+	if (size > left - 6)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
+	font->header_segment_size = size;
 	font->header_segment = (char *) p + 6;
 
-	p += 6 + font->header_segment_size;
-	font->eexec_segment_size =
-	    p[2] | (p[3] << 8) | (p[4] << 16) | (p[5] << 24);
+	p += 6 + size;
+	left -= 6 + size;
+	if (left < 6)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
+	size = p[2] | (p[3] << 8) | (p[4] << 16) | ((unsigned long) p[5] << 24);
+	if (size > left - 6)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
+	font->eexec_segment_size = size;
 	font->eexec_segment = (char *) p + 6;
 	font->eexec_segment_is_ascii = (p[1] == 1);
 
-        p += 6 + font->eexec_segment_size;
-        while (p < (unsigned char *) (font->type1_end) && p[1] != 0x03) {
-            size = p[2] | (p[3] << 8) | (p[4] << 16) | (p[5] << 24);
+        p += 6 + size;
+	left -= 6 + size;
+        while (left >= 6 && p[1] != 0x03) {
+            size = p[2] | (p[3] << 8) | (p[4] << 16) | ((unsigned long) p[5] << 24);
+	    if (size > left - 6)
+		return CAIRO_INT_STATUS_UNSUPPORTED;
             p += 6 + size;
+	    left -= 6 + size;
         }
         font->type1_end = (char *) p;
     } else {
@@ -247,8 +283,12 @@ cairo_type1_font_subset_find_segments (cairo_type1_font_subset_t *font)
 	font->eexec_segment_size = font->type1_length - font->header_segment_size;
 	font->eexec_segment = (char *) p + font->header_segment_size;
 	font->eexec_segment_is_ascii = TRUE;
+	/* OXT-Beyond: "eexec" at the very end of the data has nothing
+	 * after it to look at. */
+	if (font->header_segment_size + 4 > font->type1_length)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
 	for (i = 0; i < 4; i++) {
-	    if (!isxdigit(font->eexec_segment[i]))
+	    if (!isxdigit((unsigned char) font->eexec_segment[i]))
 		font->eexec_segment_is_ascii = FALSE;
 	}
     }
@@ -709,7 +749,9 @@ cairo_type1_font_subset_decode_integer (const unsigned char *p, int *integer)
         *integer = -(p[0] - 251) * 256 - p[1] - 108;
         p += 2;
     } else {
-        *integer = (p[1] << 24) | (p[2] << 16) | (p[3] << 8) | p[4];
+        /* OXT-Beyond: shifted as unsigned; a first byte of 128 or more
+         * was shifted into an int's sign bit, which C does not define. */
+        *integer = (int) (((uint32_t) p[1] << 24) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 8) | p[4]);
         p += 5;
     }
 
@@ -820,17 +862,38 @@ cairo_type1_font_subset_parse_charstring (cairo_type1_font_subset_t *font,
 	    case TYPE1_CHARSTRING_COMMAND_CALLSUBR:
 		if (font->subset_subrs && font->build_stack.sp > 0) {
 		    double int_val;
-		    if (modf(font->build_stack.stack[--font->build_stack.sp], &int_val) == 0.0) {
+		    /* OXT-Beyond: the number is held to the font's subroutines
+		     * before it is made an int (a number no int can hold,
+		     * which a div can leave, was made one), and a call deeper
+		     * than TYPE1_MAX_SUBR_DEPTH, or past the glyph's
+		     * TYPE1_MAX_SUBR_CALLS, refuses the font. That refusal
+		     * ends every caller's reading too: a later call that
+		     * succeeded set the status back to success, and the font
+		     * was copied without the subroutines past the limit. (A
+		     * subroutine's other failures are left as cairo leaves
+		     * them, which a later call can still clear.) */
+		    if (modf(font->build_stack.stack[--font->build_stack.sp], &int_val) == 0.0 &&
+			int_val >= 0 && int_val < font->num_subrs) {
 			int subr_num = int_val;
-			if (subr_num >= 0 && subr_num < font->num_subrs) {
-			    font->subrs[subr_num].used = TRUE;
-			    status = cairo_type1_font_subset_parse_charstring (
-				font,
-				glyph,
-				font->subrs[subr_num].subr_string,
-				font->subrs[subr_num].subr_length);
-			    break;
+			if (font->subr_depth >= TYPE1_MAX_SUBR_DEPTH ||
+			    ++font->subr_calls > TYPE1_MAX_SUBR_CALLS) {
+			    font->subr_refused = TRUE;
+			    status = CAIRO_INT_STATUS_UNSUPPORTED;
+			    goto cleanup;
 			}
+			font->subrs[subr_num].used = TRUE;
+			font->subr_depth++;
+			status = cairo_type1_font_subset_parse_charstring (
+			    font,
+			    glyph,
+			    font->subrs[subr_num].subr_string,
+			    font->subrs[subr_num].subr_length);
+			font->subr_depth--;
+			if (font->subr_refused) {
+			    status = CAIRO_INT_STATUS_UNSUPPORTED;
+			    goto cleanup;
+			}
+			break;
 		    }
 		}
 		font->subset_subrs = FALSE;
@@ -847,6 +910,11 @@ cairo_type1_font_subset_parse_charstring (cairo_type1_font_subset_t *font,
 		break;
 
 	    case TYPE1_CHARSTRING_COMMAND_ESCAPE:
+		/* OXT-Beyond: an escape that is the charstring's last byte
+		 * ends the reading there; the byte after it was read from
+		 * past the charstring's copy. */
+		if (p >= end)
+		    break;
 		command = command << 8 | *p++;
 		switch (command) {
 		case TYPE1_CHARSTRING_COMMAND_DOTSECTION:
@@ -921,7 +989,10 @@ cairo_type1_font_subset_parse_charstring (cairo_type1_font_subset_t *font,
                     break;
 
 		case TYPE1_CHARSTRING_COMMAND_POP:
-		    if (font->ps_stack.sp < 1) {
+		    /* OXT-Beyond: a pop onto a full stack is refused. It wrote
+		     * past the stack, over its count, and the next number
+		     * went wherever that count then said. */
+		    if (font->ps_stack.sp < 1 || font->build_stack.sp >= TYPE1_STACKSIZE) {
 			status = CAIRO_INT_STATUS_UNSUPPORTED;
 			goto cleanup;
 		    }
@@ -936,6 +1007,11 @@ cairo_type1_font_subset_parse_charstring (cairo_type1_font_subset_t *font,
 	    }
 	} else {
             /* integer argument */
+	    /* OXT-Beyond: a number cut short by the end of the charstring
+	     * ends the reading there; its missing bytes were read from
+	     * past the charstring's copy. */
+	    if ((*p <= 246 ? 1 : *p <= 254 ? 2 : 5) > end - p)
+		break;
 	    if (font->build_stack.sp < TYPE1_STACKSIZE) {
 		int val;
 		p = cairo_type1_font_subset_decode_integer (p, &val);
@@ -1037,6 +1113,12 @@ cairo_type1_font_for_each_subr (cairo_type1_font_subset_t  *font,
     p = array_start;
     while (p + 3 < cleartext_end && strncmp (p, "dup", 3) == 0) {
 	p = skip_token (p, cleartext_end);
+	/* OXT-Beyond: here and below, a subroutine that the font's text
+	 * ends in the middle of, or whose length is not one that fits in
+	 * what is left of the text, refuses the font. The tokens and the
+	 * length were followed wherever they led. */
+	if (p == NULL)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
 
 	/* get subr number */
 	subr_num = strtol (p, &end, 10);
@@ -1054,19 +1136,29 @@ cairo_type1_font_for_each_subr (cairo_type1_font_subset_t  *font,
 
 	/* Skip past -| or RD to binary data.  There is exactly one space
 	 * between the -| or RD token and the encrypted data, thus '+ 1'. */
-	subr_string = skip_token (end, cleartext_end) + 1;
+	subr_string = skip_token (end, cleartext_end);
+	if (subr_string == NULL)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
+	subr_string++;
+	if (subr_length < 0 || subr_length > cleartext_end - subr_string)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
 
 	np = NULL;
 	np_length = 0;
 
 	/* Skip binary data and | or NP token. */
 	p = skip_token (subr_string + subr_length, cleartext_end);
+	/* OXT-Beyond: no token there refuses the font (cairo 1.18). */
+	if (p == NULL)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
 	while (p < cleartext_end && _cairo_isspace(*p))
 	    p++;
 
 	/* Some fonts have "noaccess put" instead of "NP" */
 	if (p + 3 < cleartext_end && strncmp (p, "put", 3) == 0) {
 	    p = skip_token (p, cleartext_end);
+	    if (p == NULL)
+		return CAIRO_INT_STATUS_UNSUPPORTED;
 	    while (p < cleartext_end && _cairo_isspace(*p))
 		p++;
 
@@ -1212,6 +1304,11 @@ cairo_type1_font_subset_for_each_glyph (cairo_type1_font_subset_t *font,
     while (*p == '/') {
 	name = p + 1;
 	p = skip_token (p, dict_end);
+	/* OXT-Beyond: here and below, as for the subroutines: a glyph that
+	 * the dictionary ends in the middle of, or whose length does not
+	 * fit in what is left, refuses the font. */
+	if (p == NULL)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
 	name_length = p - name;
 
 	charstring_length = strtol (p, &end, 10);
@@ -1220,10 +1317,18 @@ cairo_type1_font_subset_for_each_glyph (cairo_type1_font_subset_t *font,
 
 	/* Skip past -| or RD to binary data.  There is exactly one space
 	 * between the -| or RD token and the encrypted data, thus '+ 1'. */
-	charstring = skip_token (end, dict_end) + 1;
+	charstring = skip_token (end, dict_end);
+	if (charstring == NULL)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
+	charstring++;
+	if (charstring_length < 0 || charstring_length > dict_end - charstring)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
 
 	/* Skip binary data and |- or ND token. */
 	p = skip_token (charstring + charstring_length, dict_end);
+	/* OXT-Beyond: no token there refuses the font (cairo 1.18). */
+	if (p == NULL)
+	    return CAIRO_INT_STATUS_UNSUPPORTED;
 	while (p < dict_end && _cairo_isspace(*p))
 	    p++;
 
@@ -1331,7 +1436,8 @@ cairo_type1_font_subset_write_private_dict (cairo_type1_font_subset_t *font,
 
     /* look for "dup" which marks the beginning of the first subr */
     array_start = find_token (subr_count_end, font->cleartext_end, "dup");
-    if (subrs == NULL)
+    /* OXT-Beyond: the test was of another pointer (cairo 1.18). */
+    if (array_start == NULL)
 	return CAIRO_INT_STATUS_UNSUPPORTED;
 
     /* Read in the subroutines */
@@ -1413,6 +1519,8 @@ skip_subrs:
 	glyph = font->subset_index_to_glyphs[j];
 	font->build_stack.sp = 0;
 	font->ps_stack.sp = 0;
+	font->subr_calls = 0; /* OXT-Beyond: see TYPE1_MAX_SUBR_CALLS */
+	font->subr_refused = FALSE;
 	status = cairo_type1_font_subset_parse_charstring (font,
 							   glyph,
 							   font->glyphs[glyph].encrypted_charstring,
@@ -1742,7 +1850,12 @@ _cairo_type1_subset_init (cairo_type1_subset_t		*type1_subset,
     if (unlikely (type1_subset->base_font == NULL))
 	goto fail1;
 
-    type1_subset->widths = calloc (sizeof (double), font.num_glyphs);
+    /* OXT-Beyond: the PDF surface reads a width for every glyph it asked
+     * for, and there were fewer here when a font named two of them
+     * alike. There is room for both counts now; a width that was read
+     * from past the array is 0. */
+    type1_subset->widths = calloc (sizeof (double),
+				   MAX (font.num_glyphs, scaled_font_subset->num_glyphs));
     if (unlikely (type1_subset->widths == NULL))
 	goto fail2;
     for (i = 0; i < font.base.num_glyphs; i++) {
