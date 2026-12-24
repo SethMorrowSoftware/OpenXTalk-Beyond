@@ -818,7 +818,39 @@ on xt_coinxt
    xtExpect "BIP-340 vector 0's signature", xtHex(tSig), kBip340Sig
    xtExpect "it verifies", cxSchnorrVerify(xtBytes(kBip340Pub), xtBytes(xtZeros(32)), tSig), true
    xtExpect "a changed message does not", cxSchnorrVerify(xtBytes(kBip340Pub), xtBytes(xtZeros(31) & "01"), tSig), false
+   xtCoinAgain
 end xt_coinxt
+
+-- The same key and signature many times over, each from values made
+-- afresh as a script makes them (a function's result put into a local, a
+-- function's result as another's parameter). One answer in many that
+-- differs is a value that changed between the script and the library, and
+-- the line says which: what the script holds (the key's bytes as it reads
+-- them, the message's), what the library gave, and what it gives when
+-- asked again at once with the same variables
+constant kCoinRounds = 60
+command xtCoinAgain
+   local tRound, tSec, tMsg, tAux, tGot, tWrong
+   repeat with tRound = 1 to kCoinRounds
+      put xtBytes("0000000000000000000000000000000000000000000000000000000000000003") into tSec
+      put xtHex(cxXOnlyPubkey(tSec)) into tGot
+      if tGot is not kBip340Pub then
+         put "round" && tRound & ": the public key of 3 came as" && tGot & "; the script reads the key as" && xtHex(tSec) && "(" & the number of bytes in tSec && "bytes); asked again:" && xtHex(cxXOnlyPubkey(tSec)) & ", and again:" && xtHex(cxXOnlyPubkey(tSec)) into tWrong
+         exit repeat
+      end if
+      put xtHex(cxSchnorrSign(tSec, xtBytes(xtZeros(32)), xtBytes(xtZeros(32)))) into tGot
+      if tGot is not kBip340Sig then
+         put xtBytes(xtZeros(32)) into tMsg
+         put xtBytes(xtZeros(32)) into tAux
+         put "round" && tRound & ": the signature came as" && tGot & "; the script reads the key as" && xtHex(tSec) & ", a message made the same way as" && xtHex(tMsg) & "; asked again with the parameters as before:" && xtHex(cxSchnorrSign(tSec, xtBytes(xtZeros(32)), xtBytes(xtZeros(32)))) & ", and with them in variables:" && xtHex(cxSchnorrSign(tSec, tMsg, tAux)) into tWrong
+         exit repeat
+      end if
+   end repeat
+   if tWrong is not empty then
+      throw "the same key and signature," && kCoinRounds && "times:" && tWrong
+   end if
+   tourRecord "INFO the same key and signature," && kCoinRounds && "times: each the same"
+end xtCoinAgain
 
 on xt_xlsx
    local tPath, tBook, tSheet, tBold, tChart, tTable, tReader, tWide
