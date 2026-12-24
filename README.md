@@ -357,20 +357,24 @@ version, for example `0.1.0`:
 | --- | --- | --- |
 | Windows 10 or later, 64-bit (x64) | `OXT-Beyond-<version>-win-x86_64-setup.exe` | The installer. Use this unless you have a reason not to. |
 | | `OXT-Beyond-<version>-win-x86_64-portable.zip` | The same program folder without an installer. |
+| | `OXT-Beyond-<version>-win-x86_64-core-setup.exe`, `OXT-Beyond-<version>-win-x86_64-core-portable.zip` | The Core download: the same program without the standalone runtimes for other platforms and without the xTalk Suite's extensions, which Tools > Components... adds when they are wanted (see [Core downloads and components](#core-downloads-and-components)). It installs where the full one does. New after 0.2.9. |
 | | `OXT-Beyond-<version>-win-x86_64-binaries.zip` | Only the built engine, externals and tools (`win-x86_64-bin`, without debug symbols) and the licence files, for use with a source checkout. |
 | | `OXT-Beyond-<version>-win-x86_64-symbols.zip` | Debug symbols (`.pdb`), for developers. |
 | | `OXT-Beyond-<version>-win-x86_64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | macOS 11 or later on Apple Silicon and Intel | `OXT-Beyond-<version>-mac-universal.dmg` | A disk image with `OXT-Beyond.app`, one app for Apple Silicon and Intel Macs, to drag to Applications (see [macOS](#macos)). |
 | | `OXT-Beyond-<version>-mac-universal.zip` | The same app, for scripted installs. |
+| | `OXT-Beyond-<version>-mac-universal-core.dmg`, `OXT-Beyond-<version>-mac-universal-core.zip` | The Core download of the app (see [Core downloads and components](#core-downloads-and-components)). New after 0.2.9. |
 | | `OXT-Beyond-<version>-mac-universal-binaries.tar.xz` | Only the built engine, externals and tools (`Release/`, both architectures joined), without debug symbols and the build's own tools, and the licence files. |
 | | `OXT-Beyond-<version>-mac-universal-symbols.zip` | Debug symbols (`.dSYM`), for developers. |
 | | `OXT-Beyond-<version>-mac-universal-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | Linux x86-64 with glibc 2.31 or later | `OXT-Beyond-<version>-linux-x86_64.tar.xz` | The program folder, with a launcher and `install.sh` for a per-user install (see [Linux](#linux-x86-64)). |
+| | `OXT-Beyond-<version>-linux-x86_64-core.tar.xz` | The Core download of the program folder (see [Core downloads and components](#core-downloads-and-components)). New after 0.2.9. |
 | | `OXT-Beyond-<version>-linux-x86_64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-x86_64-bin`), without debug symbols and the build's own tools, and the licence files. |
 | | `OXT-Beyond-<version>-linux-x86_64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-x86_64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | | `OXT-Beyond-<version>-linux-x86_64.AppImage` | The same program folder as one file that runs where you save it, nothing to extract or install (see [AppImage](#appimage)). After 0.2.8-dp.3; experimental. |
 | 64-bit ARM Linux with glibc 2.31 or later (from 0.2.4-rc.2) | `OXT-Beyond-<version>-linux-arm64.tar.xz` | The same program folder for 64-bit ARM, such as a Raspberry Pi 3, 4 or 5 on a 64-bit system, whose browser widget uses WebKitGTK and which has no revBrowser (see [Linux (64-bit ARM)](#linux-64-bit-arm)). |
+| | `OXT-Beyond-<version>-linux-arm64-core.tar.xz` | The Core download of the program folder for 64-bit ARM. New after 0.2.9. |
 | | `OXT-Beyond-<version>-linux-arm64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-arm64-bin`), as for x86-64. |
 | | `OXT-Beyond-<version>-linux-arm64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-arm64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
@@ -380,6 +384,7 @@ version, for example `0.1.0`:
 | | `OXT-Beyond-<version>-web-bundle.zip` | The web IDE and the Stack Player ready for your own web site, with compressed copies and the settings Apache, nginx, Caddy and GitHub Pages need. Put the two on two host names, as its `README.txt` says (see [tools/web-host](tools/web-host/README.md)). From 0.2.8-dp.1; experimental. |
 | Other xTalks' IDEs (LiveCode Community 9, HyperXTalk, OpenXTalk) | `OXT-Beyond-<version>-xtalk-assistant-plugin.lce`, `OXT-Beyond-<version>-mcp-bridge-plugin.lce` | The xTalk Assistant and the xTalk MCP Bridge as extension packages, to install with that IDE's Extension Manager (see [tools/plugins](tools/plugins/README.md)). OXT-Beyond has both built in. Experimental. |
 | All | `OXT-Beyond-<version>-xtalk-sources.zip` | Every file of the bundled xTalk Suite extensions as the release took it from their repositories, so that it can be rebuilt without them. |
+| All | `OXT-Beyond-<version>-components.txt`, `OXT-Beyond-<version>-runtime-<id>.zip`, `OXT-Beyond-<version>-extension-<member>.zip` | The components a Core download leaves out, one zip a standalone runtime and one an xTalk Suite member, and their list with each one's size and SHA-256 (and what each one is, and an extension's version, repository and documentation), which Tools > Components... reads. New after 0.2.9. |
 | All | `SHA256SUMS` | SHA-256 checksums of all the files above. |
 
 The bundled xTalk Suite extensions need nothing newer than the IDE
@@ -443,6 +448,52 @@ with its line. On Linux, in the folder with the download and
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing
 ```
+
+### Core downloads and components
+
+After 0.2.9 each desktop platform also has a **Core**
+download (the files with `-core` in their names): the whole IDE, with
+the standalone runtime for its own platform, but without the runtimes
+for the other platforms and without the xTalk Suite's extensions. It is
+a smaller download, and the same on Windows, macOS and Linux. It installs
+where the full download does (the Windows Core setup is the same program
+to *Settings > Apps*, so either one replaces the other), and the full
+downloads are as they were.
+
+What Core leaves out is added in the IDE, with **Tools > Components...**:
+the window lists the runtimes and the extensions, says which ones this
+install has, and installs one from this version's release after checking
+it against the size and SHA-256 that the release's list of components
+gives. A runtime goes into the runtimes folder of your own Runtime folder
+for this version, where the standalone builders find it; an extension is
+installed as the Extension Manager installs any package. Install from
+File... installs a component downloaded before. Each one this install
+does not have has a box in the list: tick as many as you want (Select All
+ticks the whole list), and **Install Selected** installs them all, one
+after the other, with the members of the suite they need first; one that
+fails does not stop the others, and the window says at the end which
+were not installed and why. When a stack whose scripts call missing
+extensions opens, the IDE names them, and **Install All** installs every
+one of them on the spot, in a small window that shows how far it has got
+and then what was installed; a build for a platform whose runtime is
+missing says which runtime to add.
+
+An extension the release has a newer version of than the one installed
+says **Update available** in the list, and has a box like one that is
+not installed: Install Selected updates it. Its page gives the release's
+version, and the installed one where they differ.
+
+Each component's page says what it is, gives an extension's version, and
+links to its documentation and its source code, in that member's repository on
+GitHub (the window opens no other address). Core leaves out only the
+xTalk Suite's extensions and the other platforms' runtimes: every
+library and widget of the engine and the IDE stays in it. The parts of
+the IDE built on the suite say what they need when Core left it out, and
+offer to install it on the spot: xTalk Chat, which needs NostrXT, CoinXT
+and SodiumXT, when it opens; a game of xTalk Academy, which needs
+Box2Dxt or box3dxt and its Kit, when its code runs; and Community
+Stacks, which checks the gallery's signature with SodiumXT, when it
+opens.
 
 ### With the installer
 
@@ -623,8 +674,9 @@ What it needs:
   DataChannelXT glibc 2.38 and OpenSSL 3. The 32-bit libraries that x86
   standalones get still need glibc 2.33 (SodiumXT and xlsxt), 2.34
   (Box2Dxt, box3dxt, audioxt and render3dxt), 2.34 and OpenSSL 3
-  (curlxt), 2.38 (gamepadxt, barcodext and midixt), or 2.38 and
-  OpenSSL 3 (TorrentXT and DataChannelXT). midixt's libraries also need
+  (curlxt), 2.38 (gamepadxt, barcodext, midixt, duckdbxt and ocrxt), or
+  2.38 and OpenSSL 3 (TorrentXT, DataChannelXT and mssqlxt); mssqlxt's
+  OpenSSL is that of its FreeTDS library. midixt's libraries also need
   ALSA's library, through which Linux has its MIDI (`libasound.so.2`: the
   package `libasound2`, `libasound2t64` on Ubuntu 24.04 and Debian 13 and
   later, or `alsa-lib`); the browser widget needs it too. Every desktop
@@ -5516,6 +5568,10 @@ repositories at pinned commits when OXT-Beyond is packaged (see
 | `org.openxtalk.library.barcodext` | barcodext: QR codes and barcodes read out of pictures and made as pictures, SVG or rows of squares, through zxing-cpp | [xtalk-suite, `barcodext/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/barcodext) |
 | `org.openxtalk.library.renderthreed` | render3dxt: a 3D renderer that draws textured, lit meshes (OBJ models, PNG, JPEG, BMP and TGA textures, lights, fog, a camera, picking) into a picture for an image, on the processor or, when a stack asks, on the graphics card (OpenGL, OpenGL ES on Android, WebGL 2 in a browser), and draws what box3dxt simulates | [xtalk-suite, `render3dxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/render3dxt) |
 | `org.openxtalk.library.midi` | midixt: realtime MIDI through RtMidi (the computer's MIDI ports listed, opened and sent to, and what arrives read by polling, with its timing; virtual ports on macOS and Linux); also in the web engine, where it uses the browser's Web MIDI | [xtalk-suite, `midixt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/midixt) |
+| `mailxt` | mailxt: email (messages with HTML, attachments and inline pictures sent over SMTP, a mailbox read over IMAP, received mail taken apart, and Gmail and Microsoft 365 sign-in with OAuth2), over the engine's own sockets (xTalk Script) | [xtalk-suite, `mailxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/mailxt) |
+| `org.openxtalk.library.duckdbxt` | duckdbxt: SQL over CSV, Parquet and JSON files, and databases of its own, through DuckDB (compiled in, with Parquet and JSON; no extension can be downloaded or loaded) | [xtalk-suite, `duckdbxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/duckdbxt) |
+| `org.openxtalk.library.mssqlxt` | mssqlxt: Microsoft SQL Server and Azure SQL through FreeTDS's DB-Library, which ships beside it as a library of its own (`freetds`, LGPL) | [xtalk-suite, `mssqlxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/mssqlxt) |
+| `org.openxtalk.library.ocrxt` | ocrxt: text read from pictures through Tesseract 5 and Leptonica (pages, words with their places, searchable PDFs); a stack downloads the language data, none is bundled | [xtalk-suite, `ocrxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/ocrxt) |
 
 - The IDE loads them when it starts, like its other built-in
   extensions; the *Extension Manager* lists them and can unload them or
