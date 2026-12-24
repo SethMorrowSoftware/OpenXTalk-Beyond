@@ -1060,9 +1060,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/web-ide-xtalk"
           declare -A wrong other ok
           for way in built nojit only; do wrong[$way]=0; other[$way]=0; ok[$way]=0; done
-          end=$(( $(date +%s) + 95*60 ))
-          for i in $(seq 1 30); do
-            for way in built nojit only; do
+          end=$(( $(date +%s) + 60*60 ))
+          for i in $(seq 1 80); do
+            for way in only built; do
               [ "$(date +%s)" -lt "$end" ] || break 2
               only=""; unset JSC_useBBQJIT JSC_useOMGJIT
               case "$way" in
@@ -1084,6 +1084,7 @@ jobs:
               else
                 ok[$way]=$((ok[$way]+1)); echo "ROUND $i $way ok"
               fi
+              echo "ROUND $i $way $(grep -m1 -o 'PROBE .*' "$log" | cut -c1-400)"
             done
           done
           for way in built nojit only; do

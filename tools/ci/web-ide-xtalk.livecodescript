@@ -808,6 +808,7 @@ end xtPixel
 on xt_coinxt
    local tSec, tSig
    cxCheckABI
+   xtProbe
    xtExpect "SHA-256 of abc", xtHex(cxSha256("abc")), kSha256Abc
    xtExpect "Keccak-256 of nothing", xtHex(cxKeccak256(empty)), kKeccakEmpty
    put xtBytes("0000000000000000000000000000000000000000000000000000000000000001") into tSec
@@ -819,6 +820,49 @@ on xt_coinxt
    xtExpect "it verifies", cxSchnorrVerify(xtBytes(kBip340Pub), xtBytes(xtZeros(32)), tSig), true
    xtExpect "a changed message does not", cxSchnorrVerify(xtBytes(kBip340Pub), xtBytes(xtZeros(31) & "01"), tSig), false
 end xt_coinxt
+
+-- DIAGNOSTIC, not for main: the same answers asked for many times over, by
+-- kind, with where in the run each wrong one came
+command xtProbe
+   local tOne, tThree, tZeros, tGoodSig, tPub, tRound, tWrong, tWhere, tKind, tGot, tLine, tStart
+   put xtBytes("0000000000000000000000000000000000000000000000000000000000000001") into tOne
+   put xtBytes("0000000000000000000000000000000000000000000000000000000000000003") into tThree
+   put xtBytes(xtZeros(32)) into tZeros
+   put xtBytes(kBip340Sig) into tGoodSig
+   put xtBytes(kBip340Pub) into tPub
+   put the milliseconds into tStart
+   repeat with tRound = 1 to 400
+      repeat for each item tKind in "sha,trezorpub,xonly,sign,verify"
+         switch tKind
+            case "sha"
+               put (xtHex(cxSha256("abc")) is kSha256Abc) into tGot
+               break
+            case "trezorpub"
+               put (xtHex(cxPublicKey(tOne, true)) is kSecp256k1G) into tGot
+               break
+            case "xonly"
+               put (xtHex(cxXOnlyPubkey(tThree)) is kBip340Pub) into tGot
+               break
+            case "sign"
+               put (xtHex(cxSchnorrSign(tThree, tZeros, tZeros)) is kBip340Sig) into tGot
+               break
+            case "verify"
+               put (cxSchnorrVerify(tPub, tZeros, tGoodSig) is true) into tGot
+               break
+         end switch
+         if tGot is not true then
+            add 1 to tWrong[tKind]
+            if the number of items of tWhere[tKind] < 40 then put tRound & comma after tWhere[tKind]
+         end if
+      end repeat
+      if the milliseconds - tStart > 40000 then exit repeat
+   end repeat
+   put "PROBE rounds" && tRound && "ms" && (the milliseconds - tStart) into tLine
+   repeat for each item tKind in "sha,trezorpub,xonly,sign,verify"
+      put " |" && tKind && (tWrong[tKind] + 0) && "at" && tWhere[tKind] after tLine
+   end repeat
+   tourRecord "INFO" && tLine
+end xtProbe
 
 on xt_xlsx
    local tPath, tBook, tSheet, tBold, tChart, tTable, tReader, tWide
