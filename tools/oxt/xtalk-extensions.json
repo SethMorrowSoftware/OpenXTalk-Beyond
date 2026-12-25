@@ -696,10 +696,10 @@
       {
         "name": "coinxt",
         "repository": "SethMorrowSoftware/xtalk-suite",
-        "commit": "4171d51afbf8b65c0f8e12eb086db555b3b7de8d",
+        "commit": "438682dee5e2dd11ea2716e53c5b78f15a2843d5",
         "path": "coinxt/src/code/wasm32-emscripten/coinxt.a",
-        "sha256": "3ffd179e301a32907cd5d64734eb56efc7870e8b4d02ef17c7515cd66268b539",
-        "size": 649612,
+        "sha256": "dba779132a34dbac658e4927cad52069b905a2bd8459d7e8f470357e1108cc44",
+        "size": 652000,
         "emscripten": "6.0.12"
       },
       {
