@@ -102,15 +102,18 @@ class KeptBuild(Site):
             self.fetch(self.serve(Down))
         self.assertIn('stays as it is', str(raised.exception))
 
-    def test_a_changed_or_missing_zip_is_an_error(self):
+    def test_a_changed_zip_is_an_error(self):
         self.save()
-        url = self.serve()
-        path = os.path.join(self.site, kept_build.FOLDER, PLAYER)
-        with open(path, 'ab') as f:
+        with open(os.path.join(self.site, kept_build.FOLDER, PLAYER), 'ab') as f:
             f.write(b'!')
-        self.assertRaises(SystemExit, self.fetch, url)
-        os.remove(path)
-        self.assertRaises(SystemExit, self.fetch, url)
+        self.assertRaises(SystemExit, self.fetch, self.serve())
+
+    def test_a_missing_zip_is_an_error(self):
+        # (removed before the server starts: Windows removes no file that
+        # the server still has open)
+        self.save()
+        os.remove(os.path.join(self.site, kept_build.FOLDER, PLAYER))
+        self.assertRaises(SystemExit, self.fetch, self.serve())
 
     def test_only_the_web_zips(self):
         other = os.path.join(self.dir, 'other.zip')
