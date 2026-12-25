@@ -50,6 +50,10 @@ Local changes, marked "OXT-Beyond" in the sources:
 - plugins/auth/caching_sha2_pw.c: a connection counts as encrypted, so
   that the password may go as it is, only when it has TLS, not when TLS
   was asked for (a server without TLS is connected to without it).
+- libmariadb/ma_dtoa.c: the notice of this one file named version 2 of the
+  GNU Library GPL alone, which does not go with version 3 of the GNU GPL,
+  OXT-Beyond's licence. It names that version now, as section 3 of the
+  Library GPL allows.
 
 And these, which keep what a script saw with Connector/C 6.0 (the driver,
 revdb/src/mysql_connection.cpp, does the rest: a query may take three times
