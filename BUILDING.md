@@ -3283,10 +3283,10 @@ it.
    `ide/.codename` holds the release name ("Frankenstein" for 0.2.1 to
    0.2.7-rc.5, "Bug Hunt" for 0.2.7-rc.6 to 0.2.7-rc.6.19, "Make It So"
    for 0.2.7 and kept for 0.2.8-dp.1, 0.2.8-dp.2, 0.2.8-dp.2.1,
-   0.2.8-dp.3, 0.2.8-dp.4, 0.2.8-rc.1, 0.2.8-rc.2, 0.2.8 and 0.2.9),
-   which the About window shows and the GitHub release's title carries;
-   change it for a release with a new name, together with its artwork
-   (`Installer/oxt-beyond/branding/README.md`).
+   0.2.8-dp.3, 0.2.8-dp.4, 0.2.8-rc.1, 0.2.8-rc.2, 0.2.8, 0.2.9 and
+   0.2.10), which the About window shows and the GitHub release's title
+   carries; change it for a release with a new name, together with its
+   artwork (`Installer/oxt-beyond/branding/README.md`).
    Fold the pull requests' changelog fragments into the "Unreleased"
    section of [CHANGELOG.md](CHANGELOG.md) with
    `python3 tools/ci/changelog.py fold`, which deletes them
@@ -3391,11 +3391,12 @@ it.
 
    | Platform | Files (`OXT-Beyond-<version>-...`) |
    | --- | --- |
-   | Windows x86-64 | `win-x86_64-setup.exe`, `win-x86_64-portable.zip`, `win-x86_64-binaries.zip`, `win-x86_64-symbols.zip`, `win-x86_64-server.zip` |
-   | macOS universal | `mac-universal.dmg`, `mac-universal.zip`, `mac-universal-binaries.tar.xz`, `mac-universal-symbols.zip`, `mac-universal-server.zip` |
-   | Linux x86-64 | `linux-x86_64.tar.xz`, `linux-x86_64-binaries.tar.xz`, `linux-x86_64-symbols.tar.xz`, `linux-x86_64-server.zip`, `linux-x86_64.AppImage` (and the same for `linux-arm64`) |
+   | Windows x86-64 | `win-x86_64-setup.exe`, `win-x86_64-portable.zip`, `win-x86_64-core-setup.exe`, `win-x86_64-core-portable.zip`, `win-x86_64-binaries.zip`, `win-x86_64-symbols.zip`, `win-x86_64-server.zip` |
+   | macOS universal | `mac-universal.dmg`, `mac-universal.zip`, `mac-universal-core.dmg`, `mac-universal-core.zip`, `mac-universal-binaries.tar.xz`, `mac-universal-symbols.zip`, `mac-universal-server.zip` |
+   | Linux x86-64 | `linux-x86_64.tar.xz`, `linux-x86_64-core.tar.xz`, `linux-x86_64-binaries.tar.xz`, `linux-x86_64-symbols.tar.xz`, `linux-x86_64-server.zip`, `linux-x86_64.AppImage` (and the same for `linux-arm64`) |
    | Other xTalks' IDEs | `xtalk-assistant-plugin.lce`, `mcp-bridge-plugin.lce` (built by the publish job, `tools/plugins`) |
    | Web | `web-player.zip` (the Stack Player, made by the Linux x86-64 package job), `web-ide.zip` (the web IDE, made by the Web IDE job), `web-bundle.zip` (both, with their compressed copies and web server settings, to put on a web host; built by the publish job, `tools/web-host`) |
+   | Components | `components.txt`, `runtime-<id>.zip` and `extension-<member>.zip`: what the Core downloads leave out (`tools/oxt/components.py`) |
    | All | `xtalk-sources.zip`, and `SHA256SUMS` |
 
    Edit the notes afterwards if needed: say what changed and repeat the
