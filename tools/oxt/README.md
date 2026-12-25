@@ -682,9 +682,9 @@ symbols, sources). `<root>` is `OXT-Beyond-<version>`:
 
 | platform | package | binaries | symbols |
 |---|---|---|---|
-| `win-x86_64` | `<root>-win-x86_64-portable.zip`: every staged file under `<root>/`, then the empty folders | `<root>-win-x86_64-binaries.zip`: `win-x86_64-bin/` without `*.pdb`, licence files at the top | `<root>-win-x86_64-symbols.zip`: the `*.pdb` under `win-x86_64-bin/` |
-| `linux-<arch>` | `<root>-linux-<arch>.tar.xz`: the staged folder as `<root>/` | `<root>-linux-<arch>-binaries.tar.xz`: `linux-<arch>-bin/` without `*.dbg` and without the build's own tools (below), licence files | `<root>-linux-<arch>-symbols.tar.xz`: the `*.dbg` (not the build tools') |
-| `mac-<arch>` | `<root>-mac-<arch>.zip`: `OXT-Beyond.app` (`ditto -c -k --sequesterRsrc --keepParent` on macOS); with `--dmg`, also `<root>-mac-<arch>.dmg` | `<root>-mac-<arch>-binaries.tar.xz`: `Release/` (for `mac-universal` the merged tree) without `*.dSYM` and without the build's own tools (below), licence files | `<root>-mac-<arch>-symbols.zip`: the `*.dSYM` bundles (not the build tools') |
+| `win-x86_64` | `<root>-win-x86_64-portable.zip`: every staged file under `<root>/`, then the empty folders | `<root>-win-x86_64-binaries.zip`: `win-x86_64-bin/` without `*.pdb`, licence files at the top | `<root>-win-x86_64-symbols.zip`: the `*.pdb` under `win-x86_64-bin/`, licence files at the top |
+| `linux-<arch>` | `<root>-linux-<arch>.tar.xz`: the staged folder as `<root>/` | `<root>-linux-<arch>-binaries.tar.xz`: `linux-<arch>-bin/` without `*.dbg` and without the build's own tools (below), licence files | `<root>-linux-<arch>-symbols.tar.xz`: the `*.dbg` (not the build tools'), licence files |
+| `mac-<arch>` | `<root>-mac-<arch>.zip`: `OXT-Beyond.app` (`ditto -c -k --sequesterRsrc --keepParent` on macOS); with `--dmg`, also `<root>-mac-<arch>.dmg` | `<root>-mac-<arch>-binaries.tar.xz`: `Release/` (for `mac-universal` the merged tree) without `*.dSYM` and without the build's own tools (below), licence files | `<root>-mac-<arch>-symbols.zip`: the `*.dSYM` bundles (not the build tools'), licence files |
 
 The Linux and macOS build outputs hold the tools the build makes to build
 itself (`package.BUILD_PROGRAMS`: `gentle-target`, `reflex-target`,
@@ -1113,11 +1113,17 @@ must be a PE or ELF file of its build's architecture, and every
 is written. The generated `PROVENANCE.md` names the commit and the CI
 runs (`--commit`, `--run`), the archives the builds came from with their
 SHA-256, each engine's version strings, the licences, and every file with
-its size, SHA-256, date and build. Besides the zip, the `--out` folder gets
+its size, SHA-256, date and build. The archive is a download of its own,
+so the licence files go with it, in `Licenses/`, as the source tree that
+makes it has them (`LICENSE`, `LICENSE-EXCEPTION.md`, `ADDITIONAL-TERMS.md`,
+`THIRD-PARTY-NOTICES.md` and `ide/Open Source Licenses.txt`). Besides the
+zip, the `--out` folder gets
 `PROVENANCE.md` and `oxt-runtimes-<label>.manifest.json`, the manifest
 entry: its `exclude` leaves out of each package what its build makes
 (`win-x86_64`: its runtime and timezone code; `linux-x86_64`: the same
-and the zoneinfo data; `linux-arm64` and `mac-*`: the zoneinfo data).
+and the zoneinfo data; `linux-arm64` and `mac-*`: the zoneinfo data), and
+out of every package the archive's `Licenses/`, as a package has the same
+files itself.
 `--update-manifest` puts that entry in place of the `oxt-runtimes-*`
 entries of `external-assets.json`.
 

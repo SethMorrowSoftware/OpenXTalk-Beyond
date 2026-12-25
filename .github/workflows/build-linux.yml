@@ -2646,7 +2646,9 @@ jobs:
       # stack, the library kept for the next visit) and packs the folder
       # as <root>-web-player.zip, a release file (tools/ci/release_assets.py)
       # added to SHA256SUMS. Its files are the same on any platform, so
-      # the x86_64 leg makes it.
+      # the x86_64 leg makes it. Its licence page names this commit as its
+      # source (a repository that releases through a public one has
+      # tools/ci/publish_public.py, which says the public one's name).
       - name: Web Stack Player
         if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' web ') }}
         timeout-minutes: 20
@@ -2655,8 +2657,13 @@ jobs:
         run: |
           status=0
           zip="$PACKAGE_ROOT-web-player.zip"
+          source_repository=$GITHUB_REPOSITORY
+          if [ -f tools/ci/publish_public.py ]; then
+            source_repository=$(python3 tools/ci/publish_public.py --public-of "$GITHUB_REPOSITORY")
+          fi
           "$RUNNER_TEMP/playwright/bin/python" tools/web-player/build_player.py --install "$OXT_ROOT" \
             --platform "linux-$ARCH" --work "$RUNNER_TEMP/web-player" --zip "dist/$zip" --check \
+            --source-url "https://github.com/$source_repository/tree/$GITHUB_SHA" \
             2>&1 | tee "$RUNNER_TEMP/web-player-output.txt" || status=$?
           mkdir -p "$RUNNER_TEMP/logs/web-player"
           cp "$RUNNER_TEMP/web-player-output.txt" "$RUNNER_TEMP/logs/web-player/" 2> /dev/null || true

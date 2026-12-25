@@ -738,8 +738,8 @@ writes to `dist\` (`<ver>` is the content of `ide/.version`, for example
 | File | Contents |
 | --- | --- |
 | `OXT-Beyond-<ver>-win-x86_64-portable.zip` | The staged program folder, under one top folder `OXT-Beyond-<ver>\`. |
-| `OXT-Beyond-<ver>-win-x86_64-binaries.zip` | `win-x86_64-bin` without `.pdb` files, plus `LICENSE`, `LICENSE-EXCEPTION.md` and `THIRD-PARTY-NOTICES.md`. Extracting it into the root of a source checkout gives the same layout as a build. |
-| `OXT-Beyond-<ver>-win-x86_64-symbols.zip` | The `.pdb` debug symbols, under `win-x86_64-bin\`. |
+| `OXT-Beyond-<ver>-win-x86_64-binaries.zip` | `win-x86_64-bin` without `.pdb` files, plus the licence files (`LICENSE`, `LICENSE-EXCEPTION.md`, `ADDITIONAL-TERMS.md`, `THIRD-PARTY-NOTICES.md` and `Open Source Licenses.txt`). Extracting it into the root of a source checkout gives the same layout as a build. |
+| `OXT-Beyond-<ver>-win-x86_64-symbols.zip` | The `.pdb` debug symbols, under `win-x86_64-bin\`, plus the licence files. |
 | `OXT-Beyond-<ver>-xtalk-sources.zip` | Only with `-XtalkSourcesZip` (CI sets it for release builds): every file the [xTalk Suite extensions](#xtalk-suite-extensions) pin, as packaging took them, with the manifest. |
 | `SHA256SUMS` | Checksums of the zips. [`build-installer.ps1`](#installer) rewrites it when it adds the installer. |
 
@@ -891,7 +891,7 @@ python3 tools/oxt/package_dist.py --summary /tmp/stage.json \
 This writes `OXT-Beyond-<ver>-linux-x86_64.tar.xz` (the program folder
 `OXT-Beyond-<ver>`), `-binaries.tar.xz` (`linux-x86_64-bin` without the
 `.dbg` files, plus the licence files), `-symbols.tar.xz` (the `.dbg`
-files) and `SHA256SUMS`. Besides the engine (`OXT-Beyond`) and the IDE,
+files, plus the licence files) and `SHA256SUMS`. Besides the engine (`OXT-Beyond`) and the IDE,
 the folder has the launcher `oxt-beyond`, `install.sh`, `uninstall.sh`
 and `linux/` (desktop entry, MIME types, icons and the library list the
 launcher checks), from
