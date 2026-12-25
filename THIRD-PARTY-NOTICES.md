@@ -290,7 +290,7 @@ in `Extensions/` and are listed in their own
 | Extension | Author | Terms |
 | --- | --- | --- |
 | `community.openxtalk.plugin.oxtlite` (OXT Lite Custom Functions, `OXTLiteFunctions.livecodescript`, version 0.0.1, February 2024) | Tom Perry (manifest author "OpenXTalk") | Tom Perry's own notice, with a condition; quoted in full [below](#tom-perrys-notice-for-communityopenxtalkpluginoxtlite). |
-| `community.ferruslogic.plugin.devguides` (DevGuides, manifest version 1.0.2, header version 1.0.6, August 2021): alignment guides while dragging objects | FerrusLogic Team ("( c ) FerrusLogic Team" in the header); changed by Tom Perry to be a preference | No licence text is included; only the copyright line and the manifest's "community" element. See [Still to review](#still-to-review). |
+| `community.ferruslogic.plugin.devguides` (DevGuides, manifest version 1.0.2, header version 1.0.6, August 2021): alignment guides while dragging objects | FerrusLogic Team ("( c ) FerrusLogic Team" in the header); changed by Tom Perry to be a preference | MIT, from FerrusLogic's own repository, https://github.com/Ferruslogic/DevGuides (this copy is its tag `v1.0.6`, commit `249a8ee`, with a few lines changed). The text is in `ide/Open Source Licenses.txt`. |
 | `org.openxtalk.library.macosnativeapptools` (Openxtalk.org macOS Native Tools, version 1.0.2), with the sample stack `samples/MacOS-Native-Tools-Tester.oxtstack`; macOS only | Paul McClernan | MIT, according to the library's documentation comment ("This library is MIT licensed"). The text, with Paul McClernan's name, is in `ide/Open Source Licenses.txt`. |
 | `com.livecode.widget.calendar` (Calendar, 1.0.0) and `com.livecode.widget.piechart` (Pie Chart, 1.0.0), sources `calendar.lcb`, `calendar-support.lcb` and `pieChart.lcb` with compiled modules | Manifest author "LiveCode"; added to OpenXTalk Lite by Terry Little (Pie Chart in .9, both widgets in 1.11) | The sources have no copyright or licence header, and where they were obtained is not recorded. They are not part of LiveCode Community's `extensions/` tree. See [Still to review](#still-to-review). |
 
@@ -1015,15 +1015,13 @@ has been in the LiveCode Community tree since upstream. Its licence,
   (quoted [above](#tom-perrys-notice-for-communityopenxtalkpluginoxtlite))
   is a restriction that the GPLv3 does not contain. How it fits with
   distributing the plugin inside a GPLv3 program has not been reviewed.
-- **FerrusLogic's DevGuides** has a copyright line but no licence text.
-  Its terms should be confirmed with FerrusLogic.
 - **`community.openxtalk.plugin.oxtlite` was started from DevGuides'
   template.** Its script-local and constant declarations (lines 13-14 of
   `OXTLiteFunctions.livecodescript`) are identical to lines 12-13 of
   `DevGuides.livecodescript`, and its `extensionInitialize` /
   `extensionFinalize` skeleton follows the same pattern, so Tom Perry's
-  "No copyright" notice sits over a few lines that come from FerrusLogic.
-  This depends on the FerrusLogic question above.
+  "No copyright" notice sits over a few lines that come from FerrusLogic,
+  whose licence for them is the MIT licence.
 - **The Calendar and Pie Chart widgets** have no copyright or licence
   header, and their origin is not recorded.
 - **`neville-segments.mp4`**, the examples whose authors are not

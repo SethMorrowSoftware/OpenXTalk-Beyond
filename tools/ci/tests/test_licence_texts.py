@@ -141,6 +141,14 @@ PARTS = {
 }
 
 
+# The extensions in ide/Extensions that others wrote and licensed, the part
+# that has their licence, and whose copyright line must be in it.
+EXTENSIONS = {
+    'community.ferruslogic.plugin.devguides': ('DevGuides', 'Copyright (c) 2021 FerrusLogic'),
+    'org.openxtalk.library.macosnativeapptools': ('macOS Native Tools', 'Copyright (c) Paul McClernan'),
+}
+
+
 def read(rel):
     with open(os.path.join(REPO, *rel.split('/')), encoding='utf-8') as f:
         return f.read()
@@ -233,6 +241,19 @@ class TheTexts(unittest.TestCase):
         chromium = '%(MAJOR)s.%(MINOR)s.%(BUILD)s.%(PATCH)s' % version
         self.assertIn('(Chromium %s)' % chromium, part('Chromium License'))
         self.assertIn('(tag %s)' % chromium, part('Chromium License'))
+
+    def test_the_extensions_that_others_wrote(self):
+        for folder, (name, holder) in EXTENSIONS.items():
+            with self.subTest(folder):
+                self.assertTrue(os.path.isdir(os.path.join(REPO, 'ide', 'Extensions', folder)))
+                text = part(name)
+                self.assertIn(folder, text)
+                self.assertIn(holder, text)
+                self.assertIn('The above copyright notice and this permission notice shall be included', text)
+                row = [line for line in read('THIRD-PARTY-NOTICES.md').split('\n')
+                       if line.startswith('| `%s`' % folder)]
+                self.assertEqual(len(row), 1)
+                self.assertRegex(row[0].split(' | ')[-1], r'^MIT\b')
 
     def test_the_apache_license_is_there_once_in_full(self):
         # Several parts are under it and point to OpenSSL's copy
