@@ -999,7 +999,7 @@ Boolean MCUIDC::wait(real8 duration, Boolean dispatch, Boolean anyevent)
         donepending = handlepending(curtime, eventtime, dispatch) ||
             (dispatch && MCEventQueueDispatch());
         
-		siguser();
+		bool t_signalled = siguser();
         
 		MCModeQueueEvents();
 
@@ -1014,7 +1014,9 @@ Boolean MCUIDC::wait(real8 duration, Boolean dispatch, Boolean anyevent)
         
 		if (curtime < eventtime)
 		{
-			done = MCS_poll(donepending ? 0 : eventtime - curtime, 0);
+			// (the script that a signal had run can have sent a message, which
+			// is not in eventtime yet: the next pass sends it)
+			done = MCS_poll(donepending || t_signalled ? 0 : eventtime - curtime, 0);
 			curtime = MCS_time();
 		}
 		else
@@ -1738,18 +1740,26 @@ void MCUIDC::handlemoves(real8 &curtime, real8 &eventtime)
 	}
 }
 
-void MCUIDC::siguser()
+bool MCUIDC::siguser()
 {
+	bool t_sent = false;
 	while (MCsiguser1)
 	{
 		MCsiguser1--;
+		t_sent = true;
 		MCdefaultstackptr->getcurcard()->message_with_valueref_args(MCM_signal, MCSTR("1"));
 	}
 	while (MCsiguser2)
 	{
 		MCsiguser2--;
+		t_sent = true;
 		MCdefaultstackptr->getcurcard()->message_with_valueref_args(MCM_signal, MCSTR("2"));
 	}
+#if defined(_LINUX_DESKTOP) || defined(_LINUX_SERVER)
+	if (MCS_answerendsignal())
+		t_sent = true;
+#endif
+	return t_sent;
 }
 
 #include "rgb.cpp"

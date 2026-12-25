@@ -42,6 +42,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "globals.h"
 
 #include "mctheme.h"
+#include "osspec.h"
 
 #include "lnxdc.h"
 #include "lnximagecache.h"
@@ -1174,6 +1175,7 @@ MCImageBitmap *MCScreenDC::snapshot(MCRectangle &r, uint4 window, MCStringRef di
             // If there are no events, actively wait for one
             if (t_event == NULL)
             {
+                MCS_answerendsignal();
                 g_main_context_iteration(NULL, TRUE);
                 continue;
             }
