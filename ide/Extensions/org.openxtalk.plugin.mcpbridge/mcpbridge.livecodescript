@@ -66,7 +66,8 @@ script "org.openxtalk.plugin.mcpbridge"
 -- Files: this stack (the plugin's lifecycle, its dialogs, and the
 -- functions the bridge asks: mcbConfirm, mcbEditorStack and
 -- mcbEditorContext), mcpbridge-errors.livecodescript (notes the errors the
--- IDE shows the user, for ide_context),
+-- IDE shows the user and what scripts put into the Message Box, for
+-- ide_context),
 -- mcpbridge-tools.livecodescript (the socket and the tools, tested by
 -- tests/lcs/mcpbridge), mcp/server.js (the MCP server, tested by
 -- tools/ci/tests/test_mcp_bridge_server.py), mcp/manifest.json (what

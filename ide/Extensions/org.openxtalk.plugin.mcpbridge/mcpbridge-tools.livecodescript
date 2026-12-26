@@ -512,7 +512,8 @@ function mcbLinkHandle pLine
 end mcbLinkHandle
 
 -- Puts the error hook in the front of the message path, where it notes
--- each error the IDE shows the user (for ide_context) and passes it on
+-- each error the IDE shows the user, and what scripts put into the Message
+-- Box (for ide_context), and passes each on
 private command mcbStartErrorHook
    local tFile, tError
    try
@@ -1954,6 +1955,8 @@ private function mcbToolContext
    if sQuiet is an array then
       put return & "The engine's sounds are off (set_quiet): set_quiet with quiet false puts them back." after tText
    end if
+   -- What scripts last put into the Message Box, when anything
+   put mcbMessageBoxText() after tText
    return mcbResult(tText, false)
 end mcbToolContext
 
@@ -2168,6 +2171,54 @@ private function mcbEditorNow
    end if
    return tContext
 end mcbEditorNow
+
+-- What scripts last put into the Message Box, which the error hook notes
+-- while the bridge is on (its msgChanged), as text for Claude that begins
+-- with a line end: the end of the last few texts, the newest last, each
+-- with how long ago and the object, handler and line that put it. Empty
+-- when nothing was put.
+private function mcbMessageBoxText
+   local tOutputs, tCount, tIndex, tObject, tFrom, tShown, tText, tError
+   if there is not a stack kErrorHook then
+      return empty
+   end if
+   try
+      dispatch function "mcbErrorHookOutputs" to stack kErrorHook
+      put the result into tOutputs
+   catch tError
+      return empty
+   end try
+   if tOutputs is not an array then
+      return empty
+   end if
+   put the number of elements of tOutputs into tCount
+   put return & "What scripts last put into the Message Box, the newest last (kept since the bridge was turned on):" into tText
+   repeat with tIndex = 1 to tCount
+      put tOutputs[tIndex]["target"] into tObject
+      put tObject into tFrom
+      try
+         if tObject is not empty and there is a tObject then
+            put mcbObjectLabel(tObject) into tFrom
+            if word 1 of tObject is not "stack" then
+               put " of stack" && quote & the short name of mcbStackOfObject(tObject) & quote after tFrom
+            end if
+         end if
+      catch tError
+         put tObject into tFrom
+      end try
+      put tOutputs[tIndex]["text"] into tShown
+      replace return with return & "  " in tShown
+      put return & "- " & the seconds - tOutputs[tIndex]["seconds"] && "seconds ago, from" && tFrom after tText
+      if tOutputs[tIndex]["handler"] is not empty then
+         put " (" & tOutputs[tIndex]["handler"] & ", line" && tOutputs[tIndex]["line"] & ")" after tText
+      end if
+      if tOutputs[tIndex]["cut"] is true then
+         put ", the end of a longer text" after tText
+      end if
+      put ":" & return & "  " & tShown after tText
+   end repeat
+   return tText
+end mcbMessageBoxText
 
 -- The newest error the error hook noted in a script of the user's (not
 -- one of the IDE's), as text for Claude: the engine's messages, then the

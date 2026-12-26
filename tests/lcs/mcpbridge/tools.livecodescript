@@ -3774,3 +3774,62 @@ on TestSaveKnowsOxtscript
    end if
    delete folder tFolder
 end TestSaveKnowsOxtscript
+
+--------------------------------------------------------------------------------
+-- ide_context and the Message Box: what scripts put there is noted while
+-- the bridge is on, and the Message Box gets it as it did
+
+on TestIdeContextSaysWhatTheMessageBoxShowed
+   local tStack, tGo, tReply, tScript, tIndex
+   TestStart
+   put TestUserStack() into tStack
+   put the long id of button "Go" of tStack into tGo
+   put TestCall("ide_context") into tReply
+   TestAssert "nothing put yet: nothing is said of the Message Box", not TestIsError(tReply) and not (TestText(tReply) contains "Message Box")
+   put "on mouseUp" & return & "  put " & quote & "first line" & quote & " & return & " & quote & "second line" & quote & return & "end mouseUp" & return & \
+         "on putSix" & return into tScript
+   repeat with tIndex = 1 to 6
+      put "  put " & quote & "alpha-" & tIndex & quote & return after tScript
+   end repeat
+   put "end putSix" & return & \
+         "on putCount" & return & "  repeat with i = 1 to 50" & return & "    put " & quote & "count" & quote & " && i" & return & "  end repeat" & return & "end putCount" & return & \
+         "on putLong" & return & "  local tText" & return & "  repeat with i = 1 to 30" & return & "    put " & quote & "row" & quote & " && i & return after tText" & return & \
+         "  end repeat" & return & "  put tText" & return & "end putLong" after tScript
+   set the script of tGo to tScript
+   -- The Message Box's own end of it: a handler further along the path
+   -- than the bridge's hook, as the IDE's is
+   set the script of tStack to "on msgChanged pHandler, pLine" & return & "  set the cSeen of me to pHandler & comma & pLine & comma & msg" & return & "end msgChanged"
+   send "mouseUp" to tGo
+   TestAssert "the Message Box's text is as the script put it", msg is ("first line" & return & "second line")
+   TestAssert "and the message went on, as it came", the cSeen of tStack is ("mouseUp,2,first line" & return & "second line")
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "ide_context says what was put", TestText(tReply) contains "put into the Message Box" and TestText(tReply) contains "first line" \
+         and TestText(tReply) contains "second line"
+   TestAssert "and what put it", TestText(tReply) contains ("button" && quote & "Go" & quote) and TestText(tReply) contains "(mouseUp, line 2)"
+   send "putSix" to tGo
+   put TestCall("ide_context") into tReply
+   TestAssert "only the last few are kept", TestText(tReply) contains "alpha-6" and TestText(tReply) contains "alpha-2" \
+         and not (TestText(tReply) contains "alpha-1") and not (TestText(tReply) contains "first line")
+   send "putCount" to tGo
+   put TestCall("ide_context") into tReply
+   TestAssert "one line that puts again and again is one text, its newest", TestText(tReply) contains "count 50" and not (TestText(tReply) contains "count 49") \
+         and TestText(tReply) contains "alpha-3" and not (TestText(tReply) contains "alpha-2")
+   send "putLong" to tGo
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "of a long text, its end", TestText(tReply) contains "row 30" and TestText(tReply) contains "row 27" and not (TestText(tReply) contains "row 26") \
+         and TestText(tReply) contains "the end of a longer text"
+   -- A run in the sandbox keeps what it puts from the Message Box
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("run_code", "{`code`:`put \`sandbox-out\``}") into tReply
+   TestAssert "a run in the sandbox gives its own output", not TestIsError(tReply) and TestText(tReply) contains "sandbox-out"
+   put TestCall("ide_context") into tReply
+   TestAssert "which the Message Box did not show, and ide_context does not give", not (TestText(tReply) contains "sandbox-out") and TestText(tReply) contains "row 30"
+   -- Only while the bridge is on
+   mcbServerStop
+   send "mouseUp" to tGo
+   TestStart
+   put TestCall("ide_context") into tReply
+   TestAssert "turned off and on: nothing is kept", not (TestText(tReply) contains "Message Box")
+end TestIdeContextSaysWhatTheMessageBoxShowed
