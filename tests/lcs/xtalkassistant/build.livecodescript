@@ -2497,3 +2497,317 @@ on TestUndoSeesAWidgetsOwnProperties
    put xtaBuildUndo(tApplied["entry"], false) into tUndone
    TestAssert "a widget nobody changed is undone without a question", tApplied["ok"] is true and tUndone["ok"] is true and there is not a widget "Clock" of tCard
 end TestUndoSeesAWidgetsOwnProperties
+
+--------------------------------------------------------------------------------
+-- A run in the sandbox that changes the user's stacks
+
+-- Code in the sandbox can name a stack of the user's and change it.
+-- Nothing was kept of the stack before such a run and the run made no
+-- entry, so Undo could not take the change back. Now the stack is looked
+-- after as the stack of a run on a stack is, and the run's entry takes it
+-- back; also when the code that names it is in the run's handlers, or is
+-- built as the code runs
+on TestASandboxRunThatChangesAStackCanBeUndone
+   local tStack, tDump, tRun, tRan, tEntries, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put TestRunPlan("{`code`:`delete button \`Go\` of card 1 of stack \`xtaTestUserStack\`\n" & \
+         "set the script of stack \`xtaTestUserStack\` to \`-- gone\`\n" & \
+         "put 3 into field \`Notes\` of card 1 of stack \`xtaTestUserStack\``}", tStack) into tRun
+   TestDiagnostic tRun["problems"]
+   TestAssert "checked, for the sandbox", tRun["ok"] is true and tRun["where"] is "sandbox"
+   put xtaRunCode(tRun) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "it ran, and changed the stack", tRan["ok"] is true and there is not a button "Go" of card 1 of tStack \
+         and field "Notes" of card 1 of tStack is 3 and word 1 to -1 of the script of tStack is "-- gone"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the run is in the journal", tRan["entry"] is 1 and tRan["entries"] is 1 and tEntries[1]["kind"] is "run" \
+         and tEntries[1]["state"] is "applied" and tEntries[1]["main"] is kUserStack
+   TestAssert "its line there names the stack", tEntries[1]["summary"] is ("Ran code in a sandbox that changed the stack" && quote & kUserStack & quote)
+   TestAssert "the result names the stack it changed", tRan["changed"] is kUserStack and tRan["cannotUndo"] is empty and tRan["watched"] is 1
+   TestAssert "in words for the model", tRan["text"] contains ("The run changed the user's stack" && quote & kUserStack & quote & ".") \
+         and tRan["text"] contains "so this can be undone"
+   TestAssert "and for the user", tRan["summary"] is ("Ran the code in a sandbox: no error. It changed the stack" && quote & kUserStack & quote)
+   TestAssert "the IDE is told that the stack has changes not saved", kUserStack is among the lines of xtaTestEdited()
+   put xtaBuildUndo(tRan["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   put the long id of stack kUserStack into tStack
+   TestAssertSameDump "the stack is as it was (gate 2)", tDump, xtaStackDump(tStack)
+   TestAssert "and still unsaved", the fileName of stack kUserStack is empty
+
+   -- The stack named in a handler of the run
+   put xtaRunCode(TestRunPlan("{`code`:`wipe`,`handlers`:`command wipe\n  delete button \`Go\` of card 1 of stack \`xtaTestUserStack\`\nend wipe`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "a handler of the run that changes the stack", tRan["ok"] is true and tRan["entry"] is 2 \
+         and there is not a button "Go" of card 1 of stack kUserStack
+   put xtaBuildUndo(2, false) into tUndone
+   TestAssert "is undone the same way", tUndone["ok"] is true and there is a button "Go" of card 1 of stack kUserStack
+
+   -- A name that the code puts together as it runs is in no text to read:
+   -- such code is looked after for every stack of the user's
+   put xtaRunCode(TestRunPlan("{`code`:`do \`delete button 1 of card 1 of st\` & \`ack \` & quote & \`xtaTestUser\` & \`Stack\` & quote`}", \
+         the long id of stack kUserStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "code that it builds as it runs", tRan["ok"] is true and tRan["entry"] is 3 and tRan["changed"] is kUserStack
+   put xtaBuildUndo(3, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "is undone too", tUndone["ok"] is true
+   TestAssertSameDump "and the stack is as it was", tDump, xtaStackDump(the long id of stack kUserStack)
+end TestASandboxRunThatChangesAStackCanBeUndone
+
+-- A run in the sandbox that only reads a stack of the user's keeps
+-- nothing of it, as a run on a stack that only read it: no entry, the
+-- answer as it was, and the checkpoint saved before the run deleted
+on TestASandboxRunThatOnlyReadsKeepsNothing
+   local tStack, tRan, tCheckpoint, tFolder
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put xtaRunCode(TestRunPlan("{`code`:`put the number of cards of stack \`xtaTestUserStack\``}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "it ran and read the stack", tRan["ok"] is true and tRan["output"] is 2
+   TestAssert "the stack was looked after", tRan["watched"] is 1
+   TestAssert "no entry", tRan["entry"] is empty and tRan["entries"] is empty and the number of elements of xtaBuildEntries() is 0
+   TestAssert "the answer is as it was", tRan["summary"] is "Ran the code in a sandbox: no error" \
+         and tRan["changed"] is empty and the number of lines of tRan["text"] is 3 and line 2 to 3 of tRan["text"] is ("It put into the Message Box:" & return & "2")
+   TestAssert "the IDE is not told of changes", xtaTestEdited() is empty
+   -- The next checkpoint is the second: the first was the run's
+   put xtaCheckpointSave(tStack) into tCheckpoint
+   set the itemDelimiter to slash
+   put item 1 to -2 of tCheckpoint into tFolder
+   TestDiagnostic tCheckpoint & return & files(tFolder)
+   TestAssert "a checkpoint was saved before the run", the last item of tCheckpoint is "checkpoint-2.livecode"
+   TestAssert "and deleted after it", files(tFolder) is "checkpoint-2.livecode"
+end TestASandboxRunThatOnlyReadsKeepsNothing
+
+-- Code that names no stack of the user's, and cannot reach one, runs as
+-- it did: no stack is looked at and no checkpoint is saved
+on TestASandboxRunThatNamesNoStackTakesNothing
+   local tStack, tRan, tCheckpoint
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put xtaRunCode(TestRunPlan("{`code`:`put double(21)`,`handlers`:`function double pX\n  return pX * 2\nend double`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "it ran", tRan["ok"] is true and tRan["output"] is 42
+   TestAssert "no stack was looked after", tRan["watched"] is 0 and tRan["entry"] is empty and tRan["changed"] is empty
+   put xtaRunCode(TestRunPlan("{`code`:`set the cMark of this stack to 1\nput the number of cards of this stack`}", tStack)) into tRan
+   TestAssert "nor for this stack, which is the sandbox", tRan["ok"] is true and tRan["output"] is 1 and tRan["watched"] is 0
+   TestAssert "the answer is as it was", tRan["summary"] is "Ran the code in a sandbox: no error" \
+         and the number of lines of tRan["text"] is 3 and line 2 to 3 of tRan["text"] is ("It put into the Message Box:" & return & "1")
+   TestAssert "and the journal is empty", the number of elements of xtaBuildEntries() is 0
+   -- The first checkpoint ever saved is the one saved here
+   put xtaCheckpointSave(tStack) into tCheckpoint
+   set the itemDelimiter to slash
+   TestDiagnostic tCheckpoint
+   TestAssert "no checkpoint was saved for either run", the last item of tCheckpoint is "checkpoint-1.livecode"
+end TestASandboxRunThatNamesNoStackTakesNothing
+
+-- A run's entry is one of its stack's entries: Undo of a change made
+-- before the run takes the run back first, and Undo asks when the user
+-- changed the stack after the run
+on TestASandboxRunsEntryIsUndoneWithTheOthers
+   local tStack, tDump, tApplied, tRan, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Before`}]}", tStack)) into tApplied
+   TestAssert "a change before the run", tApplied["ok"] is true and tApplied["entry"] is 1
+   put xtaRunCode(TestRunPlan("{`code`:`put \`by the run\` into field \`Notes\` of card 1 of stack \`xtaTestUserStack\``}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the run changed the stack", tRan["ok"] is true and tRan["entry"] is 2
+   -- The user works on after the run
+   create field "UsersWork" in card 1 of tStack
+   put xtaBuildUndo(2, false) into tUndone
+   TestDiagnostic tUndone["changed"]
+   TestAssert "undo asks first", tUndone["ok"] is false and tUndone["changed"] is not empty and tUndone["undone"] is empty
+   TestAssert "and the user's work is still there", there is a field "UsersWork" of card 1 of tStack and field "Notes" of card 1 of tStack is "by the run"
+   put xtaBuildUndo(1, true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "the run is undone first, then the change before it", tUndone["ok"] is true and tUndone["undone"] is ("2" & return & "1" & return)
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(the long id of stack kUserStack)
+end TestASandboxRunsEntryIsUndoneWithTheOthers
+
+-- Code that can reach any stack is looked after for every stack of the
+-- user's, and each one it changes gets an entry of its own. Three stacks
+-- at most get a checkpoint, those that the code names first: a change to a
+-- stack past them is told as one that cannot be undone. No checkpoint is
+-- left that no entry holds.
+on TestASandboxRunPastTheCheckpointLimit
+   local tIndex, tRan, tEntries, tName, tFolder, tCheckpoint, tUndone, tStack
+   TestSkipIfNot "shell"
+   repeat with tIndex = 1 to 7
+      get TestNewStack("xtaTestW" & tIndex)
+   end repeat
+   TestDiagnostic the mainStacks
+   TestDiagnostic the openStacks
+   -- Four stacks named and changed: three checkpoints
+   put xtaRunCode(TestRunPlan("{`code`:`set the cMark of stack \`xtaTestW1\` to 1\nset the cMark of stack \`xtaTestW2\` to 1\n" & \
+         "set the cMark of stack \`xtaTestW3\` to 1\nset the cMark of stack \`xtaTestW4\` to 1`}", empty)) into tRan
+   TestDiagnostic tRan["text"]
+   TestDiagnostic tRan["summary"]
+   TestAssert "it ran", tRan["ok"] is true and tRan["watched"] is 4
+   put xtaBuildEntries() into tEntries
+   TestAssert "three of the four have an entry", the number of lines of tRan["entries"] is 3 and the number of elements of tEntries is 3 \
+         and tRan["entry"] is 1 and tRan["entries"] is ("1" & return & "2" & return & "3")
+   TestAssert "all four are named as changed", the number of lines of tRan["changed"] is 4 and the number of lines of tRan["cannotUndo"] is 1
+   put tRan["cannotUndo"] into tName
+   TestAssert "the fourth is said to be one that cannot be undone", tRan["text"] contains ("The run changed the stack" && quote & tName & quote && "too, and this cannot be undone") \
+         and tRan["text"] contains "saves 3 stacks at most" and tRan["summary"] ends with (". Its change to" && quote & tName & quote && "cannot be undone")
+   TestAssert "each of the others can be", tRan["text"] contains "The run changed 3 of the user's stacks:" and tRan["text"] contains "so each change can be undone"
+   TestAssert "the IDE is told of all four", the number of lines of xtaTestEdited() is 4
+   put xtaCheckpointSave(the long id of stack "xtaTestW7") into tCheckpoint
+   set the itemDelimiter to slash
+   put item 1 to -2 of tCheckpoint into tFolder
+   delete file tCheckpoint
+   TestDiagnostic files(tFolder)
+   TestAssert "three checkpoints are kept, one for each entry", the number of lines of files(tFolder) is 3
+   -- Each entry takes back its own stack
+   put xtaBuildUndo(2, false) into tUndone
+   TestAssert "one of them undone", tUndone["ok"] is true and tUndone["undone"] is ("2" & return)
+   put 0 into tIndex
+   repeat for each line tStack in tRan["changed"]
+      if the cMark of stack tStack is 1 then
+         add 1 to tIndex
+      end if
+   end repeat
+   TestAssert "takes back that stack alone", tIndex is 3 and the cMark of stack tEntries[2]["main"] is empty
+   put xtaBuildUndoAll(false) into tUndone
+   TestAssert "the rest are undone with Undo All", tUndone["ok"] is true and the cMark of stack tEntries[1]["main"] is empty \
+         and the cMark of stack tEntries[3]["main"] is empty
+   TestAssert "and the change that could not be undone stays", the cMark of stack tName is 1
+
+   -- A stack that the code names comes before those it can only reach
+   -- (the topStack): W4 is not among the first three stacks in memory,
+   -- nor among the three in front
+   put xtaRunCode(TestRunPlan("{`code`:`set the cMark of stack \`xtaTestW4\` to 2\nput the short name of the topStack`}", empty)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "every stack is looked after", tRan["ok"] is true and tRan["watched"] >= 7
+   TestAssert "and the one named has its checkpoint", tRan["changed"] is "xtaTestW4" and tRan["cannotUndo"] is empty and tRan["entry"] is 4
+   put xtaCheckpointSave(the long id of stack "xtaTestW7") into tCheckpoint
+   delete file tCheckpoint
+   TestDiagnostic files(tFolder)
+   TestAssert "the checkpoints of the stacks left as they were are gone: one is kept for each entry", the number of lines of files(tFolder) is 4 \
+         and the number of elements of xtaBuildEntries() is 4
+   put xtaBuildUndo(4, false) into tUndone
+   TestAssert "it is undone", tUndone["ok"] is true and the cMark of stack "xtaTestW4" is 1
+end TestASandboxRunPastTheCheckpointLimit
+
+-- A run in the sandbox that renames a stack of the user's, or closes one,
+-- is answered for and never throws: the entry of a renamed stack follows
+-- the new name, and a stack that is not open any more is named as what
+-- cannot be undone, with its checkpoint held by an entry that says so
+on TestASandboxRunThatRenamesOrClosesAStack
+   local tStack, tOther, tRan, tError, tEntries, tUndone, tCheckpoint, tFolder
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOtherStack") into tOther
+   create button "Theirs" in card 1 of tOther
+   try
+      put xtaRunCode(TestRunPlan("{`code`:`set the name of stack \`xtaTestUserStack\` to \`xtaRenamedInRun\`\n" & \
+            "put 5 into field \`Notes\` of card 1 of stack \`xtaRenamedInRun\``}", tStack)) into tRan
+   catch tError
+      TestDiagnostic "xtaRunCode threw:" && tError
+   end try
+   TestDiagnostic tRan["text"]
+   TestAssert "a run that renames a stack is answered for", tError is empty and tRan["ok"] is true
+   TestAssert "the stack has its new name", there is a stack "xtaRenamedInRun" and kUserStack is not among the lines of the mainStacks
+   put xtaBuildEntries() into tEntries
+   TestAssert "the run's entry is under the new name", tRan["entry"] is 1 and tEntries[1]["main"] is "xtaRenamedInRun" \
+         and tRan["changed"] is "xtaRenamedInRun"
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "and is undone into the stack as it is named now", tUndone["ok"] is true \
+         and field "Notes" of card 1 of stack "xtaRenamedInRun" is "hello" and the fileName of stack "xtaRenamedInRun" is empty
+
+   put empty into tError
+   try
+      put xtaRunCode(TestRunPlan("{`code`:`delete stack \`xtaTestOtherStack\``}", the long id of stack "xtaRenamedInRun")) into tRan
+   catch tError
+      TestDiagnostic "xtaRunCode threw:" && tError
+   end try
+   TestDiagnostic tRan["text"]
+   TestAssert "a run that closes a stack is answered for", tError is empty and tRan["ok"] is true
+   TestAssert "the stack is closed", "xtaTestOtherStack" is not among the lines of the mainStacks
+   TestAssert "no entry is given as one that takes it back", tRan["entry"] is empty and tRan["entries"] is empty
+   TestAssert "the stack is named as what cannot be undone", tRan["changed"] is "xtaTestOtherStack" and tRan["cannotUndo"] is "xtaTestOtherStack" \
+         and tRan["text"] contains ("The stack" && quote & "xtaTestOtherStack" & quote && "is not open any more after this run") \
+         and tRan["text"] contains "cannot be undone" and tRan["summary"] contains "is not open any more"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the journal has it, as what cannot be undone", the number of elements of tEntries is 2 and tEntries[2]["state"] is "closed"
+   put xtaBuildUndo(2, false) into tUndone
+   TestAssert "and undo says so", tUndone["ok"] is false and tUndone["error"] contains "closed"
+   put xtaCheckpointSave(the long id of stack "xtaRenamedInRun") into tCheckpoint
+   set the itemDelimiter to slash
+   put item 1 to -2 of tCheckpoint into tFolder
+   delete file tCheckpoint
+   TestDiagnostic files(tFolder)
+   TestAssert "no checkpoint is left that an entry does not hold", the number of lines of files(tFolder) is 2
+end TestASandboxRunThatRenamesOrClosesAStack
+
+-- A run in the sandbox that makes one stack of the user's part of another:
+-- going back to the checkpoint of the second would take the first out of
+-- memory with all that is in it, so neither change is one that Undo takes
+-- back, and the run says so
+on TestASandboxRunThatMakesAStackPartOfAnother
+   local tStack, tOther, tRan, tError, tEntries, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOtherStack") into tOther
+   create button "Theirs" in card 1 of tOther
+   try
+      put xtaRunCode(TestRunPlan("{`code`:`set the mainStack of stack \`xtaTestUserStack\` to \`xtaTestOtherStack\``}", tStack)) into tRan
+   catch tError
+      TestDiagnostic "xtaRunCode threw:" && tError
+   end try
+   TestDiagnostic tRan["text"]
+   TestAssert "the run is answered for", tError is empty and tRan["ok"] is true and tRan["watched"] >= 2
+   TestAssert "the stack is part of the other now", kUserStack is among the lines of the substacks of stack "xtaTestOtherStack"
+   TestAssert "no entry is given as one that takes the run back", tRan["entry"] is empty and tRan["entries"] is empty
+   TestAssert "both stacks are named as what cannot be undone", kUserStack is among the lines of tRan["cannotUndo"] \
+         and "xtaTestOtherStack" is among the lines of tRan["cannotUndo"]
+   TestAssert "and why", tRan["text"] contains ("the run made the stack" && quote & kUserStack & quote && "part of it") \
+         and tRan["text"] contains ("The stack" && quote & kUserStack & quote && "is not open any more after this run")
+   put xtaBuildEntries() into tEntries
+   TestAssert "the journal has no entry that can be undone", the number of elements of tEntries is 1 and tEntries[1]["state"] is "closed" \
+         and tEntries[1]["main"] is kUserStack
+   put xtaBuildUndoAll(true) into tUndone
+   TestAssert "nothing is undone", tUndone["ok"] is false and tUndone["undone"] is empty
+   TestAssert "and nothing of either stack is lost", there is a button "Theirs" of card 1 of stack "xtaTestOtherStack" \
+         and field "Notes" of card 1 of stack kUserStack of stack "xtaTestOtherStack" is "hello"
+end TestASandboxRunThatMakesAStackPartOfAnother
+
+-- A stack whose checkpoint cannot be saved does not keep a run in the
+-- sandbox from running, as none was saved for it before: the change is
+-- told as one that cannot be undone, with the reason. And a stack that
+-- the run makes and leaves is named, since Undo does not take it away.
+on TestASandboxRunWhoseCheckpointCannotBeSaved
+   local tStack, tCheckpoint, tFolder, tRan, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   -- Where the next checkpoint would be written, there is a folder
+   put xtaCheckpointSave(tStack) into tCheckpoint
+   set the itemDelimiter to slash
+   put item 1 to -2 of tCheckpoint into tFolder
+   delete file tCheckpoint
+   create folder (tFolder & "/checkpoint-2.livecode")
+   put xtaRunCode(TestRunPlan("{`code`:`set the cMark of stack \`xtaTestUserStack\` to 1`}", tStack)) into tRan
+   delete folder (tFolder & "/checkpoint-2.livecode")
+   TestDiagnostic tRan["text"]
+   TestAssert "it ran all the same", tRan["ok"] is true and the cMark of tStack is 1 and tRan["watched"] is 1
+   TestAssert "with no entry", tRan["entry"] is empty and the number of elements of xtaBuildEntries() is 0
+   TestAssert "the change is told as one that cannot be undone, and why", tRan["cannotUndo"] is kUserStack \
+         and tRan["text"] contains ("The run changed the stack" && quote & kUserStack & quote & ", and this cannot be undone: its checkpoint could not be saved") \
+         and tRan["summary"] ends with (". It changed the stack" && quote & kUserStack & quote & ", which cannot be undone")
+   TestAssert "the IDE is told that the stack has changes not saved", kUserStack is among the lines of xtaTestEdited()
+
+   -- The next run's checkpoint is saved, and the run also makes a stack
+   put xtaRunCode(TestRunPlan("{`code`:`create invisible stack \`xtaTestMade\`\nset the cMark of stack \`xtaTestUserStack\` to 2`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "a run that changes a stack and makes another", tRan["ok"] is true and tRan["entry"] is 1 and tRan["changed"] is kUserStack
+   TestAssert "names the stack it left", tRan["text"] contains ("The run also left a new stack in memory," && quote & "xtaTestMade" & quote & ": undoing does not take it away.")
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "undo takes back the change", tUndone["ok"] is true and the cMark of stack kUserStack is 1
+   TestAssert "and leaves the new stack", there is a stack "xtaTestMade"
+   delete stack "xtaTestMade"
+end TestASandboxRunWhoseCheckpointCannotBeSaved
