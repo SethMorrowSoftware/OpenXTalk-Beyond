@@ -277,7 +277,7 @@ on TestTheActivityRowWhileItWorks
    -- At least the 1.6 s the server held its answer
    TestAssert "the status line says what it took", tStatus begins with "Answered in " and word 3 of tStatus is a number \
          and word 3 of tStatus >= 1.6 and word 4 of tStatus is "s" and tStatus contains "1 request" \
-         and tStatus contains "10 tokens in, 20 out (5000 read from the cache)"
+         and tStatus contains "5010 tokens in (99% read from the cache), 20 out"
    TestAssert "and so does the conversation, under the answer", line -1 of field "Conversation" of stack kWindow begins with (word 3 of tStatus && "s") \
          and the textSize of line -1 of field "Conversation" of stack kWindow is 10
 end TestTheActivityRowWhileItWorks
@@ -362,7 +362,7 @@ on TestGuideAndNotesAreSent
    TestAssert "marked for the cache", xtaJsonText(xtaJsonGet(tSystem, "1/cache_control/type")) is "ephemeral"
    TestAssert "then the user's notes", xtaJsonText(xtaJsonGet(tSystem, "2/text")) contains "- Builds for Linux only."
    TestDiagnostic field "Status" of stack kWindow
-   TestAssert "what the cache saved is shown", field "Status" of stack kWindow contains "5000 read from the cache"
+   TestAssert "what the cache saved is shown", field "Status" of stack kWindow contains "5010 tokens in (99% read from the cache)"
    TestAssert "the tools go with it", xtaJsonCount(xtaJsonMember(tDoc, "tools")) is 9 \
          and xtaJsonText(xtaJsonGet(tDoc, "tools/1/name")) is "lookup_dictionary" \
          and xtaJsonText(xtaJsonGet(tDoc, "tools/6/name")) is "make_changes" \
@@ -425,7 +425,7 @@ on TestCodeThatDoesNotCompileGoesBack
    TestAssert "the check is shown as a turn", "Compile check" is among the lines of field "Conversation" of stack kWindow
    TestAssert "the corrected answer is shown", field "Conversation" of stack kWindow contains "Fixed:"
    TestAssert "and that it compiles", "Compile check: the code compiles." is among the lines of field "Conversation" of stack kWindow
-   TestAssert "the tokens of both rounds", field "Status" of stack kWindow contains "20 tokens in, 40 out"
+   TestAssert "the tokens of both rounds", field "Status" of stack kWindow contains "10020 tokens in (99% read from the cache), 40 out"
    TestAssert "the corrected code can be inserted", the enabled of button "Insert" of stack kWindow
    TestAssert "Send is Send again", the label of button "Send" of stack kWindow is "Send"
 end TestCodeThatDoesNotCompileGoesBack
@@ -974,7 +974,7 @@ on TestToolCallsAreCarriedOut
    end repeat
    TestAssert "an answer of calls alone shows only what they did", tLabels is 1
    TestAssert "the tool lines are in italics", the textStyle of line lineOffset("Checked code", tConversation) of field "Conversation" of stack kWindow is "italic"
-   TestAssert "the tokens of both requests", field "Status" of stack kWindow contains "20 tokens in, 40 out"
+   TestAssert "the tokens of both requests", field "Status" of stack kWindow contains "5020 tokens in (99% read from the cache), 40 out"
 end TestToolCallsAreCarriedOut
 
 -- The user is asked in the window's bar, and Don't Allow is kept for the
@@ -1074,7 +1074,8 @@ on TestACutOffAnswerIsAskedAgain
    TestAssert "the answer is shown", tConversation contains "Here is the stack." and not (tConversation contains "Cut off")
    put field "Status" of stack kWindow into tStatus
    TestDiagnostic tStatus
-   TestAssert "the status line counts both requests", tStatus contains "2 requests" and tStatus contains "20 tokens in, 16020 out"
+   TestAssert "the status line counts both requests", tStatus contains "2 requests" \
+         and tStatus contains "5020 tokens in (99% read from the cache), 16020 out"
    TestAssert "and has nothing to warn of", not (tStatus contains "cut off")
 end TestACutOffAnswerIsAskedAgain
 
@@ -1425,7 +1426,7 @@ on TestLookAtTheCard
          and xtaJsonText(xtaJsonGet(tContent, "2/source/media_type")) is "image/png" \
          and byte 2 to 4 of base64Decode(xtaJsonText(xtaJsonGet(tContent, "2/source/data"))) is "PNG"
    put TestBodyOf(sRequests[4]) into tBody
-   -- (0.2.8 sent the newest two, and told the model the first was no
+   -- (0.2.9 sent the newest two, and told the model the first was no
    -- longer sent: that changed a result already sent, which Claude's
    -- models that think refuse, and which empties the provider's cache)
    TestAssert "the three pictures go with the last request, each with its result", TestCount(tBody, TestQ("media_type") & ":" & TestQ("image/png")) is 3
@@ -3088,7 +3089,7 @@ on TestRefusedThinkingIsAskedAgainWithoutIt
 end TestRefusedThinkingIsAskedAgainWithoutIt
 
 -- The open script stays with the question it went with: it is not moved
--- to the latest question (as 0.2.8 moved it, changing a message already
+-- to the latest question (as 0.2.9 moved it, changing a message already
 -- sent), and goes again only when it has changed
 on TestTheScriptStaysWithItsQuestion
    local tPort, tStub, tScript, tText
@@ -3166,3 +3167,22 @@ on TestPicturesStayWithTheirResults
    TestAssert "the first picture among them", TestMessageOf(4, 3) contains "image/png" and TestMessageOf(4, 3) is TestMessageOf(2, 3)
    delete stack "xtaTestWork"
 end TestPicturesStayWithTheirResults
+
+-- What Anthropic read from its cache and wrote to it is input too: the
+-- window counts all three, and says how much came from the cache
+on TestTheCacheIsCounted
+   local tPort, tStatus, tDoc
+   put TestStartServer("200 OK", "{" & TestQ("content") & ":[" & TestTextBlock("Hello.") & "]," & TestQ("stop_reason") & ":" & TestQ("end_turn") & "," & \
+         TestQ("usage") & ":{" & TestQ("input_tokens") & ":10," & TestQ("cache_creation_input_tokens") & ":2000," & \
+         TestQ("cache_read_input_tokens") & ":6000," & TestQ("output_tokens") & ":20}}") into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Status" of stack kWindow into tStatus
+   TestDiagnostic tStatus
+   TestAssert "all the input is counted, with the share read from the cache", tStatus contains "8010 tokens in (74% read from the cache), 20 out"
+   TestAssert "and so under the answer", line -1 of field "Conversation" of stack kWindow contains "8010 tokens in (74% read from the cache), 20 out"
+   put xtaJsonParse(TestRequestBody()) into tDoc
+   TestAssert "a server of the user's own gets the request it always got", xtaJsonType(xtaJsonMember(tDoc, "cache_control")) is "missing" \
+         and xtaJsonText(xtaJsonGet(tDoc, "system/1/cache_control/type")) is "ephemeral"
+end TestTheCacheIsCounted

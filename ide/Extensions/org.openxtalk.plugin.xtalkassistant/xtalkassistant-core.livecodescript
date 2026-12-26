@@ -732,9 +732,13 @@ local sPrefixKey
 -- out, never thinking in the middle).
 -- pOptions says what else the request carries, when the model and the
 -- server take it (xtaRequestOptions): "thinking" as "summarized" asks
--- Anthropic for a summary of the model's thinking; "mode" is whatever
--- else the caller's turns depend on, for xtaPrefixKey. The options may
--- also come with the conversation, as its "options".
+-- Anthropic for a summary of the model's thinking; "cache" as true has
+-- Anthropic keep the conversation so far in its cache, so that the next
+-- request, which begins the same, is billed a fraction for that part
+-- (the guide has its own mark, above, as the notes after it change more
+-- often than it does); "mode" is whatever else the caller's turns depend
+-- on, for xtaPrefixKey. The options may also come with the
+-- conversation, as its "options".
 function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, pTokensName, pOptions
    local tMessages, tIndex, tRole, tMax, tBody, tParts, tBlocks, tWithTools, tResults
    local tKey, tKeepFrom, tAsCame
@@ -828,6 +832,9 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
          put comma & xtaJsonPair("thinking", "{" & xtaJsonPair("type", xtaJsonString("adaptive")) & comma & \
                xtaJsonPair("display", xtaJsonString("summarized")) & "}") after tBody
       end if
+      if pOptions["cache"] is true then
+         put comma & xtaJsonPair("cache_control", "{" & xtaJsonPair("type", xtaJsonString("ephemeral")) & "}") after tBody
+      end if
    end if
    -- OpenAI needs no limit; one the user set goes as pTokensName
    if pProvider is "openai" and pMaxTokens is an integer and pMaxTokens > 0 then
@@ -874,12 +881,15 @@ end xtaPrefixKey
 --               answers: it then says in a few words what it thought,
 --               which the window shows (without it the thinking comes
 --               back empty)
+--    cache      true for Anthropic: the conversation so far is kept in
+--               its cache, and read from it by the next request
 function xtaRequestOptions pSettings
    local tOptions
    if pSettings["provider"] is "anthropic" and pSettings["baseUrl"] is empty then
       if xtaClaudeThinks(pSettings["model"]) then
          put "summarized" into tOptions["thinking"]
       end if
+      put true into tOptions["cache"]
    end if
    return tOptions
 end xtaRequestOptions
@@ -1110,7 +1120,13 @@ end xtaSystemText
 --                  for, when Anthropic says
 --    inputTokens, outputTokens   what the request cost, when the answer says
 --    cachedTokens  how much of the input was read from the provider's cache
---                  (Anthropic counts it apart from inputTokens, OpenAI in it)
+--    cacheWriteTokens   how much of it Anthropic wrote to its cache
+--                  (inputTokens is the whole input, as OpenAI counts it:
+--                  Anthropic's own input_tokens leaves out what it read
+--                  from its cache and what it wrote to it, so both are
+--                  added. Up to 0.2.9 they were not, and a question
+--                  answered from the cache seemed to have cost a few
+--                  tokens)
 --    calls         the tools it asked for, keys 1 to N, each with "id",
 --                  "name" and "input" (the JSON object of the arguments)
 --    blocks        Anthropic's: the answer's content exactly as it came (a
@@ -1124,7 +1140,7 @@ end xtaSystemText
 --    error         why there is no answer, in words for the user
 function xtaParseReply pProvider, pStatus, pBody
    local tReply, tDoc, tError, tParts, tIndex, tPart, tText, tCalls, tCount, tInput
-   local tThinking, tAsCame
+   local tThinking, tAsCame, tName
    put false into tReply["ok"]
    put pStatus into tReply["status"]
    put 0 into tCount
@@ -1175,6 +1191,12 @@ function xtaParseReply pProvider, pStatus, pBody
          put xtaJsonText(xtaJsonGet(tDoc, "usage/input_tokens")) into tReply["inputTokens"]
          put xtaJsonText(xtaJsonGet(tDoc, "usage/output_tokens")) into tReply["outputTokens"]
          put xtaJsonText(xtaJsonGet(tDoc, "usage/cache_read_input_tokens")) into tReply["cachedTokens"]
+         put xtaJsonText(xtaJsonGet(tDoc, "usage/cache_creation_input_tokens")) into tReply["cacheWriteTokens"]
+         repeat for each item tName in "cachedTokens,cacheWriteTokens"
+            if tReply[tName] is a number and tReply[tName] > 0 then
+               add tReply[tName] to tReply["inputTokens"]
+            end if
+         end repeat
          if xtaJsonType(tParts) is not "array" then
             put "The answer had no content." into tReply["error"]
             return tReply

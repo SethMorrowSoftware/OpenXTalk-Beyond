@@ -520,7 +520,9 @@ on TestParseReplyCachedTokens
          TestQ("usage") & ":{" & TestQ("input_tokens") & ":12," & TestQ("cache_read_input_tokens") & ":3000," & \
          TestQ("output_tokens") & ":34}}" into tBody
    put xtaParseReply("anthropic", 200, tBody) into tReply
-   TestAssert "anthropic: read from the cache", tReply["cachedTokens"] is 3000 and tReply["inputTokens"] is 12
+   -- (Anthropic's input_tokens leaves out what it read from its cache: the
+   -- input is both. Up to 0.2.9 inputTokens was the 12 alone.)
+   TestAssert "anthropic: read from the cache", tReply["cachedTokens"] is 3000 and tReply["inputTokens"] is 3012
    put "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & TestQ("content") & ":" & TestQ("x") & "}}]," & \
          TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":2000," & TestQ("completion_tokens") & ":7," & \
          TestQ("prompt_tokens_details") & ":{" & TestQ("cached_tokens") & ":1024}}}" into tBody
@@ -2478,3 +2480,48 @@ on TestRequestOptionsThinking
    put TestOptionsFor("anthropic", empty, "claude-sonnet-5-6") into tOptions
    TestAssert "the key is no option", tOptions["key"] is empty and not (the keys of tOptions contains "key")
 end TestRequestOptionsThinking
+
+--------------------------------------------------------------------------------
+-- Anthropic's cache: the conversation is kept in it, and what was read
+-- from it and written to it is counted as input
+
+on TestParseReplyCountsTheCache
+   local tBody, tReply
+   put "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("x") & "}]," & \
+         TestQ("usage") & ":{" & TestQ("input_tokens") & ":12," & TestQ("cache_creation_input_tokens") & ":400," & \
+         TestQ("cache_read_input_tokens") & ":3000," & TestQ("output_tokens") & ":34}}" into tBody
+   put xtaParseReply("anthropic", 200, tBody) into tReply
+   TestAssert "the input is what was read anew, written to the cache and read from it", tReply["inputTokens"] is 3412
+   TestAssert "read from the cache", tReply["cachedTokens"] is 3000
+   TestAssert "written to it", tReply["cacheWriteTokens"] is 400
+   TestAssert "the output is as it was", tReply["outputTokens"] is 34
+   put "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("x") & "}]," & \
+         TestQ("usage") & ":{" & TestQ("input_tokens") & ":12," & TestQ("cache_creation_input_tokens") & ":0," & \
+         TestQ("cache_read_input_tokens") & ":0," & TestQ("output_tokens") & ":34}}" into tBody
+   put xtaParseReply("anthropic", 200, tBody) into tReply
+   TestAssert "nothing cached: the input alone", tReply["inputTokens"] is 12 and tReply["cachedTokens"] is 0
+   put "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("x") & "}]}" into tBody
+   put xtaParseReply("anthropic", 200, tBody) into tReply
+   TestAssert "an answer that does not say counts nothing", tReply["inputTokens"] is empty and tReply["cacheWriteTokens"] is empty
+end TestParseReplyCountsTheCache
+
+on TestRequestBodyCachesTheConversation
+   local tBody, tDoc, tOptions
+   put true into tOptions["cache"]
+   put xtaRequestBody("anthropic", "m", TestSystemParts(), TestTurns(), empty, TestTools(), empty, tOptions) into tBody
+   TestDiagnostic tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "the conversation is marked for the cache, at the top of the request", \
+         xtaJsonText(xtaJsonGet(tDoc, "cache_control/type")) is "ephemeral" and xtaJsonCount(xtaJsonMember(tDoc, "cache_control")) is 1
+   TestAssert "and the guide keeps its own mark", xtaJsonText(xtaJsonGet(tDoc, "system/1/cache_control/type")) is "ephemeral"
+   put xtaRequestBody("anthropic", "m", TestSystemParts(), TestTurns(), empty, TestTools()) into tBody
+   TestAssert "not unless asked", xtaJsonType(xtaJsonMember(xtaJsonParse(tBody), "cache_control")) is "missing"
+   put xtaRequestBody("openai", "m", TestSystemParts(), TestTurns(), empty, TestTools(), empty, tOptions) into tBody
+   TestAssert "OpenAI caches by itself", not (tBody contains "cache_control")
+   put TestOptionsFor("anthropic", empty, "test-model") into tOptions
+   TestAssert "Anthropic's own address is asked to, whatever the model", tOptions["cache"] is true
+   put TestOptionsFor("anthropic", "http://localhost:4000", "claude-sonnet-5-6") into tOptions
+   TestAssert "a server of the user's own is not", tOptions["cache"] is not true
+   put TestOptionsFor("openai", empty, "gpt-6-luna") into tOptions
+   TestAssert "nor OpenAI", tOptions["cache"] is not true
+end TestRequestBodyCachesTheConversation

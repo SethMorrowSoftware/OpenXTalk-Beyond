@@ -2003,7 +2003,9 @@ private command xtaDocMeta @xDoc, pQuestion
 end xtaDocMeta
 
 -- What a question took, for the conversation and the status line: "12 s,
--- 2 requests, 1200 tokens in and 300 out"
+-- 2 requests, 1200 tokens in (80% read from the cache), 300 out". The
+-- tokens in are all that the provider read, and the share is how much of
+-- that it had in its cache, which costs a fraction of the rest.
 private function xtaStatsLine pStats
    local tLine
    put xtaDuration(pStats["ms"]) into tLine
@@ -2013,13 +2015,28 @@ private function xtaStatsLine pStats
       put xtaDot() & pStats["requests"] && "requests" after tLine
    end if
    if pStats["in"] > 0 or pStats["out"] > 0 then
-      put xtaDot() & pStats["in"] && "tokens in," && pStats["out"] && "out" after tLine
+      put xtaDot() & pStats["in"] && "tokens in" after tLine
       if pStats["cached"] > 0 then
-         put " (" & pStats["cached"] && "read from the cache)" after tLine
+         put " (" & xtaShare(pStats["cached"], pStats["in"]) && "read from the cache)" after tLine
       end if
+      put "," && pStats["out"] && "out" after tLine
    end if
    return tLine
 end xtaStatsLine
+
+-- pPart of pWhole as the user reads a share: "80%", and "under 1%" for
+-- what is there but would round to none (never more than all of it)
+private function xtaShare pPart, pWhole
+   local tShare
+   if not (pPart is a number and pWhole is a number) or pWhole <= 0 or pPart >= pWhole then
+      return "100%"
+   end if
+   put trunc(100 * pPart / pWhole) into tShare
+   if tShare < 1 then
+      return "under 1%"
+   end if
+   return tShare & "%"
+end xtaShare
 
 -- pMilliseconds as the user reads a time: 0.4 s, 12 s, 1 min 05 s
 private function xtaDuration pMilliseconds
