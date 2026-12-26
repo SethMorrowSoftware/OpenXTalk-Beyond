@@ -1480,3 +1480,62 @@ on TestUndoOfADeleteWhenTheObjectIsBack
    delete stack kUserStack
    delete file tFile
 end TestUndoOfADeleteWhenTheObjectIsBack
+
+-- Undo of a run takes the whole file back, substacks too, but only the
+-- main stack's cards and controls were looked at to tell whether the user
+-- had changed something since: work done in a substack after the run was
+-- taken back without a question. And a run that changed the stack did not
+-- tell the IDE that the stack has changes not saved.
+on TestUndoOfARunAsksAboutWorkInASubstack
+   local tStack, tRan, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   create invisible stack "xtaTestSub"
+   set the mainStack of stack "xtaTestSub" to kUserStack
+   create button "SubB" in card 1 of stack "xtaTestSub"
+   put xtaRunCode(TestRunPlan("{`code`:`put \`by the run\` into field \`Notes\``,`where`:`stack`}", tStack)) into tRan
+   TestAssert "the run changed the stack", tRan["ok"] is true and tRan["entry"] is 1
+   TestAssert "and the IDE is told that it has changes not saved", kUserStack is among the lines of xtaTestEdited()
+   -- The user works in the substack after the run
+   create field "UsersWork" in card 1 of stack "xtaTestSub"
+   put "an hour of typing" into field "UsersWork" of card 1 of stack "xtaTestSub"
+   put xtaBuildUndo(tRan["entry"], false) into tUndone
+   TestDiagnostic tUndone["changed"]
+   TestAssert "undo asks first", tUndone["ok"] is false and tUndone["changed"] is not empty and tUndone["undone"] is empty
+   TestAssert "and the user's work is still there", there is a field "UsersWork" of card 1 of stack "xtaTestSub"
+   put xtaBuildUndo(tRan["entry"], true) into tUndone
+   TestAssert "once the user says yes, the run is undone", tUndone["ok"] is true and field "Notes" of card 1 of stack kUserStack is "hello"
+end TestUndoOfARunAsksAboutWorkInASubstack
+
+-- Undo of a run left the stack on its first card with its window where it
+-- was at the run, and closed a substack that was open. The windows now
+-- stay where the user has them, on the cards they show; and moving a
+-- window or going to another card is not changing the stack, so nothing
+-- is asked.
+on TestUndoOfARunKeepsTheWindows
+   local tStack, tRan, tUndone, tCard
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   create stack "xtaTestSub"
+   set the mainStack of stack "xtaTestSub" to kUserStack
+   set the rect of stack "xtaTestSub" to "300,300,500,400"
+   close stack "xtaTestSub"
+   put xtaRunCode(TestRunPlan("{`code`:`put \`by the run\` into field \`Notes\``,`where`:`stack`}", tStack)) into tRan
+   TestAssert "the run changed the stack", tRan["ok"] is true and tRan["entry"] is 1
+   -- After the run the user goes to the other card, moves the window, and
+   -- opens the substack and moves that
+   put the id of card "Other" of tStack into tCard
+   go card "Other" of stack kUserStack
+   set the rect of tStack to "500,500,900,800"
+   go stack "xtaTestSub"
+   set the rect of stack "xtaTestSub" to "600,100,800,200"
+   put xtaBuildUndo(tRan["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "the run is undone, with no question", tUndone["ok"] is true and field "Notes" of card 1 of stack kUserStack is "hello"
+   TestDiagnostic the rect of stack kUserStack && "|" && the rect of stack "xtaTestSub" && "|" && the mode of stack "xtaTestSub" && "|" && \
+         the short name of this card of stack kUserStack
+   TestAssert "the stack shows the card the user was on", the id of this card of stack kUserStack is tCard
+   TestAssert "its window is where the user put it", the rect of stack kUserStack is "500,500,900,800"
+   TestAssert "the substack is still open, where the user put it", the mode of stack "xtaTestSub" is 1 \
+         and the rect of stack "xtaTestSub" is "600,100,800,200"
+end TestUndoOfARunKeepsTheWindows

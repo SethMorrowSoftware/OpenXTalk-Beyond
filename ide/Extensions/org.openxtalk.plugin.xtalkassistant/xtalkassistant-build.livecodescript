@@ -2681,10 +2681,22 @@ private function xtbDumpPrint pStack
    return base64Encode(md5Digest(textEncode(xtaStackDump(pStack), "UTF-8")))
 end xtbDumpPrint
 
--- A digest of how pObject is, and all it holds
+-- A digest of how pObject is, and all it holds. A main stack holds its
+-- substacks too: undoing a run takes the whole file back, and undoing the
+-- making of a stack deletes them with it, so what the user did in a
+-- substack since must be asked about like the rest (it once went without
+-- a question). Where the windows are is left out.
 private function xtbPrint pObject
-   local tDigest
-   put md5Digest(textEncode(xtbStateText(pObject, true, false), "UTF-8")) into tDigest
+   local tDigest, tText, tSub
+   put xtbStateText(pObject, true, false) into tText
+   if word 1 of pObject is "stack" then
+      if the owner of pObject is empty then
+         repeat for each line tSub in the substacks of pObject
+            put xtbStateText(the long id of stack tSub of pObject, true, false) after tText
+         end repeat
+      end if
+   end if
+   put md5Digest(textEncode(tText, "UTF-8")) into tDigest
    return base64Encode(tDigest)
 end xtbPrint
 
@@ -2825,8 +2837,12 @@ end xtaCheckpointSave
 -- empty, or what went wrong
 -- pFileName: the name the stack has in that file, when the stack was
 -- renamed since (xtaBuildRenameStack); it keeps the name it has now
+-- The windows stay as the user has them: a revert leaves the stack on its
+-- first card with its window where the file has it, and closes its
+-- substacks, so where each window is, the card it shows and which
+-- substacks are open are noted first and put back after.
 function xtaCheckpointRestore pPath, pStack, pFileName
-   local tMain, tName, tOldFile, tOldDefault, tError, tProblem
+   local tMain, tName, tOldFile, tOldDefault, tError, tProblem, tWindows
    if there is not a file pPath then
       return "the checkpoint's file is gone"
    end if
@@ -2836,6 +2852,7 @@ function xtaCheckpointRestore pPath, pStack, pFileName
    put xtbMainStackOf(pStack) into tMain
    put the short name of tMain into tName
    put the fileName of tMain into tOldFile
+   put xtbWindowsOf(tMain) into tWindows
    -- Reverting the defaultStack crashes this engine at the next "there is
    -- a stack": it is moved to this stack, which stays
    put the defaultStack into tOldDefault
@@ -2853,6 +2870,9 @@ function xtaCheckpointRestore pPath, pStack, pFileName
    end try
    if there is a stack tName then
       set the fileName of stack tName to tOldFile
+      if tProblem is empty then
+         xtbPutWindowsBack the long id of stack tName, tWindows
+      end if
    end if
    unlock messages
    if tOldDefault is not empty and there is a stack tOldDefault then
@@ -2860,6 +2880,67 @@ function xtaCheckpointRestore pPath, pStack, pFileName
    end if
    return tProblem
 end xtaCheckpointRestore
+
+-- Where the windows of the main stack pMain and of its substacks are: an
+-- array by stack name ("" for the main stack) of "mode" (0 when it is not
+-- open), "rect" and "card" (the id of the card it shows)
+private function xtbWindowsOf pMain
+   local tWindows, tSub, tStack
+   put the mode of pMain into tWindows["main"]["mode"]
+   put the rect of pMain into tWindows["main"]["rect"]
+   put the id of this card of pMain into tWindows["main"]["card"]
+   repeat for each line tSub in the substacks of pMain
+      put the long id of stack tSub of pMain into tStack
+      put the mode of tStack into tWindows["subs"][tSub]["mode"]
+      put the rect of tStack into tWindows["subs"][tSub]["rect"]
+      put the id of this card of tStack into tWindows["subs"][tSub]["card"]
+   end repeat
+   return tWindows
+end xtbWindowsOf
+
+-- Puts the windows of the main stack pMain and of its substacks back as
+-- pWindows (xtbWindowsOf's) has them, with messages locked by the caller:
+-- each where it was, on the card it showed when that card is still there,
+-- and a substack that was open is opened again as it was (an editable
+-- window, a palette or a modeless one; one that was modal is left closed)
+private command xtbPutWindowsBack pMain, pWindows
+   local tSub, tStack, tCard, tError
+   try
+      set the rect of pMain to pWindows["main"]["rect"]
+      if pWindows["main"]["mode"] is not 0 and there is a card id pWindows["main"]["card"] of pMain then
+         put the long id of card id pWindows["main"]["card"] of pMain into tCard
+         go tCard
+      end if
+   catch tError
+   end try
+   repeat for each key tSub in pWindows["subs"]
+      try
+         if there is not a stack tSub of pMain then
+            next repeat
+         end if
+         put the long id of stack tSub of pMain into tStack
+         set the rect of tStack to pWindows["subs"][tSub]["rect"]
+         switch pWindows["subs"][tSub]["mode"]
+            case 1
+               go tStack
+               break
+            case 2
+               modeless tStack
+               break
+            case 3
+               palette tStack
+               break
+            default
+               next repeat
+         end switch
+         if there is a card id pWindows["subs"][tSub]["card"] of tStack then
+            put the long id of card id pWindows["subs"][tSub]["card"] of tStack into tCard
+            go tCard
+         end if
+      catch tError
+      end try
+   end repeat
+end xtbPutWindowsBack
 
 -- The name the main stack that was named pName (its long id pRef) has
 -- after a run on it: the same while a main stack of that name is in
@@ -3133,6 +3214,9 @@ function xtaRunCode pRun
          put tMainRefNow into tEntry["stack"]
          put xtbPrint(tEntry["stack"]) into tEntry["prints"][tEntry["stack"]]
          xtbTakeAfterPrints tEntry
+         -- The run changed the stack: the IDE is told that it has
+         -- changes not saved, as it is told after a batch
+         xtbMarkEdited tEntry["stack"]
       end if
       put tEntry into sJournal[tEntry["number"]]
       xtbWatchStacks
