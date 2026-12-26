@@ -1,4 +1,8 @@
 ﻿script "revSEGutterBehavior"
+-- Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+-- (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+-- Seth Morrow (2026); its Git history and CHANGELOG.md say what changed.
+
 # Number of lines stored initially in the numbers field. This is stored just to save
 # time when updating by not needing to count the lines in the field.
 constant kInitialLineStore = 3000
