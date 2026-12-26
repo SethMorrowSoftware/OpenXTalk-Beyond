@@ -2679,7 +2679,11 @@ function writeMessage(message) {
     process.stdin.resume();
     const waiters = outputWaiters;
     outputWaiters = [];
-    waiters.forEach((go) => go());
+    // The calls that waited go on two turns of the event loop from here,
+    // once what the client wrote meanwhile has been read: let go at once,
+    // a call the client had cancelled while nothing was read from it went
+    // to OXT-Beyond before its cancellation was read
+    setImmediate(() => setImmediate(() => waiters.forEach((go) => go())));
   };
   timer = setTimeout(readOn, OUTPUT_WAIT_MS);
   process.stdout.once('drain', readOn);

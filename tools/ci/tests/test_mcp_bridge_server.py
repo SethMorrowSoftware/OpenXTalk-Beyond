@@ -3482,5 +3482,41 @@ class McpBridgeServerNamesInOtherCaseTest(McpBridgeServerBase):
                       result['content'][0]['text'])
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerCancelWhileHeldTest(McpBridgeServerBase):
+    """A call the client cancels while the server reads nothing from it
+    (the client takes no answers: writeMessage in server.js)."""
+
+    def test_a_call_cancelled_while_no_answers_are_taken_is_not_sent(self):
+        # The client takes no answers, so its next call waits here, not yet
+        # sent, and nothing more is read from it. The user presses stop and
+        # the client cancels that call, then reads again. Until 0.4.0's
+        # hold was made to read first, the call went to OXT-Beyond the
+        # moment the answers were taken, before the cancellation was read:
+        # a run the user had stopped was asked for, or ran, all the same.
+        faults = McpBridgeServerFaultsTest
+        faults.big_pictures(self)
+        read_on = faults.start_unread(self)
+        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
+        # Written at once, as a client that asks for several things does
+        calls = [{'jsonrpc': '2.0', 'id': 10 + index, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}
+                 for index, (name, arguments) in enumerate((('look_at_card', {}), ('look_at_card', {}), ('run_code', {'code': 'put 1'})))]
+        self.proc.stdin.write(''.join(json.dumps(call) + '\n' for call in calls).encode('utf-8'))
+        self.proc.stdin.flush()
+        self.assertTrue(faults.wait_for(self, lambda: len(faults.calls_got(self)) >= 1))
+        time.sleep(1.5)
+        self.assertNotIn('run_code', faults.calls_got(self), 'the run waits while the pictures are not taken')
+        self.send('notifications/cancelled', {'requestId': 12, 'reason': 'the user pressed stop'}, notify=True)
+        time.sleep(0.3)
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+        self.assertEqual([self.receive()['id'] for _ in range(2)], [10, 11])
+        # The cancelled run is neither sent nor answered: the next answer
+        # is that of the call after it
+        after = self.send('tools/call', {'name': 'list_stacks', 'arguments': {}})
+        self.assertEqual(self.receive()['id'], after)
+        self.assertEqual(faults.calls_got(self), ['look_at_card', 'look_at_card', 'list_stacks'])
+
+
 if __name__ == '__main__':
     unittest.main()
