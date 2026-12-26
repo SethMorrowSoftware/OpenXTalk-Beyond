@@ -2101,6 +2101,71 @@ function resultOf(reply) {
   return { content, isError: !!reply.isError };
 }
 
+// --- Prompts ----------------------------------------------------------------
+
+// What the user starts from a menu of Claude's app (its slash commands, or
+// the + of a chat): each is one short message of theirs, which says what
+// they want and names the tools to do it with. text makes it of the
+// arguments the user gave.
+const PROMPTS = [
+  {
+    name: 'fix_last_error',
+    title: 'Fix the last error',
+    description: 'Finds the last error OXT-Beyond showed, and fixes the script it is in',
+    text: () => 'Fix the last error OXT-Beyond showed me. Read it with ide_context, which gives the error and the script ' +
+      'around it. If a script is paused in the debugger, read where with debug_state, then stop it with ' +
+      'stop_paused_script. Read the handler with read_script, and look up what you are not sure of with ' +
+      'lookup_dictionary. Change only what is wrong, with edit_script, and compile the new code with check_code first. ' +
+      'Then tell me what was wrong and what you changed.'
+  },
+  {
+    name: 'explain_selected_script',
+    title: 'Explain the selected script',
+    description: 'Explains the script open in the Script Editor, or that of the selected object',
+    text: () => 'Explain the script I have open in the Script Editor, or the script of the object I have selected. Find ' +
+      'which it is with ide_context, and read it with read_script. Say in plain words what each handler does and when ' +
+      'it runs, and point out anything that looks wrong. Change nothing.'
+  },
+  {
+    name: 'review_stack',
+    title: 'Review this stack',
+    description: 'Reads the stack you are working on, its cards and scripts, and says what to improve',
+    text: () => 'Review the stack I am working on. Call xtalk_guide first. Read its outline with read_stack, look at its ' +
+      'cards with look_at_card, and read its scripts with read_script and search_scripts. Compile what looks doubtful ' +
+      'with check_code. Then tell me what does not work or may break, what is hard to use, and what you would change, ' +
+      'the most important first. Change nothing until I say so.'
+  },
+  {
+    name: 'build_from_description',
+    title: 'Build an app from a description',
+    description: 'Builds a stack from what you describe, looks at it and tries it',
+    arguments: [{ name: 'description', description: 'What to build, in your own words', required: true }],
+    text: (given) => 'Build this in OXT-Beyond: ' + given.description.trim() + '\n\nCall xtalk_guide first, then ' +
+      'list_stacks and ide_context to see what I have open. Build a new stack with make_changes, in several batches, ' +
+      'unless I am clearly asking for a change to the stack in front. Look at each card with look_at_card, and try the ' +
+      'handlers with run_code. Then tell me what you built and how to use it, and offer to save it with save_stack.'
+  },
+  {
+    name: 'import_hypercard_stack',
+    title: 'Import a HyperCard stack',
+    description: 'Imports a HyperCard stack, or one from a Mac disk image, and says what came in',
+    arguments: [{ name: 'path', description: 'The full path of the stack, or of a Mac disk image, on this computer', required: true }],
+    text: (given) => 'Import the HyperCard stack at ' + given.path.trim() + ' into OXT-Beyond with import_hypercard. If ' +
+      'that file is a disk image, list its stacks first and ask me which one to import. Then read what came in with ' +
+      'read_stack and look_at_card, and tell me what was converted, what is missing and what I should check. Do not ' +
+      'run its scripts, and do not save it until I say so.'
+  }
+];
+
+// A prompt as prompts/list gives it
+function promptListed(prompt) {
+  const listing = { name: prompt.name, title: prompt.title, description: prompt.description };
+  if (prompt.arguments) {
+    listing.arguments = prompt.arguments;
+  }
+  return listing;
+}
+
 // --- What a call's parameters are named -------------------------------------
 
 // Other names for a parameter, by tool: one idea is id in one tool, target
@@ -2515,12 +2580,16 @@ async function handle(message, out) {
       if (globalThis[HOST_KEY]) {
         globalThis[HOST_KEY].initialized = true;
         globalThis[HOST_KEY].protocol = agreedVersion;
+        // The client is told of prompts here: a server.js loaded in this
+        // one's place later may say that they changed (reloaded)
+        globalThis[HOST_KEY].prompts = true;
       }
       respond(id, {
         protocolVersion: agreedVersion,
-        // The tools change when this file is loaded again after an
-        // update of OXT-Beyond (reloaded); never for the web IDE's server
-        capabilities: { tools: { listChanged: !WEB } },
+        // The tools and the prompts change when this file is loaded again
+        // after an update of OXT-Beyond (reloaded); never for the web
+        // IDE's server
+        capabilities: { tools: { listChanged: !WEB }, prompts: { listChanged: !WEB } },
         serverInfo: WEB ? { name: 'oxt-beyond-web', title: 'OXT-Beyond (web IDE)', version: SERVER_VERSION }
           : { name: 'oxt-beyond', title: 'OXT-Beyond', version: SERVER_VERSION },
         instructions: INSTRUCTIONS
@@ -2533,6 +2602,28 @@ async function handle(message, out) {
     case 'tools/list':
       respond(id, { tools: TOOLS }, out);
       return;
+    case 'prompts/list':
+      respond(id, { prompts: PROMPTS.map(promptListed) }, out);
+      return;
+    case 'prompts/get': {
+      const asked = params && typeof params.name === 'string' ? params.name : null;
+      const prompt = PROMPTS.find((one) => one.name === asked);
+      if (!prompt) {
+        respondError(id, -32602, asked === null ? 'Invalid params: prompts/get needs the name of a prompt'
+          : 'Unknown prompt: ' + asked, out);
+        return;
+      }
+      const given = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+      const missing = (prompt.arguments || []).find((argument) => argument.required &&
+        !(typeof given[argument.name] === 'string' && given[argument.name].trim() !== ''));
+      if (missing) {
+        respondError(id, -32602, 'Missing required argument: ' + missing.name + ' (' + missing.description + ')', out);
+        return;
+      }
+      respond(id, { description: prompt.description,
+        messages: [{ role: 'user', content: { type: 'text', text: prompt.text(given) } }] }, out);
+      return;
+    }
     case 'tools/call': {
       // From MCP 2025-06-18 on, a call that names no tool of this server
       // is an error of the protocol (-32602). For a client of an older
@@ -2676,6 +2767,12 @@ function reloaded(line) {
   bridge.close();
   if (host.initialized) {
     writeMessage({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+    // And the prompts, when the file loaded lists others (or is from
+    // before 0.4.0 and has none), for a client that was told there are
+    // prompts
+    if (host.prompts && host.current.prompts !== before.prompts) {
+      writeMessage({ jsonrpc: '2.0', method: 'notifications/prompts/list_changed' });
+    }
   }
   host.current.handleLine(line);
   return true;
@@ -2693,7 +2790,7 @@ function forget(file) {
 
 // What the host calls of the code serving now
 function serving() {
-  return { handleLine, close: () => bridge.close(), file: LOADED.file };
+  return { handleLine, close: () => bridge.close(), file: LOADED.file, prompts: JSON.stringify(PROMPTS.map(promptListed)) };
 }
 
 // Starts serving: in the file Claude's app started, with OXT-Beyond's own
@@ -2736,5 +2833,5 @@ if (SERVES) {
   main();
 }
 
-module.exports = { TOOLS, MCP_VERSIONS, BRIDGE_PROTOCOL, SERVER_VERSION };
+module.exports = { TOOLS, PROMPTS, MCP_VERSIONS, BRIDGE_PROTOCOL, SERVER_VERSION };
 // end of server.js

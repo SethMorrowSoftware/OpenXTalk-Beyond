@@ -2531,5 +2531,140 @@ class McpBridgeServerToolsTest(McpBridgeServerBase):
             self.assertLess(len(tools[name]['description']), 2048, name)
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerPromptsTest(McpBridgeServerBase):
+    """The prompts: what the user starts from a menu of Claude's app."""
+
+    NAMES = ['fix_last_error', 'explain_selected_script', 'review_stack', 'build_from_description', 'import_hypercard_stack']
+    #: What each needs of the user, and the tools its message names
+    NEEDS = {'build_from_description': {'description': 'a to-do list with a field and two buttons'},
+             'import_hypercard_stack': {'path': '/home/me/Old Stacks/Addresses'}}
+    TOOLS = {'fix_last_error': ('ide_context', 'debug_state', 'stop_paused_script', 'read_script', 'lookup_dictionary',
+                                'edit_script', 'check_code'),
+             'explain_selected_script': ('ide_context', 'read_script'),
+             'review_stack': ('xtalk_guide', 'read_stack', 'look_at_card', 'read_script', 'search_scripts', 'check_code'),
+             'build_from_description': ('xtalk_guide', 'list_stacks', 'ide_context', 'make_changes', 'look_at_card', 'run_code',
+                                        'save_stack'),
+             'import_hypercard_stack': ('import_hypercard', 'read_stack', 'look_at_card')}
+
+    def begin(self, **settings):
+        self.start_server(**settings)
+        return self.initialize()['result']
+
+    def get(self, name, arguments=None):
+        params = {'name': name}
+        if arguments is not None:
+            params['arguments'] = arguments
+        return self.request('prompts/get', params)
+
+    def test_the_prompts_are_listed(self):
+        # With no OXT-Beyond running: they are the server's own
+        result = self.begin()
+        self.assertEqual(result['capabilities']['prompts'], {'listChanged': True})
+        # ... beside the tools, which are told of as before
+        self.assertEqual(result['capabilities']['tools'], {'listChanged': True})
+        listed = self.request('prompts/list')['result']
+        self.assertEqual(list(listed), ['prompts'])
+        prompts = listed['prompts']
+        self.assertEqual([p['name'] for p in prompts], self.NAMES)
+        for prompt in prompts:
+            self.assertTrue(prompt['title'], prompt)
+            self.assertTrue(prompt['description'], prompt)
+            self.assertNotIn('text', prompt)
+            needs = self.NEEDS.get(prompt['name'])
+            if needs is None:
+                self.assertNotIn('arguments', prompt)
+            else:
+                self.assertEqual([(a['name'], a['required']) for a in prompt['arguments']], [(name, True) for name in needs])
+                self.assertTrue(prompt['arguments'][0]['description'])
+        # Asked again, the same
+        self.assertEqual(self.request('prompts/list')['result'], listed)
+
+    def test_a_prompt_is_one_message_of_the_user_that_names_the_tools(self):
+        self.begin()
+        tools = {t['name'] for t in self.request('tools/list')['result']['tools']}
+        for name in self.NAMES:
+            reply = self.get(name, self.NEEDS.get(name))
+            self.assertIn('result', reply, reply)
+            result = reply['result']
+            self.assertTrue(result['description'], name)
+            self.assertEqual(len(result['messages']), 1, name)
+            message = result['messages'][0]
+            self.assertEqual(message['role'], 'user', name)
+            self.assertEqual(list(message['content']), ['type', 'text'], name)
+            self.assertEqual(message['content']['type'], 'text', name)
+            text = message['content']['text']
+            for tool in self.TOOLS[name]:
+                self.assertIn(tool, text, name)
+            # It names no tool there is not (a word with _ in it is one)
+            for value in (self.NEEDS.get(name) or {}).values():
+                text = text.replace(value, '')
+            for word in re.findall(r'\b[a-z]+(?:_[a-z]+)+\b', text):
+                self.assertIn(word, tools, name)
+            # Short, and plain
+            self.assertLess(len(text), 700, name)
+            self.assertNotIn('!', text, name)
+            self.assertNotIn('\u2014', text, name)
+
+    def test_a_prompt_holds_what_the_user_gave(self):
+        self.begin()
+        text = self.get('build_from_description', {'description': '  a clock that ticks\n'})['result']['messages'][0]['content']['text']
+        self.assertTrue(text.startswith('Build this in OXT-Beyond: a clock that ticks\n\n'), text)
+        text = self.get('import_hypercard_stack', {'path': '/home/me/Old Stacks/Addresses'})['result']['messages'][0]['content']['text']
+        self.assertTrue(text.startswith('Import the HyperCard stack at /home/me/Old Stacks/Addresses into OXT-Beyond'), text)
+        # What a prompt does not take is left aside
+        self.assertEqual(self.get('fix_last_error', {'description': 'zebra'})['result'], self.get('fix_last_error')['result'])
+
+    def test_a_prompt_without_what_it_needs_is_refused(self):
+        self.begin()
+        for name, needed in (('build_from_description', 'description'), ('import_hypercard_stack', 'path')):
+            for arguments in (None, {}, {needed: ''}, {needed: '   '}, {needed: 7}, {'other': 'x'}):
+                reply = self.get(name, arguments)
+                self.assertNotIn('result', reply, arguments)
+                self.assertEqual(reply['error']['code'], -32602, arguments)
+                self.assertIn('Missing required argument: ' + needed, reply['error']['message'], arguments)
+        reply = self.get('fix_everything')
+        self.assertEqual(reply['error']['code'], -32602)
+        self.assertEqual(reply['error']['message'], 'Unknown prompt: fix_everything')
+        reply = self.request('prompts/get', {})
+        self.assertEqual(reply['error']['code'], -32602)
+        reply = self.request('prompts/get')
+        self.assertEqual(reply['error']['code'], -32602)
+        # The server goes on
+        self.assertEqual(self.request('ping')['result'], {})
+
+    def test_the_web_server_has_the_prompts_too(self):
+        # ... and they never change there, as its tools do not
+        self.start_server(args=['--web'], OXT_MCP_WEB_PORT=str(free_port()), OXT_MCP_WEB_KEY=WEB_KEY)
+        result = self.initialize()['result']
+        self.assertEqual(result['capabilities']['prompts'], {'listChanged': False})
+        self.assertEqual([p['name'] for p in self.request('prompts/list')['result']['prompts']], self.NAMES)
+        self.assertEqual(self.get('review_stack')['result']['messages'][0]['role'], 'user')
+
+    def test_a_reload_says_when_the_prompts_changed(self):
+        def changed(old, new):
+            return lambda text: text.replace(old, new)
+        installed = self.server_copy('installed')
+        self.point_to(installed)
+        self.start_server(OXT_MCP_RELOAD_CHECK_MS='0')
+        self.initialize()
+        # Another list of tools, the same prompts: only the tools are said
+        # to have changed, as before there were prompts
+        self.server_copy('installed', changed("title: 'Restart OXT-Beyond'", "title: 'Start it again'"))
+        sent = self.send('prompts/list')
+        self.assertEqual(self.receive().get('method'), 'notifications/tools/list_changed')
+        reply = self.receive()
+        self.assertEqual(reply.get('id'), sent)
+        self.assertIn('Review this stack', [p['title'] for p in reply['result']['prompts']])
+        # Another list of prompts: both are said, then the new file answers
+        self.server_copy('installed', changed("title: 'Review this stack'", "title: 'Look this stack over'"))
+        sent = self.send('prompts/list')
+        self.assertEqual(self.receive().get('method'), 'notifications/tools/list_changed')
+        self.assertEqual(self.receive().get('method'), 'notifications/prompts/list_changed')
+        reply = self.receive()
+        self.assertEqual(reply.get('id'), sent)
+        self.assertIn('Look this stack over', [p['title'] for p in reply['result']['prompts']])
+
+
 if __name__ == '__main__':
     unittest.main()
