@@ -2507,7 +2507,6 @@ class McpBridgeServerToolsTest(McpBridgeServerBase):
                 ('run_code', {'code': 'a', 'handler': 'on a\nend a'}, {'code': 'a', 'handlers': 'on a\nend a'}),
                 ('set_script_from_file', {'file': '/tmp/a', 'object': 9}, {'file': '/tmp/a', 'id': 9}),
                 ('wait_until', {'object': 5, 'contains': 'x'}, {'id': 5, 'contains': 'x'}),
-                ('undo_changes', {'request': 3}, {'entry': 3}),
                 # The word stack for an id is the stack itself: no id, as
                 # such a call got before
                 ('read_stack', {'object': 'stack'}, {}),
@@ -3069,6 +3068,153 @@ class McpBridgeManifestTest(unittest.TestCase):
             self.assertIn(words, ' '.join(privacy.split()))
         self.assertNotIn('!', privacy)
         self.assertNotIn('\u2014', readme)
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerUndoTest(McpBridgeServerBase):
+    """undo_changes is never guessed. An undo cannot be done again, so a
+    word the tool does not have is not read as entry, and with no entry
+    such a call is not passed on to OXT-Beyond at all."""
+
+    def echo(self):
+        """A stand-in that answers each call with its tool and arguments."""
+        self.start_oxt(lambda request: {'ok': True, 'isError': False,
+                                        'text': json.dumps([request['tool'], request['arguments']], sort_keys=True)})
+        self.start_server()
+        self.initialize()
+
+    def sent(self):
+        """The arguments of the calls the stand-in got."""
+        return [r['arguments'] for r in self.oxt.requests if r.get('method') == 'call']
+
+    def refused(self, given):
+        """Calls undo_changes with given, which is refused: its text."""
+        result = self.call('undo_changes', given)
+        self.assertTrue(result['isError'], given)
+        self.assertEqual(len(result['content']), 1, given)
+        return result['content'][0]['text']
+
+    def test_undo_by_another_name_is_not_passed_on(self):
+        self.echo()
+        text = self.refused({'request': 3})
+        self.assertTrue(text.startswith('Nothing was undone: undo_changes has no parameter "request".'), text)
+        # ... and says what it takes, and how to undo the newest
+        for words in ('It takes entry, the number of a change as list_changes gives it',
+                      'with no entry it undoes the newest change still applied',
+                      'this call was not passed on', 'Send it again with entry, or with no parameter'):
+            self.assertIn(words, text)
+        self.assertNotIn('Note:', text)
+        # OXT-Beyond was not even connected to
+        self.assertEqual(self.oxt.requests, [])
+        # The server goes on as ever
+        result = self.call('list_changes')
+        self.assertEqual(json.loads(result['content'][0]['text']), ['list_changes', {}])
+        self.assertEqual(self.sent(), [{}])
+
+    def test_undo_takes_entry_or_nothing_as_before(self):
+        self.echo()
+        for given in ({}, {'entry': 3}, {'entry': None}, {'entry': '4'}):
+            result = self.call('undo_changes', given)
+            self.assertFalse(result['isError'], given)
+            self.assertEqual(result['content'][0]['text'], json.dumps(['undo_changes', given], sort_keys=True), given)
+        self.assertEqual(self.sent(), [{}, {'entry': 3}, {'entry': None}, {'entry': '4'}])
+
+    def test_undo_with_entry_and_a_word_not_known_goes_on_with_the_note(self):
+        # As for any other tool: the change is named, so nothing is guessed
+        self.echo()
+        for given in ({'entry': 3, 'request': 5}, {'entry': '3', 'stack': 'X'}, {'entry': 0, 'all': True}):
+            result = self.call('undo_changes', given)
+            self.assertFalse(result['isError'], given)
+            text = result['content'][0]['text']
+            self.assertEqual(json.loads(text.split('\n\n')[0]), ['undo_changes', given], given)
+            word = [key for key in given if key != 'entry'][0]
+            self.assertEqual(text.split('\n\n', 1)[1], 'Note: this server knows no parameter "%s" of undo_changes '
+                             '(it takes entry). A parameter that is not known is not used.' % word, given)
+        self.assertEqual(len(self.sent()), 3)
+
+    def test_no_word_is_read_as_entry(self):
+        # Until it was taken out, request was read as entry here: the number
+        # of a call kept for pending_result undid that change and every
+        # later one. No word is read so, whichever it is and whatever it holds
+        self.echo()
+        for given, words in (
+                ({'request': 3}, ('"request"',)),
+                ({'id': 3}, ('"id"',)),
+                ({'change': 2}, ('"change"',)),
+                ({'number': '1'}, ('"number"',)),
+                ({'stack': 'Budget'}, ('"stack"',)),
+                ({'Entry': 3}, ('"Entry"',)),
+                ({'entries': [2, 3]}, ('"entries"',)),
+                ({'request': None}, ('"request"',)),
+                ({'request': 3, 'stack': 'X'}, ('has no parameter "request", nor "stack".',))):
+            text = self.refused(given)
+            self.assertTrue(text.startswith('Nothing was undone: undo_changes has no parameter '), given)
+            for word in words:
+                self.assertIn(word, text, given)
+            self.assertIn('It takes entry', text, given)
+        self.assertEqual(self.oxt.requests, [])
+
+    def test_an_entry_that_names_no_change_is_no_entry(self):
+        # What OXT-Beyond reads no number from (it takes the newest then) is
+        # no entry beside a word not known
+        self.echo()
+        for entry in (None, '', [3], {'number': 3}):
+            text = self.refused({'entry': entry, 'request': 3})
+            self.assertIn('has no parameter "request"', text, entry)
+        self.assertEqual(self.oxt.requests, [])
+        # One that OXT-Beyond reads and refuses by itself goes on
+        for entry in (' ', 'three', False):
+            result = self.call('undo_changes', {'entry': entry, 'request': 3})
+            self.assertFalse(result['isError'], entry)
+        self.assertEqual(len(self.sent()), 3)
+
+    def test_the_refusal_names_every_parameter_the_tool_has(self):
+        # What it takes is read from the tool's schema: a parameter added
+        # there later is said here too
+        self.echo()
+        tools = {t['name']: t for t in self.request('tools/list')['result']['tools']}
+        text = self.refused({'which': 'the last one'})
+        names = list(tools['undo_changes']['inputSchema']['properties'])
+        self.assertIn('entry', names)
+        for name in names:
+            self.assertRegex(text, r'It takes [^.;]*\b%s\b' % re.escape(name))
+        # A long word, or one with a quote in it, is said short and plain
+        text = self.refused({'x' * 200 + '"\n': 1})
+        self.assertIn('has no parameter "' + 'x' * 60 + '".', text)
+
+    def test_undo_by_another_name_is_refused_without_the_ide_too(self):
+        # Nothing is running: the answer is still how to call it rightly
+        self.start_server()
+        self.initialize()
+        text = self.refused({'request': 3})
+        self.assertTrue(text.startswith('Nothing was undone: undo_changes has no parameter "request".'), text)
+        # ... and a call that names its change is told what is wrong there
+        result = self.call('undo_changes', {'entry': 3})
+        self.assertTrue(result['isError'])
+        self.assertIn('OXT-Beyond is not running', result['content'][0]['text'])
+
+    def test_web_undo_by_another_name_is_not_sent_to_the_page(self):
+        port = free_port()
+        self.start_server(args=['--web'], OXT_MCP_WEB_PORT=str(port), OXT_MCP_WEB_KEY=WEB_KEY, OXT_MCP_WEB_ONLY='1')
+        self.initialize()
+        tab = FakeTab(port, lambda request: {'ok': True, 'isError': False, 'text': 'undone'})
+        self.addCleanup(tab.close)
+        self.assertTrue(tab.accepted)
+        text = self.refused({'request': 3})
+        self.assertIn('Nothing was undone', text)
+        self.assertEqual(tab.requests, [])
+        self.assertEqual(self.call('undo_changes', {'entry': 3})['content'][0]['text'], 'undone')
+        self.assertEqual([r.get('arguments') for r in tab.requests if r.get('method') == 'call'], [{'entry': 3}])
+
+    def test_the_other_names_are_still_read_elsewhere(self):
+        # Taking undo_changes out leaves the other tools' names as they were
+        self.echo()
+        result = self.call('read_script', {'target': 1005})
+        self.assertEqual(json.loads(result['content'][0]['text']), ['read_script', {'id': 1005}])
+        self.proc.stdin.write((json.dumps({'jsonrpc': '2.0', 'id': 'p', 'method': 'tools/call',
+                                           'params': {'name': 'pending_result', 'arguments': {'entry': 99}}}) + '\n').encode('utf-8'))
+        self.proc.stdin.flush()
+        self.assertIn('There is no call 99 here', self.receive()['result']['content'][0]['text'])
 
 
 if __name__ == '__main__':

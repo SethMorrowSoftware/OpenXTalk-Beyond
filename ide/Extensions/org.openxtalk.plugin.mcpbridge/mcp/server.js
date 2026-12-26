@@ -2261,11 +2261,13 @@ function promptListed(prompt) {
 // --- What a call's parameters are named -------------------------------------
 
 // Other names for a parameter, by tool: one idea is id in one tool, target
-// in another and object in a change, and so with handler and handlers,
-// entry and request. Each is read as the proper name where that one is
-// absent, never in its place, before the call goes on. Until 0.4.0 such a
-// name was dropped in silence and the call did something else: edit_script
-// with target changed the stack's own script.
+// in another and object in a change, and so with handler and handlers, and
+// with entry for the request of pending_result. Each is read as the proper
+// name where that one is absent, never in its place, before the call goes
+// on. Until 0.4.0 such a name was dropped in silence and the call did
+// something else: edit_script with target changed the stack's own script.
+// undo_changes has none, and must not get one: no word is read as its
+// entry (undoNotGuessed says why, and what such a call is answered).
 const ALIASES = {
   read_stack: { target: 'id', object: 'id' },
   read_script: { target: 'id', object: 'id', handlers: 'handler' },
@@ -2274,7 +2276,6 @@ const ALIASES = {
   run_code: { id: 'target', object: 'target', handler: 'handlers' },
   set_script_from_file: { target: 'id', object: 'id' },
   wait_until: { target: 'id', object: 'id' },
-  undo_changes: { request: 'entry' },
   pending_result: { entry: 'request' }
 };
 // A name that is another's only when its value can be that one's. In
@@ -2420,6 +2421,36 @@ function unknownNote(name, args) {
     '. A parameter that is not known is not used.';
 }
 
+// What a call of undo_changes that must not go on is answered, or '' for
+// one that may. An undo cannot be done again, so which change is meant is
+// never guessed: a call that gives a word the tool does not have, and no
+// entry, is not passed on to OXT-Beyond, which would drop the word and
+// undo the newest change (as every such call did until 0.4.0; read as
+// entry, a number meant for pending_result undid that change and every
+// later one on its stack). The answer says that nothing was undone, names
+// the word, and says what the tool takes, from its schema. With an entry
+// the change is named: the call goes on with the note, as any tool's does.
+// No entry is also one that OXT-Beyond reads no number from, and so takes
+// the newest for (an empty text, a list).
+function undoNotGuessed(args) {
+  const known = PARAMETERS.get('undo_changes') || [];
+  const unknown = Object.keys(args).filter((key) => !known.includes(key));
+  const entry = args.entry;
+  const named = typeof entry === 'number' || typeof entry === 'boolean' || (typeof entry === 'string' && entry !== '');
+  if (unknown.length === 0 || named) {
+    return '';
+  }
+  const said = unknown.slice(0, 5).map((key) => '"' + key.slice(0, 60).replace(/["\r\n]/g, ' ') + '"');
+  if (unknown.length > 5) {
+    said.push((unknown.length - 5) + ' more');
+  }
+  const others = known.filter((key) => key !== 'entry');
+  return 'Nothing was undone: undo_changes has no parameter ' + said.join(', nor ') + '. It takes entry, the number of a ' +
+    'change as list_changes gives it' + (others.length ? ', and ' + listed(others) : '') + '; with no entry it undoes the ' +
+    'newest change still applied. An undo cannot be done again, so this call was not passed on to OXT-Beyond. Send it ' +
+    'again with entry, or with no parameter at all to undo the newest.';
+}
+
 // result with note at the end of its text
 function withNote(result, note) {
   if (!note || !result || !Array.isArray(result.content)) {
@@ -2444,6 +2475,11 @@ async function callTool(params, state) {
   // What is no list of named values goes on as it came, as it did
   const args = Array.isArray(given) ? given : properNames(name, given);
   const note = Array.isArray(given) ? '' : unknownNote(name, args);
+  // An undo that would have to be guessed is not made
+  const guessed = name === 'undo_changes' && !Array.isArray(given) ? undoNotGuessed(args) : '';
+  if (guessed) {
+    return textResult(guessed, true);
+  }
   if (name === 'pending_result') {
     return withNote(await pendingResult(args, state), note);
   }

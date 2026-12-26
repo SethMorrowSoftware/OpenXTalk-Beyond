@@ -203,12 +203,17 @@ variable `OXTBEYOND_MCP_BRIDGE` to `off`.
 `pending_result`, which the server answers itself.
 
 A parameter is taken by the name it has in another tool too (`target`
-or `object` for `id`, `handlers` for `handler`, `request` for `entry`),
-when its own name is not given. `handlers` is taken for `handler` only
-when it is one name, and in `run_code` `handler` for `handlers` only
-when it holds the text of a handler. A parameter no tool has does not
-stop the call: the answer ends with a note that names it and the
-nearest one there is.
+or `object` for `id`, `handlers` for `handler`, and in `pending_result`
+`entry` for `request`), when its own name is not given. `handlers` is
+taken for `handler` only when it is one name, and in `run_code`
+`handler` for `handlers` only when it holds the text of a handler. A
+parameter no tool has does not stop the call: the answer ends with a
+note that names it and the nearest one there is.
+
+`undo_changes` is the one exception, because an undo cannot be done
+again. No other word is taken for its `entry`, and a call that gives a
+word it does not have and no `entry` is not passed on to OXT-Beyond:
+the answer says that nothing was undone and what the tool takes.
 
 ### The prompts
 
