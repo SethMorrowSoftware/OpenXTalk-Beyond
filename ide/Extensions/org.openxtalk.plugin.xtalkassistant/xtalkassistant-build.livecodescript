@@ -2153,6 +2153,12 @@ private command xtbKeepExtras @xEntry, pObject, pChange
    if tStep is empty then
       exit xtbKeepExtras
    end if
+   -- The step has the names the first change of the batch set on pObject.
+   -- A later one that sets the layer is added: Undo puts back a layer
+   -- only where the batch set it (xtbRestore)
+   if "layer" is among the lines of xtbNamesOf(pChange) and "layer" is not among the lines of xEntry["steps"][tStep]["names"] then
+      put "layer" & return after xEntry["steps"][tStep]["names"]
+   end if
    repeat with tIndex = 1 to the number of elements of pChange["properties"]
       put pChange["properties"][tIndex]["name"] into tName
       if tName is not among the keys of xEntry["steps"][tStep]["snapshot"]["properties"] then
@@ -3169,6 +3175,13 @@ private command xtbRestore pObject, pSnap, pNames, pExtras
    put the properties of pObject into tNow
    repeat for each key tName in pSnap["properties"]
       if tName is among the items of "id,altId,fileName" then
+         next repeat
+      end if
+      -- A layer the batch did not set is left as it is. It is another
+      -- number when the user has deleted, or sent back, another control,
+      -- and Undo does not ask about a layer: the number it had would move
+      -- the control above, or under, others
+      if tName is "layer" and "layer" is not among the lines of pNames then
          next repeat
       end if
       if xtbValueText(tNow[tName]) is not xtbValueText(pSnap["properties"][tName]) then

@@ -2435,3 +2435,35 @@ on TestUndoPutsAControlBackAboveAGroupNotInIt
    TestAssert "and is in its group", word 1 of the long id of the owner of button "Inside" of tCard is "group" and the layer of button "Inside" of tCard is 3
    TestAssert "under the card's button", word 1 of the long id of the owner of button "Only Here" of tCard is "card" and the layer of button "Only Here" of tCard is 4
 end TestUndoPutsAControlBackAboveAGroupNotInIt
+
+--------------------------------------------------------------------------------
+-- A layer the batch did not set
+
+-- Undo of a change put back every property that was not as before, the
+-- layer too, which Undo does not ask about. A control's layer changes
+-- when the user deletes, or sends back, another control: Undo of a new
+-- label then moved the button above the field it was under
+on TestUndoLeavesALayerTheBatchDidNotSet
+   local tStack, tCard, tId, tApplied, tUndone
+   put TestNewStack("xtaBuildLayerKept") into tStack
+   put the long id of card 1 of tStack into tCard
+   create image "Backdrop" in tCard
+   create button "A" in tCard
+   put the id of button "A" of tCard into tId
+   create field "B" in tCard
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tId & ",`properties`:{`label`:`Go`}}]}", tStack)) into tApplied
+   TestAssert "the label is set", tApplied["ok"] is true and the label of button "A" of tCard is "Go"
+   -- By hand: the picture at the back goes, and every control is one
+   -- layer lower
+   delete image "Backdrop" of tCard
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "the label is undone", tUndone["ok"] is true and the label of button "A" of tCard is empty
+   TestAssert "and the button is under the field still", the layer of button "A" of tCard is 1 and the layer of field "B" of tCard is 2
+   -- A batch that sets the label of a control and then its layer: Undo
+   -- puts both back
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tId & ",`properties`:{`label`:`Go`}}," & \
+         "{`action`:`set`,`object`:" & tId & ",`properties`:{`layer`:2}}]}", tStack)) into tApplied
+   TestAssert "the label and then the layer are set", tApplied["ok"] is true and the layer of button "A" of tCard is 2
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "and both are undone", tUndone["ok"] is true and the layer of button "A" of tCard is 1 and the label of button "A" of tCard is empty
+end TestUndoLeavesALayerTheBatchDidNotSet
