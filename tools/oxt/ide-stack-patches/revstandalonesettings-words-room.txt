@@ -24,10 +24,6 @@ object: field id 2265 of card id 2060 of stack "revStandaloneSettings"
 property: rect
 from: 528,172,592,196
 to: 524,172,596,196
-object: field id 40875 of card id 2060 of stack "revStandaloneSettings"
-property: rect
-from: 607,138,654,159
-to: 601,138,654,159
 object: button id 31522 of card id 2060 of stack "revStandaloneSettings"
 property: rect
 from: 243,75,358,95

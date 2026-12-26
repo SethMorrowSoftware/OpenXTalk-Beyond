@@ -112,6 +112,72 @@ function wordsWithoutRoom pStack, pCard
    return tCut
 end wordsWithoutRoom
 
+-- One line for each two controls of the card of which the words of one run
+-- into the other: which they are and by how much
+function wordsThatMeet pStack, pCard
+   local tMeet, tCard, tControl, tShown, tSeen, tWide, tHigh, tOne, tTwo, i, j
+   if pCard is empty then put 1 into pCard
+   put the long id of card pCard of stack pStack into tCard
+   put 0 into tShown
+   repeat with i = 1 to the number of controls of tCard
+      put the long id of control i of tCard into tControl
+      if word 1 of tControl is among the items of "group,graphic" then next repeat
+      if not isShown(tControl) then next repeat
+      add 1 to tShown
+      put tControl into tSeen[tShown]["control"]
+      put whatIsSeenOf(tControl) into tSeen[tShown]["rect"]
+   end repeat
+   repeat with i = 1 to tShown - 1
+      put tSeen[i]["rect"] into tOne
+      if tOne is empty then next repeat
+      repeat with j = i + 1 to tShown
+         put tSeen[j]["rect"] into tTwo
+         if tTwo is empty then next repeat
+         put min(item 3 of tOne, item 3 of tTwo) - max(item 1 of tOne, item 1 of tTwo) into tWide
+         put min(item 4 of tOne, item 4 of tTwo) - max(item 2 of tOne, item 2 of tTwo) into tHigh
+         if tWide > 0 and tHigh > 2 then
+            put describeControl(tSeen[i]["control"]) && "and" && describeControl(tSeen[j]["control"]) && "meet:" && tWide && "by" && tHigh & return after tMeet
+         end if
+      end repeat
+   end repeat
+   return tMeet
+end wordsThatMeet
+
+-- The rectangle of what is seen of a control: the words of a label, with
+-- the box of a check box or a radio button; all of anything else. Empty when
+-- it is nothing
+private function whatIsSeenOf pControl
+   local tRect, tWide, tHigh
+   put the rect of pControl into tRect
+   if word 1 of pControl is "button" and the style of pControl is among the items of "checkbox,radiobutton" then
+      -- (the words begin beside the box, and are as high as a line)
+      put item 1 of tRect + the formattedWidth of pControl - 4 into item 3 of tRect
+      put (item 2 of tRect + item 4 of tRect) div 2 into tHigh
+      put tHigh - 7 into item 2 of tRect
+      put tHigh + 7 into item 4 of tRect
+   end if
+   if word 1 of pControl is "field" and the style of pControl is "transparent" then
+      if the text of pControl is empty then return empty
+      if not the dontWrap of pControl then
+         put min(the formattedWidth of pControl, the width of pControl) - 16 into tWide
+      else
+         put the formattedWidth of pControl - 16 into tWide
+      end if
+      put highWithoutEmptyLines(pControl) - 16 into tHigh
+      if the textAlign of pControl is "right" then
+         put item 3 of tRect - 8 - tWide into item 1 of tRect
+      else if the textAlign of pControl is "center" then
+         put (item 1 of tRect + item 3 of tRect - tWide) div 2 into item 1 of tRect
+      else
+         add 8 to item 1 of tRect
+      end if
+      put item 1 of tRect + tWide into item 3 of tRect
+      put item 2 of tRect + 8 into item 2 of tRect
+      put item 2 of tRect + tHigh into item 4 of tRect
+   end if
+   return tRect
+end whatIsSeenOf
+
 -- The buttons and menus of the card that are lower than a Mac's, which lose
 -- their upper edge there
 function buttonsTooLow pStack, pCard
