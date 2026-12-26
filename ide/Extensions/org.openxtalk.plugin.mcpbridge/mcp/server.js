@@ -165,6 +165,11 @@ const ASIDE_TIMEOUT_MS = 30000;
 // reading from it, and how long it then waits at most (writeMessage)
 const OUTPUT_HIGH_BYTES = 4 * 1024 * 1024;
 const OUTPUT_WAIT_MS = envMs('OXT_MCP_OUTPUT_WAIT_MS', 30000);
+// Once it reads again, the calls that waited go on when nothing has come
+// from the client for INPUT_QUIET_MS, or after INPUT_LOOKS times that at
+// the latest (letCallsGo)
+const INPUT_QUIET_MS = envMs('OXT_MCP_INPUT_QUIET_MS', 100);
+const INPUT_LOOKS = 30;
 // For the web IDE (see the top of this file): whether this server is for
 // it, the port it listens on for the tab, the key the two ends share, the
 // origins it lets connect, the largest message it reads from the tab (a
@@ -1068,7 +1073,8 @@ class Bridge {
       return this.dispatch(tool, args, ticket);
     };
     // Not while megabytes of answers wait for the client to take them:
-    // this one's would only wait in memory with them (writeMessage)
+    // this one's would only wait in memory with them (writeMessage). Nor
+    // before what the client wrote meanwhile has been read (letCallsGo).
     const run = () => (inputHeld ? outputTaken().then(go) : go());
     const busy = this.waiting > 0;
     this.waiting++;
@@ -2731,36 +2737,66 @@ async function pendingResult(args, state) {
 // started reads for whichever code serves. Calls already read wait too
 // (outputTaken): twelve sent at once were all read before the first
 // answer was there, and each was sent on, its picture kept with the rest.
+// inputPaused: nothing is read from the client. inputHeld: calls wait, from
+// then until what it wrote meanwhile has been read too (letCallsGo). holds
+// counts how often reading was stopped.
+let inputPaused = false;
 let inputHeld = false;
+let holds = 0;
 let outputWaiters = [];
 
 function writeMessage(message) {
   process.stdout.write(JSON.stringify(message) + '\n');
-  if (inputHeld || !(process.stdout.writableLength > OUTPUT_HIGH_BYTES)) {
+  if (inputPaused || !(process.stdout.writableLength > OUTPUT_HIGH_BYTES)) {
     return;
   }
+  inputPaused = true;
   inputHeld = true;
+  holds++;
   process.stdin.pause();
   let timer = null;
   const readOn = () => {
     clearTimeout(timer);
     process.stdout.removeListener('drain', readOn);
-    inputHeld = false;
+    inputPaused = false;
     process.stdin.resume();
-    const waiters = outputWaiters;
-    outputWaiters = [];
-    // The calls that waited go on two turns of the event loop from here,
-    // once what the client wrote meanwhile has been read: let go at once,
-    // a call the client had cancelled while nothing was read from it went
-    // to OXT-Beyond before its cancellation was read
-    setImmediate(() => setImmediate(() => waiters.forEach((go) => go())));
+    letCallsGo();
   };
   timer = setTimeout(readOn, OUTPUT_WAIT_MS);
   process.stdout.once('drain', readOn);
 }
 
+// The calls that waited go on once what the client wrote meanwhile has been
+// read, for it may have cancelled one of them there: let go at once, that
+// call went to OXT-Beyond before its cancellation was read. How much the
+// client wrote is not known, and what its pipe does not hold is still in its
+// hands, so they go when nothing more comes for a moment. A client that
+// never stops writing is not waited for longer than INPUT_LOOKS moments.
+// setImmediate: when the server was busy for the whole of the moment, what
+// came is still unread as the timer ends, and is read just after it.
+function letCallsGo() {
+  const hold = holds;
+  const look = (before, looks) => setTimeout(() => setImmediate(() => {
+    // Reading was stopped again: they go when that is over
+    if (hold !== holds) {
+      return;
+    }
+    const read = process.stdin.bytesRead;
+    if (read !== before && looks > 1) {
+      look(read, looks - 1);
+      return;
+    }
+    inputHeld = false;
+    const waiters = outputWaiters;
+    outputWaiters = [];
+    waiters.forEach((go) => go());
+  }), INPUT_QUIET_MS);
+  look(process.stdin.bytesRead, INPUT_LOOKS);
+}
+
 // Resolves when the client has taken the answers that waited for it, or
-// OUTPUT_WAIT_MS have passed: the next call goes to OXT-Beyond then
+// OUTPUT_WAIT_MS have passed, and what it wrote meanwhile has been read: the
+// next call goes to OXT-Beyond then
 function outputTaken() {
   return new Promise((resolve) => outputWaiters.push(resolve));
 }
