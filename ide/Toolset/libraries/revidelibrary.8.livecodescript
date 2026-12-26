@@ -2914,6 +2914,7 @@ function revIDEColor pTag
          case "text_3"
          case "dataView_themedRowColor"
          case "dataView_themedRowAlternateColor"
+         case "dataView_disclosureIconColor"
             if revIDEAppearanceIsDark() then put "dark" into tAppearance
             break
       end switch
@@ -3009,8 +3010,14 @@ function revIDEColor pTag
       case "dataView_scriptErrorBackgroundColor"
          return "255,0,0"
          break
+      -- OXT-Beyond: the marks that fold a row of the Project Browser and the
+      -- lines between them, on its dark rows too (99,99,99 was dim there)
       case "dataView_disclosureIconColor"
-         return "99,99,99"
+         if tAppearance is "dark" then
+            return "160,160,160"
+         else
+            return "99,99,99"
+         end if
          break         
       case "dataView_disclosureIconHiliteColor"
          return "216,216,216"
@@ -3029,6 +3036,215 @@ function revIDEColor pTag
    
    return ideColorGet(pTag)
 end revIDEColor
+
+-- OXT-Beyond: gives the tree view widget pTree (its long id), in one of
+-- the IDE's windows, the colours of the appearance: the Script Editor's
+-- variables, and the Property Inspector's custom properties and arrays. In
+-- the dark one its rows are those of the IDE's other lists (revIDEColor).
+-- Of its own the widget is dark only where the systemAppearance is, and on
+-- Linux that is always light, so its rows were near white in a dark
+-- window; and where it is dark, a chosen row had dark grey words on blue
+-- (paintText in treeview.lcb draws them in the rows' colour). In the light
+-- appearance the tree has the widget's defaults, as before, and
+-- pLightBorder for its lines when it is given. pDark, true or false,
+-- answers for that appearance; empty is the desktop's.
+command revIDEColorTreeView pTree, pLightBorder, pDark
+   if pDark is empty then put revIDEAppearanceIsDark() into pDark
+   if pDark then
+      set the foregroundColor of pTree to "220,220,220"
+      set the backgroundColor of pTree to revIDEColor("dataView_themedRowColor")
+      set the hiliteColor of pTree to revIDEColor("dataView_hiliteColor")
+      set the borderColor of pTree to "120,120,120"
+   else
+      if pLightBorder is empty then put "109,109,109" into pLightBorder
+      set the foregroundColor of pTree to "50,50,50"
+      set the backgroundColor of pTree to "244,244,244"
+      set the hiliteColor of pTree to "10,95,244"
+      set the borderColor of pTree to pLightBorder
+   end if
+end revIDEColorTreeView
+
+-- OXT-Beyond: draws pObject (the long id of an image, or of a button that
+-- is only its picture) light in the dark appearance: a picture of dark
+-- lines, in a row of one of the IDE's lists, could hardly be seen there. In
+-- the light one it is as it was. pDark, true or false, answers for that
+-- appearance; empty is the desktop's.
+command revIDELightenPicture pObject, pDark
+   if pDark is empty then put revIDEAppearanceIsDark() into pDark
+   if pDark then
+      set the colorOverlay["color"] of pObject to "210,210,210"
+      set the colorOverlay["opacity"] of pObject to 150
+   else
+      set the colorOverlay of pObject to empty
+   end if
+end revIDELightenPicture
+
+-- OXT-Beyond: pictures of the IDE's buttons that are drawn for a light
+-- window. In a dark one the small ones, which are all dark lines, could
+-- hardly be seen: arrows, a trash can, a plus, a line that wraps, a grid, a
+-- folder, a wand and a pencil, and what some of them show while the button
+-- is pressed (revIcons). So could those of the Inclusions and Mac pages of
+-- the Standalone Settings (that stack's own). And the pictures of a
+-- Windows, a Mac and a Linux window (revGeneralIcons) were white in it, and
+-- the two warning signs of the Error window stood on a white square.
+constant kIconsForLight = "202696,202697,200888,202662,202663,202667,202668,202669,202670,202672,202706,202707,202708,202709,202710,202711,22781,3729,210116,210117,210118"
+constant kIconStacks = "revIcons,revGeneralIcons,revStandaloneSettings"
+constant kIconsOnWhite = "202696,202697"
+constant kDarkIconOffset = 1000000
+local sIconWindows
+
+-- OXT-Beyond: gives the buttons of pObject (the long id of a button, or of
+-- a group or card in one of the IDE's windows) the pictures of the
+-- appearance: in the dark one copies of those of kIconsForLight that can be
+-- seen there, in the light one the pictures themselves again. A button with
+-- any other picture is left alone. The window is remembered, and follows
+-- when the desktop switches between light and dark while it is open
+-- (revIDEIconsAppearanceChanged). pDark, true or false, answers for that
+-- appearance; empty is the desktop's.
+command revIDEIconsForAppearance pObject, pDark
+   local tButtons, tButton, tProperty, tIcon, tShown, i
+   put empty into sIconWindows[revIDEStackOfObject(pObject)]
+   if word 1 of pObject is "button" then
+      put pObject into tButtons
+   else
+      repeat with i = 1 to the number of buttons of pObject
+         put the long id of button i of pObject & return after tButtons
+      end repeat
+   end if
+   repeat for each line tButton in tButtons
+      repeat for each item tProperty in "icon,hiliteIcon"
+         put the tProperty of tButton into tShown
+         put revIDEIconForAppearance(tShown, pDark) into tIcon
+         if tIcon is not tShown then set the tProperty of tButton to tIcon
+      end repeat
+   end repeat
+end revIDEIconsForAppearance
+
+-- OXT-Beyond: the id of the picture pIcon (its id, or its copy's) for the
+-- appearance: for a button's icon, or for the picture in a line of a field
+function revIDEIconForAppearance pIcon, pDark
+   local tIcon
+   put pIcon into tIcon
+   if tIcon > kDarkIconOffset then subtract kDarkIconOffset from tIcon
+   if tIcon is not among the items of kIconsForLight then return pIcon
+   if pDark is empty then put revIDEAppearanceIsDark() into pDark
+   if pDark then return ideDarkIcon(tIcon)
+   return tIcon
+end revIDEIconForAppearance
+
+-- OXT-Beyond: the desktop switched between light and dark: the windows that
+-- revIDEIconsForAppearance has seen, and that are still there, get the
+-- pictures of the new appearance (sent by systemAppearanceChanged of
+-- revIDEMessageHandlerLibrary)
+command revIDEIconsAppearanceChanged pDark
+   local tWindow, i
+   repeat for each line tWindow in the keys of sIconWindows
+      if there is a tWindow then
+         repeat with i = 1 to the number of cards of tWindow
+            revIDEIconsForAppearance the long id of card i of tWindow, pDark
+         end repeat
+      else
+         delete variable sIconWindows[tWindow]
+      end if
+   end repeat
+end revIDEIconsAppearanceChanged
+
+-- The id of the copy of the icon pIcon for a dark window, or pIcon when
+-- there is no such picture. The copy is an image of this library, which is
+-- never saved, made when it is first asked for: black becomes nearly white
+-- and white a dark grey. What has a colour stays (a Mac window's three
+-- buttons), and so does what is dark in the picture of a Linux window, its
+-- title bar. Of a picture that is drawn on white (kIconsOnWhite) only the
+-- white around it goes.
+private function ideDarkIcon pIcon
+   local tIcon, tStack, tCopy, tData, tPixel, tNew, tMade
+   local tAlphas, tRed, tGreen, tBlue, tGrey, tLocked, i
+   if there is an image id (kDarkIconOffset + pIcon) of me then
+      return kDarkIconOffset + pIcon
+   end if
+   repeat for each item tStack in kIconStacks
+      if there is an image id pIcon of stack tStack then
+         put the long id of image id pIcon of stack tStack into tIcon
+         exit repeat
+      end if
+   end repeat
+   if tIcon is empty then return pIcon
+   put the imageData of tIcon into tData
+   put the alphaData of tIcon into tAlphas
+   -- (a pixel is four bytes: nothing, red, green and blue; most are like
+   -- one before them, and what that became is kept)
+   if pIcon is among the items of kIconsOnWhite then
+      put tData into tMade
+      ideClearAround tMade, tAlphas, the width of tIcon
+      put empty into tData
+   end if
+   repeat with i = 1 to the number of bytes of tData step 4
+      put byte i to i + 3 of tData into tPixel
+      if tNew[tPixel] is empty then
+         put byteToNum(byte 2 of tPixel) into tRed
+         put byteToNum(byte 3 of tPixel) into tGreen
+         put byteToNum(byte 4 of tPixel) into tBlue
+         put (tRed * 299 + tGreen * 587 + tBlue * 114) / 1000 into tGrey
+         if max(tRed, tGreen, tBlue) - min(tRed, tGreen, tBlue) > 40 \
+               or (pIcon is 210118 and tGrey < 200) then
+            put tPixel into tNew[tPixel]
+         else
+            put numToByte(40 + round((255 - tGrey) * 0.8)) into tGrey
+            put numToByte(0) & tGrey & tGrey & tGrey into tNew[tPixel]
+         end if
+      end if
+      put tNew[tPixel] after tMade
+   end repeat
+   -- (nobody is told of the new image)
+   put the lockMessages into tLocked
+   lock messages
+   create invisible image in card 1 of me
+   put it into tCopy
+   set the rect of tCopy to the rect of tIcon
+   set the imageData of tCopy to tMade
+   set the alphaData of tCopy to tAlphas
+   set the id of tCopy to kDarkIconOffset + pIcon
+   set the lockMessages to tLocked
+   return kDarkIconOffset + pIcon
+end ideDarkIcon
+
+-- Takes away the white around a picture that is pWidth pixels wide, from
+-- both ends of every row of pixels and from the foot of every column: what
+-- is white becomes clear, and a pixel between the white and the picture has
+-- the picture's colour, as strong as it was dark. On white it looks as it
+-- did. (xPixels is an imageData, xAlphas its alphaData.)
+private command ideClearAround @xPixels, @xAlphas, pWidth
+   local tDepth, tLines, tLine, tAt, tStep, tPassed, tPixel, tHeight, i
+   put (the number of bytes of xAlphas) / pWidth into tHeight
+   repeat with i = 1 to the number of bytes of xAlphas
+      put 255 - min(byteToNum(byte 4 * i - 2 of xPixels), byteToNum(byte 4 * i - 1 of xPixels), \
+            byteToNum(byte 4 * i of xPixels)) into tDepth[i]
+   end repeat
+   -- where each line starts, the way to the next pixel, and how many
+   repeat with i = 1 to tHeight
+      put (i - 1) * pWidth + 1, 1, pWidth & return & i * pWidth, -1, pWidth & return after tLines
+   end repeat
+   repeat with i = 1 to pWidth
+      put (tHeight - 1) * pWidth + i, 0 - pWidth, tHeight & return after tLines
+   end repeat
+   repeat for each line tLine in tLines
+      put item 1 of tLine into tAt
+      put item 2 of tLine into tStep
+      put empty into tPassed
+      repeat item 3 of tLine - 1 times
+         if tDepth[tAt] > 0 and tDepth[tAt + tStep] <= tDepth[tAt] then exit repeat
+         put tAt & comma after tPassed
+         add tStep to tAt
+      end repeat
+      repeat for each item tPixel in tPassed
+         put 0 into i
+         if tDepth[tAt] > 0 then put round(255 * tDepth[tPixel] / tDepth[tAt]) into i
+         if i >= byteToNum(byte tPixel of xAlphas) then next repeat
+         put numToByte(i) into byte tPixel of xAlphas
+         put byte 4 * tAt - 3 to 4 * tAt of xPixels into byte 4 * tPixel - 3 to 4 * tPixel of xPixels
+      end repeat
+   end repeat
+end ideClearAround
 
 function revIDETextSize
    return 12
