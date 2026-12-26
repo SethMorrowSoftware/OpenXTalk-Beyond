@@ -51,10 +51,13 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 -- inside the debugger's pause, and a step would only happen after they
 -- return.
 --
--- Two findings about this engine shape the code: "relayer" hangs it, so a
--- layer is put back with "set the layer" and the relayerGroupedControls;
--- and "revert" while the stack is the defaultStack crashes it at the next
--- "there is a stack", so the defaultStack is moved away first.
+-- Two findings about this engine shape the code: "relayer" crashes it when
+-- a group goes into itself (to its front or back, or beside a control of
+-- its own), so a layer is put back with "set the layer" and the
+-- relayerGroupedControls, and "relayer" is only used where that is ruled
+-- out (xtbPutInGroup); and "revert" while the stack is the defaultStack
+-- crashes it at the next "there is a stack", so the defaultStack is moved
+-- away first.
 --
 -- Public handlers:
 --    xtaBuildPlan(pInput, pStack, pCompileOnly)   a make_changes batch,
@@ -2515,20 +2518,21 @@ private function xtbBehaviorOf pValue, pStack, pRefs
    throw "a behavior is the long id of an object as text, or an object with ref (one made earlier in the batch) or id (one in the stack)"
 end xtbBehaviorOf
 
--- Sets the layer of a control, with the relayerGroupedControls ("relayer"
--- would hang this engine): a layer among those of a group's controls puts
--- the control in that group, and any other takes it out of the group it
--- is in, so its long id changes with its layer (xtbFind finds it again,
--- and setting the layer it had puts it back where it was). The engine
--- sets a layer only on the card that is open (error 345), so the stack
--- goes to that card meanwhile, and a closed stack is opened hidden and
--- closed again, all with messages locked. xObject is the control's long
--- id, and is its new one after.
+-- Sets the layer of a control, with the relayerGroupedControls: a layer
+-- among those of a group's controls puts the control in that group, and
+-- any other takes it out of the group it is in, so its long id changes
+-- with its layer (xtbFind finds it again, and setting the layer it had
+-- puts it back where it was). The engine sets a layer only on the card
+-- that is open (error 345), so the stack goes to that card meanwhile, and
+-- a closed stack is opened hidden and closed again, all with messages
+-- locked. xObject is the control's long id, and is its new one after.
 -- pGroup, where undo gives it: the id of the group the control was in, or
 -- 0 for none. The engine also puts a control in a group when its layer is
 -- the one after the group's last control, so a card's button right above
 -- a background came back inside the background, and on every card that
 -- shows it. With 0 the control is taken out again and put above the group.
+-- A control right above a group that is itself in a group came back in
+-- that inner group: with an id it goes to the group it was in.
 private command xtbSetLayer @xObject, pLevel, pGroup
    local tStack, tCard, tCurrent, tOpened, tWasVisible, tOldRelayer, tError, tNow, tId
    put xtbStackOf(xObject) into tStack
@@ -2566,6 +2570,8 @@ private command xtbSetLayer @xObject, pLevel, pGroup
                set the layer of tNow to the number of controls of tCard + 1
             end if
          end if
+      else if pGroup is not empty then
+         xtbPutInGroup the long id of control id tId of tStack, pGroup, tCard
       end if
    catch tError
    end try
@@ -2588,6 +2594,53 @@ private command xtbSetLayer @xObject, pLevel, pGroup
       put tNow into xObject
    end if
 end xtbSetLayer
+
+-- Moves a control that has its layer again, and is not in the group it was
+-- in (the id pGroup), into that group: right after the control before it.
+-- pCard is the card it is on, and the open one.
+-- "relayer" crashes this engine when a group goes into itself, so not
+-- where that group is in this control now.
+private command xtbPutInGroup pObject, pGroup, pCard
+   local tGroup, tBefore, tOwner
+   put the long id of the owner of pObject into tOwner
+   if word 1 of tOwner is "group" and the id of tOwner is pGroup then
+      exit xtbPutInGroup
+   end if
+   if there is not a control id pGroup of pCard then
+      exit xtbPutInGroup
+   end if
+   put the long id of control id pGroup of pCard into tGroup
+   put tGroup into tOwner
+   repeat while word 1 of tOwner is "group"
+      if the id of tOwner is the id of pObject then
+         exit xtbPutInGroup
+      end if
+      put the long id of the owner of tOwner into tOwner
+   end repeat
+   if the layer of pObject > 1 then
+      -- What it goes after: the control before it, or the one in the group
+      -- that holds that control
+      put the long id of control (the layer of pObject - 1) of pCard into tBefore
+      put the long id of the owner of tBefore into tOwner
+      repeat while word 1 of tOwner is "group" and the id of tOwner is not pGroup
+         put tOwner into tBefore
+         put the long id of the owner of tBefore into tOwner
+      end repeat
+      if word 1 of tOwner is "group" then
+         relayer pObject after tBefore
+         exit xtbPutInGroup
+      end if
+   end if
+   -- The user has moved or deleted others since, and its layer is not one
+   -- of the group's now: it goes to the end of the group that is nearer.
+   -- (On the card alone it would be missing on the others that show the
+   -- group.) The first control of a group with no other comes here too
+   if the layer of pObject < the layer of tGroup then
+      relayer pObject to back of tGroup
+   else
+      relayer pObject to front of tGroup
+   end if
+end xtbPutInGroup
 
 -- The long id of the card or group a new control goes in
 private function xtbContainer pIn, pStack, pRefs

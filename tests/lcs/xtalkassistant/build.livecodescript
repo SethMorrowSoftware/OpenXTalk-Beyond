@@ -4217,3 +4217,234 @@ on TestUndoOfSeveralChangesLeavesTheWindowToTheUser
    TestAssert "a batch that fails puts the window back", tApplied["ok"] is false and tApplied["error"] contains "failed" \
          and the rect of tStack is "100,100,500,400"
 end TestUndoOfSeveralChangesLeavesTheWindowToTheUser
+
+--------------------------------------------------------------------------------
+-- A control right above a group that is in a group
+
+-- The same inside a group: a control right above an inner group had the
+-- layer after that group's last control, and so came back in it
+on TestUndoPutsAControlBackAboveAnInnerGroup
+   local tStack, tCard, tOuter, tInner, tDeep, tBox, tBefore, tName
+   put TestNewStack("xtaBuildInner") into tStack
+   put the long id of card 1 of tStack into tCard
+   create group "Outer" in tCard
+   put it into tOuter
+   create button "First" in tOuter
+   create group "Inner" in tOuter
+   put it into tInner
+   create button "Low" in tInner
+   create group "Deep" in tInner
+   put it into tDeep
+   create button "Deepest" in tDeep
+   create button "Beside Deep" in tInner
+   create button "Above" in tOuter
+   create group "Bare" in tOuter
+   create button "Above Bare" in tOuter
+   create group "Box" in tOuter
+   put it into tBox
+   create button "In Box" in tBox
+   create button "Last" in tOuter
+   create button "Top" in tCard
+   put TestPlaces(tCard) into tBefore
+   TestDiagnostic replaceText(tBefore, return, "; ")
+   repeat for each item tName in "Beside Deep,Above,Above Bare,Box,Last,Deep,First,Top"
+      TestAssertSame "deleted, and undone:" && tName, TestPlacesAfterUndo(tStack, tCard, tName, true), tBefore
+      TestAssertSame "sent to the back, and undone:" && tName, TestPlacesAfterUndo(tStack, tCard, tName, false), tBefore
+   end repeat
+   -- With the stack closed, and with another card open
+   lock messages
+   create card in tStack
+   unlock messages
+   TestAssert "another card is open", the number of this card of tStack is 2
+   TestAssertSame "deleted and undone from another card", TestPlacesAfterUndo(tStack, tCard, "Above", true), tBefore
+   TestAssertSame "sent to the back and undone from another card", TestPlacesAfterUndo(tStack, tCard, "Above", false), tBefore
+   TestAssert "that card is open still", the number of this card of tStack is 2
+   lock messages
+   close tStack
+   unlock messages
+   TestAssertSame "deleted and undone in a stack that is closed", TestPlacesAfterUndo(tStack, tCard, "Above", true), tBefore
+   TestAssertSame "sent to the back and undone in a stack that is closed", TestPlacesAfterUndo(tStack, tCard, "Above", false), tBefore
+   TestAssert "the stack is closed still", the mode of tStack is 0
+end TestUndoPutsAControlBackAboveAnInnerGroup
+
+-- In a background, for every card that shows it
+on TestUndoPutsAControlBackAboveAnInnerGroupOnEveryCard
+   local tStack, tCard, tGroup, tInner, tBefore, tOther, tOtherBefore, tName
+   put TestNewStack("xtaBuildInnerShared") into tStack
+   put the long id of card 1 of tStack into tCard
+   create group "Background" in tCard
+   put it into tGroup
+   create group "Buttons" in tGroup
+   put it into tInner
+   create button "Back" in tInner
+   create button "Next" in tInner
+   create field "Title" in tGroup
+   create field "Note" in tGroup
+   set the backgroundBehavior of tGroup to true
+   set the defaultStack to the short name of tStack
+   create card
+   create button "Only Here" in tCard
+   put the long id of card 2 of tStack into tOther
+   put TestPlaces(tCard) into tBefore
+   put TestPlaces(tOther) into tOtherBefore
+   TestAssert "the other card shows the background", tOtherBefore contains "Title in Background"
+   repeat for each item tName in "Title,Next"
+      TestAssertSame "deleted, and undone:" && tName, TestPlacesAfterUndo(tStack, tCard, tName, true), tBefore
+      TestAssertSame "and the other card is as before", TestPlaces(tOther), tOtherBefore
+      TestAssertSame "sent to the back, and undone:" && tName, TestPlacesAfterUndo(tStack, tCard, tName, false), tBefore
+      TestAssertSame "and the other card is as before, too", TestPlaces(tOther), tOtherBefore
+   end repeat
+end TestUndoPutsAControlBackAboveAnInnerGroupOnEveryCard
+
+-- The user deletes or moves others before the undo, and the layer the
+-- control had is not one of its group's now: it is back in its group. Out
+-- of a background it would be missing on every other card
+on TestUndoPutsAControlBackInItsGroupWhenOthersAreGone
+   local tStack, tCard, tOther, tOuter, tInner, tId, tEntry, tUndone, tHow
+   repeat for each item tHow in "delete,layer"
+      put TestNewStack("xtaBuildInnerGone") into tStack
+      put the long id of card 1 of tStack into tCard
+      create group "Outer" in tCard
+      put it into tOuter
+      create group "Inner" in tOuter
+      put it into tInner
+      create button "Low" in tInner
+      create button "Above" in tOuter
+      put the id of button "Above" of tCard into tId
+      create button "Inside" in tOuter
+      set the backgroundBehavior of tOuter to true
+      set the defaultStack to the short name of tStack
+      create card
+      put the long id of card 2 of tStack into tOther
+      -- (a control taken out of a background goes to the open card)
+      go tCard
+      create button "Top" in tCard
+      create button "Topmost" in tCard
+
+      -- The group before it goes, and so three layers
+      put TestTakeOut(tStack, tCard, tId, tHow is "delete") into tEntry
+      TestAssertSame "the button is out of its group:" && tHow, TestPlaces(tOther), "Outer in card" & return & \
+            "Inner in Outer" & return & "Low in Inner" & return & "Inside in Outer" & return
+      delete control id (the id of tInner) of tCard
+      put xtaBuildUndo(tEntry, true) into tUndone
+      TestDiagnostic replaceText(TestPlaces(tCard), return, "; ")
+      TestAssert "undone with the inner group gone:" && tHow, tUndone["ok"] is true
+      TestAssertSame "the button is in its group, on the other card too:" && tHow, TestPlaces(tOther), \
+            "Outer in card" & return & "Inside in Outer" & return & "Above in Outer" & return
+      TestAssert "and nothing else is lost:" && tHow, TestPlaces(tCard) contains "Top in card" and TestPlaces(tCard) contains "Topmost in card" \
+            and the number of controls of tCard is 5
+
+      -- All others in it go: it is the only one
+      put TestTakeOut(tStack, tCard, tId, tHow is "delete") into tEntry
+      delete button "Inside" of tCard
+      put xtaBuildUndo(tEntry, true) into tUndone
+      TestDiagnostic replaceText(TestPlaces(tCard), return, "; ")
+      TestAssert "undone with the group empty:" && tHow, tUndone["ok"] is true
+      TestAssertSame "it is the only one in its group:" && tHow, TestPlaces(tOther), \
+            "Outer in card" & return & "Above in Outer" & return
+
+      -- Its group goes: what else is there stays
+      put TestTakeOut(tStack, tCard, tId, tHow is "delete") into tEntry
+      delete group "Outer" of tCard
+      TestAssert "the group is gone from every card:" && tHow, there is not a group "Outer" of tCard and there is not a group "Outer" of tOther
+      put xtaBuildUndo(tEntry, true) into tUndone
+      TestDiagnostic tUndone["ok"] && line 1 of tUndone["problems"] && "|" && replaceText(TestPlaces(tCard), return, "; ")
+      TestAssert "and nothing else is lost with the group gone:" && tHow, TestPlaces(tCard) contains "Top in card" and TestPlaces(tCard) contains "Topmost in card"
+      lock messages
+      delete stack "xtaBuildInnerGone"
+      unlock messages
+   end repeat
+end TestUndoPutsAControlBackInItsGroupWhenOthersAreGone
+
+-- The user puts the group into the control that was in it. (Into itself,
+-- a group crashes the engine)
+on TestUndoOfALayerWhenTheGroupIsInTheControlNow
+   local tStack, tCard, tOuter, tInner, tEntry, tUndone, tPlaces
+   put TestNewStack("xtaBuildInnerTurned") into tStack
+   put the long id of card 1 of tStack into tCard
+   create group "Outer" in tCard
+   put it into tOuter
+   create button "Low" in tOuter
+   create group "Inner" in tOuter
+   put it into tInner
+   create button "In Inner" in tInner
+   create button "Top" in tCard
+   put TestTakeOut(tStack, tCard, word 3 of tInner, false) into tEntry
+   TestAssert "the inner group is on the card", word 1 of the long id of the owner of control id (word 3 of tInner) of tCard is "card"
+   go tCard
+   relayer control id (word 3 of tOuter) of tCard to front of control id (word 3 of tInner) of tCard
+   put TestPlaces(tCard) into tPlaces
+   TestAssert "by hand, the outer group goes into the inner one", tPlaces contains "Outer in Inner"
+   put xtaBuildUndo(tEntry, true) into tUndone
+   TestDiagnostic tUndone["ok"] && replaceText(TestPlaces(tCard), return, "; ")
+   TestAssert "nothing is lost", the number of controls of tCard is 5 and TestPlaces(tCard) contains "Outer in Inner" \
+         and TestPlaces(tCard) contains "Low in Outer" and TestPlaces(tCard) contains "In Inner in Inner"
+end TestUndoOfALayerWhenTheGroupIsInTheControlNow
+
+-- The name of each control of a card, and of the group it is in, or
+-- "card" (the owner of a group on several cards is the one that is open)
+private function TestPlaces pCard
+   local tIndex, tOwner, tText
+   repeat with tIndex = 1 to the number of controls of pCard
+      put the long id of the owner of control tIndex of pCard into tOwner
+      if word 1 of tOwner is "group" then
+         put the short name of tOwner into tOwner
+      else
+         put "card" into tOwner
+      end if
+      put the short name of control tIndex of pCard && "in" && tOwner & return after tText
+   end repeat
+   return tText
+end TestPlaces
+
+-- Deletes a control, or sends it to the back, and undoes that: where
+-- everything is after it (or what went wrong)
+private function TestPlacesAfterUndo pStack, pCard, pName, pDelete
+   local tId, tChange, tApplied, tUndone, tThere
+   put the id of control pName of pCard into tId
+   if pDelete then
+      put "{`action`:`delete`,`object`:" & tId & "}" into tChange
+   else
+      put "{`action`:`set`,`object`:" & tId & ",`properties`:{`layer`:1}}" into tChange
+   end if
+   put xtaBuildApply(TestPlan("{`changes`:[" & tChange & "]}", pStack)) into tApplied
+   if tApplied["ok"] is not true then
+      return "not changed:" && tApplied["error"]
+   end if
+   put there is a control id tId of pCard into tThere
+   if tThere is pDelete then
+      return "not changed"
+   end if
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   if tUndone["ok"] is not true then
+      return "not undone:" && tUndone["error"] & tUndone["changed"]
+   end if
+   if the id of control pName of pCard is not tId then
+      return "another id"
+   end if
+   return TestPlaces(pCard)
+end TestPlacesAfterUndo
+
+-- A batch that takes a control out of its group (deletes it, or puts it
+-- above all others): its number in the journal
+private function TestTakeOut pStack, pCard, pId, pDelete
+   local tChange, tApplied
+   if pDelete then
+      put "{`action`:`delete`,`object`:" & pId & "}" into tChange
+   else
+      put "{`action`:`set`,`object`:" & pId & ",`properties`:{`layer`:" & the number of controls of pCard & "}}" into tChange
+   end if
+   put xtaBuildApply(TestPlan("{`changes`:[" & tChange & "]}", pStack)) into tApplied
+   if tApplied["ok"] is not true then
+      TestDiagnostic tApplied["error"]
+   end if
+   return tApplied["entry"]
+end TestTakeOut
+
+private command TestAssertSame pDescription, pActual, pExpected
+   if pActual is not pExpected then
+      TestDiagnostic "is:    " && replaceText(pActual, return, "; ")
+      TestDiagnostic "wanted:" && replaceText(pExpected, return, "; ")
+   end if
+   TestAssert pDescription, pActual is pExpected
+end TestAssertSame
