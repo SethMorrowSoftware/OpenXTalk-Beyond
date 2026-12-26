@@ -2422,9 +2422,10 @@ class McpBridgeServerToolsTest(McpBridgeServerBase):
             walk(name, tool['inputSchema'])
         self.assertIn('make_changes.changes[].object', seen)
         change = tools['make_changes']['inputSchema']['properties']['changes']['items']['properties']
-        # An id or a ref: a number or a word, as before, and now said
+        # An id or a ref: a number or a word, as before, and now said. The
+        # word first, for a client that keeps only the first of two types
         for name in ('card', 'group', 'object'):
-            self.assertEqual(change[name]['type'], ['integer', 'string'], name)
+            self.assertEqual(change[name]['type'], ['string', 'integer'], name)
         self.assertEqual((change['rect']['minItems'], change['rect']['maxItems']), (4, 4))
         # No tool refuses a parameter it does not list: one not known is
         # noted, and the call made (below)

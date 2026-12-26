@@ -416,6 +416,9 @@ const TOOLS = [
         changes: {
           type: 'array',
           description: 'The changes, made in order',
+          // A card, a group and an object are a word (a ref, a name, stack)
+          // or a number (an id). The word comes first: a client that
+          // keeps one type of two then keeps the one that can say both.
           items: {
             type: 'object',
             properties: {
@@ -423,11 +426,11 @@ const TOOLS = [
               kind: { type: 'string', enum: KINDS, description: 'create: what to create' },
               name: { type: 'string', description: 'create: its name' },
               ref: { type: 'string', description: 'create: a word the later changes of this batch name it by' },
-              card: { type: ['integer', 'string'], description: 'create: the card to put it on (an id, a ref or a card\'s name); the current card when none' },
-              group: { type: ['integer', 'string'], description: 'create: the group to put it in (an id or a ref)' },
+              card: { type: ['string', 'integer'], description: 'create: the card to put it on (an id, a ref or a card\'s name); the current card when none' },
+              group: { type: ['string', 'integer'], description: 'create: the group to put it in (an id or a ref)' },
               rect: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: 'create: left, top, right, bottom' },
               widget_kind: { type: 'string', description: 'create, a widget: its kind, such as com.livecode.widget.svgpath' },
-              object: { type: ['integer', 'string'], description: 'set and delete: an id, a ref, or the word stack for the stack itself' },
+              object: { type: ['string', 'integer'], description: 'set and delete: an id, a ref, or the word stack for the stack itself' },
               properties: { type: 'object', description: 'Properties of the engine\'s, by name' },
               custom_properties: { type: 'object', description: 'Custom properties, by name' },
               script: { type: 'string', description: 'The object\'s whole new script: handlers' }
