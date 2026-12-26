@@ -4229,8 +4229,9 @@ private function mcbToolUndo pEntry
 end mcbToolUndo
 
 -- The newest change still applied, undone (the plugin's menu); the
--- user is asked only when they changed something since. Its text is for
--- the user, not the model.
+-- user is asked only when they changed something since, or when the newest
+-- cannot be undone, its stack not being open, and an earlier one would be.
+-- Its text is for the user, not the model.
 function mcbUndoLast
    local tUndone
    put mcbUndo(empty, true, true) into tUndone
@@ -4239,12 +4240,20 @@ end mcbUndoLast
 
 -- pForUser: the text is for the user (the plugin's menu), not the model
 private function mcbUndo pEntry, pAsk, pForUser
-   local tEntries, tIndex, tUndone, tResult, tTitle, tWhat, tLater
+   local tEntries, tIndex, tUndone, tResult, tTitle, tWhat, tLater, tNext, tInstead
    put xtaBuildEntries() into tEntries
    if pEntry is empty then
+      -- The newest, and the newest whose stack is open: they are not the
+      -- same when a stack was closed or renamed and nobody told the journal
       repeat with tIndex = the number of elements of tEntries down to 1
-         if tEntries[tIndex]["state"] is "applied" then
+         if tEntries[tIndex]["state"] is not "applied" then
+            next repeat
+         end if
+         if pEntry is empty then
             put tEntries[tIndex]["number"] into pEntry
+         end if
+         if tEntries[tIndex]["main"] is among the lines of the mainStacks then
+            put tEntries[tIndex]["number"] into tNext
             exit repeat
          end if
       end repeat
@@ -4252,6 +4261,24 @@ private function mcbUndo pEntry, pAsk, pForUser
          put false into tResult["ok"]
          put "There is nothing to undo." into tResult["text"]
          return tResult
+      end if
+      -- The menu stayed on such a change, and those before it could not be
+      -- reached from there. It goes on to the one that can be undone, but
+      -- that is not the last change, and an undo cannot be taken back: the
+      -- user says yes to it first. Claude, which can name a change, is told
+      -- which one it is (below)
+      if tNext is not empty and tNext is not pEntry and pForUser then
+         if not pAsk or not mcbAsk("Undo Claude's change " & tNext & " instead?", \
+               "The newest change is to the stack" && quote & tEntries[pEntry]["main"] & quote & ", which is not open now, so it cannot be undone." & return & return & \
+               "The newest one that can be is change " & tNext & ":" && tEntries[tNext]["summary"] & "." & return & return & \
+               "Undo: put that stack back as it was before change " & tNext & "." & return & \
+               "Cancel: nothing is undone.", "Undo") then
+            put false into tResult["ok"]
+            put "Nothing was undone. The newest change is to the stack" && quote & tEntries[pEntry]["main"] & quote & ", which is not open now." into tResult["text"]
+            return tResult
+         end if
+         put tNext into pEntry
+         put " It was change " & pEntry & ":" && tEntries[pEntry]["summary"] & "." into tInstead
       end if
    end if
    if pEntry is not an integer then
@@ -4313,6 +4340,10 @@ private function mcbUndo pEntry, pAsk, pForUser
          else
             put "Not undone:" && tUndone["error"] & return & "The change is still listed (list_changes), and can be undone later." \
                   into tResult["text"]
+            if tNext is not empty and tNext is not pEntry then
+               put " The newest change that can be undone now is number" && tNext && "(" & tEntries[tNext]["summary"] & "): " & \
+                     "give undo_changes that number as entry to take it back." after tResult["text"]
+            end if
          end if
       else if pForUser then
          put tUndone["summary"] & ", but not all of it:" & return & tUndone["error"] into tResult["text"]
@@ -4347,7 +4378,7 @@ private function mcbUndo pEntry, pAsk, pForUser
    end if
    put true into tResult["ok"]
    if pForUser then
-      put tUndone["summary"] & ": the stack is as it was before Claude changed it." into tResult["text"]
+      put tUndone["summary"] & ": the stack is as it was before Claude changed it." & tInstead into tResult["text"]
       if tUndone["note"] is not empty then
          put " Its window keeps the place or the size that you gave it since." after tResult["text"]
       end if

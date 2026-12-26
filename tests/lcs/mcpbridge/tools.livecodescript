@@ -5180,3 +5180,70 @@ on TestUndoSaysThatTheWindowStaysWhereTheUserPutIt
    TestAssert "and so is the user, in their own words", tUndone["ok"] is true and the rect of tStack is "310,210,710,510" \
          and tUndone["text"] ends with "Its window keeps the place or the size that you gave it since."
 end TestUndoSaysThatTheWindowStaysWhereTheUserPutIt
+
+-- The newest change was made to a stack that is not open any more, and
+-- nobody told the bridge (it was closed, or renamed, with the messages
+-- locked). Undo Last Change stayed on it: the changes before it could not
+-- be reached from the menu. It goes on to the newest that can be undone,
+-- after the user says yes to that one, and says which it was.
+on TestUndoLastChangeGoesPastAStackThatIsNotOpen
+   local tStack, tReply, tUndone, tAsked, tDetails
+   TestStart
+   put TestUserStack() into tStack
+   create stack "mcbTestOther"
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`First`}]}") into tReply
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Second`}]}") into tReply
+   put TestCall("make_changes", "{`stack`:`mcbTestOther`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Theirs`}]}") into tReply
+   lock messages
+   set the name of stack "mcbTestOther" to "mcbTestRenamed"
+   unlock messages
+
+   -- Claude can name a change, so nothing it did not ask for is undone: it
+   -- is told which one it could name
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put mcbTestAsked() into tAsked
+   put TestCall("undo_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "Claude is told that the newest cannot be undone now", TestIsError(tReply) and TestText(tReply) begins with "Not undone:" \
+         and TestText(tReply) contains "mcbTestOther" and TestText(tReply) contains "can be undone later"
+   TestAssert "and which is the newest that can be", TestText(tReply) contains "The newest change that can be undone now is number 2" \
+         and TestText(tReply) contains ("(Applied 1 change to the stack" && quote & kUserStack & quote & ")")
+   TestAssert "nothing is undone, and the user is not asked", there is a button "Second" of card 1 of tStack and mcbTestAsked() is tAsked
+
+   -- The user is asked before a change other than the last goes
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put mcbUndoLast() into tUndone
+   put char (the number of chars of tAsked + 1) to -1 of mcbTestAsked() into tAsked
+   put mcbTestAskedDetails() into tDetails
+   TestDiagnostic tAsked & tDetails & tUndone["text"]
+   TestAssert "the menu asks about the one before it, by name", tAsked contains "Undo Claude's change 2 instead?" \
+         and tDetails contains "mcbTestOther" and tDetails contains kUserStack
+   TestAssert "with Cancel nothing is undone", tUndone["ok"] is false and tUndone["text"] begins with "Nothing was undone." \
+         and there is a button "Second" of card 1 of tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put mcbUndoLast() into tUndone
+   TestDiagnostic tUndone["text"]
+   TestAssert "with Undo it is undone, and no other", tUndone["ok"] is true and there is not a button "Second" of card 1 of tStack \
+         and there is a button "First" of card 1 of tStack
+   TestAssert "and the user is told which it was", tUndone["text"] contains "It was change 2: Applied 1 change to the stack" and tUndone["text"] contains kUserStack
+   put TestCall("list_changes") into tReply
+   TestAssert "the newest is still listed, as one to undo", line -1 of TestText(tReply) begins with "3:" and line -1 of TestText(tReply) ends with "(applied)"
+   put mcbUndoLast() into tUndone
+   TestAssert "then the one before that", tUndone["ok"] is true and there is not a button "First" of card 1 of tStack
+
+   -- Nothing else is left: why it cannot be is said, as before
+   put mcbTestAsked() into tAsked
+   put mcbUndoLast() into tUndone
+   TestDiagnostic tUndone["text"]
+   TestAssert "nothing else is left, so the reason is given, and nothing asked", tUndone["ok"] is false and mcbTestAsked() is tAsked \
+         and tUndone["text"] begins with "It could not be undone:" and tUndone["text"] contains "mcbTestOther"
+   -- Under its name again, it is undone, with no question
+   lock messages
+   set the name of stack "mcbTestRenamed" to "mcbTestOther"
+   unlock messages
+   put mcbUndoLast() into tUndone
+   TestDiagnostic tUndone["text"]
+   TestAssert "back under its name, the newest is undone, with no question", tUndone["ok"] is true and mcbTestAsked() is tAsked \
+         and there is not a button "Theirs" of card 1 of stack "mcbTestOther"
+   delete stack "mcbTestOther"
+end TestUndoLastChangeGoesPastAStackThatIsNotOpen
