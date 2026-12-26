@@ -4916,9 +4916,10 @@ end TestAQuestionWaitsWhenTheWindowIsClosedBeforeItIsSent
 -- allowed reading the stack; read_stack gives a long script in part, and
 -- reads another open stack by its name; make_changes takes a widget's own
 -- properties and a field's four table properties; run_code gives back
--- every put, runs in the sandbox when where is left out, says of any run
--- that it can be undone when it changed a stack, and names the keys that
--- stop a run on this platform
+-- every put, and what return gives, on the stack as in the sandbox, runs in
+-- the sandbox when where is left out, says of any run that it can be undone
+-- when it changed a stack, and names the keys that stop a run on this
+-- platform
 on TestTheToolDescriptionsSayWhatTheToolsDo
    local tPort, tDoc, tIndex, tName, tText, tAt, tKeys, tWhere
    put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
@@ -4946,6 +4947,8 @@ on TestTheToolDescriptionsSayWhatTheToolsDo
          tText["make_changes"] contains "a value it refuses" and tText["make_changes"] contains "comes back to you with nothing changed"
    TestDiagnostic tText["run_code"]
    TestAssert "run_code: every put comes back, in order", tText["run_code"] contains "(put with no container: every put, in order)"
+   TestAssert "run_code: nothing against return, which gives its value on the stack too", tText["run_code"] contains "what they returned" \
+         and not (tText["run_code"] contains "gives nothing back")
    TestAssert "run_code: any run that changed a stack can be undone", tText["run_code"] contains "A run that changed a stack can be undone." \
          and not (tText["run_code"] contains "checkpoint")
    put "Control-period" into tKeys

@@ -4662,14 +4662,13 @@ end xtbSayRunClosedItsStack
 -- Runs
 --
 -- A run is JSON: "code" (statements, run as the Message Box runs them:
--- what "put" without a container puts goes into the Message Box, and in
--- the sandbox "return" gives a value back; on the user's stack the code is
--- sent as the Message Box sends it, "send script", which keeps no value
--- that it returns), "where" ("sandbox", the default, or "stack"),
--- for the sandbox "handlers" (handlers the code can call), and for the
--- user's stack "stack" (its name, empty for the one the user works on)
--- and "target" (the id of the card or control that is "me", the current
--- card when none).
+-- what "put" without a container puts goes into the Message Box, and
+-- "return" gives a value back, in the sandbox and on the user's stack,
+-- where the code is sent as the Message Box sends it, "send script"),
+-- "where" ("sandbox", the default, or "stack"), for the sandbox "handlers"
+-- (handlers the code can call), and for the user's stack "stack" (its
+-- name, empty for the one the user works on) and "target" (the id of the
+-- card or control that is "me", the current card when none).
 
 -- Checks a run before the user is asked. Returns an array: "ok",
 -- "problems" (for the model), "where", "code", "handlers", "stack" (the
@@ -5389,11 +5388,7 @@ function xtaRunCode pRun
       end if
    end if
    if tValue is empty and tOutput is empty and tError is empty then
-      if tWhere is "sandbox" then
-         put return & "It returned nothing and put nothing into the Message Box (use return, or put without a container, to see a value)." after tResult["text"]
-      else
-         put return & "It put nothing into the Message Box (to see a value, put it without a container: return gives nothing back in a run on the stack)." after tResult["text"]
-      end if
+      put return & "It returned nothing and put nothing into the Message Box (use return, or put without a container, to see a value)." after tResult["text"]
    end if
    if pRun["note"] is not empty then
       put return & pRun["note"] after tResult["text"]

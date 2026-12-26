@@ -4602,8 +4602,8 @@ private function xtaTools
          "and any error with its line. Use it to try code before you give it to the user or put it in their stack, and to see what a stack " & \
          "does, rather than asking the user to run it in the Message Box. Where: sandbox (the default), a hidden stack made for the run and " & \
          "deleted after it, where the code can call the handlers you give; or stack, the user's stack, as the Message Box runs code there " & \
-         "(with the stack's own handlers, me being the card or control given by target, the current card when none; return gives " & \
-         "nothing back there: put the value instead). A run that changed a stack can be undone. The user is asked first, and always " & \
+         "(with the stack's own handlers, me being the card or control given by target, the current card when none). " & \
+         "A run that changed a stack can be undone. The user is asked first, and always " & \
          "when the code reaches files, the network or other programs. Do not use answer or ask: the run would wait for the user. A run " & \
          "that never ends is stopped only by the user (" & xtaInterruptKeys() & ")." into tTools[7]["description"]
    put "{`type`:`object`,`properties`:{" & \

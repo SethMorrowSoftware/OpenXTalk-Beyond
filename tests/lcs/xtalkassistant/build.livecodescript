@@ -495,6 +495,27 @@ on TestRunOnTheStackCanBeUndone
    TestAssertSameDump "the stack is as it was (gate 2)", tDump, xtaStackDump(tStack)
 end TestRunOnTheStackCanBeUndone
 
+-- The value that a run on the user's stack returns comes back as it does
+-- from the sandbox, also when it changed the stack, and a run that neither
+-- returned nor put anything is told that it can do either. It was told
+-- that return gives nothing back on the stack, beside the value that came.
+on TestARunOnTheStackGivesWhatItReturned
+   local tStack, tRan
+   put TestUserStack() into tStack
+   put xtaRunCode(TestRunPlan("{`code`:`return the short name of me`,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "what it returned", tRan["ok"] is true and tRan["value"] is "Main" and tRan["text"] contains "It returned: Main"
+   put xtaRunCode(TestRunPlan("{`code`:`put 3 into field \`Notes\`\nreturn field \`Notes\` + 1`,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "from a run that changed the stack too", tRan["value"] is 4 and tRan["entry"] is 1
+   put xtaRunCode(TestRunPlan("{`code`:`get 1`,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "with neither, it is told of both", tRan["ok"] is true \
+         and tRan["text"] contains "It returned nothing and put nothing into the Message Box (use return, or put without a container, to see a value)."
+   put xtaRunCode(TestRunPlan("{`code`:`get 1`}", empty)) into tRan
+   TestAssert "as in the sandbox", tRan["text"] contains "It returned nothing and put nothing into the Message Box (use return, or put without a container, to see a value)."
+end TestARunOnTheStackGivesWhatItReturned
+
 on TestRiskScan
    TestAssert "nothing risky", TestRisks("put 1 + 1 into tX" & return & "set the label of button 1 to tX") is empty
    TestAssert "files", "files" is among the lines of TestRisks("put url (`file:/tmp/x`) into tX")

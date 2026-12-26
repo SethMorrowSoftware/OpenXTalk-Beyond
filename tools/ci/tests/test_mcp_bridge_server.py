@@ -3413,10 +3413,20 @@ class McpBridgeServerDescriptionsTest(unittest.TestCase):
     def test_close_stack_says_that_undo_goes_with_the_stack(self):
         said = self.said('close_stack')
         self.assertIn('what was changed in it can no longer be undone', said)
-        self.assertIn('holding nothing the user added', said)
+        # What is noticed of the user's in a stack Claude made: no more than
+        # the cards and controls (what was typed in it is not)
+        self.assertIn('with no card or control that the user added, closes at once', said)
+        self.assertIn('(text they typed in it, or a script they changed, is not noticed)', said)
         self.assertNotIn('Name the stack', said)
         self.assertEqual(self.tools['close_stack']['inputSchema']['required'], ['stack'])
         self.assertIn('xtaBuildStackGone tName', self.bridge)
+
+    def test_run_code_says_nothing_against_return(self):
+        # A run on the stack gives the value that return gives (tested on
+        # the engine: TestTheGuideSaysWhatRunsAndStackFilesDo)
+        said = self.said('run_code')
+        self.assertIn('what they returned', said)
+        self.assertNotIn('gives nothing back', said)
 
     def test_what_the_guide_says_is_not_said_again(self):
         for name, words in (('search_scripts', 'rather than reading each object'), ('lookup_dictionary', 'rather than guess'),

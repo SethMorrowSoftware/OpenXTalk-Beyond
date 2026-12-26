@@ -483,7 +483,7 @@ const TOOLS = [
       'what they returned, and any error with its line. Where: sandbox ' +
       '(the default), a hidden stack made for the run and deleted after it, where the code can call the handlers you give; ' +
       'or stack, the user\'s stack, as the Message Box runs code there (with the stack\'s own handlers, me being the card ' +
-      'or control given by target, the current card when none; return gives nothing back there: put the value instead), ' +
+      'or control given by target, the current card when none), ' +
       'after a checkpoint. The result gives a change number when undo_changes can take the run back. ' +
       'Every run is shown to the user in OXT-Beyond first, and ' +
       'runs only when they allow it, unless they turned that asking off (it then runs at once, and is noted in a log): ' +
@@ -629,8 +629,8 @@ const TOOLS = [
     description: 'Closes a stack of the user\'s, with its substacks, and takes it out of memory, with messages locked so ' +
       'none of its handlers runs; its file, if it has one, stays as it is, and what was changed in it can no longer be ' +
       'undone. A stack your calls brought in (made with ' +
-      'make_changes or by a run, or imported), never saved and holding nothing the user added, closes at once, a copy ' +
-      'kept in the temporary folder. Any other is closed only after the user says yes in ' +
+      'make_changes or by a run, or imported), never saved, and with no card or control that the user added, closes at once, ' +
+      'a copy kept in the temporary folder (text they typed in it, or a script they changed, is not noticed). Any other is closed only after the user says yes in ' +
       'OXT-Beyond (unless they turned that asking off), and one with changes not saved is asked about always, since ' +
       'they are lost.',
     inputSchema: {
