@@ -27,6 +27,7 @@ import importlib.util
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -440,7 +441,7 @@ class TheScreen(unittest.TestCase):
 #   broken     a script error
 #   gone       the engine ends before it has printed
 #   hangs      it does not end
-FAKE_ENGINE = r'''#!PYTHON
+FAKE_ENGINE = r'''
 import os, struct, sys, time, zlib
 sys.path.insert(0, os.environ['FAKE_TESTS'])
 from test_print_appearance_check import PARTS, card_with_marks, on_paper, pdf
@@ -511,10 +512,16 @@ class TheCheck(unittest.TestCase):
         self.work = tempfile.mkdtemp(prefix='oxt-print-test-')
         self.addCleanup(shutil.rmtree, self.work, True)
         self.state, self.scale = os.path.join(self.work, 'state'), os.path.join(self.work, 'scale')
-        self.fake = os.path.join(self.work, 'fake_engine')
+        self.fake = os.path.join(self.work, 'fake_engine.py')
         with open(self.fake, 'w') as f:
-            f.write(FAKE_ENGINE.replace('PYTHON', sys.executable, 1))
-        os.chmod(self.fake, 0o755)
+            f.write(FAKE_ENGINE)
+
+    def start(self, command, popen=subprocess.Popen, **k):
+        """Popen for the stand-in: a script, which Windows does not start by
+        itself."""
+        self.assertEqual(command[0], self.fake)
+        self.started.append(command[1:])
+        return popen([sys.executable] + command, **k)
 
     def set_scale(self, percent):
         """The stand-in for windows_screen.set_scale, whose screen can have
@@ -534,7 +541,7 @@ class TheCheck(unittest.TestCase):
 
     def run_check(self, mode, platform='win-x86_64', more=()):
         """(the exit status, the lines of its log)"""
-        self.appearances, self.screens = [], []
+        self.appearances, self.screens, self.started = [], [], []
         with open(self.scale, 'w') as f:
             f.write('100')
         log = os.path.join(self.work, 'log')
@@ -546,6 +553,7 @@ class TheCheck(unittest.TestCase):
                 mock.patch.object(pac.rlc, 'log', lambda *a: None), \
                 mock.patch.object(pac.rlc, '_append', lambda *a: None), \
                 mock.patch.object(pac.media_check, 'stage_runtime', lambda *a: (self.fake, None)), \
+                mock.patch.object(pac.subprocess, 'Popen', self.start), \
                 mock.patch.object(pac, 'add_pdf_library', lambda *a: 'there'), \
                 mock.patch.object(pac.windows_screen, 'draw_in_pixels', self.screens.append), \
                 mock.patch.object(pac.windows_screen, 'set_scale', self.set_scale), \
@@ -593,9 +601,10 @@ class TheCheck(unittest.TestCase):
             self.assertEqual(self.failures('windowless', more=more),
                              ['an engine without a window: check marks and arrows are as large on the page as on the '
                               'screen'])
+        self.assertEqual(self.started, [['the script'], ['the script'], ['-ui', 'the script']])
         # (a Mac draws them itself, and prints no such page)
         self.assertEqual(self.run_check('windowless', 'mac-universal')[0], 0)
-        self.assertFalse(os.path.exists(os.path.join(self.work, 'windowless.log')))
+        self.assertEqual(self.started, [['the script']] * 2)
 
     def test_at_another_scale_the_engine_draws_in_its_pixels(self):
         status, log = self.run_check('good', more=['--scale', '150'])
