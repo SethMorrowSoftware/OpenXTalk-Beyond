@@ -2470,6 +2470,22 @@ class McpBridgeServerToolsTest(McpBridgeServerBase):
             self.assertEqual(self.told(result), [tool, sent], given)
             self.assertNotIn('Note:', result['content'][0]['text'], given)
 
+    def test_a_handler_by_name_is_not_read_as_handlers(self):
+        # run_code has handlers, the text of whole handlers. A handler's
+        # name given as handler was dropped before, and the code run: read
+        # as handlers it would stop the run, so it goes on as it came
+        self.echo()
+        given = {'code': 'send "mouseUp" to me', 'where': 'stack', 'handler': 'mouseUp'}
+        result = self.call('run_code', given)
+        self.assertEqual(self.told(result), ['run_code', given])
+        self.assertIn('Note: this server knows no parameter "handler" of run_code (the nearest is "handlers").',
+                      result['content'][0]['text'])
+        # The text of a handler is what handlers takes
+        for text in ('on a\nend a', '  private function f pX\n   return pX\nend f', '-- helpers\ncommand c\nend c'):
+            result = self.call('run_code', {'code': 'a', 'handler': text})
+            self.assertEqual(self.told(result), ['run_code', {'code': 'a', 'handlers': text}], text)
+            self.assertNotIn('Note:', result['content'][0]['text'], text)
+
     def test_another_name_in_a_change_is_read_as_object(self):
         self.echo()
         given = {'stack': 'X', 'changes': [

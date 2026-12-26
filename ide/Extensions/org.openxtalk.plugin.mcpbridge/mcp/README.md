@@ -204,9 +204,10 @@ variable `OXTBEYOND_MCP_BRIDGE` to `off`.
 
 A parameter is taken by the name it has in another tool too (`target`
 or `object` for `id`, `handlers` for `handler`, `request` for `entry`),
-when its own name is not given. A parameter no tool has does not stop
-the call: the answer ends with a note that names it and the nearest one
-there is.
+when its own name is not given. In `run_code`, `handler` is taken for
+`handlers` only when it holds the text of a handler, not a handler's
+name. A parameter no tool has does not stop the call: the answer ends
+with a note that names it and the nearest one there is.
 
 ### The prompts
 

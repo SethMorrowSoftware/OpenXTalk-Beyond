@@ -2265,6 +2265,17 @@ const ALIASES = {
   undo_changes: { request: 'entry' },
   pending_result: { entry: 'request' }
 };
+// A name that is another's only when its value can be that one's. In
+// run_code, handlers is the text of whole handlers: handler is read as it
+// when it holds such text. A handler's name there was dropped until 0.4.0
+// and the code run all the same, and read as handlers it would stop the
+// run: it goes on as it came, and the note says which name is near
+const ALIAS_WHEN = {
+  run_code: {
+    handler: (value) => typeof value === 'string' &&
+      /^[ \t]*(private[ \t]+)?(on|command|function|getprop|setprop|before|after)[ \t]+\S/im.test(value)
+  }
+};
 // And in a change of make_changes that sets or deletes
 const CHANGE_ALIASES = { id: 'object', target: 'object' };
 // The parameters each tool has
@@ -2278,13 +2289,17 @@ function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
-// values with each other name in aliases read as its proper name: values
-// itself when it has none of them, else a copy
-function renamed(values, aliases) {
+// values with each other name in aliases read as its proper name (where
+// when, if it speaks of that name, says its value can be the other's):
+// values itself when it has none of them, else a copy
+function renamed(values, aliases, when) {
   let out = values;
   for (const alias of Object.keys(aliases)) {
     const proper = aliases[alias];
     if (!hasOwn(out, alias) || absent(out[alias]) || !absent(out[proper])) {
+      continue;
+    }
+    if (when && when[alias] && !when[alias](out[alias])) {
       continue;
     }
     if (out === values) {
@@ -2304,7 +2319,7 @@ function renamed(values, aliases) {
 
 // The arguments of a call of the tool name, with the proper names
 function properNames(name, args) {
-  let out = ALIASES[name] ? renamed(args, ALIASES[name]) : args;
+  let out = ALIASES[name] ? renamed(args, ALIASES[name], ALIAS_WHEN[name]) : args;
   if (name === 'make_changes' && Array.isArray(out.changes)) {
     let changes = null;
     out.changes.forEach((change, index) => {
