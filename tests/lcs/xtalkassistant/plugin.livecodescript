@@ -5820,3 +5820,38 @@ on TestAnOddTokenCountDoesNotLoseTheAnswer
    TestAssert "with no error", TestDialogs() is empty and not (tConversation contains "Stopped here")
    TestAssert "the other counts are added up", field "Status" of stack kWindow contains "10 tokens in, 27 out"
 end TestAnOddTokenCountDoesNotLoseTheAnswer
+
+--------------------------------------------------------------------------------
+-- The Dictionary: a search of several words, what it warns of before a
+-- script is replaced, an index that follows the Dictionary, names as they
+-- are written, and a library's entry of a name xTalk Script has too
+
+-- A search of several words lists the entries that have some of them too,
+-- and its first line says how many of the words the entries have
+on TestASearchListsTheEntriesWithSomeOfTheWords
+   local tAnswer, tText
+   -- (the window's opening loads the core, which has the lookup)
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   put xtaDictionaryLookup(empty, "parse json text") into tAnswer
+   put tAnswer["text"] into tText
+   TestDiagnostic tText
+   TestAssert "the entry with every word first, then those with some", tAnswer["found"] is 3 and tAnswer["error"] is false \
+         and line 1 of tText is ("3 entries of the Dictionary for" && quote & "parse json text" & quote & ", best first:") \
+         and line 2 of tText begins with "JsonImport (handler, JSON Library)" and line 3 of tText begins with "JsonExport (handler, JSON Library)" \
+         and line 4 of tText begins with "ArrayToJSON (function, xTalk Script)"
+   TestAssert "which the window counts", tAnswer["summary"] is ("Searched the Dictionary for" && quote & "parse json text" & quote & ": 3 entries")
+   put xtaDictionaryLookup(empty, "parse json banana") into tAnswer
+   put tAnswer["text"] into tText
+   TestDiagnostic tText
+   TestAssert "no entry with every word: it says how many of them the entries have at most", \
+         line 1 of tText is ("No entry of the Dictionary has all of the words" && quote & "parse json banana" & quote & ". 3 entries with 2 of them or fewer, best first:") \
+         and line 2 of tText begins with "JsonImport" and line 3 of tText begins with "ArrayToJSON" and line 4 of tText begins with "JsonExport"
+   put xtaDictionaryLookup(empty, "json banana") into tAnswer
+   TestAssert "and plainly how many when every entry has as many", \
+         line 1 of tAnswer["text"] is ("No entry of the Dictionary has all of the words" && quote & "json banana" & quote & ". 3 entries with 1 of them, best first:")
+   put xtaDictionaryLookup(empty, "how do I parse the json") into tAnswer
+   TestAssert "the words that say nothing are not looked for", line 1 of tAnswer["text"] begins with "3 entries of the Dictionary for" \
+         and line 2 of tAnswer["text"] begins with "JsonImport"
+   TestRemoveDictionary
+end TestASearchListsTheEntriesWithSomeOfTheWords

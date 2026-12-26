@@ -3495,6 +3495,18 @@ constant kDictionaryMaxLibraryNames = 100
 -- 9.6): an entry introduced in it or later is new in OXT-Beyond
 constant kDictionaryNewMajor = 9
 constant kDictionaryNewMinor = 7
+-- What it costs an entry in a search not to have one of the words: the
+-- least for a word that one entry in twenty or more has ("file", "text"),
+-- more for a word that fewer have, and the most for one that fewer than
+-- one entry in a hundred has ("random", "email"), because such a word says
+-- most of what is looked for. Each is more than any way of having the
+-- word costs in a search (xtaDictionaryWordScore).
+constant kDictionaryMissCommon = 62000
+constant kDictionaryMissFewer = 80000
+constant kDictionaryMissRare = 100000
+-- The words that say nothing of what is looked for: of several words in a
+-- search, these are not looked for
+constant kDictionarySmallWords = "a,an,the,to,of,in,on,at,by,as,for,with,from,into,and,or,how,what,is,are,it,do,does,i,my,can,you"
 -- The Dictionary's index (xtaDictionaryIndex), made once and kept
 local sDictionaryIndex
 
@@ -3911,8 +3923,8 @@ private function xtaDictionaryNoEntry pTerm
    return tText
 end xtaDictionaryNoEntry
 
--- A search of the Dictionary: a short list of the entries that have the
--- words of pSearch, the best first, and how many more there are
+-- A search of the Dictionary: a short list of the entries that have words
+-- of pSearch, the best first, and how many more there are
 private function xtaDictionarySearchAnswer pSearch, pType, pLibrary, pNewOnly
    local tAnswer, tIndex, tRanked, tNear, tText, tNarrow, tLine, tCount, tShown, tAsked
    put 0 into tAnswer["found"]
@@ -3959,7 +3971,11 @@ private function xtaDictionarySearchAnswer pSearch, pType, pLibrary, pNewOnly
          put xtaDictionaryCount(tCount) && "of the Dictionary" & tNarrow & ", by name" into tText
       else if tRanked["matched"] < tRanked["words"] then
          put "No entry of the Dictionary has all of the words" && quote & pSearch & quote & tNarrow & "." && \
-               xtaDictionaryCount(tCount) && "with" && tRanked["matched"] && "of them, best first" into tText
+               xtaDictionaryCount(tCount) && "with" && tRanked["matched"] && "of them" into tText
+         if tRanked["least"] < tRanked["matched"] then
+            put " or fewer" after tText
+         end if
+         put ", best first" after tText
       else
          put xtaDictionaryCount(tCount) && "of the Dictionary for" && quote & pSearch & quote & tNarrow & ", best first" into tText
       end if
@@ -3977,7 +3993,9 @@ private function xtaDictionarySearchAnswer pSearch, pType, pLibrary, pNewOnly
          put return & xtaDictionaryListLine(tLine) after tText
       end repeat
       if tCount > kDictionaryListLines then
-         put return & "And" && tCount - kDictionaryListLines && "more. Give another word, a type or a library to narrow it." after tText
+         -- (one more word no longer leaves fewer entries: an entry that
+         -- lacks it stays in the list, further down)
+         put return & "And" && tCount - kDictionaryListLines && "more. Give a type or a library to narrow it, or other words to bring other entries first." after tText
       end if
       put return & "Give an entry's name as term, with its library, to read it whole." after tText
       put tAsked & ":" && xtaDictionaryCount(tCount) into tAnswer["summary"]
@@ -4160,22 +4178,28 @@ private function xtaDictionaryField pText
    return word 1 to -1 of pText
 end xtaDictionaryField
 
--- The lines of an index (pLines) that have the words of pQuery, the best
--- first: for each word, a name that is it, then a synonym that is it, a
--- name that begins with it, a name or synonym that holds it, a summary or
--- tag that holds it, and a library whose name holds it; and with pNear
--- true, for a term that has no entry, a name spelt a letter away (two for
--- a word of seven letters or more), then a name the word holds. Entries with
--- more of the words come before any with fewer: when none has them all,
--- those with the most are given. pType, pLibrary and pNewOnly leave only
--- the entries of that type, of a library whose name holds pLibrary, and
--- new in OXT-Beyond's engine; with no word at all, every entry they leave
--- is given, by name. Returns "lines" (index lines), "count" (how many),
--- "words" (how many words were looked for) and "matched" (how many of
--- them the entries given have).
+-- The lines of an index (pLines) that have words of pQuery, the best
+-- first. Each word costs an entry the less the better it has the word: a
+-- name that is it, then a synonym that is it, a name that begins with it,
+-- a name or synonym that holds it, a summary or tag that holds it, and a
+-- library whose name holds it; and with pNear true, for a term that has no
+-- entry, a name spelt a letter away (two for a word of seven letters or
+-- more), then a name the word holds. So a word in an entry's name counts
+-- for more than one in its text. A word the entry does not have costs it
+-- more than any of those, and the more the fewer entries have the word:
+-- of "random number", few entries speak of random and many of a number,
+-- so the entry "random" comes before the entry "number", and both stay in
+-- the list. An entry with none of the words is not given. A name that is
+-- all the words asked for comes first. pType, pLibrary and pNewOnly leave
+-- only the entries of that type, of a library whose name holds pLibrary,
+-- and new in OXT-Beyond's engine; with no word at all, every entry they
+-- leave is given, by name. Returns "lines" (index lines), "count" (how
+-- many), "words" (how many words were looked for), and "matched" and
+-- "least" (the most and the fewest of them that an entry given has).
 function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
    local tWords, tWordCount, tPhrase, tWanted, tWantedLibrary, tLine, tWord, tAny, tName
-   local tMatched, tScore, tOne, tByCount, tBest, tList, tOut, tResult
+   local tMatched, tScore, tOne, tBest, tLeast, tList, tOut, tResult
+   local tKept, tScores, tAt, tHave, tTotal, tMiss
    put xtaDictionaryWords(pQuery) into tWords
    put the number of lines of tWords into tWordCount
    put tWords into tPhrase
@@ -4183,21 +4207,11 @@ function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
    put toLower(word 1 to -1 of pType) into tWanted
    put toLower(word 1 to -1 of pLibrary) into tWantedLibrary
    put 0 into tBest
+   put tWordCount into tLeast
+   put 0 into tTotal
    set the itemDelimiter to tab
+   -- First what each entry has of each word, and how many entries have it
    repeat for each line tLine in pLines
-      -- Most lines have none of the words: those are told apart at once
-      if tWordCount > 0 and pNear is not true then
-         put false into tAny
-         repeat for each line tWord in tWords
-            if tLine contains tWord then
-               put true into tAny
-               exit repeat
-            end if
-         end repeat
-         if not tAny then
-            next repeat
-         end if
-      end if
       put item 1 of tLine into tName
       if tName is empty then
          next repeat
@@ -4211,23 +4225,46 @@ function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
       if pNewOnly is true and not xtaDictionaryIsNew(item 5 of tLine) then
          next repeat
       end if
-      put 0 into tMatched
-      put 0 into tScore
-      if tWordCount > 1 and tName is tPhrase then
-         -- The name is the whole of what was asked for
-         put tWordCount into tMatched
-      else
+      add 1 to tTotal
+      -- Most lines have none of the words: those are told apart at once
+      if tWordCount > 0 and pNear is not true then
+         put false into tAny
          repeat for each line tWord in tWords
+            if tLine contains tWord then
+               put true into tAny
+               exit repeat
+            end if
+         end repeat
+         if not tAny then
+            next repeat
+         end if
+      end if
+      put 0 into tMatched
+      put empty into tScores
+      if tWordCount > 1 and (tName is tPhrase or (tName contains space and xtaDictionaryPhrase(tName) is tPhrase)) then
+         -- The name is the whole of what was asked for ("write to file"
+         -- for "write to a file" too)
+         put tWordCount into tMatched
+         put "all" into tScores
+         repeat with tAt = 1 to tWordCount
+            add 1 to tHave[tAt]
+         end repeat
+      else
+         put 0 into tAt
+         repeat for each line tWord in tWords
+            add 1 to tAt
             put xtaDictionaryWordScore(tWord, tName, item 4 of tLine, item 6 of tLine, item 7 of tLine, item 3 of tLine, pNear) into tOne
             if tOne > 0 then
                add 1 to tMatched
-               add tOne to tScore
+               add 1 to tHave[tAt]
             end if
+            put tOne & space after tScores
          end repeat
          if tWordCount > 0 and tMatched is 0 then
             next repeat
          end if
       end if
+      put 0 into tScore
       if tWordCount > 0 then
          -- After the words of the language and the handlers of libraries:
          -- the entries that explain a term, and xTalk Builder's
@@ -4241,9 +4278,36 @@ function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
       if tMatched > tBest then
          put tMatched into tBest
       end if
-      put tScore & tab & tLine & return after tByCount[tMatched]
+      if tMatched < tLeast then
+         put tMatched into tLeast
+      end if
+      put tScore & tab & tScores & tab & tLine & return after tKept
    end repeat
-   put tByCount[tBest] into tList
+   -- Then what it costs not to have each word
+   repeat with tAt = 1 to tWordCount
+      if tHave[tAt] * 100 < tTotal then
+         put kDictionaryMissRare into tMiss[tAt]
+      else if tHave[tAt] * 20 < tTotal then
+         put kDictionaryMissFewer into tMiss[tAt]
+      else
+         put kDictionaryMissCommon into tMiss[tAt]
+      end if
+   end repeat
+   repeat for each line tLine in tKept
+      put item 1 of tLine into tScore
+      if item 2 of tLine is not "all" then
+         put 0 into tAt
+         repeat for each word tOne in item 2 of tLine
+            add 1 to tAt
+            if tOne is 0 then
+               add tMiss[tAt] to tScore
+            else
+               add tOne to tScore
+            end if
+         end repeat
+      end if
+      put tScore & tab & item 3 to -1 of tLine & return after tList
+   end repeat
    if the last char of tList is return then
       delete the last char of tList
    end if
@@ -4261,12 +4325,15 @@ function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
    put the number of lines of tOut into tResult["count"]
    put tWordCount into tResult["words"]
    put tBest into tResult["matched"]
+   put min(tLeast, tBest) into tResult["least"]
    return tResult
 end xtaDictionaryRank
 
 -- The words of a search, in lower case, one per line, each once, at most
--- eight. Of several words, those of one or two letters and "the", "and"
--- and "how" are left out, unless nothing else is left
+-- eight. Of several words, those that say nothing of what is looked for
+-- (kDictionarySmallWords: "a", "the", "to", "of", "how", "in" and their
+-- like) are left out, unless nothing else is left. A short word that is
+-- not one of them stays: "go" in "go to next card" is the entry wanted.
 private function xtaDictionaryWords pQuery
    local tQuery, tWord, tWords, tSeen, tCount, tAll, tPass
    put toLower(pQuery) into tQuery
@@ -4276,7 +4343,7 @@ private function xtaDictionaryWords pQuery
    repeat with tPass = 1 to 2
       put 0 into tCount
       repeat for each word tWord in tQuery
-         if tPass is 1 and tAll > 1 and (the number of chars of tWord < 3 or tWord is among the items of "the,and,how") then
+         if tPass is 1 and tAll > 1 and tWord is among the items of kDictionarySmallWords then
             next repeat
          end if
          if tSeen[tWord] is true then
@@ -4296,6 +4363,16 @@ private function xtaDictionaryWords pQuery
    delete the last char of tWords
    return tWords
 end xtaDictionaryWords
+
+-- The words of a name as a search keeps them, with spaces between: "write
+-- to file" is "write file", which is what a search for "write to a file"
+-- looks for
+private function xtaDictionaryPhrase pName
+   local tPhrase
+   put xtaDictionaryWords(pName) into tPhrase
+   replace return with space in tPhrase
+   return tPhrase
+end xtaDictionaryPhrase
 
 -- How well an entry answers one word (in lower case): 0 when it does not,
 -- else the lower the better, in steps of 10000 from one kind of match to

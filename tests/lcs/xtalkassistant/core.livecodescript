@@ -1859,7 +1859,7 @@ on TestDictionaryRankASearch
    TestAssert "one word", TestDictionaryNames(tRanked) is "JsonExport,JsonImport,ArrayToJSON" and tRanked["count"] is 3
    put xtaDictionaryRank(tLines, "parse json", empty, empty, false, false) into tRanked
    TestDiagnostic TestDictionaryNames(tRanked)
-   TestAssert "two words: the entries that have both", TestDictionaryNames(tRanked) is "JsonImport,ArrayToJSON" \
+   TestAssert "two words: the entries that have both, then the one that has one", TestDictionaryNames(tRanked) is "JsonImport,ArrayToJSON,JsonExport" \
          and tRanked["words"] is 2 and tRanked["matched"] is 2
    put xtaDictionaryRank(tLines, "json banana", empty, empty, false, false) into tRanked
    TestAssert "no entry has both: those with one", TestDictionaryNames(tRanked) is "JsonExport,JsonImport,ArrayToJSON" \
@@ -1867,8 +1867,9 @@ on TestDictionaryRankASearch
    put xtaDictionaryRank(tLines, "the URL of a file", empty, empty, false, false) into tRanked
    set the itemDelimiter to tab
    TestDiagnostic tRanked["lines"]
-   TestAssert "little words are left out", tRanked["words"] is 2 and tRanked["count"] is 2 \
-         and item 1 to 2 of line 1 of tRanked["lines"] is ("URL" & tab & "keyword") and item 1 to 2 of line 2 of tRanked["lines"] is ("URL" & tab & "glossary")
+   TestAssert "little words are left out", tRanked["words"] is 2 and tRanked["count"] is 3 \
+         and item 1 to 2 of line 1 of tRanked["lines"] is ("URL" & tab & "keyword") and item 1 to 2 of line 2 of tRanked["lines"] is ("URL" & tab & "glossary") \
+         and item 1 of line 3 of tRanked["lines"] is "tsNetGet"
    TestAssert "a word of two letters alone is a name or the start of one", TestDictionaryNames(xtaDictionaryRank(tLines, "on", empty, empty, false, false)) is "on"
    TestAssert "a word spelt wrong finds nothing in a search", TestDictionaryCount(xtaDictionaryRank(tLines, "lenght", empty, empty, false, false)) is 0
    TestAssert "nothing asked for, nothing given", TestDictionaryCount(xtaDictionaryRank(empty, "json", empty, empty, false, false)) is 0
@@ -3227,3 +3228,154 @@ on TestATokenCountThatIsNoNumberCountsNothing
          TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":" & TestQ("12") & "," & TestQ("completion_tokens") & ":1e3}}") into tReply
    TestAssert "one that is written another way counts as before", tReply["inputTokens"] is 12 and tReply["outputTokens"] is 1000
 end TestATokenCountThatIsNoNumberCountsNothing
+
+--------------------------------------------------------------------------------
+-- A search of several words finds the plain answer
+--
+-- The ranking gave only the entries with the most of the words, so "random
+-- number" gave RandomNumber of xTalk Builder and randomSeed and never
+-- "random", "send email" gave mobileCanSendMail alone, and "go to next
+-- card" lost its "go". An entry with some of the words now stays, at a
+-- cost for each word it lacks that is higher the fewer entries have the
+-- word. The index here is made up: a few entries as the Dictionary has
+-- them, and 150 more that make "number", "text", "file" and "field" words
+-- that many entries have.
+
+private function TestDictionarySearchLines
+   local tLines, tIndex
+   put xtaDictionaryIndexLine("random", "function", "LiveCode Script", "<return|Returns> a <random> <integer>.", empty, "math", "1.0") & return into tLines
+   put xtaDictionaryIndexLine("randomSeed", "property", "LiveCode Script", "Determines the seed value used to generate random numbers.", empty, "math", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("RandomNumber", "expression", "LiveCode Builder", "Generates a pseudo-random number.") & return after tLines
+   put xtaDictionaryIndexLine("number", "function", "LiveCode Script", "<return|Returns> the number of <object|objects> of a certain kind.", "num", empty, "1.0") & return after tLines
+   put xtaDictionaryIndexLine("revMail", "command", "LiveCode Script", "Opens a new email message in the user's email program.", empty, "networking", "2.0") & return after tLines
+   put xtaDictionaryIndexLine("mobileCanSendMail", "function", "LiveCode Script", "Determines if a devices can be used to send emails.", empty, empty, "4.6") & return after tLines
+   put xtaDictionaryIndexLine("send", "command", "LiveCode Script", "Sends a <message> to an <object(glossary)>.", empty, "messages", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("read from file", "command", "LiveCode Script", "Takes data from a <file> that has been opened with the <open file> <command>.", empty, empty, "1.0") & return after tLines
+   put xtaDictionaryIndexLine("open file", "command", "LiveCode Script", "Opens a <file> so its contents can be accessed or modified.", empty, "file system", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("write to file", "command", "LiveCode Script", "Places data in a <file> that has been opened with the <open file> <command>.", empty, "file system", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("file", "keyword", "LiveCode Script", "Used with the open and write commands to say that a file is meant.", empty, empty, "1.0") & return after tLines
+   put xtaDictionaryIndexLine("revXMLCreateTreeFromFile", "function", "LiveCode Script", "Reads an XML file, optionally creating an XML tree.", empty, "text processing", "2.0") & return after tLines
+   put xtaDictionaryIndexLine("text", "property", "LiveCode Script", "Specifies the text contained by a button or field.", empty, "ui", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("create", "command", "LiveCode Script", "Creates a new object on the current card.", "new", "objects", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("field", "keyword", "LiveCode Script", "Designates the Field tool, which is used to create new fields.", empty, "ui", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("newField", "message", "LiveCode Script", "Sent to a new field right after it's created.", empty, "ui", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("go", "command", "LiveCode Script", "Navigates to another <card> or <stack>.", empty, "navigation", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("next", "keyword", "LiveCode Script", "Designates the card after the current card.", empty, "navigation", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("card", "object", "LiveCode Script", "A page of a stack.", "cd", "objects", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("hide", "command", "LiveCode Script", "Makes an <object(glossary)> invisible.", empty, "ui", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("button", "object", "LiveCode Script", "A control that is clickable.", "btn", "objects", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("date", "function", "LiveCode Script", "<return|Returns> the current date.", empty, "math", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("time", "function", "LiveCode Script", "<return|Returns> the current time.", empty, "math", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("dateTime", "keyword", "LiveCode Script", "Used with the sort command to sort by date and time.", empty, empty, "1.0") & return after tLines
+   repeat with tIndex = 1 to 150
+      put xtaDictionaryIndexLine("madeUp" & tIndex, "function", "Made Up Library", "Returns the number of files and of text fields in thing" && tIndex & ".") & return after tLines
+   end repeat
+   delete the last char of tLines
+   return tLines
+end TestDictionarySearchLines
+
+-- The first pCount names of ranked index lines, with commas between them
+private function TestDictionaryFirstNames pRanked, pCount
+   local tNames, tLine, tAt
+   set the itemDelimiter to tab
+   put 0 into tAt
+   repeat for each line tLine in pRanked["lines"]
+      add 1 to tAt
+      if tAt > pCount then
+         exit repeat
+      end if
+      put item 1 of tLine & comma after tNames
+   end repeat
+   delete the last char of tNames
+   return tNames
+end TestDictionaryFirstNames
+
+on TestASearchOfSeveralWordsFindsThePlainAnswer
+   local tLines, tRanked, tNames
+   put TestDictionarySearchLines() into tLines
+
+   -- An entry with some of the words stays in the running
+   put xtaDictionaryRank(tLines, "random number", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 4) into tNames
+   TestDiagnostic "random number:" && tNames && "of" && tRanked["count"]
+   TestAssert "random number: random comes first, though it says nothing of a number", item 1 of tNames is "random"
+   TestAssert "the entries with both words follow, and number itself stays too", tNames is "random,RandomNumber,randomSeed,number"
+   TestAssert "every entry with one of the words is counted", tRanked["count"] is 154 and tRanked["words"] is 2 \
+         and tRanked["matched"] is 2 and tRanked["least"] is 1
+
+   put xtaDictionaryRank(tLines, "send email", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 5) into tNames
+   TestDiagnostic "send email:" && tNames
+   TestAssert "send email: revMail, which has one of the words, is given", "revMail" is among the items of tNames \
+         and "mobileCanSendMail" is among the items of tNames and tRanked["count"] is 3
+
+   put xtaDictionaryRank(tLines, "create a field", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 3) into tNames
+   TestDiagnostic "create a field:" && tNames
+   TestAssert "create a field: create is given, after the entry that has both words", tNames is "field,create,newField"
+
+   put xtaDictionaryRank(tLines, "date and time", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 3) into tNames
+   TestDiagnostic "date and time:" && tNames
+   TestAssert "date and time: date and time, after the name that holds both", tNames is "dateTime,date,time" and tRanked["count"] is 3
+
+   -- A word in the name counts for more than a word in the text
+   put xtaDictionaryRank(tLines, "read a text file", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 2) into tNames
+   TestDiagnostic "read a text file:" && tNames
+   TestAssert "read a text file: two words in the name come before all three in the text", tNames is "read from file,revXMLCreateTreeFromFile" \
+         and tRanked["matched"] is 3
+
+   -- The fewer entries have a word, the more it costs to lack it
+   put xtaDictionaryRank(tLines, "hide a button", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 2) into tNames
+   TestDiagnostic "hide a button:" && tNames
+   TestAssert "hide a button: hide, the word that fewer entries have, before button", tNames is "hide,button" and tRanked["matched"] is 1
+   put xtaDictionaryRank(tLines, "file random", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 2) into tNames
+   TestDiagnostic "file random:" && tNames
+   TestAssert "an entry named for the word that fewer entries have comes before one named for the other", tNames is "random,file"
+
+   -- Words that say nothing are not looked for; a short word that is not
+   -- one of them is
+   put xtaDictionaryRank(tLines, "how do I hide a button in the card", empty, empty, false, false) into tRanked
+   TestAssert "how, do, I, a, in and the are not looked for", tRanked["words"] is 3 and TestDictionaryFirstNames(tRanked, 1) is "hide"
+   put xtaDictionaryRank(tLines, "go to next card", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 3) into tNames
+   TestDiagnostic "go to next card:" && tNames
+   TestAssert "go to next card: go is looked for, and found", tRanked["words"] is 3 and tNames is "go,next,card"
+   put xtaDictionaryRank(tLines, "of", empty, empty, false, false) into tRanked
+   TestAssert "a small word alone is looked for", tRanked["words"] is 1
+   put xtaDictionaryRank(tLines, "to the", empty, empty, false, false) into tRanked
+   TestAssert "and so are small words when there is nothing else", tRanked["words"] is 2
+
+   -- A name that is the words asked for comes first
+   put xtaDictionaryRank(tLines, "write to a file", empty, empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 2) into tNames
+   TestDiagnostic "write to a file:" && tNames
+   TestAssert "write to a file: the entry named write to file, before the entry named file", tNames is "write to file,file"
+   put xtaDictionaryRank(tLines, "open file", empty, empty, false, false) into tRanked
+   TestAssert "open file: the entry of that name", TestDictionaryFirstNames(tRanked, 1) is "open file"
+
+   -- One word is ranked as it always was
+   put xtaDictionaryRank(tLines, "random", empty, empty, false, false) into tRanked
+   TestAssert "one word: as before", TestDictionaryNames(tRanked) is "random,randomSeed,RandomNumber" \
+         and tRanked["matched"] is 1 and tRanked["least"] is 1
+   put xtaDictionaryRank(tLines, "send", empty, empty, false, false) into tRanked
+   TestAssert "and a name that holds it after the name that is it", TestDictionaryNames(tRanked) is "send,mobileCanSendMail"
+
+   -- What narrows a search still does, and the cost of a word is counted
+   -- among the entries left
+   put xtaDictionaryRank(tLines, "random number", "function", empty, false, false) into tRanked
+   put TestDictionaryFirstNames(tRanked, 2) into tNames
+   TestAssert "of a type", tNames is "random,number" and tRanked["count"] is 152
+   -- (of xTalk Script's 23 entries here, as many speak of a number as of
+   -- random, so neither word costs more to lack)
+   put xtaDictionaryRank(tLines, "random number", empty, "script", false, false) into tRanked
+   TestAssert "of a library", TestDictionaryNames(tRanked) is "number,random,randomSeed"
+
+   -- The nearest entries for a term of several words that has no entry
+   put xtaDictionaryRank(tLines, "send an email", empty, empty, false, true) into tRanked
+   TestAssert "the nearest entries keep those with one of the words too", "revMail" is among the items of TestDictionaryFirstNames(tRanked, 5) \
+         and "send" is among the items of TestDictionaryFirstNames(tRanked, 5)
+end TestASearchOfSeveralWordsFindsThePlainAnswer

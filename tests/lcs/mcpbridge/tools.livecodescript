@@ -2895,7 +2895,7 @@ on TestLookupDictionarySearch
          "ArrayToJSON (function, xTalk Script): Parse an array to JSON" & return & \
          "Give an entry's name as term, with its library, to read it whole.")
    put TestText(TestCall("lookup_dictionary", "{`search`:`parse json text`}")) into tText
-   TestAssert "several words: the entry that has them all", line 1 of tText begins with "1 entry of the Dictionary for" \
+   TestAssert "several words: the entry that has them all, then those that have some", line 1 of tText begins with "3 entries of the Dictionary for" \
          and line 2 of tText begins with "JsonImport (handler, JSON Library)"
    put TestText(TestCall("lookup_dictionary", "{`search`:`json banana`}")) into tText
    TestDiagnostic tText
@@ -2965,7 +2965,7 @@ on TestLookupDictionarySearchOfMany
    TestAssert "how many, and the first 25", line 1 of tText is ("30 entries of the Dictionary for" && quote & "sample" & quote & ", best first. The first 25:") \
          and the number of lines of tText is 28
    TestAssert "the shortest names first", line 2 of tText is "sample1 (handler, Made Up Library): Does thing 1."
-   TestAssert "how many more, and how to narrow it", line 27 of tText is "And 5 more. Give another word, a type or a library to narrow it."
+   TestAssert "how many more, and how to narrow it", line 27 of tText is "And 5 more. Give a type or a library to narrow it, or other words to bring other entries first."
 end TestLookupDictionarySearchOfMany
 
 -- An IDE with xTalk Script's entries only, and one with no Dictionary
