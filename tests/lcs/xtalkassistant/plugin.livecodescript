@@ -5734,3 +5734,67 @@ on xtaTestStopOnceAsked pClose
       unlock messages
    end if
 end xtaTestStopOnceAsked
+
+-- An answer with no words that asks for nothing: the window says so (it
+-- said only how long the answer took), and the next question goes as
+-- before, without it
+on TestAnAnswerWithNoWordsIsToldOf
+   local tPort, tLine, tCalls, tConversation, tDoc, tCase
+   put "The model answered with no words." into tLine
+   put TestStartServer("200 OK", TestContentAnswer("[]", "end_turn")) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Here I am.")
+   TestQueueAnswer "200 OK", TestContentAnswer("[" & TestTextBlock("  " & return & " ") & "]", "end_turn")
+   put "lookup_dictionary" into tCalls[1]["name"]
+   put "{" & TestQ("term") & ":" & TestQ("put") & "}" into tCalls[1]["input"]
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestContentAnswer("[]", "end_turn")
+   TestQueueAnswer "200 OK", TestAnswer("Noted." & return & TestBlock("memory", "you: Likes short answers."))
+   TestQueueAnswer "200 OK", TestAnswer(TestBlock("memory", "you: Builds for Windows only."))
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Are you there?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the window says so, once", TestCount(tConversation, tLine) is 1
+   TestAssert "under the assistant's name", line lineOffset(tLine, tConversation) - 1 of tConversation is "xTalk Assistant"
+   TestAssert "and offers to go on, as after an answer that was cut off", line lineOffset(tLine, tConversation) + 1 of tConversation is "Go on"
+
+   put "Hello?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
+   TestDiagnostic TestMessagesOf(2)
+   TestAssert "the next question goes with the one before, and no empty answer", xtaJsonCount(xtaJsonMember(tDoc, "messages")) is 2 \
+         and TestMessagesOf(2) contains "Are you there?" and not (TestMessagesOf(2) contains "no words")
+   TestAssert "an answer with words has no such line", TestCount(field "Conversation" of stack kWindow, tLine) is 1
+
+   repeat for each item tCase in "blank text,nothing after a tool"
+      put tCase into field "Prompt" of stack kWindow
+      dispatch "xtaSendPrompt" to stack kMain
+   end repeat
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "blank text, and nothing after a tool, are told of too", sServed is 5 and TestCount(tConversation, tLine) is 3
+   TestAssert "what the tool did has no such line", tConversation contains ("Looked up" && quote & "put" & quote && "in the Dictionary" & return & tLine)
+
+   repeat 2 times
+      put "Remember that" into field "Prompt" of stack kWindow
+      dispatch "xtaSendPrompt" to stack kMain
+   end repeat
+   TestAssert "an answer of a note to keep is not an empty one", sServed is 7 and TestCount(field "Conversation" of stack kWindow, tLine) is 3
+
+   -- The other provider, whose answer has a text that is empty, or none
+   put TestStartServer("200 OK", "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & TestQ("role") & ":" & TestQ("assistant") & "," & \
+         TestQ("content") & ":" & TestQ("") & "}," & TestQ("finish_reason") & ":" & TestQ("stop") & "}]}") into tPort
+   TestQueueAnswer "200 OK", "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & TestQ("role") & ":" & TestQ("assistant") & "," & \
+         TestQ("content") & ":null}," & TestQ("finish_reason") & ":" & TestQ("stop") & "}]}"
+   revIDESetPreference "cXTalkAssistant,provider", "openai"
+   revIDESetPreference "cXTalkAssistant,model,openai", "test-model"
+   revIDESetPreference "cXTalkAssistant,baseUrl,openai", "http://127.0.0.1:" & tPort
+   dispatch "xtaNewConversation" to stack kMain
+   repeat 2 times
+      put "Are you there?" into field "Prompt" of stack kWindow
+      dispatch "xtaSendPrompt" to stack kMain
+   end repeat
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "with OpenAI's API too", sServed is 2 and TestCount(field "Conversation" of stack kWindow, tLine) is 2
+end TestAnAnswerWithNoWordsIsToldOf

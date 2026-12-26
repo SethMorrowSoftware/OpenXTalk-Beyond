@@ -2031,9 +2031,9 @@ private command xtaDocCheck @xDoc, pCheck
    xtaDocLine xDoc, pCheck, tRun, tPara
 end xtaDocCheck
 
--- Why an answer ends where it does, when it was cut off or stopped
--- (its "cut": xtaCutNote, xtaRefusalNote, xtaStopNote, xtaEndNote), in
--- amber. Under the note of the conversation's last turn (pTurn), when the
+-- Why an answer ends where it does, when it was cut off or stopped or
+-- has no words (its "cut": xtaCutNote, xtaRefusalNote, xtaStopNote,
+-- xtaEndNote), in amber. Under the note of the conversation's last turn (pTurn), when the
 -- task can be gone on with (its "goOn"), "Go on" is a link (xtaGoOn).
 private command xtaDocCut @xDoc, pCut, pTurn
    local tRun, tPara, tLink
@@ -6474,6 +6474,10 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
       put empty into tCalls
       if tTools is not empty then
          put tReply["calls"] into tCalls
+      end if
+      -- (an answer with nothing in it showed as one that was not there)
+      if tCutNote is empty and the number of elements of tCalls is 0 and word 1 to -1 of tReply["text"] is empty then
+         put "The model answered with no words." into tCutNote
       end if
       put the number of elements of sTurns + 1 into tCount
       put "assistant" into sTurns[tCount]["role"]
