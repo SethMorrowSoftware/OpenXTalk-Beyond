@@ -4768,15 +4768,71 @@ private command xtaHideAsk
    unlock screen
 end xtaHideAsk
 
--- A button of the bar: "yes", "session" or "no"
+-- A button of the bar: "yes", "session" or "no". The window's behavior
+-- calls this, so it is a public handler, and code that the model runs is
+-- in the same engine: the answer is taken only from a click on the bar's
+-- own button. That is: the window's mouseUp calls it, the engine sent
+-- that mouseUp while the bar waited (no handler did), and the engine says
+-- that the pointer is on the button, or that the button has the focus (a
+-- key pressed it).
 on xtaAnswerAsk pAnswer
+   local tContexts
    if sAsk["kind"] is empty or sAsk["answer"] is not empty then
       exit xtaAnswerAsk
    end if
-   if pAnswer is among the items of "yes,session,no" then
+   put the executionContexts into tContexts
+   if pAnswer is among the items of "yes,session,no" and xtaAskWasClicked(pAnswer, line -2 of tContexts, line -3 of tContexts) then
       put pAnswer into sAsk["answer"]
    end if
 end xtaAnswerAsk
+
+-- True when the bar's answer pAnswer comes from a click on its button:
+-- pCaller and pBefore are what called xtaAnswerAsk and what was running
+-- before that (lines of the executionContexts). Code can still get round
+-- this (it can move the pointer, or click by itself), which is why the
+-- scan names such code and the user is asked about it; what this stops is
+-- an answer that is simply called or sent.
+private function xtaAskWasClicked pAnswer, pCaller, pBefore
+   local tButton, tRect, tOrigin, tOn, tError
+   if there is not a stack kWindow then
+      return false
+   end if
+   -- The window's mouseUp, and nothing else, calls
+   if not (pCaller begins with (the long id of stack kWindow & ",mouseUp,")) then
+      return false
+   end if
+   -- and the engine sent that mouseUp from inside the bar's wait, which
+   -- a handler of this stack makes (the executionContexts leave out the
+   -- functions in between): a handler that sends a mouseUp would be next
+   -- before it instead
+   if not (pBefore begins with (the long id of me & ",")) then
+      return false
+   end if
+   -- With no user interface nobody can click, and a message that the
+   -- engine delivers to the button stands for the click (the tests do
+   -- that). Elsewhere than on a desktop the pointer is not asked about.
+   if the environment is "command line" or not (the platform is among the items of "MacOS,Win32,Linux") then
+      return true
+   end if
+   put the long id of button ("Ask" & toUpper(char 1 of pAnswer) & char 2 to -1 of pAnswer) of stack kWindow into tButton
+   put true into tOn
+   try
+      -- The button's place on the screen, and a little around it for a
+      -- pointer that moved on after the click
+      put the rect of tButton into tRect
+      put the topLeft of stack kWindow into tOrigin
+      put (item 1 of tRect + item 1 of tOrigin - 16) & comma & (item 2 of tRect + item 2 of tOrigin - 16) & comma & \
+            (item 3 of tRect + item 1 of tOrigin + 16) & comma & (item 4 of tRect + item 2 of tOrigin + 16) into tRect
+      put the screenMouseLoc is within tRect into tOn
+      if not tOn and the focusedObject is not empty then
+         put the long id of the focusedObject is tButton into tOn
+      end if
+   catch tError
+      -- (an engine that cannot say where the pointer is: as before)
+      put true into tOn
+   end try
+   return tOn
+end xtaAskWasClicked
 
 --------------------------------------------------------------------------------
 -- Undo

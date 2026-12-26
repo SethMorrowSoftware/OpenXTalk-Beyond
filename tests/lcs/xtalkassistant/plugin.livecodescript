@@ -1737,15 +1737,17 @@ on xtaTestAnswerTick
          field "Pill" of stack kWindow & comma & tAbove & return after sAsked
    put item 1 of sAnswers into tAnswer
    delete item 1 of sAnswers
+   -- The engine delivers the mouseUp, as it delivers a click's (the bar
+   -- takes no answer from a mouseUp that a handler sends)
    switch tAnswer
       case "yes"
-         send "mouseUp 1" to button "AskYes" of stack kWindow
+         send "mouseUp 1" to button "AskYes" of stack kWindow in 0 milliseconds
          break
       case "session"
-         send "mouseUp 1" to button "AskSession" of stack kWindow
+         send "mouseUp 1" to button "AskSession" of stack kWindow in 0 milliseconds
          break
       default
-         send "mouseUp 1" to button "AskNo" of stack kWindow
+         send "mouseUp 1" to button "AskNo" of stack kWindow in 0 milliseconds
    end switch
    -- The bar goes within one turn of its wait (50 ms), so the next ask is
    -- looked for after it
@@ -2123,3 +2125,51 @@ on TestChangesSayWhatTheirScriptsUse
    TestAssert "then what the change does", item 2 of line 1 of sAsked contains ("Create a button" && quote & "Fetch" & quote)
    delete stack "xtaTestWork"
 end TestChangesSayWhatTheirScriptsUse
+
+-- What xtaTestSneakTick did, a line each
+local sSneaked
+
+-- The bar's answer is taken only from a click on its buttons: code in the
+-- same engine cannot answer it by calling the handler that the buttons
+-- call, nor by sending a button its mouseUp
+on TestTheBarIsAnsweredOnlyByAClick
+   local tPort, tCalls, tText
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("put 6 * 7") & "}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Then I will not.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What is 6 times 7?" into field "Prompt" of stack kWindow
+   put empty into sSneaked
+   send "xtaTestSneakTick" to me in 20 milliseconds
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sSneaked
+   TestAssert "the bar asked, and was called and sent to", line 1 of sSneaked is "tried"
+   TestAssert "which did not answer it", line 2 of sSneaked is "still asking"
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content/1/content")) into tText
+   TestDiagnostic tText
+   TestAssert "the click on Don't Run did, and nothing ran", tText contains "chose not to run" and not (tText contains "42")
+end TestTheBarIsAnsweredOnlyByAClick
+
+-- While the bar asks: answers yes as code would (the public handler
+-- called, a mouseUp sent to the button), then looks whether the bar still
+-- asks, and clicks Don't Run
+on xtaTestSneakTick
+   if there is not a stack kWindow then
+      exit xtaTestSneakTick
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send "xtaTestSneakTick" to me in 20 milliseconds
+      exit xtaTestSneakTick
+   end if
+   if sSneaked is empty then
+      dispatch "xtaAnswerAsk" to stack kMain with "yes"
+      send "xtaAnswerAsk yes" to stack kMain
+      send "mouseUp 1" to button "AskYes" of stack kWindow
+      put "tried" & return into sSneaked
+      send "xtaTestSneakTick" to me in 300 milliseconds
+      exit xtaTestSneakTick
+   end if
+   put "still asking" & return after sSneaked
+   send "mouseUp 1" to button "AskNo" of stack kWindow in 0 milliseconds
+end xtaTestSneakTick
