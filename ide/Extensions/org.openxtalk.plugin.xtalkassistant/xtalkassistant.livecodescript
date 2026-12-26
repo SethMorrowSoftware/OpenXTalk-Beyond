@@ -4890,6 +4890,7 @@ private command xtaNoteScriptShown @xResult, pObject
    local tShown, tError
    try
       put xtaScriptShown(pObject) into tShown
+      put xtaScriptPrint(the script of pObject) into tShown["print"]
    catch tError
       exit xtaNoteScriptShown
    end try
@@ -4938,19 +4939,29 @@ end xtaScriptPrint
 -- knows whole (the "wrote" of the batch's result, by key), for as long as
 -- the script is still what was set. Empty when it was shown none of it, or
 -- knows all of it.
+-- What was shown is also found by the script itself (its "print", that of
+-- the whole script then, against that of pScript): the key holds the
+-- stack's long id, which for a stack never saved is its name, so a new
+-- name or the first save changed it, and the script the model had seen
+-- only the first part of was then replaced with no warning.
 private function xtaScriptShownBefore pKey, pScript
-   local tIndex, tCall, tEmpty
+   local tIndex, tCall, tPrint, tShown, tEmpty
+   put xtaScriptPrint(pScript) into tPrint
    repeat with tIndex = the number of elements of sTurns down to 1
-      if sTurns[tIndex]["contextShown"]["key"] is pKey then
-         return sTurns[tIndex]["contextShown"]
+      put sTurns[tIndex]["contextShown"] into tShown
+      if tShown["key"] is pKey or (tShown["print"] is not empty and tShown["print"] is tPrint) then
+         return tShown
       end if
       repeat with tCall = the number of elements of sTurns[tIndex]["results"] down to 1
          if sTurns[tIndex]["results"][tCall]["wrote"][pKey] is not empty then
-            if sTurns[tIndex]["results"][tCall]["wrote"][pKey] is xtaScriptPrint(pScript) then
+            if sTurns[tIndex]["results"][tCall]["wrote"][pKey] is tPrint then
                return tEmpty
             end if
-         else if sTurns[tIndex]["results"][tCall]["shown"]["key"] is pKey then
-            return sTurns[tIndex]["results"][tCall]["shown"]
+         else
+            put sTurns[tIndex]["results"][tCall]["shown"] into tShown
+            if tShown["key"] is pKey or (tShown["print"] is not empty and tShown["print"] is tPrint) then
+               return tShown
+            end if
          end if
       end repeat
    end repeat
@@ -7094,6 +7105,7 @@ private function xtaScriptContext
    -- the question it goes with (xtaQuestionBegins).
    put the number of chars of tScript into tShown["chars"]
    put the number of lines of tScript into tShown["lines"]
+   put xtaScriptPrint(tScript) into tShown["print"]
    put (tShown["chars"] > kMaxScriptChars) into tShown["cut"]
    if tShown["cut"] then
       put xtaCutAtLine(tScript, kMaxScriptChars) into tScript

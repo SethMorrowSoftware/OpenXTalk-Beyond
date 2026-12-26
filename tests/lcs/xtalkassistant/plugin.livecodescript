@@ -4930,3 +4930,57 @@ on TestTheToolDescriptionsSayWhatTheToolsDo
    TestDiagnostic tWhere
    TestAssert "run_code: where left out is the sandbox, whatever else is given", tWhere is "Left out: sandbox, also when stack or target is given"
 end TestTheToolDescriptionsSayWhatTheToolsDo
+
+-- A script read in part is still known as one when its stack goes by
+-- another long id since: that of a stack never saved is its name, so a new
+-- name and the first save both change it. Before, the bar then asked to
+-- replace the whole script with no word of the part the model never saw.
+on TestAScriptReadInPartIsKnownWhenItsStackIsRenamedOrSaved
+   local tPort, tOldDefault, tLong, tRead, tChange, tFile
+   put specialFolderPath("temporary") & "/xta-test-saved-" & the milliseconds & ".livecode" into tFile
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put the defaultStack into tOldDefault
+   set the defaultStack to "xtaTestWork"
+   create button "Long"
+   set the defaultStack to tOldDefault
+   set the script of button "Long" of stack "xtaTestWork" to TestLongScript()
+   put the id of button "Long" of stack "xtaTestWork" into tLong
+   put "read_stack" into tRead[1]["name"]
+   put "{" & TestQ("id") & ":" & tLong & "}" into tRead[1]["input"]
+   put "make_changes" into tChange[1]["name"]
+   put TestSetScriptCall(tLong, "on mouseUp" & return & "   beep" & return & "end mouseUp") into tChange[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tRead)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("I read it.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tChange)
+   TestQueueAnswer "200 OK", TestAnswer("Not done.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tChange)
+   TestQueueAnswer "200 OK", TestAnswer("Not done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Read the long button" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the long script was read in part", TestLastResult(2, 1) contains "You were shown only the first part of this script"
+
+   -- The user gives the stack another name
+   set the name of stack "xtaTestWork" to "xtaTestElse"
+   put "Make it beep" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the bar warns after the stack was renamed", sAsked contains "Careful: this replaces the whole script of button" \
+         and sAsked contains "which has 2700 lines now and would have 3. The assistant was shown only the first part of it"
+
+   -- And saves it for the first time
+   set the fileName of stack "xtaTestElse" to tFile
+   save stack "xtaTestElse"
+   put "Make it beep, I said" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "and after it was saved for the first time", sAsked contains "Careful: this replaces the whole script of button" \
+         and sAsked contains "The assistant was shown only the first part of it"
+   TestAssert "the script is still whole", the number of lines of the script of button "Long" of stack "xtaTestElse" is 2700
+   delete stack "xtaTestElse"
+   delete file tFile
+end TestAScriptReadInPartIsKnownWhenItsStackIsRenamedOrSaved
