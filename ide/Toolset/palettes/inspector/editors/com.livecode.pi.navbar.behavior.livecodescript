@@ -10,17 +10,35 @@
 -- light appearance and light in the dark one, where the icon could not be
 -- seen on the sheet on a Mac, and hardly on Linux (bwmilby, issue 568).
 -- The editor gives its widget the labels' black as its own colour. The
--- highlighted icon beside it is drawn in the highlight colour, as before.
+-- highlighted icon beside it is drawn in the highlight colour, as before,
+-- but on macOS: there that is the colour behind selected text, pale blue in
+-- the light appearance and dark blue in the dark one, and the icon could
+-- hardly be seen on the sheet. It is the widget's own blue there, and a
+-- lighter one on the dark sheet.
 -- (In the dark appearance the widget now draws a dark sheet with light
 -- labels, and its icons there in the labels' light colour whatever this
 -- one: sheetPaint in extensions/widgets/navbar/navbar.lcb.)
 constant kSheetInk = "0,0,0"
+constant kHighlight = "10,95,244"
+constant kHighlightDark = "90,160,255"
 
 on editorInitialize
    set the editMode of widget 1 of me to true
    set the foregroundColor of widget 1 of me to kSheetInk
+   set the hiliteColor of widget 1 of me to navbarHighlight()
    set the editorMinWidth of me to 300
 end editorInitialize
+
+-- The widget's highlight colour: empty, the system's, but on macOS.
+-- (pAppearance and pPlatform answer for that appearance and system; empty
+-- is this desktop's. The sheet is dark where the systemAppearance is.)
+function navbarHighlight pAppearance, pPlatform
+   if pPlatform is empty then put the platform into pPlatform
+   if pPlatform is not "MacOS" then return empty
+   if pAppearance is empty then put the systemAppearance into pAppearance
+   if pAppearance is "dark" then return kHighlightDark
+   return kHighlight
+end navbarHighlight
 
 on editorUpdate
    lock screen

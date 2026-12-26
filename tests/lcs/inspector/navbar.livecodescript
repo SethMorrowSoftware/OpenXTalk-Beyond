@@ -206,3 +206,23 @@ on TestTheIconsAreAsBeforeInALightInspector
       TestAssert "the icon of row" && tRow && "has the pixels it had in the Inspector's black", tBefore is tShown[tRow]
    end repeat
 end TestTheIconsAreAsBeforeInALightInspector
+
+-- On macOS the system's highlight colour is the one behind selected text:
+-- the highlighted icon was pale blue on the white sheet and dark blue on
+-- the dark one. There the editor gives its widget a blue that can be seen;
+-- elsewhere the widget keeps the system's
+on TestTheHighlightedIconsBlueOnAMac
+   local tEditor
+   put makeEditor() into tEditor
+   dispatch function "navbarHighlight" to tEditor with "light", "MacOS"
+   TestAssert "macOS, light: the widget's own blue", the result is "10,95,244"
+   dispatch function "navbarHighlight" to tEditor with "dark", "MacOS"
+   TestAssert "macOS, dark: a lighter blue", the result is "90,160,255"
+   dispatch function "navbarHighlight" to tEditor with "dark", "Win32"
+   TestAssert "Windows: the system's", the result is empty
+   dispatch function "navbarHighlight" to tEditor with "light", "Linux"
+   TestAssert "Linux: the system's", the result is empty
+   dispatch function "navbarHighlight" to tEditor
+   TestAssert "the editor's widget has this desktop's", the hiliteColor of widget 1 of tEditor is the result
+   TestAssert "none of its own but on macOS", (the hiliteColor of widget 1 of tEditor is not empty) is (the platform is "MacOS")
+end TestTheHighlightedIconsBlueOnAMac
