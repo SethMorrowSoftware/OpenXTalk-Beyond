@@ -2565,6 +2565,19 @@ jobs:
           python3 tools/ci/palette_keyboard_check.py --install "$OXT_ROOT" \
             --log "$RUNNER_TEMP/logs/palette-keyboard-check.log" --shots "$RUNNER_TEMP/logs/palette-keyboard-shots"
 
+      # Under GNOME a dialog moves along the window it belongs to, and with
+      # no stack open that was the IDE's docked menu bar: dragging the
+      # dialog of File > Open pulled it out of its place (Experimental's
+      # issue 144). The check stands in for the window manager; for other
+      # windows, and under another one, nothing may differ from before
+      # (tools/ci/dialog_owner_check.py)
+      - name: Dialog owner check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/dialog_owner_check.py --engine "$OXT_ROOT/oxt-beyond" \
+            --log "$RUNNER_TEMP/logs/dialog-owner-check.log"
+
       # JPEGs with an embedded colour profile, as an image shows them (a
       # ROMM RGB one as macOS's sips writes, Display P3, sRGB and none),
       # through LittleCMS, which the engine loads when the machine has it.
