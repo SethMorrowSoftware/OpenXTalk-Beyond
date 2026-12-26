@@ -1990,6 +1990,19 @@ private function TestLoopHead pPath
    return empty
 end TestLoopHead
 
+-- Waits until the requests for pPaths (items) have come, 5 seconds at most.
+-- One can come after the assistant has its answer: now and then the engine
+-- holds a socket's message back until the wait under way has ended.
+private command TestLoopAwait pPaths
+   local tPath, tStart
+   put the milliseconds into tStart
+   repeat for each item tPath in pPaths
+      repeat while TestLoopHead(tPath) is empty and the milliseconds - tStart < 5000
+         wait 20 milliseconds with messages
+      end repeat
+   end repeat
+end TestLoopAwait
+
 on xtaTestLoopAccept pSocket
    read from socket pSocket until crlf & crlf with message "xtaTestLoopHead"
 end xtaTestLoopAccept
@@ -2103,6 +2116,7 @@ on TestAskKeepsTheKeyToItself
    set the httpHeaders to "X-Before: 1"
    send "xtaTestLoopEarly" to me in 0 milliseconds
    put xtaAsk(TestLoopSettings(), "System text", TestTurns()) into tReply
+   TestLoopAwait "/other-early,/other-late"
    TestDiagnostic "loaded:" && sLoopSeen["loaded"]
    TestDiagnostic "the request that waits:" && sLoopSeen["waits"]
    TestAssert "the answer came", tReply["ok"] is true and tReply["text"] is "Hi"
