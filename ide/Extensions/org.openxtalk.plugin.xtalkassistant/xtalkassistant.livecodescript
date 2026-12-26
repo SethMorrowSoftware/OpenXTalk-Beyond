@@ -3008,8 +3008,13 @@ private command xtaBuildSettings
    set the rect of field "Result" to 16, kUiBand + 4, tRight, kUiBand + 34
    set the dontWrap of field "Result" to false
 
-   -- (under the header and the line that says what Save found)
-   put kUiBand + 30 into tTop
+   -- (under the header and the line that says what Save found, which
+   -- ends at kUiBand + 34: 4 higher, the section's header lay on it)
+   put kUiBand + 34 into tTop
+   -- The rows are 28 apart and the boxes 20, and a section's first row
+   -- is 5 under its hairline: closer than they were, by a pixel or two
+   -- each, which is what gives the tool limit a row of its own in a
+   -- dialog that stays 640 high (the suite's limit, a 720p screen)
    xtaSettingsSection "Section1", "1  Provider and key", tTop
    xtaSettingsLabel "Provider", tTop
    create button "Provider"
@@ -3027,7 +3032,7 @@ private command xtaBuildSettings
    set the rect of button "Services" to tRight - 100, tTop, tRight, tTop + 24
    set the tooltip of button "Services" to "Use an online service with OpenAI's API (OpenRouter, Groq, Gemini, DeepSeek, Mistral and more), with its own key"
 
-   add 30 to tTop
+   add 28 to tTop
    xtaSettingsLabel "API key", tTop
    xtaSettingsField "Key", tLeft, tTop, tRight - 108
    set the tooltip of field "Key" to "Type or paste the API key"
@@ -3037,7 +3042,7 @@ private command xtaBuildSettings
    add 25 to tTop
    xtaSettingsNote "Key Note", tLeft, tTop, tRight, 31
 
-   add 32 to tTop
+   add 31 to tTop
    xtaSettingsLabel "Base URL", tTop
    xtaSettingsField "Base URL", tLeft, tTop, tRight - 108
    -- The servers that run a model on this computer, at their own
@@ -3052,7 +3057,7 @@ private command xtaBuildSettings
    add 25 to tTop
    xtaSettingsNote "Base URL Note", tLeft, tTop, tRight, 31
 
-   add 32 to tTop
+   add 31 to tTop
    xtaSettingsSection "Section2", "2  Model", tTop
    xtaSettingsLabel "Model", tTop
    create button "Model"
@@ -3068,8 +3073,7 @@ private command xtaBuildSettings
    -- (0.4 and later) loads the model with this much before a question
    -- (xtaEnsureContext). The row is where a note under the model was
    -- (what Get Models does, now its tooltip): the dialog was 639 high,
-   -- and a row more would not fit a 720p screen. 28, not 30: then the
-   -- dialog is 640.
+   -- and a row more would not fit a 720p screen.
    add 28 to tTop
    xtaSettingsLabel "Context length", tTop
    xtaSettingsField "Context Length", tLeft, tTop, tLeft + 80
@@ -3077,7 +3081,7 @@ private command xtaBuildSettings
    xtaSettingsNote "Context Length Note", tLeft + 88, tTop, tRight, 20
    put "tokens of context, for a model in LM Studio (empty: as LM Studio loads it)" into field "Context Length Note"
 
-   add 30 to tTop
+   add 28 to tTop
    xtaSettingsSection "Section3", "3  Answers", tTop
    xtaSettingsLabel "Longest answer", tTop
    xtaSettingsField "Max Tokens", tLeft, tTop, tLeft + 80
@@ -3086,36 +3090,45 @@ private command xtaBuildSettings
    xtaSettingsNote "Max Tokens Note", tLeft + 88, tTop, tRight, 20
    put "tokens (empty:" && xtaMaxTokens("anthropic", empty) && "for Anthropic; OpenAI's model decides)" into field "Max Tokens Note"
 
-   add 30 to tTop
+   add 28 to tTop
    xtaSettingsLabel "Fix rounds", tTop
    xtaSettingsField "Fix Rounds", tLeft, tTop, tLeft + 80
    xtaSettingsNote "Fix Rounds Note", tLeft + 88, tTop, tRight, 20
    put "0 to" && kMaxFixRounds & ": tries to correct code that does not compile" into field "Fix Rounds Note"
 
-   add 30 to tTop
+   -- How many tools the model may use for one question (xtaToolBudget):
+   -- empty unless the user sets a number, as the fields around it are
+   add 28 to tTop
+   xtaSettingsLabel "Tool limit", tTop
+   xtaSettingsField "Tool Calls", tLeft, tTop, tLeft + 80
+   set the tooltip of field "Tool Calls" to "The assistant stops when the model has used this many tools for one question. Tell it to go on, and it has as many again."
+   xtaSettingsNote "Tool Calls Note", tLeft + 88, tTop, tRight, 20
+   put kLeastToolCalls && "to" && kMostToolCalls && "(empty:" && kMaxToolCalls & "): tools the model may use for one question" into field "Tool Calls Note"
+
+   add 28 to tTop
    xtaSettingsLabel "Wait for an answer", tTop
    xtaSettingsField "Timeout", tLeft, tTop, tLeft + 80
    xtaSettingsNote "Timeout Note", tLeft + 88, tTop, tRight, 20
    put "seconds (" & kMinTimeout && "to" && kMaxTimeout & "; empty:" && kDefaultTimeout & ", more for a long answer)" into field "Timeout Note"
 
-   add 30 to tTop
+   add 28 to tTop
    xtaSettingsSection "Section4", "4  What the model may do", tTop
    xtaSettingsCheckbox "Include", "Send the open script with each question", tLeft, tTop, tRight
    set the tooltip of button "Include" to "Send the script open in the Script Editor with each question"
-   add 21 to tTop
+   add 20 to tTop
    xtaSettingsCheckbox "Tools", "Let the model look things up, check its code and read your stack", tLeft, tTop, tRight
    set the tooltip of button "Tools" to "The Dictionary, a compile check, your stack and a paused script (when you allow it), and the last error"
-   add 21 to tTop
+   add 20 to tTop
    xtaSettingsCheckbox "Pictures", "Let the model see pictures of your cards", tLeft, tTop, tRight
    set the tooltip of button "Pictures" to "To see what it built: not with a server of your own on OpenAI's API, whose model may take no pictures"
-   add 21 to tTop
+   add 20 to tTop
    xtaSettingsCheckbox "Build", "Let the model change your stacks and run code (it asks you first)", tLeft, tTop, tRight
    set the tooltip of button "Build" to "Changes you apply or not, and code you let run; Undo takes them back"
-   add 21 to tTop
+   add 20 to tTop
    xtaSettingsCheckbox "Short Guide", "Short guide, no tools (for small local models)", tLeft, tTop, tRight
 
    -- The dialog is no taller than 640, the suite's limit (a 720p screen)
-   add 26 to tTop
+   add 24 to tTop
    -- How hard Claude's models work at an answer: beside the buttons, as
    -- the dialog has no room for a row more
    xtaSettingsLabel "Effort", tTop
@@ -3130,7 +3143,7 @@ private command xtaBuildSettings
    create button "Save"
    set the rect of button "Save" to tRight - 98, tTop, tRight, tTop + 24
    set the default of button "Save" to true
-   set the height of stack kSettingsWindow to tTop + 24 + 16
+   set the height of stack kSettingsWindow to tTop + 24 + 14
    xtaUiButtons kSettingsWindow, "Save"
 
    set the behavior of stack kSettingsWindow to the long id of stack kSettingsBehavior
@@ -3140,9 +3153,11 @@ private command xtaBuildSettings
 end xtaBuildSettings
 
 -- A numbered section's header at xTop, which then is where its first row
--- goes (the dialog is the defaultStack while it is built)
+-- goes (the dialog is the defaultStack while it is built): 5 under the
+-- header's hairline, 3 less than in the Memory window, which has the room
 private command xtaSettingsSection pName, pText, @xTop
    xtaSettingsSectionIn pName, pText, xTop, kSettingsWidth
+   subtract 3 from xTop
 end xtaSettingsSection
 
 -- A label at the left of a row
@@ -3220,6 +3235,13 @@ private command xtaFillSettings pProvider, pAll
       put xtaFixRounds() into field "Fix Rounds" of stack kSettingsWindow
       put revIDEGetPreference(kPrefTimeout) into field "Timeout" of stack kSettingsWindow
       put revIDEGetPreference(kPrefContextLength) into field "Context Length" of stack kSettingsWindow
+      -- (the number that counts: one kept by hand that cannot be counts
+      -- as none, and is shown as none)
+      if revIDEGetPreference(kPrefToolCalls) is not empty and revIDEGetPreference(kPrefToolCalls) is xtaToolBudget() then
+         put xtaToolBudget() into field "Tool Calls" of stack kSettingsWindow
+      else
+         put empty into field "Tool Calls" of stack kSettingsWindow
+      end if
       set the hilite of button "Include" of stack kSettingsWindow to (revIDEGetPreference(kPrefIncludeScript) is not false)
       set the hilite of button "Tools" of stack kSettingsWindow to (revIDEGetPreference(kPrefTools) is not false)
       set the hilite of button "Pictures" of stack kSettingsWindow to (revIDEGetPreference(kPrefPictures) is not false)
@@ -3541,8 +3563,8 @@ end xtaSettingsEffort
 
 -- What the dialog holds, checked: "drafts" (by provider: "key", "baseUrl"
 -- and "model", trimmed, a base URL that is the provider's own as empty),
--- "maxTokens", "fixRounds", "timeout" and "contextLength"; or "error",
--- why it cannot be
+-- "maxTokens", "fixRounds", "timeout", "contextLength" and "toolCalls";
+-- or "error", why it cannot be
 -- kept, in words for the user. The shown provider's fields must be in
 -- sDrafts already (xtaKeepDraft).
 private function xtaSettingsChecked
@@ -3592,6 +3614,12 @@ private function xtaSettingsChecked
       return tChecked
    end if
    put tNumber into tChecked["contextLength"]
+   put word 1 to -1 of field "Tool Calls" of stack kSettingsWindow into tNumber
+   if tNumber is not empty and not (tNumber is an integer and tNumber >= kLeastToolCalls and tNumber <= kMostToolCalls) then
+      put "The tools for one question are a whole number from" && kLeastToolCalls && "to" && kMostToolCalls & ", or empty." into tChecked["error"]
+      return tChecked
+   end if
+   put tNumber into tChecked["toolCalls"]
    return tChecked
 end xtaSettingsChecked
 
@@ -3657,6 +3685,11 @@ on xtaSettingsSave
    revIDESetPreference kPrefFixRounds, tChecked["fixRounds"] + 0
    revIDESetPreference kPrefTimeout, tChecked["timeout"]
    revIDESetPreference kPrefContextLength, tChecked["contextLength"]
+   -- (kept only when it is not what is kept already, so that it stays
+   -- unset for who never types a number)
+   if tChecked["toolCalls"] is not revIDEGetPreference(kPrefToolCalls) then
+      xtaSetToolBudget tChecked["toolCalls"]
+   end if
    revIDESetPreference kPrefIncludeScript, the hilite of button "Include" of stack kSettingsWindow
    revIDESetPreference kPrefTools, the hilite of button "Tools" of stack kSettingsWindow
    revIDESetPreference kPrefPictures, the hilite of button "Pictures" of stack kSettingsWindow

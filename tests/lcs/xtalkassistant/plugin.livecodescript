@@ -4538,3 +4538,192 @@ on TestReadStackReadsAStackFileTheUserOpens
    xtaBuildTestOnlyStackFileRule empty
    delete file tFile
 end TestReadStackReadsAStackFileTheUserOpens
+
+--------------------------------------------------------------------------------
+-- The tools for one question in the Settings (up to 0.2.9 the number could
+-- be set only from the Message Box), and the dialog as a whole: no control
+-- on another, and all of it on a 720p screen.
+
+-- The pairs of visible controls of the dialog's card that lie on one
+-- another, one pair to a line. The header's own parts (the band, and the
+-- mark and the title on it: the kit names them "ui...") are drawn on one
+-- another on purpose.
+private function TestSettingsOverlaps
+   local tCount, tFirst, tSecond, tA, tB, tPairs
+   put the number of controls of card 1 of stack kSettings into tCount
+   repeat with tFirst = 1 to tCount - 1
+      if not the visible of control tFirst of card 1 of stack kSettings then
+         next repeat
+      end if
+      put the rect of control tFirst of card 1 of stack kSettings into tA
+      repeat with tSecond = tFirst + 1 to tCount
+         if not the visible of control tSecond of card 1 of stack kSettings then
+            next repeat
+         end if
+         if the short name of control tFirst of card 1 of stack kSettings begins with "ui" \
+               and the short name of control tSecond of card 1 of stack kSettings begins with "ui" then
+            next repeat
+         end if
+         put the rect of control tSecond of card 1 of stack kSettings into tB
+         if item 1 of tA < item 3 of tB and item 1 of tB < item 3 of tA \
+               and item 2 of tA < item 4 of tB and item 2 of tB < item 4 of tA then
+            put the short name of control tFirst of card 1 of stack kSettings && "(" & tA & ") and" \
+                  && the short name of control tSecond of card 1 of stack kSettings && "(" & tB & ")" & return after tPairs
+         end if
+      end repeat
+   end repeat
+   return tPairs
+end TestSettingsOverlaps
+
+-- The visible controls of the dialog's card that reach outside it, and
+-- the labels, notes and buttons whose one line of words is wider than
+-- they are (so that its end is cut off), one to a line
+private function TestSettingsCutOff
+   local tCount, tIndex, tControl, tRect, tList
+   put the number of controls of card 1 of stack kSettings into tCount
+   repeat with tIndex = 1 to tCount
+      put the long id of control tIndex of card 1 of stack kSettings into tControl
+      if not the visible of tControl then
+         next repeat
+      end if
+      put the rect of tControl into tRect
+      if item 1 of tRect < 0 or item 2 of tRect < 0 or item 3 of tRect > the width of stack kSettings \
+            or item 4 of tRect > the height of stack kSettings then
+         put the short name of tControl && "(" & tRect & ") is not all in the dialog" & return after tList
+      end if
+      if word 1 of the name of tControl is "field" then
+         if the lockText of tControl and the dontWrap of tControl and the formattedWidth of tControl > the width of tControl then
+            put the short name of tControl && "needs" && the formattedWidth of tControl && "and is" && the width of tControl && "wide" & return after tList
+         end if
+      else if word 1 of the name of tControl is "button" then
+         if the formattedWidth of tControl > the width of tControl then
+            put the short name of tControl && "needs" && the formattedWidth of tControl && "and is" && the width of tControl && "wide" & return after tList
+         end if
+      end if
+   end repeat
+   return tList
+end TestSettingsCutOff
+
+-- The dialog, with each provider chosen in turn: it fits a 1200 by 640
+-- screen, no control lies on another, and no label's or note's words are
+-- cut off (as this engine's fonts measure them)
+on TestTheSettingsFitWithEveryProvider
+   local tNames, tProvider, tOverlaps, tCutOff
+   TestOpenTheWindow "http://127.0.0.1:1"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   put the text of button "Provider" of stack kSettings into tNames
+   TestAssert "there are providers to choose", the number of lines of tNames >= 2
+   -- (the first is the one the dialog opens with: chosen again at the end,
+   -- so that each is seen after a switch too)
+   repeat for each line tProvider in (tNames & return & line 1 of tNames)
+      set the label of button "Provider" of stack kSettings to tProvider
+      dispatch "menuPick" to button "Provider" of stack kSettings with tProvider
+      -- The longest the status line gets: two lines
+      put "That did not work: the server said that it does not know this key, and that it asks for one made for the organization that the model belongs to, in its console." into field "Result" of stack kSettings
+      TestDiagnostic tProvider & ":" && the width of stack kSettings && "by" && the height of stack kSettings
+      TestAssert tProvider & ": the dialog fits a 1200 by 640 screen", the width of stack kSettings <= 1200 and the height of stack kSettings <= 640
+      put TestSettingsOverlaps() into tOverlaps
+      if tOverlaps is not empty then
+         TestDiagnostic tOverlaps
+      end if
+      TestAssert tProvider & ": no two controls lie on one another", tOverlaps is empty
+      put TestSettingsCutOff() into tCutOff
+      if tCutOff is not empty then
+         TestDiagnostic tCutOff
+      end if
+      TestAssert tProvider & ": every control is in the dialog, its words whole", tCutOff is empty
+   end repeat
+   TestAssert "the tools for one question have their row among the answers' settings", there is a field "Tool Calls" of stack kSettings
+   if there is a field "Tool Calls" of stack kSettings then
+      TestDiagnostic the rect of field "Tool Calls" of stack kSettings && "/" && field "Tool Calls Note" of stack kSettings
+      TestAssert "between the fix rounds and the wait for an answer", \
+            item 2 of the rect of field "Tool Calls" of stack kSettings >= item 4 of the rect of field "Fix Rounds" of stack kSettings \
+            and item 4 of the rect of field "Tool Calls" of stack kSettings <= item 2 of the rect of field "Timeout" of stack kSettings
+   end if
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+end TestTheSettingsFitWithEveryProvider
+
+-- The tools for one question in the dialog: empty unless the user set a
+-- number (so the usual 25 stay for anyone who does not), checked as the
+-- other numbers are, kept, shown again, and emptied again
+on TestTheToolBudgetIsInTheSettings
+   local tPrefs
+   TestOpenTheWindow "http://127.0.0.1:1"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "the dialog has a field for it", there is a field "Tool Calls" of stack kSettings
+   if there is not a field "Tool Calls" of stack kSettings then
+      send "mouseUp 1" to button "Cancel" of stack kSettings
+      dispatch function "xtaSettingsDone" to stack kMain
+      exit TestTheToolBudgetIsInTheSettings
+   end if
+   TestAssert "empty unless set", field "Tool Calls" of stack kSettings is empty
+   TestDiagnostic field "Tool Calls Note" of stack kSettings
+   TestAssert "the note says what it takes, and what empty means", field "Tool Calls Note" of stack kSettings contains "10 to 100" \
+         and field "Tool Calls Note" of stack kSettings contains "empty: 25"
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   TestAssert "saved as it was", the result is true
+   put xtaTestPrefs() into tPrefs
+   TestAssert "nothing is kept", "cXTalkAssistant,toolCalls" is not among the keys of tPrefs
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "and the usual 25 count", the result is 25
+
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   put "9" into field "Tool Calls" of stack kSettings
+   send "mouseUp 1" to button "Save" of stack kSettings
+   TestAssert "too few keep the dialog open", there is a stack kSettings and the visible of stack kSettings is false
+   TestDiagnostic field "Result" of stack kSettings
+   TestAssert "and it says why, in plain words", field "Result" of stack kSettings is "The tools for one question are a whole number from 10 to 100, or empty."
+   put "101" into field "Tool Calls" of stack kSettings
+   put empty into field "Result" of stack kSettings
+   send "mouseUp 1" to button "Save" of stack kSettings
+   TestAssert "too many too", there is a stack kSettings and field "Result" of stack kSettings contains "from 10 to 100"
+   put "12.5" into field "Tool Calls" of stack kSettings
+   put empty into field "Result" of stack kSettings
+   send "mouseUp 1" to button "Save" of stack kSettings
+   TestAssert "and half a tool", there is a stack kSettings and field "Result" of stack kSettings contains "from 10 to 100"
+   put "many" into field "Tool Calls" of stack kSettings
+   put empty into field "Result" of stack kSettings
+   send "mouseUp 1" to button "Save" of stack kSettings
+   TestAssert "and what is no number", there is a stack kSettings and field "Result" of stack kSettings contains "from 10 to 100"
+   put xtaTestPrefs() into tPrefs
+   TestAssert "none of them is kept", tPrefs["cXTalkAssistant,toolCalls"] is empty
+   -- As typed, with spaces around it, and Return in the field saves as
+   -- it does in the other one-line fields
+   put " 40 " into field "Tool Calls" of stack kSettings
+   dispatch "returnInField" to field "Tool Calls" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   TestAssert "a number from 10 to 100 is saved, with Return too", the result is true
+   put xtaTestPrefs() into tPrefs
+   TestAssert "and kept", tPrefs["cXTalkAssistant,toolCalls"] is 40
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "and counts", the result is 40
+
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "shown again", field "Tool Calls" of stack kSettings is 40
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   put xtaTestPrefs() into tPrefs
+   TestAssert "saved as it is, it stays", tPrefs["cXTalkAssistant,toolCalls"] is 40
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   put empty into field "Tool Calls" of stack kSettings
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   put xtaTestPrefs() into tPrefs
+   TestAssert "and emptied again", tPrefs["cXTalkAssistant,toolCalls"] is empty
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "the usual 25 count again", the result is 25
+
+   -- A number that is not from 10 to 100 can be kept only by hand, and
+   -- counts as none: the dialog shows none, and Save does not refuse it
+   revIDESetPreference "cXTalkAssistant,toolCalls", 500
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "a kept number that cannot be is shown as none", field "Tool Calls" of stack kSettings is empty
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   TestAssert "and Save goes through", the result is true
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "with the usual 25", the result is 25
+   revIDESetPreference "cXTalkAssistant,toolCalls", empty
+end TestTheToolBudgetIsInTheSettings
