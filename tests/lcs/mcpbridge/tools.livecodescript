@@ -2833,7 +2833,7 @@ on TestLookupDictionarySearch
          "JsonExport (handler, JSON Library): Format a LiveCode value as JSON text" & return & \
          "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value." & return & \
          "ArrayToJSON (function, xTalk Script): Parse an array to JSON" & return & \
-         "Give an entry's name as term to read it whole.")
+         "Give an entry's name as term, with its library, to read it whole.")
    put TestText(TestCall("lookup_dictionary", "{`search`:`parse json text`}")) into tText
    TestAssert "several words: the entry that has them all", line 1 of tText begins with "1 entry of the Dictionary for" \
          and line 2 of tText begins with "JsonImport (handler, JSON Library)"
@@ -2923,3 +2923,41 @@ on TestLookupDictionarySearchOnAnOlderIDE
          and line 2 of tText begins with "ArrayToJSON (function, xTalk Script)"
    TestAssert "and it says no other library was", line -1 of tText is "Only xTalk Script's entries can be read in this IDE, so no other library was searched."
 end TestLookupDictionarySearchOnAnOlderIDE
+
+-- A name that xTalk Script and a library both have (a widget's label):
+-- term alone reads xTalk Script's entry, as ever, and with its library
+-- the library's, which could not be read whole at all
+on TestLookupDictionaryOfANameTwoLibrariesHave
+   local tText
+   TestStart
+   TestMakeDictionary
+   dictTestAdd "LiveCode Script", "label", "property", "Specifies the text shown on a button.", empty, "1.0"
+   dictTestAdd "Switch Button", "label", "property", "The text beside the switch.", empty, empty
+   put TestText(TestCall("lookup_dictionary", "{`term`:`label`}")) into tText
+   TestAssert "term alone: xTalk Script's entry", "label (property)" is among the lines of tText and not (tText contains "Switch")
+   put TestText(TestCall("lookup_dictionary", "{`term`:`label`,`library`:`switch`}")) into tText
+   TestDiagnostic tText
+   TestAssert "with its library: the library's entry", "label (property, Switch Button)" is among the lines of tText \
+         and "Summary: The text beside the switch." is among the lines of tText and not (tText contains "shown on a button")
+   put TestText(TestCall("lookup_dictionary", "{`term`:`the label`,`library`:`Switch Button`}")) into tText
+   TestAssert "with the before it", "label (property, Switch Button)" is among the lines of tText
+   put TestText(TestCall("lookup_dictionary", "{`term`:`label`,`library`:`xtalk script`}")) into tText
+   TestAssert "xTalk Script by its name", tText is xtaDictionaryText("label", ideDocsFetchLCSData("label"))
+   put TestText(TestCall("lookup_dictionary", "{`term`:`put`,`library`:`builder`}")) into tText
+   TestAssert "xTalk Builder's entry of a name xTalk Script has", "put (statement, xTalk Builder)" is among the lines of tText \
+         and not ("put (command)" is among the lines of tText)
+   put TestText(TestCall("lookup_dictionary", "{`term`:`label`,`library`:`json`}")) into tText
+   TestDiagnostic line -1 of tText
+   TestAssert "a library with no entry of the name: as without it, which is said", tText begins with xtaDictionaryText("label", ideDocsFetchLCSData("label")) \
+         and line -1 of tText is ("No library named like" && quote & "json" & quote && "has an entry named" && quote & "label" & quote & \
+         ", so this is the answer for" && quote & "label" & quote && "alone.")
+   put TestText(TestCall("lookup_dictionary", "{`term`:`JsonImport`,`library`:`nosuch`}")) into tText
+   TestAssert "the same for a library's own entry", "JsonImport (handler, JSON Library)" is among the lines of tText \
+         and line -1 of tText begins with ("No library named like" && quote & "nosuch" & quote)
+   put TestText(TestCall("lookup_dictionary", "{`term`:`zzzzzz`,`library`:`json`}")) into tText
+   TestAssert "and for a name with no entry", line 1 of tText begins with "The Dictionary has no entry for" \
+         and line -1 of tText begins with ("No library named like" && quote & "json" & quote)
+   dictTestSetOlder true
+   put TestText(TestCall("lookup_dictionary", "{`term`:`label`,`library`:`switch`}")) into tText
+   TestAssert "an IDE that reads xTalk Script alone gives its entry", "label (property)" is among the lines of tText
+end TestLookupDictionaryOfANameTwoLibrariesHave

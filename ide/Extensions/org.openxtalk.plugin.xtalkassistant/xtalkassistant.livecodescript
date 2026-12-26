@@ -3882,7 +3882,7 @@ private function xtaTools
    put "{`type`:`object`,`properties`:{`term`:{`type`:`string`,`description`:`The entry's name alone: topStack, not the topStack`}," & \
          "`search`:{`type`:`string`,`description`:`Instead of term: a word or two to find in the names and summaries of entries, such as json or sort lines`}," & \
          "`type`:{`type`:`string`,`description`:`search: only entries of this type, such as command, function, property, message, keyword, constant, control structure, object, widget or library`}," & \
-         "`library`:{`type`:`string`,`description`:`search: only entries of the library with this name or part of it, such as json or data grid`}," & \
+         "`library`:{`type`:`string`,`description`:`A library's name or part of it, such as json or data grid. search: only its entries. term: its entry of that name, for a name xTalk Script has too`}," & \
          "`new_only`:{`type`:`boolean`,`description`:`search: only entries new in OXT-Beyond's engine (introduced in 9.7 or later), which LiveCode Community 9 does not have`}}}" \
          into tTools[1]["schema"]
    put "check_code" into tTools[2]["name"]

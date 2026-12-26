@@ -2312,6 +2312,8 @@ on TestTheDictionaryToolSearches
    put "{" & TestQ("term") & ":" & TestQ("put") & "," & TestQ("search") & ":" & TestQ("json") & "}" into tCalls[4]["input"]
    put "lookup_dictionary" into tCalls[5]["name"]
    put "{" & TestQ("search") & ":" & TestQ("frobnicate") & "}" into tCalls[5]["input"]
+   put "lookup_dictionary" into tCalls[6]["name"]
+   put "{" & TestQ("term") & ":" & TestQ("put") & "," & TestQ("library") & ":" & TestQ("builder") & "}" into tCalls[6]["input"]
    put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
    TestQueueAnswer "200 OK", TestAnswer("Use JsonImport.")
    TestOpenTheWindow "http://127.0.0.1:" & tPort
@@ -2332,7 +2334,7 @@ on TestTheDictionaryToolSearches
          "JsonExport (handler, JSON Library): Format a LiveCode value as JSON text" & return & \
          "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value." & return & \
          "ArrayToJSON (function, xTalk Script): Parse an array to JSON" & return & \
-         "Give an entry's name as term to read it whole.")
+         "Give an entry's name as term, with its library, to read it whole.")
    put TestToolResult(2) into tText
    TestDiagnostic tText
    TestAssert "of a type and a library", line 1 of tText is ("1 entry of the Dictionary for" && quote & "json" & quote && \
@@ -2343,6 +2345,8 @@ on TestTheDictionaryToolSearches
          and line 2 of tText begins with "matches" and line 3 of tText begins with "microseconds"
    TestAssert "a term wins over a search", "put (command)" is among the lines of TestToolResult(4)
    TestAssert "nothing found is said, and is not an error", TestToolResult(5) begins with "No entry of the Dictionary has" and not TestToolResultIsError(5)
+   TestAssert "a term with its library: that library's entry of the name", "put (statement, xTalk Builder)" is among the lines of TestToolResult(6) \
+         and not ("put (command)" is among the lines of TestToolResult(6))
    put field "Conversation" of stack kWindow into tConversation
    TestDiagnostic tConversation
    TestAssert "what the tool did is shown", ("Searched the Dictionary for" && quote & "json" & quote & ": 3 entries") is among the lines of tConversation \

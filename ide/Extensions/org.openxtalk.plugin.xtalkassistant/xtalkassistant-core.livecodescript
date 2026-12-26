@@ -2699,9 +2699,11 @@ end xtaDictionaryEntry
 -- summaries, for a short list of them. pType, pLibrary (a library's name or
 -- part of it) and pNewOnly (true: only entries new in OXT-Beyond's engine)
 -- narrow a search, and with no words they list what they leave. A term
--- wins over a search. Returns "text" (for the model), "error" (true when
--- it could not be done), "found" (how many entries) and "summary" (one
--- line for the assistant's window).
+-- wins over a search; with pLibrary it is read from that library, which is
+-- how to read a library's entry of a name xTalk Script has too. Returns
+-- "text" (for the model), "error" (true when it could not be done),
+-- "found" (how many entries) and "summary" (one line for the assistant's
+-- window).
 function xtaDictionaryLookup pTerm, pSearch, pType, pLibrary, pNewOnly
    local tTerm, tSearch, tKind, tLibrary, tNewOnly, tAnswer
    put word 1 to -1 of pTerm into tTerm
@@ -2710,7 +2712,7 @@ function xtaDictionaryLookup pTerm, pSearch, pType, pLibrary, pNewOnly
    put word 1 to -1 of pLibrary into tLibrary
    put (pNewOnly is true or pNewOnly is "yes" or pNewOnly is 1) into tNewOnly
    if tTerm is not empty then
-      return xtaDictionaryTermAnswer(tTerm)
+      return xtaDictionaryTermAnswer(tTerm, tLibrary)
    end if
    if tSearch is not empty or tKind is not empty or tLibrary is not empty or tNewOnly then
       return xtaDictionarySearchAnswer(tSearch, tKind, tLibrary, tNewOnly)
@@ -2723,11 +2725,30 @@ function xtaDictionaryLookup pTerm, pSearch, pType, pLibrary, pNewOnly
 end xtaDictionaryLookup
 
 -- The entry named pTerm: xTalk Script's, as the lookup always gave it, or
--- when it has none, that of any other library
-private function xtaDictionaryTermAnswer pTerm
+-- when it has none, that of any other library. With pLibrary (a library's
+-- name or part of it), the entry of that library: a widget's "enabled" is
+-- read no other way, because xTalk Script has an entry of the name too.
+-- When that library has none of the name, the answer is as without it,
+-- and says so.
+private function xtaDictionaryTermAnswer pTerm, pLibrary
    local tTerm, tEntries, tError, tAnswer
    put pTerm into tTerm
    put 0 into tAnswer["found"]
+   if pLibrary is not empty then
+      put xtaDictionaryEntriesNamed(tTerm, toLower(pLibrary), false) into tEntries
+      if the number of elements of tEntries is 0 and word 1 of tTerm is "the" and the number of words of tTerm > 1 then
+         put word 2 to -1 of tTerm into tTerm
+         put xtaDictionaryEntriesNamed(tTerm, toLower(pLibrary), false) into tEntries
+      end if
+      if the number of elements of tEntries > 0 then
+         put false into tAnswer["error"]
+         put the number of elements of tEntries into tAnswer["found"]
+         put xtaDictionaryText(tTerm, tEntries) into tAnswer["text"]
+         put "Looked up" && quote & tTerm & quote && "in the Dictionary" into tAnswer["summary"]
+         return tAnswer
+      end if
+      put pTerm into tTerm
+   end if
    try
       put ideDocsFetchLCSData(tTerm) into tEntries
       -- "the topStack" is the entry "topStack"
@@ -2754,6 +2775,11 @@ private function xtaDictionaryTermAnswer pTerm
       put xtaDictionaryNoEntry(tTerm) into tAnswer["text"]
       put "Looked up" && quote & tTerm & quote && "in the Dictionary: no entry" into tAnswer["summary"]
    end if
+   if pLibrary is not empty then
+      -- (or the model takes xTalk Script's entry for the library's)
+      put return & "No library named like" && quote & pLibrary & quote && "has an entry named" && quote & tTerm & quote & \
+            ", so this is the answer for" && quote & tTerm & quote && "alone." after tAnswer["text"]
+   end if
    return tAnswer
 end xtaDictionaryTermAnswer
 
@@ -2764,7 +2790,7 @@ end xtaDictionaryTermAnswer
 -- gives by name; then those of any library left (xTalk Builder's), found
 -- by the index.
 private function xtaDictionaryOtherEntries pAsked, pTerm
-   local tNames, tName, tFound, tError, tIndex, tLine, tLibraries, tLibrary, tEntries, tKey, tCount
+   local tNames, tName, tFound, tError
    put pAsked into tNames
    if pTerm is not pAsked then
       put return & pTerm after tNames
@@ -2779,40 +2805,62 @@ private function xtaDictionaryOtherEntries pAsked, pTerm
          return tFound
       end if
    end repeat
-   put xtaDictionaryIndex() into tIndex
-   if tIndex is not an array then
-      return empty
-   end if
-   set the itemDelimiter to tab
    repeat for each line tName in tNames
-      put empty into tLibraries
-      repeat for each line tLine in tIndex["lines"]
-         if item 1 of tLine is tName and item 3 of tLine is not kDictionaryMainLibrary then
-            put true into tLibraries[item 3 of tLine]
-         end if
-      end repeat
-      put empty into tFound
-      put 0 into tCount
-      repeat for each key tLibrary in tLibraries
-         try
-            put ideDocsFetchLibraryEntries(tLibrary) into tEntries
-         catch tError
-            put empty into tEntries
-         end try
-         repeat with tKey = 1 to the number of elements of tEntries
-            if tEntries[tKey]["display name"] is tName then
-               add 1 to tCount
-               put tEntries[tKey] into tFound[tCount]
-               put tLibrary into tFound[tCount]["library"]
-            end if
-         end repeat
-      end repeat
-      if tCount > 0 then
+      put xtaDictionaryEntriesNamed(tName, empty, true) into tFound
+      if the number of elements of tFound > 0 then
          return tFound
       end if
    end repeat
    return empty
 end xtaDictionaryOtherEntries
+
+-- The entries named pName of the libraries the index has the name in,
+-- keys 1 to N, each with its "library", xTalk Script's first; empty when
+-- there is none. pLibrary (in lower case): only of the libraries whose
+-- name holds it. pOthers true: not xTalk Script's own.
+private function xtaDictionaryEntriesNamed pName, pLibrary, pOthers
+   local tIndex, tLine, tLibraries, tLibrary, tEntries, tFound, tKey, tCount, tError
+   put xtaDictionaryIndex() into tIndex
+   if tIndex is not an array then
+      return empty
+   end if
+   set the itemDelimiter to tab
+   repeat for each line tLine in tIndex["lines"]
+      if item 1 of tLine is not pName then
+         next repeat
+      end if
+      if pOthers is true and item 3 of tLine is kDictionaryMainLibrary then
+         next repeat
+      end if
+      if pLibrary is not empty and not xtaDictionaryLibraryIs(item 3 of tLine, pLibrary) then
+         next repeat
+      end if
+      put true into tLibraries[item 3 of tLine]
+   end repeat
+   put 0 into tCount
+   repeat for each line tLibrary in tIndex["libraries"]
+      if tLibraries[tLibrary] is not true then
+         next repeat
+      end if
+      try
+         if tLibrary is kDictionaryMainLibrary then
+            put ideDocsFetchLCSData(pName) into tEntries
+         else
+            put ideDocsFetchLibraryEntries(tLibrary) into tEntries
+         end if
+      catch tError
+         put empty into tEntries
+      end try
+      repeat with tKey = 1 to the number of elements of tEntries
+         if tEntries[tKey]["display name"] is pName then
+            add 1 to tCount
+            put tEntries[tKey] into tFound[tCount]
+            put tLibrary into tFound[tCount]["library"]
+         end if
+      end repeat
+   end repeat
+   return tFound
+end xtaDictionaryEntriesNamed
 
 -- What the model is told when no library has an entry named pTerm. "No
 -- entry" alone reads as "there is no such thing", so it says where it
@@ -2919,7 +2967,7 @@ private function xtaDictionarySearchAnswer pSearch, pType, pLibrary, pNewOnly
       if tCount > kDictionaryListLines then
          put return & "And" && tCount - kDictionaryListLines && "more. Give another word, a type or a library to narrow it." after tText
       end if
-      put return & "Give an entry's name as term to read it whole." after tText
+      put return & "Give an entry's name as term, with its library, to read it whole." after tText
       put tAsked & ":" && xtaDictionaryCount(tCount) into tAnswer["summary"]
    end if
    if pNewOnly then
