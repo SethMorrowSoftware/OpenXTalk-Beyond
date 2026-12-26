@@ -4806,3 +4806,56 @@ on TestTheToolsSayWhyAStackIsTakenForTheIDEs
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestTheToolsSayWhyAStackIsTakenForTheIDEs
+
+-- A call whose code ended every handler with exit to top is answered for
+-- when the next request comes. Its client may have gone by then, and
+-- another connection been given its name: that one was sent the answer.
+on TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly
+   local tBefore, tReply, tFirstEnd, tSecondEnd, tStart
+   TestStart
+   mcbSetUnasked true
+   put empty into sClosed
+   put empty into sTwinOpened
+   put the openSockets into tBefore
+   put 20000 + random(20000) into sTwinLocal
+   put "127.0.0.1:" & mcbServerPort() & "|first" into sTwinFirst
+   put "127.0.0.1:" & mcbServerPort() & "|second" into sTwinSecond
+   open socket from (":" & sTwinLocal) to sTwinFirst
+   put TestAskOnSocket(sTwinFirst, TestHelloLine(1, TestToken()), 10) into tReply
+   TestAssert "connected", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true"
+   put TestBridgeEnd(tBefore, sTwinFirst) into tFirstEnd
+   write textEncode("{" & quote & "id" & quote & ":2," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
+         quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & "run_code" & quote & "," & \
+         quote & "arguments" & quote & ":{" & quote & "code" & quote & ":" & quote & "exit to top" & quote & "}}" & numToChar(10), "UTF-8") to socket sTwinFirst
+   -- The run is carried out, and leaves its socket's handler with it; then
+   -- the client goes, and another program connects from its port (which
+   -- Linux gives again only a second after it was closed)
+   wait 1000 milliseconds with messages
+   mcbTestTwinCloses
+   wait 1200 milliseconds with messages
+   put empty into sLines[sTwinSecond]
+   mcbTestTwinOpens
+   put the milliseconds into tStart
+   repeat while (sTwinOpened is empty or TestBridgeEnd(tBefore, sTwinSecond) is empty) and the milliseconds - tStart < 3000
+      wait 20 milliseconds with messages
+   end repeat
+   put TestBridgeEnd(tBefore, sTwinSecond) into tSecondEnd
+   TestDiagnostic "the bridge's ends:" && tFirstEnd && "and" && tSecondEnd
+   put TestCall("list_stacks") into tReply
+   TestAssert "the next call is carried out", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true"
+   put the milliseconds into tStart
+   repeat while sLines[sTwinSecond] is empty and the milliseconds - tStart < 700
+      wait 20 milliseconds with messages
+   end repeat
+   TestDiagnostic "the other connection has read:" && sLines[sTwinSecond]
+   mcbSetUnasked false
+   try
+      close socket sTwinSecond
+   catch tReply
+   end try
+   if tFirstEnd is empty or tSecondEnd is not tFirstEnd then
+      TestSkip "an ended call is answered for to its own connection only", "the second connection was not given the first one's name here"
+      exit TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly
+   end if
+   TestAssert "the other connection is not sent the ended call's answer", sLines[sTwinSecond] is empty
+end TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly

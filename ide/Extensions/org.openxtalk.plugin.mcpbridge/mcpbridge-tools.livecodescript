@@ -270,11 +270,11 @@ local sKnown, sSerials, sSerial
 local sLoadedCore, sLoadedBuild
 -- True while a tool runs; the tool, and when it began (the seconds)
 local sBusy, sBusyTool, sBusySince
--- The id of the call that set sBusy, and the socket it came on (empty
--- for one from the web IDE's link): a call whose code left every handler
--- with exit to top never comes back to clear sBusy, and is answered for
--- (mcbEndAbandonedCall)
-local sBusyId, sBusySocket
+-- The id of the call that set sBusy, and the socket it came on, with that
+-- connection's number (both empty for one from the web IDE's link): a call
+-- whose code left every handler with exit to top never comes back to clear
+-- sBusy, and is answered for (mcbEndAbandonedCall)
+local sBusyId, sBusySocket, sBusySerial
 -- What the user is being asked now (the title of the question), and since
 -- when, empty while nothing is asked: what a status, and a call refused
 -- as busy, are told the bridge waits for
@@ -1016,8 +1016,10 @@ private function mcbAnswerLine pLine, pFromLink
       put tId into sBusyId
       if pFromLink is true then
          put empty into sBusySocket
+         put empty into sBusySerial
       else
          put sRequestSocket into sBusySocket
+         put sRequestSerial into sBusySerial
       end if
       try
          put mcbCallTool(tTool, tArguments) into tResult
@@ -1055,7 +1057,7 @@ end mcbAnswerLine
 -- answered for, on its socket, as having ended without a word back, and
 -- the bridge goes on.
 private command mcbEndAbandonedCall
-   local tContexts, tLine, tReply, tSocket, tError
+   local tContexts, tLine, tReply, tSocket, tSerial, tError
    if sBusy is not true then
       exit mcbEndAbandonedCall
    end if
@@ -1068,13 +1070,16 @@ private command mcbEndAbandonedCall
    end repeat
    put "{" & mcbJsonString("id") & ":" & sBusyId & "," & mcbJsonString("ok") & ":true," &          mcbJsonString("isError") & ":true," &          mcbJsonString("text") & ":" & mcbJsonString(sBusyTool && "ended without a word back to the bridge: its code, or a handler it called, " &          "left every handler with exit to top. What it did before that is done; there is no result to give.") & "}" into tReply
    put sBusySocket into tSocket
+   put sBusySerial into tSerial
    put false into sBusy
    put empty into sBusyTool
    put empty into sBusyId
    put empty into sBusySocket
+   put empty into sBusySerial
    -- (its socket's answer, and its socket read again, as mcbLineRead
-   -- would have done)
-   if tSocket is not empty and tSocket is among the lines of sClients then
+   -- would have done: when it is still that connection, and not one made
+   -- since that was given its name)
+   if tSocket is not empty and mcbSameConnection(tSocket, tSerial) then
       try
          write textEncode(tReply & numToChar(10), "UTF-8") to socket tSocket
          read from socket tSocket until numToChar(10) with message "mcbLineRead"
