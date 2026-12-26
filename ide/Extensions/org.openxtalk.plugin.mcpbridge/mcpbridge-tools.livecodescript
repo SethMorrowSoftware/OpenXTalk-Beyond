@@ -4234,6 +4234,11 @@ private function mcbToolListChanges
          put tEntries[tIndex]["number"] & ":" && tEntries[tIndex]["summary"] && "(its stack was closed since, so it cannot be undone)" & return after tText
          next repeat
       end if
+      if tEntries[tIndex]["state"] is "lost" then
+         -- (a run whose checkpoint was gone when it was to be undone)
+         put tEntries[tIndex]["number"] & ":" && tEntries[tIndex]["summary"] && "(its saved copy is gone, so it cannot be undone)" & return after tText
+         next repeat
+      end if
       put tEntries[tIndex]["number"] & ":" && tEntries[tIndex]["summary"] && "(" & tEntries[tIndex]["state"] & ")" & return after tText
    end repeat
    if tText is empty then

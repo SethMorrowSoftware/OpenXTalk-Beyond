@@ -5020,3 +5020,58 @@ on TestAClientsFirstLinesMayComeInAnyPieces
    put TestAskInParts("long", tParts, 1) into tReplies
    TestAssert "a long first line with the token is read whole", tReplies contains (quote & "ok" & quote & ":true") and tReplies contains "isError"
 end TestAClientsFirstLinesMayComeInAnyPieces
+
+--------------------------------------------------------------------------------
+-- Undo: what it says of a run whose checkpoint is gone, of how many
+-- changes it takes, and of the change it goes on to
+
+-- A run on the user's stack that sets its cMark to pValue, through the
+-- bridge: the path of the checkpoint the run took
+private function TestRunKeepingACheckpoint pStack, pValue
+   local tFile, tFolder, tBefore, tReply, tName, tNew
+   -- (a checkpoint taken here shows the folder they are kept in)
+   put xtaCheckpointSave(pStack) into tFile
+   set the itemDelimiter to "/"
+   put item 1 to -2 of tFile into tFolder
+   set the itemDelimiter to comma
+   delete file tFile
+   put files(tFolder) into tBefore
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & the short name of pStack & "`,`code`:`set the cMark of this stack to " & pValue & "`}") into tReply
+   repeat for each line tName in files(tFolder)
+      if tName is not among the lines of tBefore then
+         put tFolder & "/" & tName into tNew
+      end if
+   end repeat
+   return tNew
+end TestRunKeepingACheckpoint
+
+-- A run whose checkpoint was gone was answered "Undid 1 set of changes,
+-- but some of it could not be put back" and listed as undone, with
+-- nothing undone. It is said not to be undone now, with the reason, and
+-- listed as what cannot be undone.
+on TestUndoSaysWhenARunsCheckpointIsGone
+   local tStack, tFile, tReply
+   TestStart
+   put TestUserStack() into tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestRunKeepingACheckpoint(tStack, 1) into tFile
+   TestAssert "a run on the stack keeps a checkpoint", the cMark of tStack is 1 and tFile is not empty and there is a file tFile
+   delete file tFile
+   put TestCall("undo_changes", "{`entry`:1}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "nothing is said to be undone", TestIsError(tReply) and TestText(tReply) begins with "Nothing was undone:" \
+         and not (TestText(tReply) contains "Undid")
+   TestAssert "and the reason is given", TestText(tReply) contains "saved before the run is gone" and TestText(tReply) contains kUserStack
+   TestAssert "what the run did stays", the cMark of tStack is 1
+   put TestCall("list_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the run is listed as what cannot be undone", TestText(tReply) contains "1: " \
+         and TestText(tReply) contains "(its saved copy is gone, so it cannot be undone)" \
+         and not (TestText(tReply) contains "(undone)") and not (TestText(tReply) contains "(applied)") and not (TestText(tReply) contains "(lost)")
+   put TestCall("undo_changes", "{`entry`:1}") into tReply
+   TestAssert "asked again, it is not called undone already", TestIsError(tReply) and TestText(tReply) contains "is gone" \
+         and not (TestText(tReply) contains "already")
+   put TestCall("undo_changes") into tReply
+   TestAssert "and with no number there is nothing to undo", TestIsError(tReply) and TestText(tReply) contains "nothing to undo"
+   delete stack kUserStack
+end TestUndoSaysWhenARunsCheckpointIsGone

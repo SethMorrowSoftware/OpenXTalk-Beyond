@@ -115,8 +115,9 @@ constant kObjectNameError = 353
 constant kAbortErrors = "98,160,171,240,251,324,470,488,538,604,624"
 
 -- The journal: entries 1 to N, each an array with "number", "kind"
--- ("changes" or "run"), "state" ("applied", "undone", or "closed" once its
--- stack was closed), "main" (the name of the main stack it changed),
+-- ("changes" or "run"), "state" ("applied", "undone", "closed" once its
+-- stack was closed, or "lost" for a run that could not be undone because
+-- its checkpoint was gone), "main" (the name of the main stack it changed),
 -- "mainId" (that stack's long id), "stack" (the long id of the stack),
 -- "summary" (a line for the user), "steps" (what to undo, in order),
 -- "prints" (how it left each object, by long id), "before" (how the
@@ -2971,12 +2972,19 @@ end xtbRenamedRef
 -- (for the user), "changed", or "error". "left" is the part of "error"
 -- that is about entries not undone, which stay applied and can be undone
 -- later (their stack is not open now, or a script that undoing would
--- replace is running), one reason per line.
+-- replace is running), one reason per line. "lost" has the runs that
+-- could not be undone because their checkpoints were gone, one per line:
+-- they are not among "undone", and can never be undone.
 function xtaBuildUndo pEntry, pForce
    local tResult, tList, tIndex, tMain
    if pEntry is an integer and sJournal[pEntry]["state"] is "closed" then
       put false into tResult["ok"]
       put "The stack it changed was closed since, so it cannot be undone any more." into tResult["error"]
+      return tResult
+   end if
+   if pEntry is an integer and sJournal[pEntry]["state"] is "lost" then
+      put false into tResult["ok"]
+      put "The copy of the stack that was saved before that run is gone, so the run cannot be undone any more." into tResult["error"]
       return tResult
    end if
    if pEntry is not an integer or sJournal[pEntry]["state"] is not "applied" then
@@ -3011,6 +3019,7 @@ end xtaBuildUndoAll
 
 private function xtbUndoEntries pList, pForce
    local tResult, tIndex, tChanged, tOldDefault, tProblems, tCount, tMain, tAsked, tWhy, tList, tBlocked, tKeep, tWas
+   local tChecked, tWaiting, tStill, tGone
    put false into tResult["ok"]
    -- Each stack is found again by its name before any id an entry took is
    -- used. The entries of a stack that is not in memory under that name
@@ -3034,9 +3043,15 @@ private function xtbUndoEntries pList, pForce
       delete the last char of tResult["error"]
       return tResult
    end if
+   -- A run whose checkpoint is gone has nothing to go back to: what it
+   -- changed stays. It is left out of the two checks that follow, so that
+   -- no script counts as replaced for it, and what the entries before it
+   -- made is compared with how that is now (what the run changed of it
+   -- is asked about, like what the user changed)
+   put xtbWithoutLostRuns(pList) into tChecked
    -- A script that undoing would replace or delete cannot be while it
    -- runs: that is said before anything is undone, and the entries stay
-   put xtbUndoBlocked(pList) into tBlocked
+   put xtbUndoBlocked(tChecked) into tBlocked
    if tBlocked is not empty then
       put tBlocked & return after tResult["error"]
       put tBlocked & return after tResult["left"]
@@ -3044,7 +3059,7 @@ private function xtbUndoEntries pList, pForce
       return tResult
    end if
    if pForce is not true then
-      put xtbChangedSince(pList) into tChanged
+      put xtbChangedSince(tChecked) into tChanged
       if tChanged is not empty then
          delete the last char of tChanged
          put tChanged into tResult["changed"]
@@ -3056,9 +3071,19 @@ private function xtbUndoEntries pList, pForce
    lock messages
    put 0 into tCount
    put empty into tList
+   put empty into tWaiting
    repeat for each line tIndex in pList
       put false into tKeep
+      put empty into tProblems
       if sJournal[tIndex]["kind"] is "run" then
+         -- Its checkpoint is gone: nothing is put back, so it is not
+         -- undone (it was once marked undone, and counted). It waits: when
+         -- an earlier run of its stack, later on this list, goes back to
+         -- its own checkpoint, the stack is as it was before both
+         if there is not a file sJournal[tIndex]["checkpoint"] then
+            put tIndex & return after tWaiting
+            next repeat
+         end if
          put xtbPrint(sJournal[tIndex]["stack"]) into tWas
          put xtaCheckpointRestore(sJournal[tIndex]["checkpoint"], sJournal[tIndex]["stack"], sJournal[tIndex]["checkpointName"]) into tProblems
          -- The engine would not revert the stack (a handler of it is
@@ -3071,6 +3096,20 @@ private function xtbUndoEntries pList, pForce
          end if
          if tKeep then
             put "The stack could not be taken back to how it was before the run (" & tProblems & "). If one of its scripts is running, stop it, then undo again." into tProblems
+         end if
+         if tProblems is empty and tWaiting is not empty then
+            -- The stack is as it was before this run, so the later runs
+            -- on it whose own checkpoints were gone are undone with it
+            put empty into tStill
+            repeat for each line tGone in tWaiting
+               if sJournal[tGone]["main"] is sJournal[tIndex]["main"] then
+                  put "undone" into sJournal[tGone]["state"]
+                  add 1 to tCount
+               else
+                  put tGone & return after tStill
+               end if
+            end repeat
+            put tStill into tWaiting
          end if
       else
          xtbUndoSteps sJournal[tIndex]["steps"]
@@ -3088,12 +3127,27 @@ private function xtbUndoEntries pList, pForce
          exit repeat
       end if
       put "undone" into sJournal[tIndex]["state"]
-      put tIndex & return after tList
       add 1 to tCount
    end repeat
    unlock messages
    xtbRestoreDefaultStack tOldDefault
    unlock screen
+   -- What was undone, newest first as it was asked for (every entry of
+   -- the list was applied until now)
+   repeat for each line tIndex in pList
+      if sJournal[tIndex]["state"] is "undone" then
+         put tIndex & return after tList
+      end if
+   end repeat
+   -- A run that waited in vain was not undone and never can be: it gets a
+   -- state of its own, and the answer says so (the words are read by the
+   -- user in the Assistant's window, and by a model through the bridge)
+   repeat for each line tGone in tWaiting
+      put "lost" into sJournal[tGone]["state"]
+      put tGone & return after tResult["lost"]
+      put "The run that changed the stack" && quote & sJournal[tGone]["main"] & quote && "could not be undone:" && \
+            "the copy of the stack that was saved before the run is gone. What that run changed stays as it is." & return after tResult["error"]
+   end repeat
    put tList into pList
    repeat for each line tIndex in pList
       if sJournal[tIndex]["kind"] is not "run" then
@@ -3114,6 +3168,27 @@ private function xtbUndoEntries pList, pForce
    put (tResult["error"] is empty) into tResult["ok"]
    return tResult
 end xtbUndoEntries
+
+-- pList (entries, newest first) without the runs that have nothing to go
+-- back to: those whose checkpoint file is gone, unless an earlier run of
+-- the same stack, later on the list, still has its file (going back to
+-- that one takes the stack back past both)
+private function xtbWithoutLostRuns pList
+   local tLine, tIndex, tMain, tCovered, tList
+   repeat with tLine = the number of lines of pList down to 1
+      put line tLine of pList into tIndex
+      put sJournal[tIndex]["main"] into tMain
+      if sJournal[tIndex]["kind"] is "run" then
+         if there is a file sJournal[tIndex]["checkpoint"] then
+            put true into tCovered[tMain]
+         else if tCovered[tMain] is not true then
+            next repeat
+         end if
+      end if
+      put tIndex & return before tList
+   end repeat
+   return tList
+end xtbWithoutLostRuns
 
 -- Empty, or why the entries of pList cannot be undone now: the script of
 -- an object that undoing would set back or delete is running (the debugger
