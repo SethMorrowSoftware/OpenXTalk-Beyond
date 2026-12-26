@@ -1722,3 +1722,25 @@ on TestUndoPutsBackAWidgetsOwnProperty
    TestAssert "the widget's own property is as it was", the iconPresetName of tWidget is "star"
    TestAssert "and its custom properties", the cMine of tWidget is "kept" and the customKeys of tWidget is "cMine"
 end TestUndoPutsBackAWidgetsOwnProperty
+
+-- A change to the layer of a control in a group can take it out of the
+-- group, and its long id, which names the group, then names nothing. Undo
+-- kept that long id: it found no object, put nothing back and said it was
+-- done. It now finds the control by its id and puts it back in its group.
+on TestUndoOfALayerThatTookAControlOutOfItsGroup
+   local tStack, tDump, tId, tApplied, tUndone
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put the id of button "Inner" of group "Box" of card 1 of tStack into tId
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tId & ",`properties`:{`layer`:1,`label`:`Out`}}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["text"]
+   TestAssert "applied, and the control is out of its group", tApplied["ok"] is true and the layer of control id tId of tStack is 1 \
+         and not (the long id of control id tId of tStack contains "group id")
+   TestAssert "the result names it, not a long id that is gone", tApplied["text"] contains ("button" && quote & "Inner" & quote)
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   TestAssert "the control is in its group again", the long id of control id tId of tStack contains "group id" \
+         and the label of control id tId of tStack is empty
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+end TestUndoOfALayerThatTookAControlOutOfItsGroup

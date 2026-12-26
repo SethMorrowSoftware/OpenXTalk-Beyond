@@ -1696,6 +1696,10 @@ private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
             xtbKeepExtras xEntry, tObject, pChange
          end if
          xtbSetValues tObject, pChange
+         -- (a change to its layer may have taken it out of its group)
+         if xtbFind(tObject) is not empty then
+            put xtbFind(tObject) into tObject
+         end if
          return "changed" && xtbLabel(tObject) & xtbValuesLabel(pChange)
       case "delete"
          put xtbObjectOf(pChange["object"], xStack, xRefs) into tObject
@@ -1861,15 +1865,19 @@ private command xtbSetValues pObject, pChange
    end if
 end xtbSetValues
 
--- Sets the layer of a control. A control in a group keeps to it (the
--- relayerGroupedControls; "relayer" would hang this engine), and the
--- engine sets a layer only on the card that is open (error 345), so the
--- stack goes to that card meanwhile, and a closed stack is opened hidden
--- and closed again, all with messages locked.
-private command xtbSetLayer pObject, pLevel
-   local tStack, tCard, tCurrent, tOpened, tWasVisible, tOldRelayer, tError
-   put xtbStackOf(pObject) into tStack
-   put xtbCardOf(pObject) into tCard
+-- Sets the layer of a control, with the relayerGroupedControls ("relayer"
+-- would hang this engine): a layer among those of a group's controls puts
+-- the control in that group, and any other takes it out of the group it
+-- is in, so its long id changes with its layer (xtbFind finds it again,
+-- and setting the layer it had puts it back where it was). The engine
+-- sets a layer only on the card that is open (error 345), so the stack
+-- goes to that card meanwhile, and a closed stack is opened hidden and
+-- closed again, all with messages locked. xObject is the control's long
+-- id, and is its new one after.
+private command xtbSetLayer @xObject, pLevel
+   local tStack, tCard, tCurrent, tOpened, tWasVisible, tOldRelayer, tError, tNow
+   put xtbStackOf(xObject) into tStack
+   put xtbCardOf(xObject) into tCard
    put false into tOpened
    put the relayerGroupedControls into tOldRelayer
    lock screen
@@ -1886,7 +1894,7 @@ private command xtbSetLayer pObject, pLevel
          go invisible tCard
       end if
       set the relayerGroupedControls to true
-      set the layer of pObject to pLevel
+      set the layer of xObject to pLevel
    catch tError
    end try
    set the relayerGroupedControls to tOldRelayer
@@ -1900,6 +1908,12 @@ private command xtbSetLayer pObject, pLevel
    unlock screen
    if tError is not empty then
       throw tError
+   end if
+   -- The control may be in another group now, or in none: the caller goes
+   -- on with the long id it has now
+   put xtbFind(xObject) into tNow
+   if tNow is not empty then
+      put tNow into xObject
    end if
 end xtbSetLayer
 
@@ -1934,6 +1948,40 @@ private function xtbObjectOf pObject, pStack, pRefs
    end switch
    throw "there is no object" && pObject
 end xtbObjectOf
+
+-- The long id pObject has now, or empty when it is gone. A step and a
+-- print keep the long id an object had when they were made, which names
+-- the group it was in: a control that has left its group since (a change
+-- to its layer takes it out, and the user may group or ungroup) is not
+-- found by it any more, and undo passed over it and said it was done. Its
+-- id is still its own in its stack, so it is looked for by that.
+private function xtbFind pObject
+   local tAt, tStack, tId
+   if pObject is empty then
+      return empty
+   end if
+   if there is a pObject then
+      return pObject
+   end if
+   if word 1 of pObject is among the items of "stack,card" or word 2 of pObject is not "id" then
+      return empty
+   end if
+   put offset(" of stack ", pObject) into tAt
+   if tAt is 0 then
+      return empty
+   end if
+   put char tAt + 4 to -1 of pObject into tStack
+   put word 3 of pObject into tId
+   if there is not a tStack then
+      return empty
+   end if
+   if there is a control id tId of tStack then
+      if word 1 of the long id of control id tId of tStack is word 1 of pObject then
+         return the long id of control id tId of tStack
+      end if
+   end if
+   return empty
+end xtbFind
 
 --------------------------------------------------------------------------------
 -- The journal
@@ -2442,7 +2490,8 @@ private function xtbUndoBlocked pList
             if tObject is empty or tSteps[tStep]["op"] is "deleted" then
                next repeat
             end if
-            if there is not a tObject then
+            put xtbFind(tObject) into tObject
+            if tObject is empty then
                next repeat
             end if
             if tSteps[tStep]["op"] is "changed" then
@@ -2511,12 +2560,14 @@ private command xtbUndoStep pStep
          end if
          break
       case "created"
-         if there is a tObject then
+         put xtbFind(tObject) into tObject
+         if tObject is not empty then
             delete tObject
          end if
          break
       case "changed"
-         if there is a tObject then
+         put xtbFind(tObject) into tObject
+         if tObject is not empty then
             xtbRestore tObject, pStep["snapshot"], pStep["names"], pStep["extras"]
          end if
          break
@@ -2850,8 +2901,8 @@ private command xtbTakePrints @xEntry
          next repeat
       end if
       put tStep["object"] into tObject
-      if there is a tObject then
-         put xtbPrint(tObject) into xEntry["prints"][tObject]
+      if xtbFind(tObject) is not empty then
+         put xtbPrint(xtbFind(tObject)) into xEntry["prints"][tObject]
       end if
    end repeat
 end xtbTakePrints
@@ -2862,8 +2913,8 @@ end xtbTakePrints
 private command xtbTakeAfterPrints @xEntry
    local tObject
    repeat for each key tObject in xEntry["before"]
-      if there is a tObject then
-         put xtbPrint(tObject) into xEntry["after"][tObject]
+      if xtbFind(tObject) is not empty then
+         put xtbPrint(xtbFind(tObject)) into xEntry["after"][tObject]
       end if
    end repeat
 end xtbTakeAfterPrints
@@ -2899,10 +2950,10 @@ private function xtbChangedSince pList
                end if
             end if
             if tNewer[tMain] is empty then
-               if there is not a tObject then
+               if xtbFind(tObject) is empty then
                   next repeat
                end if
-               put xtbPrint(tObject) into tNow
+               put xtbPrint(xtbFind(tObject)) into tNow
             else
                if tObject is not among the keys of sJournal[tNewer[tMain]]["before"] then
                   next repeat
@@ -2911,6 +2962,9 @@ private function xtbChangedSince pList
             end if
             if not xtbSamePrint(tNow, sJournal[tIndex][tKind][tObject]) then
                put xtbLabel(tObject) into tLabel
+               if xtbFind(tObject) is not empty then
+                  put xtbLabel(xtbFind(tObject)) into tLabel
+               end if
                if not (tLabel is among the lines of tChanged) then
                   put tLabel & return after tChanged
                end if
@@ -2941,8 +2995,8 @@ private function xtbBeforePrints pMain
          if tObject is among the keys of tPrints then
             next repeat
          end if
-         if there is a tObject then
-            put xtbPrint(tObject) into tPrints[tObject]
+         if xtbFind(tObject) is not empty then
+            put xtbPrint(xtbFind(tObject)) into tPrints[tObject]
          end if
       end repeat
    end repeat
