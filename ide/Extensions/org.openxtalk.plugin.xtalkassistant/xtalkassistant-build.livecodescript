@@ -70,7 +70,7 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaRunPlan(pInput, pStack), xtaRunCode(pRun), xtaRiskScan(pCode)
 --    xtaRunGuard pKey, pObject        for the scripts of xtbGuardBegin only
 --    xtaCheckpointSave(pStack), xtaCheckpointRestore(pPath, pStack)
---    xtaRunCheckpointLimit()          how many stacks a sandbox run saves
+--    xtaRunCheckpointLimit()          how many stacks a run saves
 --    xtaDebugState()                  a paused script, for the model
 --    xtaStackDump(pStack)             a stack as text, to compare
 --    xtaTargetStack(pName, pDefault)  the stack a tool names, checked
@@ -4818,6 +4818,9 @@ function xtaRunPlan pInput, pStack
       put "names a stack" before tRun["unseen"]
    end if
    put tNamed into tRun["stacksNamed"]
+   -- (for the question: the stacks it can change are saved first, those of
+   -- a run on a stack too, which a build library before this did not do)
+   put true into tRun["savesOthers"]
    -- What of that an allowance for the session does not cover
    put tRun["unseen"] into tRun["beyond"]
    if tWhere is "stack" and tRun["unseen"] is not empty then
@@ -5131,10 +5134,10 @@ constant kPutsStack = "revXTalkAssistantPuts"
 -- ran: Control-period), "entry" (for a run on the user's stack, the journal
 -- entry that reverts it; none when the run left the stack as it was, whose
 -- checkpoint is then deleted), "summary" (for the user) and "text" (for
--- the model). A run in the sandbox that changed stacks of the user's has
--- an entry for each one that can be taken back: "entry" is the first, and
--- "entries", "changed", "cannotUndo" and "watched" say the rest
--- (xtbSandboxWatchEnd).
+-- the model). A run that changed stacks of the user's other than the one
+-- it runs on has an entry for each one that can be taken back: "entry" is
+-- the first, and "entries", "changed", "cannotUndo" and "watched" say the
+-- rest (xtbSandboxWatchEnd).
 function xtaRunCode pRun
    local tResult, tCheckpoint, tOldDefault, tOldMsg, tStart, tError, tValue, tOutput, tHandlersLines, tEntry, tWhere, tBeforeRun, tKept, tSame
    local tPuts, tGuarded
@@ -5170,8 +5173,9 @@ function xtaRunCode pRun
          return tResult
       end if
    end if
-   -- A run in the sandbox can reach the user's stacks too: those its code
-   -- can change are looked after here, and answered for before the return
+   -- A run in the sandbox can reach the user's stacks too, and a run on a
+   -- stack the others: those its code can change are looked after here, and
+   -- answered for before the return
    local tWatch
    put xtbSandboxWatch(pRun) into tWatch
 
@@ -5332,12 +5336,18 @@ function xtaRunCode pRun
       put return & pRun["note"] after tResult["text"]
    end if
    xtbSayRunClosedItsStack tResult, tEntry
+   if tMainNow is not empty then
+      -- (a new name of the run's own stack is no other stack's)
+      put return & tMainNow after tWatch["mains"]
+   else
+      put tMainWas into tWatch["gone"]
+   end if
    xtbSandboxWatchEnd tWatch, tResult
    return tResult
 end xtaRunCode
 
 --------------------------------------------------------------------------------
--- The user's stacks during a run in the sandbox
+-- The user's stacks during a run
 --
 -- The sandbox is a stack in the same engine, so its code can name the
 -- user's stacks and change them (set a script of stack "My App", delete a
@@ -5349,9 +5359,10 @@ end xtaRunCode
 -- no checkpoint and gets no entry; one that changed gets an entry of its
 -- own, which Undo takes back as it takes back any run. Code that names no
 -- stack of the user's, and cannot reach one, runs as before with nothing
--- taken.
+-- taken. A run on a stack has a checkpoint of that stack; the others that
+-- its code can change are looked after here in the same way, beside it.
 
--- The most stacks that get a checkpoint before one run in the sandbox. A
+-- The most stacks that get a checkpoint here before one run. A
 -- checkpoint is the stack's whole file written again, so each makes the
 -- run start later by what a save of that stack takes. Code names one stack
 -- as a rule, seldom two; but code that says "the topStack" can reach every
@@ -5366,10 +5377,12 @@ function xtaRunCheckpointLimit
    return kMaxRunCheckpoints
 end xtaRunCheckpointLimit
 
--- Before a run in the sandbox (pRun, xtaRunPlan's). Returns what
--- xtbSandboxWatchEnd needs after the run: "count", how many stacks are
--- looked after (0 for a run on a stack, which looks after its own, and for
--- code that names no stack and cannot reach one); "mains", the main stacks
+-- Before a run (pRun, xtaRunPlan's). Returns what xtbSandboxWatchEnd
+-- needs after the run: "count", how many stacks are looked after (0 for
+-- code that names no stack and cannot reach one; the stack of a run on a
+-- stack is not one of them, as xtaRunCode looks after it); "on", the name
+-- of that stack's main stack (empty in the sandbox); "gone", the same once
+-- the run has closed it or made it part of another; "mains", the main stacks
 -- in memory before the run; and for each stack, 1 to count: "name" and
 -- "ref" (its main stack's short name and long id), "subs" (its
 -- substacks), "print" (how it is, with its substacks), "before" (as a
@@ -5378,11 +5391,8 @@ end xtaRunCheckpointLimit
 -- It never throws: a stack that cannot be read (one with a password) is
 -- not looked after.
 private function xtbSandboxWatch pRun
-   local tWatch, tScan, tRef, tStack, tCount, tKept, tError
+   local tWatch, tScan, tRef, tStack, tCount, tKept, tOwn, tError
    put 0 into tWatch["count"]
-   if pRun["where"] is not "sandbox" then
-      return tWatch
-   end if
    -- What xtaRunPlan found says whether there is anything to look after:
    -- for most runs there is not, and such a run costs what it did
    if pRun["stacksNamed"] is empty and "names a stack" is not among the lines of pRun["unseen"] \
@@ -5396,8 +5406,16 @@ private function xtbSandboxWatch pRun
       -- ids the plan took may name a file that a stack no longer has
       put xtaCodeScan(pRun["handlers"] & return & pRun["code"]) into tScan
       put the mainStacks into tWatch["mains"]
+      if pRun["where"] is "stack" then
+         put xtbMainStackOf(pRun["stack"]) into tOwn
+         put the short name of tOwn into tWatch["on"]
+      end if
       repeat for each line tRef in xtbWatchList(tScan)
+         if tRef is tOwn then
+            next repeat
+         end if
          put empty into tStack
+         put tWatch["on"] into tStack["on"]
          try
             put tRef into tStack["ref"]
             put the short name of tRef into tStack["name"]
@@ -5429,7 +5447,7 @@ private function xtbSandboxWatch pRun
    return tWatch
 end xtbSandboxWatch
 
--- The user's main stacks that a run in the sandbox is looked after for
+-- The user's main stacks that a run is looked after for
 -- (pScan, xtaCodeScan's of its code), their long ids one per line, those
 -- that most need a checkpoint first: the stacks the code names; then, when
 -- the code can reach stacks that its text does not name (the topStack, a
@@ -5470,7 +5488,7 @@ private function xtbWatchList pScan
    return tList
 end xtbWatchList
 
--- After a run in the sandbox (pWatch, xtbSandboxWatch's): each stack that
+-- After a run (pWatch, xtbSandboxWatch's): each stack that
 -- was looked after is found again and compared with its print. One that is
 -- as it was keeps nothing. One that changed and has a checkpoint gets a
 -- journal entry of its own, and the IDE is told that it has changes not
@@ -5479,7 +5497,8 @@ end xtbWatchList
 -- that no entry holds, and nothing is thrown. Added to xResult
 -- (xtaRunCode's): "watched" (how many stacks were looked after), "entry"
 -- (the entry of the first stack whose change can be undone), "entries"
--- (the entry of each such stack, one per line), "changed" (the stacks the
+-- (the entry of each such stack, one per line; the run's own stack, when
+-- it runs on one and changed it, is the first), "changed" (the stacks the
 -- run changed or closed, by name, one per line), "cannotUndo" (those of
 -- them that cannot be taken back), and the words for it at the end of
 -- "summary" (for the user) and of "text" (for the model).
@@ -5490,6 +5509,9 @@ private command xtbSandboxWatchEnd pWatch, @xResult
    if xResult["watched"] is 0 then
       exit xtbSandboxWatchEnd
    end if
+   if xResult["entry"] is not empty then
+      put xResult["entry"] & return into xResult["entries"]
+   end if
    -- The stacks that are gone under their names: the run renamed them,
    -- closed them or made them part of another stack
    repeat with tIndex = 1 to pWatch["count"]
@@ -5497,6 +5519,9 @@ private command xtbSandboxWatchEnd pWatch, @xResult
          put pWatch[tIndex]["name"] & return after tGone
       end if
    end repeat
+   if pWatch["gone"] is not empty then
+      put pWatch["gone"] & return after tGone
+   end if
    repeat with tIndex = 1 to pWatch["count"]
       put pWatch[tIndex] into tStack
       put empty into tOutcome
@@ -5577,7 +5602,11 @@ private command xtbSandboxWatchEnd pWatch, @xResult
       else
          put ", and this cannot be undone: no checkpoint of them was saved before the run" after tText
       end if
-      put " (a run in the sandbox saves" && kMaxRunCheckpoints && "stacks at most)." after tText
+      if pWatch["on"] is empty then
+         put " (a run in the sandbox saves" && kMaxRunCheckpoints && "stacks at most)." after tText
+      else
+         put " (a run on a stack saves" && kMaxRunCheckpoints && "other stacks at most)." after tText
+      end if
    end if
    put tLostText after tText
    if tLost is not empty then
@@ -5609,7 +5638,7 @@ private command xtbSandboxWatchEnd pWatch, @xResult
    put tSummary after xResult["summary"]
 end xtbSandboxWatchEnd
 
--- What became of one stack that a run in the sandbox was looked after for
+-- What became of one stack that a run was looked after for
 -- (pStack, one of xtbSandboxWatch's; pMains, the main stacks before the
 -- run), done as xtaRunCode does it for the stack of a run on a stack: the
 -- stack is found again by its name, never by the id taken before the run
@@ -5677,7 +5706,11 @@ private function xtbWatchedStackAfter pStack, pMains, pGone
    end if
    put pStack["checkpoint"] into tEntry["checkpoint"]
    put the number of elements of sJournal + 1 into tEntry["number"]
-   put "Ran code in a sandbox that changed the stack" && quote & tEntry["main"] & quote into tEntry["summary"]
+   if pStack["on"] is empty then
+      put "Ran code in a sandbox that changed the stack" && quote & tEntry["main"] & quote into tEntry["summary"]
+   else
+      put "Ran code on the stack" && quote & pStack["on"] & quote && "that changed the stack" && quote & tEntry["main"] & quote into tEntry["summary"]
+   end if
    if tNow is empty then
       -- The run closed it: there is nothing to put the checkpoint back
       -- into, and another stack of its name is not it

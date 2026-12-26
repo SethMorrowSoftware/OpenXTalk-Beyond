@@ -4107,8 +4107,10 @@ on TestASandboxRunSaysTheChangeOfEachStack
          return & "It also seems to use files, and what it does there cannot be undone." & return)
    TestAssert "and nothing ran", the cMark of tStack is empty
    put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cMark of stack \`mcbTestSecond\` to 3`}") into tReply
-   TestAssert "a run on a stack that names another says as before that it cannot", \
-         mcbTestAskedDetails() contains "It seems to use your open stacks, and what it does there cannot be undone."
+   put mcbTestAskedDetails() into tText
+   TestAssert "a run on a stack that names another says that it is saved first too", \
+         tText contains "It seems to use your open stacks. A copy of each one it can change is saved first (3 at most), and what it changes there can be undone." \
+         and not (tText contains "It seems to use your open stacks, and what it does there cannot be undone.")
    delete stack "mcbTestSecond"
 end TestASandboxRunSaysTheChangeOfEachStack
 
@@ -5247,3 +5249,23 @@ on TestUndoLastChangeGoesPastAStackThatIsNotOpen
          and there is not a button "Theirs" of card 1 of stack "mcbTestOther"
    delete stack "mcbTestOther"
 end TestUndoLastChangeGoesPastAStackThatIsNotOpen
+
+-- A run on a stack that changes another one has a change for each, and
+-- Claude is told whose is whose
+on TestAStackRunSaysTheChangeOfTheOtherStack
+   local tStack, tReply, tText
+   TestStart
+   put TestUserStack() into tStack
+   create stack "mcbTestSecond"
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cMark of this stack to 1\nset the cMark of stack \`mcbTestSecond\` to 1`}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "both changed", not TestIsError(tReply) and the cMark of tStack is 1 and the cMark of stack "mcbTestSecond" is 1
+   TestAssert "the answer names the other stack", tText contains ("The run changed the user's stack" && quote & "mcbTestSecond" & quote & ".")
+   TestAssert "and says whose each change is", tText contains "This is change 1; undo_changes takes the stack back to before the run." \
+         and tText contains "The next, in the order they are named, is change 2"
+   put TestCall("undo_changes", "{`entry`:2}") into tReply
+   TestAssert "the other stack goes back by its number", not TestIsError(tReply) and the cMark of stack "mcbTestSecond" is empty and the cMark of stack kUserStack is 1
+   delete stack "mcbTestSecond"
+end TestAStackRunSaysTheChangeOfTheOtherStack

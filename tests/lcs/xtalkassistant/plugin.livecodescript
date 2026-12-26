@@ -6653,3 +6653,35 @@ on TestAStackSavedWhileTheBarAsksIsAskedAboutAgain
    TestDeleteStacks "xtaTestOther,xtaTestWork"
    delete file tFile
 end TestAStackSavedWhileTheBarAsksIsAskedAboutAgain
+
+-- A run on a stack that changes another one: the question says that the
+-- other is saved first, and the conversation has an Undo for each
+on TestAStackRunThatChangedAnotherHasUndoForEach
+   local tPort, tConversation, tLine, tUndoLine
+   create stack "xtaTestOther"
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put TestStartServer("200 OK", TestRunOnTheStack("set the cCount of this stack to 5" & return & "set the cCount of stack " & quote & "xtaTestOther" & quote & " to 5")) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Both counts are 5.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Set both counts to 5" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the question says that the other stack is saved first", item 2 of line 1 of sAsked begins with \
+         "Careful: it uses your open stacks. A copy of each one it can change is saved first (3 at most)" and not (line 1 of sAsked contains "cannot be undone")
+   TestAssert "both changed", the cCount of stack "xtaTestWork" is 5 and the cCount of stack "xtaTestOther" is 5
+   put field "Conversation" of stack kWindow into tConversation
+   repeat for each line tLine in tConversation
+      if tLine begins with ("Ran the code on the stack" && quote & "xtaTestWork" & quote) then
+         put tLine into tUndoLine
+      end if
+   end repeat
+   TestAssert "each stack has its own Undo, with its name" & " (" & tUndoLine & ")", tUndoLine contains ("Undo" && quote & "xtaTestWork" & quote) \
+         and tUndoLine contains ("Undo" && quote & "xtaTestOther" & quote)
+   dispatch "xtaConversationLink" to stack kMain with "undo,2"
+   TestAssert "one Undo takes its own stack back", the cCount of stack "xtaTestOther" is empty and the cCount of stack "xtaTestWork" is 5
+   dispatch "xtaConversationLink" to stack kMain with "undo,1"
+   TestAssert "and the other the run's own", the cCount of stack "xtaTestWork" is empty
+   TestDeleteStacks "xtaTestWork,xtaTestOther"
+end TestAStackRunThatChangedAnotherHasUndoForEach

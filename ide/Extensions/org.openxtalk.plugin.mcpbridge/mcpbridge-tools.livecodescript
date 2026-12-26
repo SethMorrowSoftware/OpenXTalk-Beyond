@@ -3666,13 +3666,14 @@ private function mcbToolRunCode pArguments
    return mcbResult(tText, tRan["ok"] is not true)
 end mcbToolRunCode
 
--- The first line of the question before a run in the sandbox that uses
--- the user's stacks (pRun, xtaRunPlan's): the stacks it can change are
--- saved first and the change can be undone (xtaRunCode), so xDetail says
+-- The first line of the question before a run that uses the user's stacks,
+-- those other than the one it runs on (pRun, xtaRunPlan's): the stacks it
+-- can change are saved first (by a run on a stack when "savesOthers" says
+-- so) and the change can be undone (xtaRunCode), so xDetail says
 -- that of them, and "cannot be undone" only of what else the run uses
 private command mcbSandboxStacksNote pRun, @xDetail
    local tLimit, tRisk, tOthers, tError
-   if pRun["where"] is not "sandbox" or "the user's stacks" is not among the lines of pRun["risks"] then
+   if (pRun["where"] is not "sandbox" and pRun["savesOthers"] is not true) or "the user's stacks" is not among the lines of pRun["risks"] then
       exit mcbSandboxStacksNote
    end if
    try
@@ -3694,7 +3695,7 @@ private command mcbSandboxStacksNote pRun, @xDetail
    end if
 end mcbSandboxStacksNote
 
--- A run in the sandbox that changed more than one of the user's stacks has
+-- A run that changed more than one of the user's stacks has
 -- a change for each stack (the run's "entries"), and the line that names
 -- its change names the first alone: this says which the others are
 private function mcbRunsOtherChanges pRan

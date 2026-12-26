@@ -4878,3 +4878,65 @@ on TestScanFindsNoCallInOrdinaryLines
       TestAssert "calls nothing:" && tLine & TestWhy(tScan["calls"]), tScan["calls"] is empty
    end repeat
 end TestScanFindsNoCallInOrdinaryLines
+
+--------------------------------------------------------------------------------
+-- A run on a stack that changes another stack
+
+-- The stack that a run is on has its checkpoint and its entry, as before;
+-- another stack that the code changes has them too, as after a run in the
+-- sandbox, and each goes back on its own
+on TestAStackRunThatChangesAnotherStackCanBeUndone
+   local tStack, tOther, tRun, tRan, tEntries, tUndone, tFiles
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestSecond") into tOther
+   put TestNewStack("xtaTestThird") into tFiles
+   go tStack
+   put TestRunPlan("{`where`:`stack`,`code`:`set the cMark of this stack to 1\nset the cMark of stack \`xtaTestSecond\` to 1`}", tStack) into tRun
+   TestAssert "the other stack is still a risk that the user is asked about", tRun["risks"] is "the user's stacks" and tRun["covered"] is false
+   TestAssert "and the question can say that it is saved first", tRun["savesOthers"] is true
+   put xtaRunCode(tRun) into tRan
+   TestDiagnostic tRan["text"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "it ran, and changed both", tRan["ok"] is true and the cMark of tStack is 1 and the cMark of tOther is 1
+   TestAssert "the run's own entry is as it was" & TestWhy(tRan["entries"]), tRan["entry"] is 1 and tEntries[1]["main"] is kUserStack \
+         and tEntries[1]["summary"] is ("Ran code on the stack" && quote & kUserStack & quote)
+   TestAssert "the other stack has one too", tRan["entries"] is ("1" & return & "2") and tEntries[2]["main"] is "xtaTestSecond" and tEntries[2]["state"] is "applied" \
+         and tEntries[2]["summary"] is ("Ran code on the stack" && quote & kUserStack & quote && "that changed the stack" && quote & "xtaTestSecond" & quote)
+   TestAssert "the result names the other stack, and not the one that was not touched", tRan["changed"] is "xtaTestSecond" and tRan["cannotUndo"] is empty and tRan["watched"] is 1
+   TestAssert "in words for the model", tRan["text"] contains ("The run changed the user's stack" && quote & "xtaTestSecond" & quote & ".") \
+         and tRan["text"] contains "so this can be undone"
+   TestAssert "and for the user", tRan["summary"] is ("Ran the code on the stack" && quote & kUserStack & quote & ": no error. It changed the stack" && quote & "xtaTestSecond" & quote)
+   put xtaBuildUndo(2, false) into tUndone
+   TestAssert "the other stack goes back alone" & TestWhy(tUndone["error"] & tUndone["changed"]), tUndone["ok"] is true \
+         and the cMark of stack "xtaTestSecond" is empty and the cMark of stack kUserStack is 1
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "and the run's own stack too" & TestWhy(tUndone["error"] & tUndone["changed"]), tUndone["ok"] is true and the cMark of stack kUserStack is empty
+
+   -- The run's own stack left as it was: the other's entry is the run's
+   put xtaRunCode(TestRunPlan("{`where`:`stack`,`code`:`set the cMark of stack \`xtaTestSecond\` to 2`}", the long id of stack kUserStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "a run that changes the other alone", tRan["entry"] is 3 and tRan["entries"] is 3 and tRan["changed"] is "xtaTestSecond" \
+         and tRan["text"] contains "left it as it was"
+   -- One it only reads keeps nothing
+   put xtaRunCode(TestRunPlan("{`where`:`stack`,`code`:`put the cMark of stack \`xtaTestSecond\``}", the long id of stack kUserStack)) into tRan
+   TestAssert "a run that reads the other", tRan["output"] is 2 and tRan["entry"] is empty and tRan["entries"] is empty and tRan["changed"] is empty
+   -- One that names no other stack is not looked after for any
+   put xtaRunCode(TestRunPlan("{`where`:`stack`,`code`:`set the cMark of this stack to 4`}", the long id of stack kUserStack)) into tRan
+   TestAssert "a run that names no other stack", tRan["watched"] is 0 and tRan["entry"] is 4 and tRan["entries"] is empty
+   put xtaRunCode(TestRunPlan("{`where`:`stack`,`code`:`set the cMark of stack \`" & kUserStack & "\` to 5`}", the long id of stack kUserStack)) into tRan
+   TestAssert "nor one that names its own", tRan["watched"] is 0 and tRan["entry"] is 5
+
+   -- The run gives its own stack a new name, and closes another
+   put xtaRunCode(TestRunPlan("{`where`:`stack`,`code`:`set the name of this stack to \`xtaTestRenamed\`\ndelete stack \`xtaTestSecond\`\nset the cMark of stack \`xtaTestThird\` to 6`}", \
+         the long id of stack kUserStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "a closed stack is not taken for the renamed one", tRan["cannotUndo"] is "xtaTestSecond" and tRan["text"] contains ("The stack" && quote & "xtaTestSecond" & quote && "is not open any more")
+   TestAssert "nor the renamed one for a stack that the run made", not (tRan["text"] contains "left a new stack")
+   put xtaBuildEntries() into tEntries
+   TestAssert "the third stack's change is still undone", line 1 of tRan["entries"] is 6 and tEntries[line -1 of tRan["entries"]]["main"] is "xtaTestThird"
+   put xtaBuildUndo(line -1 of tRan["entries"], false) into tUndone
+   TestAssert "on its own" & TestWhy(tUndone["error"] & tUndone["changed"]), tUndone["ok"] is true and the cMark of stack "xtaTestThird" is empty
+   delete stack "xtaTestThird"
+   delete stack "xtaTestRenamed"
+end TestAStackRunThatChangesAnotherStackCanBeUndone

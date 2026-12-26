@@ -1925,7 +1925,7 @@ private command xtaDocTools @xDoc, pResults, pStates, pNew
    end repeat
 end xtaDocTools
 
--- A run in the sandbox that changed more than one of the user's stacks has
+-- A run that changed more than one of the user's stacks has
 -- an entry for each stack (the result's "entries"), and each is undone on
 -- its own: an Undo with the stack's name for each, in place of the one
 -- Undo of a result with one entry (xEntry is emptied, so that it is not
@@ -5809,13 +5809,15 @@ private function xtaToolRunCode pInput
    return tResult
 end xtaToolRunCode
 
--- The warning before a run in the sandbox that uses the user's stacks
--- (pRun, xtaRunPlan's): the stacks it can change are saved first and Undo
+-- The warning before a run that uses the user's stacks, those other than
+-- the one it runs on (pRun, xtaRunPlan's): the stacks it can change are
+-- saved first (a run on a stack saves them when the plan's "savesOthers"
+-- says so: a build library from before that does not) and Undo
 -- goes back to them (xtaRunCode), so xWarning says that of them, and
 -- "cannot be undone" only of what else the run uses
 private command xtaSandboxStacksWarning pRun, @xWarning
    local tLimit, tRisk, tOthers, tError
-   if pRun["where"] is not "sandbox" or "the user's stacks" is not among the lines of pRun["risks"] then
+   if (pRun["where"] is not "sandbox" and pRun["savesOthers"] is not true) or "the user's stacks" is not among the lines of pRun["risks"] then
       exit xtaSandboxStacksWarning
    end if
    try
