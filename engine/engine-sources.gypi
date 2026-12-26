@@ -1028,6 +1028,7 @@
 			'test/test_theme_pixels.cpp',
 			'test/test_tooltip_placement.cpp',
 			'test/test_property_lookup.cpp',
+			'test/test_variable.cpp',
 		],
 	},
 	
