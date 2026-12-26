@@ -4112,3 +4112,47 @@ on TestTheLastErrorGoesWithoutScriptLinesUntilReadingIsAllowed
    delete stack "xtaTestElse"
    delete stack "xtaTestWork"
 end TestTheLastErrorGoesWithoutScriptLinesUntilReadingIsAllowed
+
+-- An error is kept with the long id of its object, which names the file
+-- of its stack. Asked whether that object is still there after the user
+-- closed the stack and removed it from memory, the engine loaded the
+-- stack again from its file, unseen: last_error now asks only for an
+-- object whose stack is in memory, and gives the error as it was reported
+on TestTheLastErrorLoadsNoStackFile
+   local tPort, tCalls, tFile, tOldDefault, tButton, tText
+   put specialFolderPath("temporary") & "/xta-test-gone-" & the milliseconds & ".livecode" into tFile
+   put "last_error" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Its stack is closed.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put the defaultStack into tOldDefault
+   create stack "xtaTestOther"
+   create stack "xtaTestWork"
+   -- The test runner fails a test on an errorDialog that reaches it
+   set the script of stack "xtaTestWork" to "on errorDialog" & return & "end errorDialog"
+   set the defaultStack to "xtaTestWork"
+   create button "Bad"
+   set the script of button "Bad" to "on mouseUp" & return & "   local tY" & return & "   put tX + 1 into tY" & return & "end mouseUp"
+   set the defaultStack to tOldDefault
+   set the fileName of stack "xtaTestWork" to tFile
+   save stack "xtaTestWork"
+   put the long id of button "Bad" of stack "xtaTestWork" into tButton
+   dispatch "errorDialog" to tButton with "219,3,11,tX" & return & "241,3,1,mouseUp" & return & "353,0,0," & tButton
+   delete stack "xtaTestWork"
+   go stack "xtaTestOther"
+   TestAssert "the stack is closed and out of memory", "xtaTestWork" is not among the lines of the mainStacks and tButton contains tFile
+   put "Why did my button fail?" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestLastResult(2, 1) into tText
+   TestDiagnostic tText
+   TestAssert "the error goes to the model as it was reported", tText contains "The last error the IDE showed the user" and tText contains "error 219"
+   TestAssert "with no line of the script", not (tText contains "put tX + 1 into tY")
+   TestAssert "and the stack was not loaded again from its file", "xtaTestWork" is not among the lines of the mainStacks
+   if "xtaTestWork" is among the lines of the mainStacks then
+      delete stack "xtaTestWork"
+   end if
+   delete stack "xtaTestOther"
+   delete file tFile
+end TestTheLastErrorLoadsNoStackFile

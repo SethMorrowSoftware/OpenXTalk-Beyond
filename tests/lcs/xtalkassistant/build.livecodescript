@@ -2811,3 +2811,157 @@ on TestASandboxRunWhoseCheckpointCannotBeSaved
    TestAssert "and leaves the new stack", there is a stack "xtaTestMade"
    delete stack "xtaTestMade"
 end TestASandboxRunWhoseCheckpointCannotBeSaved
+
+--------------------------------------------------------------------------------
+-- A name from a model loads no stack file
+
+-- What the stack files of these tests did when they were opened
+global gXtaTestOpened
+
+-- Two stack files that a name alone reaches, and their folder: a file
+-- named "xtaTestInFolder" in the current folder, and a file that the
+-- stackFiles of the stack "xtaTestHolder", the defaultStack from here,
+-- give for "xtaTestInFiles". Neither stack is in memory, and each one
+-- says so when it is opened.
+private function TestStackFilesByName
+   local tFolder, tName, tScript
+   put specialFolderPath("temporary") & "/xta-test-names-" & the milliseconds into tFolder
+   create folder tFolder
+   put "on preOpenStack" & return & "   global gXtaTestOpened" & return & "   put the short name of me & return after gXtaTestOpened" & return & \
+         "end preOpenStack" into tScript
+   repeat for each item tName in "xtaTestInFolder,xtaTestInFiles"
+      create stack tName
+      create field "From the file"
+      if tName is "xtaTestInFolder" then
+         set the fileName of stack tName to tFolder & "/" & tName
+      else
+         set the fileName of stack tName to tFolder & "/elsewhere.livecode"
+      end if
+      set the script of stack tName to tScript
+      save stack tName
+      delete stack tName
+   end repeat
+   put empty into gXtaTestOpened
+   create stack "xtaTestHolder"
+   set the stackFiles of stack "xtaTestHolder" to "xtaTestInFiles," & tFolder & "/elsewhere.livecode"
+   set the defaultFolder to tFolder
+   set the defaultStack to "xtaTestHolder"
+   return tFolder
+end TestStackFilesByName
+
+-- True when no stack in memory comes from a file of pFolder, and none of
+-- the files' stacks was opened
+private function TestNoFileLoaded pFolder
+   local tName
+   repeat for each line tName in the mainStacks
+      if the effective filename of stack tName begins with pFolder then
+         return false
+      end if
+   end repeat
+   return gXtaTestOpened is empty
+end TestNoFileLoaded
+
+private command TestStackFilesGone pFolder
+   local tName
+   set the defaultFolder to specialFolderPath("temporary")
+   repeat for each item tName in "xtaTestInFolder,xtaTestInFiles,xtaTestHolder"
+      if tName is among the lines of the mainStacks then
+         delete stack tName
+      end if
+   end repeat
+   delete file pFolder & "/xtaTestInFolder"
+   delete file pFolder & "/elsewhere.livecode"
+   delete folder pFolder
+end TestStackFilesGone
+
+-- The name of a new stack is looked for among the stacks in memory. "there
+-- is a stack" goes on to a file of that name, in the current folder or
+-- through the stackFiles of the defaultStack, and loads it: the name was
+-- then refused as open already, and a stack nobody opened was in memory.
+on TestANewStacksNameLoadsNoFile
+   local tFolder, tName, tPlan, tApplied, tUndone
+   put TestStackFilesByName() into tFolder
+   repeat for each item tName in "xtaTestInFolder,xtaTestInFiles"
+      put TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`" & tName & "`},{`action`:`create`,`kind`:`button`,`name`:`OK`}]}", empty) into tPlan
+      TestDiagnostic tPlan["problems"]
+      TestAssert tName & ": the name is free, with no stack of that name in memory", tPlan["ok"] is true and tPlan["newStack"] is true
+      TestAssert tName & ": and checking the batch loaded no file", TestNoFileLoaded(tFolder)
+      set the defaultStack to "xtaTestHolder"
+      put xtaBuildApply(tPlan) into tApplied
+      TestDiagnostic tApplied["error"]
+      TestAssert tName & ": the new stack is made", tApplied["ok"] is true and tName is among the lines of the mainStacks
+      if tName is among the lines of the mainStacks then
+         TestAssert tName & ": a new one, not the file's", there is a button "OK" of stack tName and there is not a field "From the file" of stack tName \
+               and TestNoFileLoaded(tFolder)
+      end if
+      set the defaultStack to "xtaTestHolder"
+      put xtaBuildUndo(tApplied["entry"]) into tUndone
+      TestDiagnostic tUndone["error"]
+      TestAssert tName & ": Undo takes the new stack away", tUndone["ok"] is true and tName is not among the lines of the mainStacks
+      TestAssert tName & ": and loads no file either", TestNoFileLoaded(tFolder)
+   end repeat
+   -- A stack of that name in memory is still in the way
+   create stack "xtaTestInFolder"
+   set the defaultStack to "xtaTestHolder"
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`xtaTestInFolder`}]}", empty) into tPlan
+   TestAssert "a stack of that name in memory is open already", tPlan["ok"] is false and tPlan["problems"] contains "open already"
+   delete stack "xtaTestInFolder"
+   -- And one opened between the check and the apply
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`xtaTestInFiles`}]}", empty) into tPlan
+   create stack "xtaTestInFiles"
+   set the defaultStack to "xtaTestHolder"
+   put xtaBuildApply(tPlan) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "one opened meanwhile stops the batch", tApplied["ok"] is not true and tApplied["error"] contains "was opened meanwhile"
+   delete stack "xtaTestInFiles"
+   TestAssert "no file was loaded for any of it", TestNoFileLoaded(tFolder)
+   TestStackFilesGone tFolder
+end TestANewStacksNameLoadsNoFile
+
+-- Going back to a checkpoint of a stack that was renamed since: the stack
+-- comes back under the name it has in the checkpoint, and is given its
+-- new name again. Asked with "there is a stack", a file named as the new
+-- name was loaded and taken for the stack: the user's stack kept the old
+-- name and the checkpoint as its file.
+on TestGoingBackToACheckpointLoadsNoFile
+   local tFolder, tStack, tDump, tRun, tRan, tUndone, tPath
+   put TestStackFilesByName() into tFolder
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put TestRunPlan("{`code`:`set the name of this stack to \`xtaTestInFolder\`; put \`changed\` into field \`Notes\``,`where`:`stack`}", tStack) into tRun
+   TestDiagnostic tRun["problems"]
+   put xtaRunCode(tRun) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the run renamed the stack", tRan["ok"] is true and tRan["entry"] is 1 and "xtaTestInFolder" is among the lines of the mainStacks \
+         and kUserStack is not among the lines of the mainStacks
+   put xtaBuildUndo(1) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "Undo goes back to the checkpoint", tUndone["ok"] is true
+   TestAssert "the stack keeps its new name", "xtaTestInFolder" is among the lines of the mainStacks and kUserStack is not among the lines of the mainStacks
+   if "xtaTestInFolder" is among the lines of the mainStacks then
+      TestAssert "with what it held before the run", field "Notes" of card "Main" of stack "xtaTestInFolder" is "hello" \
+            and there is not a field "From the file" of stack "xtaTestInFolder"
+      TestAssert "and no file of its own, as before", the effective filename of stack "xtaTestInFolder" is empty
+   end if
+   TestAssert "no file was loaded", TestNoFileLoaded(tFolder)
+   repeat for each item tRun in "xtaTestInFolder," & kUserStack
+      if tRun is among the lines of the mainStacks then
+         delete stack tRun
+      end if
+   end repeat
+   -- A caller that does not say which name the checkpoint holds: the stack
+   -- comes back under its old name, and a file named as the new one was
+   -- loaded and had its own file taken from it
+   put TestUserStack() into tStack
+   put xtaCheckpointSave(tStack) into tPath
+   set the name of tStack to "xtaTestInFolder"
+   get xtaCheckpointRestore(tPath, the long id of stack "xtaTestInFolder", empty)
+   TestAssert "going back with no name given loads no file either", "xtaTestInFolder" is not among the lines of the mainStacks \
+         and kUserStack is among the lines of the mainStacks and TestNoFileLoaded(tFolder)
+   repeat for each item tRun in "xtaTestInFolder," & kUserStack
+      if tRun is among the lines of the mainStacks then
+         delete stack tRun
+      end if
+   end repeat
+   TestStackFilesGone tFolder
+end TestGoingBackToACheckpointLoadsNoFile

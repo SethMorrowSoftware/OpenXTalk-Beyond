@@ -793,7 +793,9 @@ private command xtbPlanCreate pNode, pIndex, @xPlan, @xRefs, @xChange
          put "a new stack needs a name" into xChange["problem"]
          exit xtbPlanCreate
       end if
-      if there is a stack xChange["name"] then
+      -- (among the stacks in memory: "there is a stack" goes on to look for
+      -- a file of that name, and loads the one it finds)
+      if xtbStackNamedInMemory(xChange["name"], false) is not empty then
          put "a stack named" && quote & xChange["name"] & quote && "is open already: choose another name" into xChange["problem"]
          exit xtbPlanCreate
       end if
@@ -1964,7 +1966,7 @@ end xtaOnScreenRect
 private function xtbStillThere pPlan
    local tIndex, tChange, tObject
    if pPlan["newStack"] is true then
-      if there is a stack pPlan["name"] then
+      if xtbStackNamedInMemory(pPlan["name"], false) is not empty then
          return "a stack named" && quote & pPlan["name"] & quote && "was opened meanwhile."
       end if
       return empty
@@ -2905,7 +2907,9 @@ private function xtbUndoEntries pList, pForce
       if sJournal[tIndex]["kind"] is not "run" then
          xtbTellIDEOfSteps sJournal[tIndex]["steps"], true
       end if
-      if there is a sJournal[tIndex]["stack"] then
+      -- (a stack that the undo took out of memory is not asked for: by its
+      -- long id, the engine loads a file of that name)
+      if not xtbIsStaleStack(sJournal[tIndex]["stack"]) and there is a sJournal[tIndex]["stack"] then
          xtbMarkEdited sJournal[tIndex]["stack"]
       end if
    end repeat
@@ -3764,14 +3768,16 @@ function xtaCheckpointRestore pPath, pStack, pFileName
    try
       set the fileName of tMain to pPath
       revert stack tName
-      if pFileName is not empty and pFileName is not tName and there is not a stack tName and there is a stack pFileName \
-            and the effective filename of stack pFileName is pPath then
+      -- (both names are looked for among the stacks in memory: "there is a
+      -- stack" loads a file of that name, which is then taken for the stack)
+      if pFileName is not empty and pFileName is not tName and xtbStackNamedInMemory(tName, false) is empty \
+            and xtbStackNamedInMemory(pFileName, false) is not empty and the effective filename of stack pFileName is pPath then
          set the name of stack pFileName to tName
       end if
    catch tError
       put xtbErrorMessage(tError) into tProblem
    end try
-   if there is a stack tName then
+   if xtbStackNamedInMemory(tName, false) is not empty then
       set the fileName of stack tName to tOldFile
       if tProblem is empty then
          -- (the checkpoint of a script-only stack is a whole stack)

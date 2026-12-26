@@ -5650,7 +5650,7 @@ private function xtaLastError pAsked
       end if
       put empty into tStack
       try
-         if tObject is not empty and there is a tObject then
+         if tObject is not empty and xtaStackOfIdInMemory(tObject) and there is a tObject then
             put xtaStackOfObject(the long id of tObject) into tStack
          end if
       catch tError
@@ -5709,6 +5709,46 @@ private function xtaLastError pAsked
    put tName into tResult["name"]
    return tResult
 end xtaLastError
+
+-- False when the long id pObject names a main stack that is not in memory
+-- (its file, or its name when it was never saved: the last stack "..." of
+-- a long id). An error is kept with the long id of its object, and asking
+-- the engine whether there is that object loads the stack again from its
+-- file after the user closed it and removed it from memory.
+private function xtaStackOfIdInMemory pObject
+   local tRest, tAt, tRef, tName, tFile, tError
+   put pObject into tRest
+   repeat
+      put offset("stack" && quote, tRest) into tAt
+      if tAt is 0 then
+         exit repeat
+      end if
+      delete char 1 to tAt + 6 of tRest
+      put offset(quote, tRest) into tAt
+      if tAt is 0 then
+         exit repeat
+      end if
+      put char 1 to tAt - 1 of tRest into tRef
+      delete char 1 to tAt of tRest
+   end repeat
+   if tRef is empty then
+      -- No stack is named: nothing that can be loaded
+      return true
+   end if
+   repeat for each line tName in the mainStacks
+      put empty into tFile
+      try
+         put the fileName of stack tName into tFile
+      catch tError
+         next repeat
+      end try
+      -- (as text: "1.0" is no name for a stack named "1")
+      if ("x" & tRef) is ("x" & tName) or ("x" & tRef) is ("x" & tFile) then
+         return true
+      end if
+   end repeat
+   return false
+end xtaStackOfIdInMemory
 
 -- The stack an object is in, from its long id (which ends with the stack;
 -- for a control of a substack, "... of stack "Sub" of stack "Main"")
