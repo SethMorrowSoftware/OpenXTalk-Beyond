@@ -4066,3 +4066,47 @@ on TestASandboxRunSaysTheChangeOfEachStack
          mcbTestAskedDetails() contains "It seems to use your open stacks, and what it does there cannot be undone."
    delete stack "mcbTestSecond"
 end TestASandboxRunSaysTheChangeOfEachStack
+
+--------------------------------------------------------------------------------
+-- Claude's settings file where it cannot be read, or names two settings
+-- alike but for their capitals; and an answer for a connection that has
+-- gone while another has its name.
+
+-- A file that is there and cannot be read was taken for an empty one, and
+-- written over with the bridge's entry alone and no copy kept: the
+-- user's other servers and settings were gone. (A program that holds the
+-- file can do this on Windows; here its rights do.)
+on TestASettingsFileThatCannotBeReadIsNotWrittenOver
+   local tPlugin, tRoot, tFile, tOriginal, tDone, tError
+   TestStart
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+   put specialFolderPath("temporary") & "/mcbtest-unread-" & the milliseconds into tRoot
+   put tRoot & "/Claude/claude_desktop_config.json" into tFile
+   TestMakeFile tFile
+   put "{" & quote & "mcpServers" & quote & ": {" & quote & "mine" & quote & ": {" & quote & "command" & quote & ": " & quote & "mine" & quote & "}}}" into tOriginal
+   put tOriginal into url ("binfile:" & tFile)
+   -- It may be written and not read
+   try
+      get shell("chmod 200 " & quote & tFile & quote)
+   catch tError
+   end try
+   get url ("binfile:" & tFile)
+   if the result is empty then
+      try
+         get shell("chmod 600 " & quote & tFile & quote)
+      catch tError
+      end try
+      TestRemoveTree tRoot
+      TestSkip "a settings file that cannot be read is not written over", "this process reads a file it has no right to read (root, or no chmod here)"
+      exit TestASettingsFileThatCannotBeReadIsNotWrittenOver
+   end if
+   dispatch function "mcbWriteClaudeConfig" to stack tPlugin with tFile, "oxt-beyond", "/opt/server.js", empty, "node"
+   put the result into tDone
+   get shell("chmod 600 " & quote & tFile & quote)
+   TestDiagnostic tDone["problem"]
+   TestAssert "the user is told that it could not be read", tDone["problem"] contains "read" and tDone["why"] is "unread"
+   TestAssert "a settings file that cannot be read is left as it was", url ("binfile:" & tFile) is tOriginal
+   TestAssert "and no copy is made of nothing", there is not a file (tFile & ".bak")
+   delete stack "org.openxtalk.plugin.mcpbridge"
+   TestRemoveTree tRoot
+end TestASettingsFileThatCannotBeReadIsNotWrittenOver

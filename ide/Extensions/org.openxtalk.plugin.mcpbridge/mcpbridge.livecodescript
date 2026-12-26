@@ -1202,6 +1202,14 @@ function mcbWriteClaudeConfig pFile, pName, pServerPath, pBridgeFile, pNode
    local tDone, tFolder, tOld, tData, tMerged, tBackup, tProblem, tError
    if there is a file pFile then
       put url ("binfile:" & pFile) into tData
+      put the result into tProblem
+      -- There, and not read (its rights, or a program that holds it): it
+      -- is not an empty file, and is not written over
+      if tProblem is not empty then
+         put "it could not be read (" & tProblem & ")" into tDone["problem"]
+         put "unread" into tDone["why"]
+         return tDone
+      end if
       put textDecode(tData, "UTF-8") into tOld
       -- A byte order mark some editors write
       if char 1 of tOld is numToCodepoint(65279) then
