@@ -1096,3 +1096,26 @@ on TestShortGuideSaysWhereCurlyQuotesStopACompile
    TestAssert "the guide says it of OpenXTalk", guideFlat(guidePart("## 4.")) contains "Curly quotes stop a script from compiling on OpenXTalk, even in a comment (1.4)"
    TestAssert "and so does the short guide", xtaSystemPrompt() contains "curly quotes stop a script from compiling on OpenXTalk, even in a comment (1.4)"
 end TestShortGuideSaysWhereCurlyQuotesStopACompile
+
+-- The guide's last line names the platform, and the names differ in
+-- length: Windows is two characters longer than Linux, and the web engine
+-- twenty-four. The two tests of the guide's length measure it on the
+-- platform they run on, so a guide could fit here and not there. This one
+-- measures it with the longest name, so that it fails on every platform
+-- at once.
+on TestGuideFitsOnEveryPlatform
+   local tText, tPlatform, tLine, tChars, tMost
+   put guideText() into tText
+   TestAssert "the last line is this platform's", line -1 of tText is xtaHostLine()
+   put 0 into tMost
+   repeat for each item tPlatform in "Linux,MacOS,Win32,HTML5,android,iphone"
+      put "This IDE is OXT-Beyond, with engine " & the version & ", on " & xtaPlatformName(tPlatform) & "." into tLine
+      put the number of chars of tText - the number of chars of xtaHostLine() + the number of chars of tLine into tChars
+      if tChars > tMost then
+         put tChars into tMost
+      end if
+   end repeat
+   TestDiagnostic tMost
+   TestAssert "the longest last line is longer than this one or the same", tMost >= the number of chars of tText
+   TestAssert "under 32 KB with the longest of them", tMost < 32768
+end TestGuideFitsOnEveryPlatform
