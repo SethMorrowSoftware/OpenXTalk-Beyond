@@ -191,6 +191,8 @@ on:
       - 'tools/ci/window_frame_check.py'
       - 'tools/ci/dark-switch-check.livecodescript'
       - 'tools/ci/dark_switch_check.py'
+      - 'tools/ci/print-appearance-check.livecodescript'
+      - 'tools/ci/print_appearance_check.py'
   # DRAFT PULL REQUESTS (2026-11-06). A draft runs none of this workflow's
   # jobs but the first, `gate`, which asks GitHub whether the pull request
   # is a draft now; every other job needs it and its `if:` ends in
