@@ -2222,10 +2222,15 @@ private command TestMakeDictionary
          "put `LibraryEntries ` & pLibrary & return after sCalls" & return & \
          "return dictTestPick(pLibrary)" & return & "end ideDocsFetchLibraryEntries" into tStub
    replace "`" with quote in tStub
-   create invisible stack "xtaTestDocs"
+   if there is not a stack "xtaTestDocs" then
+      create invisible stack "xtaTestDocs"
+   end if
    set the script of stack "xtaTestDocs" to tStub
    set the _ideoverride of stack "xtaTestDocs" to true
    start using stack "xtaTestDocs"
+   -- (where every test runs in one process, an index kept from another
+   -- test's Dictionary is not this one's)
+   xtaDictionaryForget
    dictTestAdd "LiveCode Script", "put", "command", "Places a <value> into a <container>.", empty, "1.0"
    dictTestAdd "LiveCode Script", "topStack", "function", "<return|Returns> the name of the topmost <stack>.", empty, "1.0"
    dictTestAdd "LiveCode Script", "length", "function", "<return|Returns> the number of characters in a string.", "len", "1.0"
@@ -2242,6 +2247,15 @@ private command TestMakeDictionary
    dictTestAdd "LiveCode Builder", "put", "statement", "Puts a value into a container.", empty, empty
    dictTestAdd "LiveCode Builder", "unsafe", "statement", "Marks statements that may call foreign handlers.", empty, empty
 end TestMakeDictionary
+
+-- Takes the made-up Dictionary away again, where tests share a process
+private command TestRemoveDictionary
+   if there is a stack "xtaTestDocs" then
+      stop using stack "xtaTestDocs"
+      delete stack "xtaTestDocs"
+   end if
+   xtaDictionaryForget
+end TestRemoveDictionary
 
 -- The result of the model's call pNumber, as it went back to the model
 -- with the second request: its text, and whether it is an error
@@ -2295,6 +2309,7 @@ on TestTheDictionaryToolReadsEveryLibrary
          and ("Looked up" && quote & "json" & quote && "in the Dictionary: no entry") is among the lines of tConversation \
          and ("Looked up" && quote & "put" & quote && "in the Dictionary") is among the lines of tConversation \
          and "Looked up nothing in the Dictionary" is among the lines of tConversation
+   TestRemoveDictionary
 end TestTheDictionaryToolReadsEveryLibrary
 
 -- search, and what narrows it: the model is told of them, and the tool
@@ -2354,4 +2369,5 @@ on TestTheDictionaryToolSearches
          and "Listed entries of the Dictionary (new in OXT-Beyond's engine): 2 entries" is among the lines of tConversation \
          and ("Looked up" && quote & "put" & quote && "in the Dictionary") is among the lines of tConversation \
          and ("Searched the Dictionary for" && quote & "frobnicate" & quote & ": no entry") is among the lines of tConversation
+   TestRemoveDictionary
 end TestTheDictionaryToolSearches

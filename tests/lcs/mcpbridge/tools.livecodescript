@@ -2676,10 +2676,15 @@ private command TestMakeDictionary
          "put `LibraryEntries ` & pLibrary & return after sCalls" & return & \
          "return dictTestPick(pLibrary)" & return & "end ideDocsFetchLibraryEntries" into tStub
    replace "`" with quote in tStub
-   create invisible stack "mcbTestDocs"
+   if there is not a stack "mcbTestDocs" then
+      create invisible stack "mcbTestDocs"
+   end if
    set the script of stack "mcbTestDocs" to tStub
    set the _ideoverride of stack "mcbTestDocs" to true
    start using stack "mcbTestDocs"
+   -- (where every test runs in one process, an index kept from another
+   -- test's Dictionary is not this one's)
+   xtaDictionaryForget
    dictTestAdd "LiveCode Script", "put", "command", "Places a <value> into a <container>.", empty, "1.0"
    dictTestAdd "LiveCode Script", "topStack", "function", "<return|Returns> the name of the topmost <stack>.", empty, "1.0"
    dictTestAdd "LiveCode Script", "length", "function", "<return|Returns> the number of characters in a string.", "len", "1.0"
@@ -2696,6 +2701,15 @@ private command TestMakeDictionary
    dictTestAdd "LiveCode Builder", "put", "statement", "Puts a value into a container.", empty, empty
    dictTestAdd "LiveCode Builder", "unsafe", "statement", "Marks statements that may call foreign handlers.", empty, empty
 end TestMakeDictionary
+
+-- Takes the made-up Dictionary away again, where tests share a process
+private command TestRemoveDictionary
+   if there is a stack "mcbTestDocs" then
+      stop using stack "mcbTestDocs"
+      delete stack "mcbTestDocs"
+   end if
+   xtaDictionaryForget
+end TestRemoveDictionary
 
 -- A term of xTalk Script answers as it always did, and reads nothing but
 -- its own entry
@@ -2787,6 +2801,10 @@ on TestLookupDictionaryIndexIsMadeOnce
    TestAssert "until the Dictionary has another library", dictTestCalls() contains "LibraryEntries Zip Library" \
          and "zipList (handler, Zip Library): Lists the files in a zip archive." is among the lines of tText \
          and line -1 of tText contains "the 6 libraries"
+   dictTestForgetCalls
+   xtaDictionaryForget
+   put TestText(TestCall("lookup_dictionary", "{`term`:`zip`}")) into tText
+   TestAssert "or the index is forgotten", dictTestCalls() contains "LibraryEntries LiveCode Script" and dictTestCalls() contains "LibraryEntries Zip Library"
 end TestLookupDictionaryIndexIsMadeOnce
 
 -- An IDE whose documentation library gives xTalk Script's entries only:
@@ -2813,6 +2831,7 @@ end TestLookupDictionaryOnAnOlderIDE
 on TestLookupDictionaryWithNoDictionary
    local tReply
    TestStart
+   TestRemoveDictionary
    put TestCall("lookup_dictionary", "{`term`:`put`}") into tReply
    TestAssert "it cannot be read, which is an error", TestIsError(tReply) and TestText(tReply) is "The Dictionary cannot be read here."
    put TestCall("lookup_dictionary", "{}") into tReply
@@ -2912,6 +2931,7 @@ end TestLookupDictionarySearchOfMany
 on TestLookupDictionarySearchOnAnOlderIDE
    local tReply, tText
    TestStart
+   TestRemoveDictionary
    put TestCall("lookup_dictionary", "{`search`:`json`}") into tReply
    TestAssert "no Dictionary: it cannot be read, which is an error", TestIsError(tReply) and TestText(tReply) is "The Dictionary cannot be read here."
    TestMakeDictionary
