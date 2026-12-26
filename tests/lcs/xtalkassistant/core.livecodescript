@@ -2869,3 +2869,50 @@ on TestParseReplyAfterAByteOrderMark
    put xtaParseReply("openai", 200, "Hello") into tReply
    TestAssert "what is not JSON is still said to be none", tReply["ok"] is false and tReply["error"] contains "not JSON"
 end TestParseReplyAfterAByteOrderMark
+
+--------------------------------------------------------------------------------
+-- A script too long to give the model whole
+
+-- A long script is cut at the end of a line, the text says how many lines
+-- it left out, and xtaScriptShown counts what the model was given, so that
+-- the plugin can tell the model and the user
+on TestALongScriptIsCutAtALineAndCounted
+   local tScript, tIndex, tButton, tText, tShown, tFenced, tFrom, tTo, tPart, tPartLines
+   TestMakeStackToRead
+   repeat with tIndex = 1 to 900
+      put "on longHandler" & tIndex & return & "   put" && tIndex && "into field 1 -- a line of some length" & return & \
+            "end longHandler" & tIndex & return after tScript
+   end repeat
+   put the long id of button "OK" of card "Main" of stack "xtaReadMain" into tButton
+   set the script of tButton to tScript
+   put xtaObjectText(tButton) into tText
+   put xtaScriptShown(tButton) into tShown
+   TestDiagnostic tShown["shownChars"] && "of" && tShown["chars"] && "characters," && tShown["shownLines"] && "of" && tShown["lines"] && "lines"
+   TestAssert "the whole script is counted", tShown["lines"] is 2700 and tShown["chars"] is the number of chars of tScript - 1
+   TestAssert "it is cut", tShown["cut"] is true and tShown["shownChars"] <= 24000 and tShown["shownChars"] > 23000
+   -- What the model was given, between the fence and the line that says
+   -- what was left out
+   put offset("```livecodescript" & return, tText) + the number of chars of "```livecodescript" + 1 into tFrom
+   put offset(return & "... (", tText) - 1 into tTo
+   put char tFrom to tTo of tText into tFenced
+   TestAssert "the text holds what was counted", the number of chars of tFenced is tShown["shownChars"] \
+         and the number of lines of tFenced is tShown["shownLines"]
+   TestAssert "it is the beginning of the script", tScript begins with tFenced
+   TestAssert "it ends at the end of a line", char (tShown["shownChars"] + 1) of tScript is return
+   TestAssert "the text says how many lines were left out, as before", \
+         tText ends with ("... (" & (2700 - tShown["shownLines"]) && "more lines left out)" & return & "```")
+   -- The same cut, for any text and limit
+   put xtaCutAtLine(tScript, 1000) into tPart
+   put the number of lines of tPart into tPartLines
+   TestAssert "a text is cut at the end of a line", the number of chars of tPart <= 1000 and tScript begins with tPart \
+         and tPart is line 1 to tPartLines of tScript
+   TestAssert "a text that fits is left whole", xtaCutAtLine("one" & return & "two", 1000) is ("one" & return & "two")
+   -- A script that fits
+   set the script of tButton to "on mouseUp" & return & "   beep" & return & "end mouseUp"
+   put xtaScriptShown(tButton) into tShown
+   TestAssert "a short script is not cut", tShown["cut"] is false and tShown["shownLines"] is 3 and tShown["lines"] is 3 \
+         and tShown["shownChars"] is tShown["chars"]
+   put xtaScriptShown(the long id of field "Name" of card "Main" of stack "xtaReadMain") into tShown
+   TestAssert "nor is no script", tShown["cut"] is false and tShown["chars"] is 0
+   delete stack "xtaReadMain"
+end TestALongScriptIsCutAtALineAndCounted

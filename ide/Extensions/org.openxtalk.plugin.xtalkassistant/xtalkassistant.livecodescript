@@ -109,6 +109,9 @@ constant kPrefPictures = "cXTalkAssistant,pictures"
 constant kPrefEffort = "cXTalkAssistant,effort"
 -- The most of the open script that is sent with a question, in characters
 constant kMaxScriptChars = 60000
+-- How the last line of an open script that was sent cut begins (the rest
+-- of the line says how much of the script it is)
+constant kScriptCutMark = "-- (the rest of the script was left out"
 -- How many times, by default and at most, code that does not compile goes
 -- back to the model for each question
 constant kDefaultFixRounds = 5
@@ -258,6 +261,12 @@ local sRunAllowed
 -- What the user undid since the last question, a line each, to tell the
 -- model with the next one
 local sUndone
+-- What the open script that was last looked at is to the model (as
+-- xtaScriptContext gives it, its "shown"), until the question it goes with
+-- keeps it (xtaQuestionBegins); and the scripts the batch of changes being
+-- asked about would set, by object (xtaScriptKey), until it is applied or
+-- not (xtaNoteScriptsWritten)
+local sContextShown, sScriptsSet
 -- While a question is being answered, what the activity row shows: when
 -- it began ("start", the milliseconds), what the assistant is doing
 -- ("phase", in words, and "kind": "wait" for the model, "tool", "check",
@@ -1765,7 +1774,7 @@ end xtaDocSpeaker
 -- paragraph, its lines kept apart by line breaks within it (a vertical
 -- tab, which the engine lays out as one), so that the tint is one box
 private command xtaDocQuestion @xDoc, pTurn
-   local tRun, tSoft, tPara, tRuns, tText
+   local tRun, tSoft, tPara, tRuns, tText, tCut
    put xtaUi("Ink") into tRun["textColor"]
    put xtaUi("InkSoft") into tSoft["textColor"]
    put "italic" into tSoft["textStyle"]
@@ -1778,10 +1787,25 @@ private command xtaDocQuestion @xDoc, pTurn
       xtaRunAdd tRuns, numToChar(11) & "(with the last error, in" && pTurn["attachName"] & ")", tSoft
    end if
    if pTurn["context"] is not empty then
-      xtaRunAdd tRuns, numToChar(11) & "(with the script of" && pTurn["contextName"] & ")", tSoft
+      -- A script too long went without its end (xtaScriptContext)
+      if the last line of pTurn["context"] begins with kScriptCutMark then
+         put ", the first" && xtaThousands(kMaxScriptChars) && "characters" into tCut
+      end if
+      xtaRunAdd tRuns, numToChar(11) & "(with the script of" && pTurn["contextName"] & tCut & ")", tSoft
    end if
    xtaDocAdd xDoc, tRuns, tPara
 end xtaDocQuestion
+
+-- A whole number with commas between its thousands: 60,000
+private function xtaThousands pNumber
+   local tAt
+   put the number of chars of pNumber - 3 into tAt
+   repeat while tAt >= 1
+      put comma after char tAt of pNumber
+      subtract 3 from tAt
+   end repeat
+   return pNumber
+end xtaThousands
 
 -- What the tools did (pResults, a tools turn's), a line each. pNew is
 -- false when the line goes on the block of an answer.
@@ -3794,6 +3818,21 @@ private function xtaWorkStack
    return tWork
 end xtaWorkStack
 
+-- A question is being sent (xtaSendPrompt, once its turn is the last of
+-- the conversation), about the stack pWork, as xtaWorkStack gives it. What
+-- the model is given of the open script that goes with the question is
+-- kept with the question's turn (its "contextShown"), for the
+-- conversation: a script that went cut is not to be replaced whole
+-- unnoticed (xtaCutScriptWarning).
+private command xtaQuestionBegins pWork
+   local tCount
+   put the number of elements of sTurns into tCount
+   if sTurns[tCount]["context"] is not empty and sContextShown is an array then
+      put sContextShown into sTurns[tCount]["contextShown"]
+   end if
+   put empty into sContextShown
+end xtaQuestionBegins
+
 -- True for one of the IDE's stacks, as the build library has it (its
 -- xtaBuildIsIDEStack, the one rule, which also knows the IDE's stacks by
 -- the folders their files are in, and a substack by its main stack). The
@@ -4377,7 +4416,10 @@ private function xtaRunTool pCall, pDeclared, pProvider
             return tResult
          end if
          if pCall["name"] is "make_changes" then
-            return xtaToolMakeChanges(tInput)
+            put xtaToolMakeChanges(tInput) into tResult
+            -- (a script it set is one the model now knows whole)
+            xtaNoteScriptsWritten tResult
+            return tResult
          end if
          if pCall["name"] is "save_stack" then
             return xtaToolSaveStack(xtaJsonText(xtaJsonMember(tInput, "stack")))
@@ -4501,6 +4543,7 @@ private function xtaToolReadStack pStackName, pId, pProvider
       else
          put xtaObjectText(tStack) into tResult["text"]
          put "Read the stack" && quote & the short name of tStack & quote into tResult["summary"]
+         xtaNoteScriptShown tResult, tStack
       end if
       put false into tResult["error"]
       return tResult
@@ -4525,8 +4568,142 @@ private function xtaToolReadStack pStackName, pId, pProvider
    put xtaObjectText(tObject) into tResult["text"]
    put false into tResult["error"]
    put "Read" && the name of tObject && "of the stack" && quote & the short name of tStack & quote into tResult["summary"]
+   xtaNoteScriptShown tResult, tObject
    return tResult
 end xtaToolReadStack
+
+-- After read_stack gave the model one object (pObject, a long id), in
+-- xResult: what it was given of the object's script is kept with the
+-- result (its "shown", as xtaScriptShown counts it, with the object's
+-- "key"), where it stays for the conversation. A long script is given only
+-- in its first part, and the model can only replace a script whole: so the
+-- model is told there, in numbers, and told not to replace that script,
+-- and the window says how much was read.
+private command xtaNoteScriptShown @xResult, pObject
+   local tShown, tError
+   try
+      put xtaScriptShown(pObject) into tShown
+   catch tError
+      exit xtaNoteScriptShown
+   end try
+   put xtaScriptKey(pObject) into tShown["key"]
+   put tShown into xResult["shown"]
+   if tShown["cut"] is not true then
+      exit xtaNoteScriptShown
+   end if
+   put return & return & "You were shown only the first part of this script:" && tShown["shownChars"] && "of its" && tShown["chars"] && "characters," && \
+         tShown["shownLines"] && "of its" && tShown["lines"] && "lines." after xResult["text"]
+   if xtaBuildOn() then
+      put " Do not set this script with make_changes: that replaces the whole script, and the part you were not shown would be lost." && \
+            "Give the user the handlers to put in or change instead, in your answer." after xResult["text"]
+   else
+      put " When you give the user code for it, give the handlers to put in or change, never the script as a whole:" && \
+            "the part you were not shown would be lost." after xResult["text"]
+   end if
+   put ": the first" && tShown["shownLines"] && "of the" && tShown["lines"] && "lines of its script" after xResult["summary"]
+end xtaNoteScriptShown
+
+-- What an object is remembered by, for what the model was shown of its
+-- script (pObject, a long id): a stack by its long id, a card or a control
+-- by its id and its stack, since the long id of a control names the card
+-- it was reached through, which is not the same every time
+private function xtaScriptKey pObject
+   if word 1 of pObject is "stack" then
+      return pObject
+   end if
+   return the id of pObject && "of" && xtaStackOfObject(pObject)
+end xtaScriptKey
+
+-- A script as a short text that changes when the script does (pScript
+-- without the returns at its end, as the model is given it)
+private function xtaScriptPrint pScript
+   repeat while the last char of pScript is return
+      delete the last char of pScript
+   end repeat
+   return base64Encode(md5Digest(textEncode(pScript, "UTF-8")))
+end xtaScriptPrint
+
+-- What the model was last shown, in this conversation, of the script of
+-- the object pKey (xtaScriptKey), whose script is pScript now: the newest
+-- of what read_stack gave it (the "shown" of a tool's result) and what
+-- went with a question as the open script (the question's
+-- "contextShown"). A script the assistant has set since is one the model
+-- knows whole (the "wrote" of the batch's result, by key), for as long as
+-- the script is still what was set. Empty when it was shown none of it, or
+-- knows all of it.
+private function xtaScriptShownBefore pKey, pScript
+   local tIndex, tCall, tEmpty
+   repeat with tIndex = the number of elements of sTurns down to 1
+      if sTurns[tIndex]["contextShown"]["key"] is pKey then
+         return sTurns[tIndex]["contextShown"]
+      end if
+      repeat with tCall = the number of elements of sTurns[tIndex]["results"] down to 1
+         if sTurns[tIndex]["results"][tCall]["wrote"][pKey] is not empty then
+            if sTurns[tIndex]["results"][tCall]["wrote"][pKey] is xtaScriptPrint(pScript) then
+               return tEmpty
+            end if
+         else if sTurns[tIndex]["results"][tCall]["shown"]["key"] is pKey then
+            return sTurns[tIndex]["results"][tCall]["shown"]
+         end if
+      end repeat
+   end repeat
+   return tEmpty
+end xtaScriptShownBefore
+
+-- What the user reads first, before Apply, when the batch pPlan (as
+-- xtaBuildPlan gives it) would set a script the model was shown only the
+-- first part of, in this conversation: whose script, how many lines it has
+-- now and how many it would have. A script is replaced whole, so the part
+-- the model never saw would go. The user still decides: they may want it
+-- replaced. Empty when the batch sets no such script. (It also notes the
+-- scripts the batch would set, for xtaNoteScriptsWritten.)
+private function xtaCutScriptWarning pPlan
+   local tIndex, tChange, tObject, tScript, tShown, tAfter, tWarning, tError
+   put empty into sScriptsSet
+   repeat with tIndex = 1 to the number of elements of pPlan["changes"]
+      put pPlan["changes"][tIndex] into tChange
+      if tChange["action"] is not "set" or tChange["hasScript"] is not true or tChange["longId"] is empty then
+         next repeat
+      end if
+      put tChange["longId"] into tObject
+      try
+         put the script of tObject into tScript
+         put xtaScriptShownBefore(xtaScriptKey(tObject), tScript) into tShown
+         put tChange["script"] into sScriptsSet[xtaScriptKey(tObject)]
+      catch tError
+         next repeat
+      end try
+      if tShown["cut"] is not true then
+         next repeat
+      end if
+      if word 1 to -1 of tChange["script"] is empty then
+         put "would have none" into tAfter
+      else
+         put "would have" && the number of lines of tChange["script"] into tAfter
+      end if
+      put "Careful: this replaces the whole script of" && the name of tObject & ", which has" && the number of lines of tScript && \
+            xtaCounted(the number of lines of tScript, "line", "lines") && "now and" && tAfter & ". The assistant was shown only the first part of it (its first" && \
+            tShown["shownLines"] && "lines)." & return after tWarning
+   end repeat
+   if tWarning is not empty then
+      put return after tWarning
+   end if
+   return tWarning
+end xtaCutScriptWarning
+
+-- After make_changes (xResult, its result): a script the batch set is one
+-- the model knows whole, as it wrote it, so the user is not warned about
+-- it again. Kept with the result (its "wrote": by object, the script's
+-- print), for the conversation.
+private command xtaNoteScriptsWritten @xResult
+   local tKey
+   if xResult["entry"] is not empty and sScriptsSet is an array then
+      repeat for each key tKey in sScriptsSet
+         put xtaScriptPrint(sScriptsSet[tKey]) into xResult["wrote"][tKey]
+      end repeat
+   end if
+   put empty into sScriptsSet
+end xtaNoteScriptsWritten
 
 private function xtaToolLastError
    local tError, tResult
@@ -4749,6 +4926,9 @@ private function xtaToolMakeChanges pInput
       put "Careful: a script in these changes uses" && tRisks & ". Undo takes the script back, but not what it did when it ran." & \
             return & return before tDetail
    end if
+   -- First in what is asked: a script the model was shown only the first
+   -- part of, which the batch would replace whole (xtaCutScriptWarning)
+   put xtaCutScriptWarning(tPlan) before tDetail
    put xtaAskUser("changes", tTitle, tDetail, "Apply", empty, "Don't Apply") \
          into tAnswer
    if tAnswer is "stop" then
@@ -5621,6 +5801,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
    end if
    -- The stack the question is about, for the notes about it
    put xtaWorkStack() into tWork
+   xtaQuestionBegins tWork
    put tWork["path"] into sTurns[tCount]["stackPath"]
    put tWork["name"] into sTurns[tCount]["stackName"]
    put xtaSystem(tWork) into tSystem
@@ -6437,7 +6618,8 @@ end xtaTopScriptEditor
 -- (applied or not): "script", and "name", the object it belongs to, named
 -- without the path of its stack file.
 private function xtaScriptContext
-   local tEditor, tObject, tContext, tScript, tStack, tPassword
+   local tEditor, tObject, tContext, tScript, tStack, tPassword, tShown
+   put empty into sContextShown
    put xtaTopScriptEditor() into tEditor
    if tEditor is empty then
       return tContext
@@ -6464,9 +6646,25 @@ private function xtaScriptContext
    if tPassword is not empty then
       return tContext
    end if
-   if the number of chars of tScript > kMaxScriptChars then
-      put char 1 to kMaxScriptChars of tScript & return & "-- (the rest of the script was left out)" into tScript
+   -- A script too long is cut at the end of a line, and its last line then
+   -- says how much of the script this is. What the model is given of it
+   -- ("shown", as xtaScriptShown counts a script that was read) is kept by
+   -- the question it goes with (xtaQuestionBegins).
+   put the number of chars of tScript into tShown["chars"]
+   put the number of lines of tScript into tShown["lines"]
+   put (tShown["chars"] > kMaxScriptChars) into tShown["cut"]
+   if tShown["cut"] then
+      put xtaCutAtLine(tScript, kMaxScriptChars) into tScript
    end if
+   put the number of chars of tScript into tShown["shownChars"]
+   put the number of lines of tScript into tShown["shownLines"]
+   if tShown["cut"] then
+      put return & kScriptCutMark & ": this is the first" && tShown["shownChars"] && "of its" && tShown["chars"] && "characters," && \
+            tShown["shownLines"] && "of its" && tShown["lines"] && "lines. Do not replace this script as a whole: you have only this part of it.)" after tScript
+   end if
+   put xtaScriptKey(the long id of tObject) into tShown["key"]
+   put tShown into tContext["shown"]
+   put tShown into sContextShown
    put tScript into tContext["script"]
    if word 1 of the name of tObject is "stack" then
       put the name of tObject into tContext["name"]

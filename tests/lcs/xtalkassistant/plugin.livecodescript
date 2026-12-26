@@ -3443,3 +3443,221 @@ on TestPicturesAreSentUpToAsManyAsARequestHolds
    TestAssert "the first sixteen are sent as they were", TestMessageOf(4, 3) is TestMessageOf(2, 3)
    delete stack "xtaTestWork"
 end TestPicturesAreSentUpToAsManyAsARequestHolds
+
+--------------------------------------------------------------------------------
+-- A long script the model saw only the first part of
+
+-- A script of 2700 lines, too long to be read or sent whole
+private function TestLongScript
+   local tScript, tIndex
+   repeat with tIndex = 1 to 900
+      put "on longHandler" & tIndex & return & "   put" && tIndex && "into field 1 -- a line of some length" & return & \
+            "end longHandler" & tIndex & return after tScript
+   end repeat
+   delete the last char of tScript
+   return tScript
+end TestLongScript
+
+-- A make_changes call that sets the script of the object with the id pId
+private function TestSetScriptCall pId, pScript
+   return "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("set") & "," & TestQ("object") & ":" & pId & "," & \
+         TestQ("script") & ":" & TestQ(pScript) & "}]}"
+end TestSetScriptCall
+
+-- read_stack gives a script too long only in its first part. The model is
+-- told how much it has and not to replace the script, the window says how
+-- much was read, and when the model sets that script all the same, the bar
+-- says so first; the user still decides. A script read whole is replaced
+-- without a warning, and so is one the assistant has replaced since,
+-- until Undo puts the long one back.
+on TestAScriptReadInPartIsNotReplacedUnnoticed
+   local tPort, tOldDefault, tLong, tShort, tScript, tRead, tChange, tAgain, tOther, tDoc, tText, tLine
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put the defaultStack into tOldDefault
+   set the defaultStack to "xtaTestWork"
+   create button "Long"
+   create button "Short"
+   set the defaultStack to tOldDefault
+   put TestLongScript() into tScript
+   set the script of button "Long" of stack "xtaTestWork" to tScript
+   set the script of button "Short" of stack "xtaTestWork" to "on mouseUp" & return & "end mouseUp"
+   put the id of button "Long" of stack "xtaTestWork" into tLong
+   put the id of button "Short" of stack "xtaTestWork" into tShort
+   put "read_stack" into tRead[1]["name"]
+   put "{" & TestQ("id") & ":" & tLong & "}" into tRead[1]["input"]
+   put "read_stack" into tRead[2]["name"]
+   put "{" & TestQ("id") & ":" & tShort & "}" into tRead[2]["input"]
+   put "make_changes" into tChange[1]["name"]
+   put TestSetScriptCall(tLong, "on mouseUp" & return & "   beep" & return & "end mouseUp") into tChange[1]["input"]
+   put "make_changes" into tAgain[1]["name"]
+   put TestSetScriptCall(tLong, "on mouseUp" & return & "   beep 2" & return & "end mouseUp") into tAgain[1]["input"]
+   put "make_changes" into tOther[1]["name"]
+   put TestSetScriptCall(tShort, "on mouseUp" & return & "   beep" & return & "end mouseUp") into tOther[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tRead)) into tPort
+   TestQueueAnswer "200 OK", TestToolAnswer(tChange)
+   TestQueueAnswer "200 OK", TestAnswer("Then I leave it.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tOther)
+   TestQueueAnswer "200 OK", TestAnswer("The short one beeps.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tChange)
+   TestQueueAnswer "200 OK", TestAnswer("Replaced.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tAgain)
+   TestQueueAnswer "200 OK", TestAnswer("Two beeps.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tChange)
+   TestQueueAnswer "200 OK", TestAnswer("Left as it is.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+
+   -- Read in part, then set whole: the user is warned, and says no
+   put "Make the long button beep" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes,no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
+   put xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/1/content")) into tText
+   TestDiagnostic line -1 of tText
+   TestAssert "the model is told how much of the script it has", tText contains "You were shown only the first part of this script:" \
+         and tText contains ("of its" && the number of chars of tScript && "characters") and tText contains "of its 2700 lines"
+   TestAssert "and not to replace it", tText contains "Do not set this script with make_changes"
+   TestAssert "the script it has is still cut as before", tText contains "more lines left out)"
+   put xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/2/content")) into tText
+   TestAssert "a script read whole comes as before", tText ends with ("end mouseUp" & return & "```")
+   put field "Conversation" of stack kWindow into tText
+   put line lineOffset("Read button" && quote & "Long" & quote, tText) of tText into tLine
+   TestDiagnostic tLine
+   TestAssert "the window says how much was read", tLine begins with ("Read button" && quote & "Long" & quote && "of the stack" && quote & "xtaTestWork" & quote & ": the first") \
+         and tLine ends with "of the 2700 lines of its script"
+   TestAssert "and nothing of the kind for a script read whole", ("Read button" && quote & "Short" & quote && "of the stack" && quote & "xtaTestWork" & quote) is among the lines of tText
+   TestAssert "the bar asked about the change", item 1 of line 2 of sAsked is ("Apply this change to the stack" && quote & "xtaTestWork" & quote & "?")
+   TestAssert "with the warning first: whose script", item 2 of line 2 of sAsked begins with ("Careful: this replaces the whole script of button" && quote & "Long" & quote)
+   TestAssert "how long it is and would be", item 2 of line 2 of sAsked contains "has 2700 lines now and would have 3."
+   TestAssert "and that the assistant saw only the first part", item 2 of line 2 of sAsked contains "The assistant was shown only the first part of it (its first"
+   TestAssert "then the changes, as before", item 2 of line 2 of sAsked contains ("\n\nChange button" && quote & "Long" & quote)
+   TestAssert "Don't Apply: the script stays", the number of lines of the script of button "Long" of stack "xtaTestWork" is 2700
+
+   -- A script the model read whole: no warning
+   put "Make the short button beep" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "a script read whole is replaced as before", item 2 of line 1 of sAsked begins with ("Change button" && quote & "Short" & quote) \
+         and the script of button "Short" of stack "xtaTestWork" contains "beep"
+
+   -- The user may want the long script replaced: Apply does it
+   put "Replace the long script after all" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "warned again", item 2 of line 1 of sAsked begins with "Careful: this replaces the whole script of button"
+   TestAssert "Apply replaces it", the number of lines of the script of button "Long" of stack "xtaTestWork" is 3
+
+   -- The model wrote the script that is there now, so it knows all of it
+   put "Two beeps" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "a script the assistant wrote is replaced without the warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "Long" & quote) \
+         and the script of button "Long" of stack "xtaTestWork" contains "beep 2"
+
+   -- Undo puts the long script back, which the model never saw whole
+   dispatch "xtaConversationLink" to stack kMain with "undo,2"
+   TestAssert "Undo puts the long script back", the number of lines of the script of button "Long" of stack "xtaTestWork" is 2700
+   put "Replace it again" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "and the warning is back", item 2 of line 1 of sAsked begins with "Careful: this replaces the whole script of button" \
+         and the number of lines of the script of button "Long" of stack "xtaTestWork" is 2700
+   delete stack "xtaTestWork"
+end TestAScriptReadInPartIsNotReplacedUnnoticed
+
+-- A stand-in for the Script Editor, with pScript open as the script of
+-- pObject: the IDE's handlers the plugin asks for the open script, in
+-- front of the stand-in IDE's (which has no Script Editor)
+private command TestOpenInScriptEditor pObject, pScript
+   local tStub
+   if there is not a stack "xtaTestEditor" then
+      put "local sObject, sScript" & return & \
+            "on xtaTestEditorSet pObject, pScript" & return & "put pObject into sObject" & return & "put pScript into sScript" & return & "end xtaTestEditorSet" & return & \
+            "function revTopMostScriptEditor" & return & "return the long id of stack `xtaTestEditor`" & return & "end revTopMostScriptEditor" & return & \
+            "on revSEGetCurrentObject" & return & "return sObject" & return & "end revSEGetCurrentObject" & return & \
+            "function revSEGetScript" & return & "return sScript" & return & "end revSEGetScript" & return & \
+            "function revIDEStackOfObject pObject" & return & "put the long id of pObject into pObject" & return & \
+            "if word 1 of pObject is `stack` then" & return & "return pObject" & return & "end if" & return & \
+            "return char offset(` of stack `, pObject) + 4 to -1 of pObject" & return & "end revIDEStackOfObject" into tStub
+      replace "`" with quote in tStub
+      create invisible stack "xtaTestEditor"
+      set the script of stack "xtaTestEditor" to tStub
+      insert the script of stack "xtaTestEditor" into front
+   end if
+   dispatch "xtaTestEditorSet" to stack "xtaTestEditor" with pObject, pScript
+end TestOpenInScriptEditor
+
+private command TestCloseScriptEditor
+   if there is a stack "xtaTestEditor" then
+      remove the script of stack "xtaTestEditor" from front
+      delete stack "xtaTestEditor"
+   end if
+end TestCloseScriptEditor
+
+-- The open script goes with a question whole when it fits. One too long
+-- is cut at the end of a line, its last line tells the model how much of
+-- the script it has, the window says that only the first part went, and
+-- the bar warns before the model's changes replace that script whole.
+on TestTheOpenScriptSentInPartSaysSo
+   local tPort, tOldDefault, tButton, tScript, tChange, tDoc, tText, tFrom, tTo, tSent
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put the defaultStack into tOldDefault
+   set the defaultStack to "xtaTestWork"
+   create button "Long"
+   set the defaultStack to tOldDefault
+   put the long id of button "Long" of stack "xtaTestWork" into tButton
+   put TestLongScript() into tScript
+   set the script of tButton to tScript
+   put "make_changes" into tChange[1]["name"]
+   put TestSetScriptCall(the id of tButton, "on mouseUp" & return & "   beep" & return & "end mouseUp") into tChange[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tChange)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Left as it is.")
+   TestQueueAnswer "200 OK", TestAnswer("It beeps.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestOpenInScriptEditor tButton, tScript
+
+   put "Shorten this script" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestBodyOf(sRequests[1])) into tDoc
+   put xtaJsonText(xtaJsonGet(tDoc, "messages/1/content")) into tText
+   TestAssert "the open script went with the question", tText contains ("The script I am editing, of button" && quote & "Long" & quote && "of stack" && quote & "xtaTestWork" & quote & ":")
+   put offset("```livecodescript" & return, tText) + the number of chars of "```livecodescript" + 1 into tFrom
+   put offset(return & "-- (the rest of the script was left out", tText) - 1 into tTo
+   put char tFrom to tTo of tText into tSent
+   TestDiagnostic the number of chars of tSent && "characters," && the number of lines of tSent && "lines"
+   TestAssert "its first part, 60000 characters at most", tTo > tFrom and tScript begins with tSent \
+         and the number of chars of tSent <= 60000 and the number of chars of tSent > 59000
+   TestAssert "cut at the end of a line", char (the number of chars of tSent + 1) of tScript is return
+   TestDiagnostic line -2 of tText
+   TestAssert "its last line tells the model how much it has", line -2 of tText is ("-- (the rest of the script was left out: this is the first" && \
+         the number of chars of tSent && "of its" && the number of chars of tScript && "characters," && the number of lines of tSent && \
+         "of its 2700 lines. Do not replace this script as a whole: you have only this part of it.)")
+   TestDiagnostic line 3 of field "Conversation" of stack kWindow
+   TestAssert "the window says that only the first part went", field "Conversation" of stack kWindow contains \
+         ("(with the script of button" && quote & "Long" & quote && "of stack" && quote & "xtaTestWork" & quote & ", the first 60,000 characters)")
+   TestDiagnostic sAsked
+   TestAssert "the bar warns before that script is replaced", item 2 of line 1 of sAsked begins with ("Careful: this replaces the whole script of button" && quote & "Long" & quote) \
+         and item 2 of line 1 of sAsked contains "has 2700 lines now and would have 3." \
+         and item 2 of line 1 of sAsked contains ("(its first" && the number of lines of tSent && "lines)")
+   TestAssert "Don't Apply: the script stays", the number of lines of the script of tButton is 2700
+
+   -- A script that fits goes whole, as before
+   dispatch "xtaNewConversation" to stack kMain
+   put "on mouseUp" & return & "   beep" & return & "end mouseUp" into tScript
+   set the script of tButton to tScript
+   TestOpenInScriptEditor tButton, tScript
+   put "What does this do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[3])), "messages/1/content")) into tText
+   TestAssert "a script that fits goes whole", tText ends with ("```livecodescript" & return & tScript & return & "```")
+   TestAssert "and the window says so as before", ("(with the script of button" && quote & "Long" & quote && "of stack" && quote & "xtaTestWork" & quote & ")") \
+         is among the lines of replaceText(field "Conversation" of stack kWindow, numToChar(11), return)
+   TestCloseScriptEditor
+   delete stack "xtaTestWork"
+end TestTheOpenScriptSentInPartSaysSo

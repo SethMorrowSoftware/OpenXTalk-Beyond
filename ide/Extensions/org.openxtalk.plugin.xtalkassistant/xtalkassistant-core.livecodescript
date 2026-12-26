@@ -92,6 +92,8 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --                                          an error the user hit, for the model
 --    xtaStackOutline(pStack), xtaObjectText(pObject, pLean)
 --                                          the user's stack, for the model
+--    xtaScriptShown(pObject), xtaCutAtLine(pText, pMax)
+--                                          how much of a long script it is given
 --    xtaNearest(pWord, pNames, pMax)       the names nearest a misspelt one
 --    xtaCodeBlocks(pText)                  the fenced code blocks of a reply
 --    xtaIsXTalkLang(pLang), xtaXTalkBlocks(pBlocks)   which blocks are xTalk
@@ -4726,12 +4728,44 @@ private function xtaCut pText, pMax
       return pText
    end if
    put the number of lines of pText into tLines
+   put xtaCutAtLine(pText, pMax) into pText
+   return pText & return & "... (" & tLines - the number of lines of pText && "more lines left out)"
+end xtaCut
+
+-- The first pMax characters of pText at most, ending at the end of a line
+-- (all of pText when it is no longer than that): what the model is given
+-- of a text too long for it, so that no line reaches it cut in two. One
+-- line longer than pMax is cut where it is.
+function xtaCutAtLine pText, pMax
+   if the number of chars of pText <= pMax then
+      return pText
+   end if
    put char 1 to pMax of pText into pText
    if the number of lines of pText > 1 then
       delete the last line of pText
    end if
-   return pText & return & "... (" & tLines - the number of lines of pText && "more lines left out)"
-end xtaCut
+   return pText
+end xtaCutAtLine
+
+-- What xtaObjectText gives the model of the script of pObject: an array
+-- with "chars" and "lines", those of the whole script, "shownChars" and
+-- "shownLines", those the model is given, and "cut", true when that is not
+-- all of it. The plugin keeps this for each script the model read, so that
+-- a script it saw only the first part of is not replaced whole unnoticed.
+function xtaScriptShown pObject
+   local tScript, tShown, tFacts
+   put the script of pObject into tScript
+   repeat while the last char of tScript is return
+      delete the last char of tScript
+   end repeat
+   put xtaCutAtLine(tScript, kReadMaxChars) into tShown
+   put the number of chars of tScript into tFacts["chars"]
+   put the number of lines of tScript into tFacts["lines"]
+   put the number of chars of tShown into tFacts["shownChars"]
+   put the number of lines of tShown into tFacts["shownLines"]
+   put (tFacts["shownChars"] < tFacts["chars"]) into tFacts["cut"]
+   return tFacts
+end xtaScriptShown
 
 -- pText in double quotes
 private function xtaQuoted pText
