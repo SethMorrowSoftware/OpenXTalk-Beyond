@@ -1736,6 +1736,92 @@ class McpBridgeWebServerTest(McpBridgeServerBase):
         self.assertTrue(result['isError'])
         self.assertIn('Port %d' % self.port, result['content'][0]['text'])
 
+    # --- the faults of the review of 25 December 2026 (its item 13) ------------
+
+    def wait_for(self, condition, seconds=10):
+        """Waits until condition() is true, and says whether it came to be."""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if condition():
+                return True
+            time.sleep(0.02)
+        return bool(condition())
+
+    def test_web_a_relayed_call_is_not_run_again_when_the_first_server_ends(self):
+        # The page is carrying out a call the second server relayed when the
+        # first server ends (Claude's app closed it). Until 0.4.0 the second
+        # one answered that no web IDE is connected, and with the desktop IDE
+        # on it had the same call carried out there as well.
+        def handler(request):
+            time.sleep(1.5)
+            return {'ok': True, 'isError': False, 'text': 'made by the page'}
+        self.start_oxt(lambda request: {'ok': True, 'isError': False, 'text': 'made on the desktop'})
+        self.start_web()
+        self.initialize()
+        tab = self.tab(handler)
+        self.assertTrue(tab.server_ok)
+        first = self.second_server()
+        sent = self.send('tools/call', {'name': 'make_changes', 'arguments': {'changes': [{'action': 'create', 'kind': 'button'}]}})
+        self.assertTrue(self.wait_for(lambda: [r for r in tab.requests if r['method'] == 'call']), 'the page got the call')
+        self.end(first)
+        reply = self.receive()
+        self.assertEqual(reply.get('id'), sent)
+        result = reply['result']
+        self.assertTrue(result['isError'])
+        text = result['content'][0]['text']
+        self.assertIn('may or may not have been done', text)
+        self.assertIn('read the stack again', text)
+        self.assertNotIn('not connected', text)
+        # The desktop IDE never got it
+        self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], [])
+        # And this server has the port now: a page connects, and is asked
+        tab = self.tab(lambda r: {'ok': True, 'isError': False, 'text': 'from the page'})
+        self.assertTrue(tab.server_ok)
+        self.assertTrue(self.call('list_stacks')['content'][0]['text'].startswith('from the page'))
+
+    def test_web_a_call_refused_before_it_is_sent_still_goes_to_the_desktop_ide(self):
+        # The first server has no page: its refusal says that nothing was
+        # done, so the desktop IDE is asked, as before
+        self.start_oxt(lambda request: {'ok': True, 'isError': False, 'text': 'from the desktop'})
+        self.start_web()
+        self.initialize()
+        self.second_server()
+        text = self.call('list_stacks')['content'][0]['text']
+        self.assertTrue(text.startswith('from the desktop'), text)
+        self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], ['list_stacks'])
+
+    def test_web_a_relayed_call_too_long_is_refused_not_dropped(self):
+        # More than a server relays: it reads the request to its end and
+        # answers 413. It used to close the connection, which the server
+        # that sent the call took for this one ending.
+        self.start_web()
+        self.initialize()
+        time.sleep(0.3)
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        conn.request('POST', '/relay', body=b'x' * (17 * 1024 * 1024), headers={'Content-Type': 'application/json'})
+        response = conn.getresponse()
+        self.assertEqual(response.status, 413)
+        response.read()
+        conn.close()
+        # It still serves
+        self.assertEqual(self.request('ping')['result'], {})
+
+    def test_web_a_call_too_long_to_relay_is_said_and_goes_nowhere(self):
+        self.start_oxt(lambda request: {'ok': True, 'isError': False, 'text': 'from the desktop'})
+        self.start_web()
+        self.initialize()
+        tab = self.tab(lambda r: {'ok': True, 'isError': False, 'text': 'from the page'})
+        self.assertTrue(tab.server_ok)
+        self.second_server()
+        result = self.call('check_code', {'code': 'x' * (17 * 1024 * 1024)})
+        self.assertTrue(result['isError'])
+        self.assertIn('too long', result['content'][0]['text'])
+        self.assertIn('Nothing was done', result['content'][0]['text'])
+        self.assertEqual([r for r in tab.requests if r['method'] == 'call'], [])
+        self.assertEqual([r for r in self.oxt.requests if r['method'] == 'call'], [])
+        # The next call is relayed as before
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'from the page')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -770,6 +770,10 @@ const BUSY = 'OXT-Beyond is still busy with an earlier request: it may be waitin
 const WEB_NOT_CONNECTED = 'The OXT-Beyond web IDE is not connected. Ask the user to open the web IDE in their browser, ' +
   'on this computer, and choose Development > Plugins > xTalk MCP Bridge, then Connect; then try again.';
 
+// What a call too long for one MCP server to pass to another is answered
+const RELAY_TOO_LONG = 'This call is too long to pass on to the web IDE (more than 16 MB). Nothing was done. Send less in ' +
+  'one call: a long script goes in parts with edit_script, a large batch of changes as several smaller ones.';
+
 class BridgeError extends Error {}
 
 // True when a process with this id runs (one the user may not signal still
@@ -1217,17 +1221,27 @@ function sameText(given, expected) {
 
 // An HTTP request to the server listening on this port of this computer:
 // resolves with the parsed JSON of a 200 answer, rejects with the error
-// (its code ECONNREFUSED when nothing listens there now)
+// (its code ECONNREFUSED when nothing listens there now; its status the
+// HTTP status of any other answer). Each request has a connection of its
+// own (agent: false): on one kept from an earlier request, a server that
+// has ended looks the same as one that ended with the request in hand, and
+// only a connection refused says for certain that nothing was sent.
 function relayRequest(port, method, path, body, timeoutMs) {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
-    const req = http.request({ host: '127.0.0.1', port, method, path,
+    // The other server takes no more than this (WebLink.relay), so it is
+    // not sent at all
+    if (data && data.length > RELAY_MAX_REQUEST) {
+      reject(Object.assign(new Error('the request is too long'), { status: 413 }));
+      return;
+    }
+    const req = http.request({ host: '127.0.0.1', port, method, path, agent: false,
       headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {} }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
         if (res.statusCode !== 200) {
-          reject(new Error('it answered ' + res.statusCode));
+          reject(Object.assign(new Error('it answered ' + res.statusCode), { status: res.statusCode }));
           return;
         }
         try {
@@ -1313,6 +1327,23 @@ class WebLink {
     server.listen(this.port, '127.0.0.1', () => log('waiting for the web IDE on ws://127.0.0.1:' + this.port));
   }
 
+  // The server that held the port is gone: this one listens there from now
+  // on, and the tab connects to it the next time it tries.
+  // Not taken from now on, not only once it listens: until then a call
+  // queued behind the one that found the port free was relayed to this
+  // server's own port, waited behind itself and failed as busy (and the
+  // port's old problem answered the calls after it). Only the first to
+  // find the port free listens; the error handler marks it taken again if
+  // another program got there first.
+  takeOver() {
+    if (this.taken) {
+      log('the server that held port ' + this.port + ' is gone; this one listens there now');
+      this.taken = false;
+      this.problem = '';
+      this.listen();
+    }
+  }
+
   // A call another server of this computer relays (see the top of this
   // file): GET /relay-hello?n=<nonce> answers with this server's proof of
   // holding the key; POST /relay takes {request, proof}, where request is
@@ -1355,12 +1386,24 @@ class WebLink {
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > RELAY_MAX_REQUEST) {
-        req.destroy();
+        // Too long to take: the rest is read and dropped, and the refusal
+        // given at its end. Closed on the spot, the connection looked to
+        // the server that sent the call like this one ending, and that
+        // server took the call to the desktop IDE. Only what goes on and
+        // on is cut off.
+        chunks.length = 0;
+        if (size > 4 * RELAY_MAX_REQUEST) {
+          req.destroy();
+        }
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (size > RELAY_MAX_REQUEST) {
+        answer(413, { error: 'too long' });
+        return;
+      }
       let body = null;
       let request = null;
       try {
@@ -1618,25 +1661,35 @@ class WebBridge extends Bridge {
     const port = this.link.port;
     const key = this.link.key;
     const timeout = CALL_TIMEOUT_MS + BUSY_WAIT_MS + 5000;
+    // For a request that failed with nothing of the call sent yet
     const retry = (e) => {
       // Nothing listens there now: this server takes the port, and the
-      // tab connects to it the next time it tries
+      // tab connects to it the next time it tries (WebLink.takeOver)
       if (e.code === 'ECONNREFUSED' || e.code === 'ECONNRESET') {
-        // Not taken from now on, not only once it listens: until then a
-        // call queued behind this one was relayed to this server's own
-        // port, waited behind itself and failed as busy (and the port's
-        // old problem answered the calls after it). Only the first call
-        // to find the port free listens; the error handler marks it
-        // taken again if another program got there first.
-        if (this.link.taken) {
-          log('the server that held port ' + port + ' is gone; this one listens there now');
-          this.link.taken = false;
-          this.link.problem = '';
-          this.link.listen();
-        }
+        this.link.takeOver();
         throw new BridgeError(WEB_NOT_CONNECTED);
       }
       throw new BridgeError(this.link.problem + ' (A call to it failed: ' + e.message + '.)');
+    };
+    // For the request that carries the call. Until 0.4.0 it was treated as
+    // the hello is: when the other server ended while the web IDE was
+    // carrying the call out, the client was told that no web IDE is
+    // connected, and with the desktop IDE on the same call was carried out
+    // there as well. Only a connection refused, or the other server's own
+    // refusal, says that the call was not taken.
+    const lost = (e) => {
+      if (e.status === 413) {
+        throw new BridgeError(RELAY_TOO_LONG);
+      }
+      if (e.code === 'ECONNREFUSED' || e.status !== undefined) {
+        return retry(e);
+      }
+      if (e.code === 'ECONNRESET' || e.code === 'EPIPE') {
+        this.link.takeOver();
+      }
+      throw new BridgeError('The MCP server holding port ' + port + ', which was passing this call to the web IDE, ended or ' +
+        'stopped answering before it gave the answer (' + e.message + '). What was asked may or may not have been done: read ' +
+        'the stack again before going on.');
     };
     const hello = crypto.randomBytes(32).toString('hex');
     const proven = await relayRequest(port, 'GET', '/relay-hello?n=' + hello, undefined, CONNECT_TIMEOUT_MS).catch(retry);
@@ -1660,7 +1713,7 @@ class WebBridge extends Bridge {
     }
     const request = JSON.stringify({ nonce, time: Date.now(), tool, arguments: args || {} });
     const answer = await relayRequest(port, 'POST', '/relay', { request, proof: hmac(key, 'relay\n' + request) }, timeout)
-      .catch(retry).finally(() => {
+      .catch(lost).finally(() => {
         if (ticket) {
           ticket.onCancel = null;
         }
