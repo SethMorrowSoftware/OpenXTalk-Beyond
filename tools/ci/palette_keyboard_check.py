@@ -34,7 +34,7 @@ into its stack. The runs:
   ubuntu    openbox in Ubuntu's session, where the IDE's palettes are modeless
             windows as they are in Xfce's: the IDE is idle, and the Tools
             palette, the Inspector and the Script Editor are above the stack
-            that was clicked.
+            that is clicked after one of them.
   desktop   a whole Xfce desktop (xfce4-session), as xfce. Only when --only
             names it.
 
@@ -71,6 +71,8 @@ MENUBAR = 'revMenubar'
 # The palettes a toolbar button opens, and the button's middle from the menu
 # bar's top left
 BUTTONS = {INSPECTOR: (38, 48), EDITOR: (104, 48), MESSAGE_BOX: (247, 48)}
+# The middle of the Tools palette's first tool, from its top left
+BROWSE_TOOL = (25, 20)
 # name: (window manager, $DESKTOP_SESSION, $XDG_CURRENT_DESKTOP)
 XFWM4 = ['xfwm4', '--compositor=off', '--replace']
 OPENBOX = ['openbox', '--replace']
@@ -274,6 +276,10 @@ class Run:
             self.wait_for(lambda s: all(w in s['shows'] for w in wanted), 30)
             above = [TOOLS]
             if self.name == 'ubuntu':
+                # (from the palette to the stack: a stack that has the keyboard
+                # already gets no resumeStack, and goes above when it is clicked)
+                left, top = self.state()['shows'][TOOLS][:2]
+                self.click((left + BROWSE_TOOL[0], top + BROWSE_TOOL[1]))
                 self.click(self.state()['field'])
                 self.shot('1-tools')
                 self.palettes_above('the Tools palette is above the stack that was clicked', above)
