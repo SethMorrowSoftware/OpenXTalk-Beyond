@@ -2429,7 +2429,11 @@ function listed(names) {
 // (an OXT-Beyond newer than this server may know them)
 function unknownNote(name, args) {
   const known = PARAMETERS.get(name) || [];
-  const unknown = Object.keys(args).filter((key) => !known.includes(key));
+  // OXT-Beyond reads a name whatever the case of its letters (Stack is
+  // stack there), so such a one is used, and is not said to be unknown;
+  // this server reads the parameters of its own tools as they are written
+  const read = SERVER_TOOLS.has(name) ? (key) => key : (key) => key.toLowerCase();
+  const unknown = Object.keys(args).filter((key) => !known.includes(key) && !known.includes(read(key)));
   if (unknown.length === 0) {
     return '';
   }

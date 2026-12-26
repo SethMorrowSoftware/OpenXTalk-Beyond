@@ -3454,5 +3454,33 @@ class McpBridgeWebStrayConnectionsTest(McpBridgeWebLaterBase):
         self.assertEqual(self.request('ping')['result'], {})
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerNamesInOtherCaseTest(McpBridgeServerBase):
+    """OXT-Beyond reads a parameter's name whatever the case of its letters
+    (xtaJsonMember: Stack is stack), so such a name is used, and the note
+    on parameters that are not known must not say that it is not."""
+
+    def test_a_name_in_other_case_is_not_said_to_be_unknown(self):
+        self.start_oxt(lambda request: {'ok': True, 'isError': False,
+                                        'text': json.dumps([request['tool'], request['arguments']], sort_keys=True)})
+        self.start_server()
+        self.initialize()
+        given = {'Stack': 'Mine', 'ID': 5}
+        result = self.call('read_stack', given)
+        # It goes on as it came, and nothing is said of it
+        self.assertEqual(result['content'][0]['text'], json.dumps(['read_stack', given], sort_keys=True))
+        # A name that is no parameter in any case is still said, alone
+        result = self.call('read_stack', {'Stack': 'Mine', 'Foo': 1})
+        note = result['content'][0]['text'].split('\n\n', 1)[1]
+        self.assertTrue(note.startswith('Note: this server knows no parameter "Foo" of read_stack ('), note)
+        self.assertNotIn('Stack', note)
+        # pending_result is this server's own tool, which reads a name as
+        # it is written: there the other case is not read, and is said
+        result = self.call('pending_result', {'Request': 99})
+        self.assertIn('No call is waiting', result['content'][0]['text'])
+        self.assertIn('Note: this server knows no parameter "Request" of pending_result (the nearest is "request").',
+                      result['content'][0]['text'])
+
+
 if __name__ == '__main__':
     unittest.main()
