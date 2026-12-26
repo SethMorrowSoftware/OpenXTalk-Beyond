@@ -777,3 +777,260 @@ on TestGuideWhatBeyondAddsRuns
    TestAssert "it says what an entry introduced in 9.7.1 means for a stack that must run elsewhere", \
          tPart contains (quote & "Introduced in 9.7.1" & quote && "is OXT-Beyond's own: LiveCode Community 9 does not have it")
 end TestGuideWhatBeyondAddsRuns
+
+--------------------------------------------------------------------------------
+-- What a model most often gets wrong. Each sentence the guide gained is run
+-- here, with its words, so that it stays true of the engine.
+
+-- When guideTick arrived (TestGuideATimeWithNoUnitIsTicks)
+local sGuideTicked
+
+on TestGuideQuotedTextHasNoEscapes
+   local tText
+   put "a\nb" into tText
+   TestAssert "a backslash and an n between quotes are two characters", the number of chars of tText is 4 and the number of lines of tText is 1
+   TestAssert "format reads them as a line break", the number of chars of format("a\nb") is 3 and format("a\nb") is ("a" & return & "b")
+   TestAssert "and a tab, and a quote", format("a\tb") is ("a" & tab & "b") and format("say \"hi\"") is ("say " & quote & "hi" & quote)
+   TestAssert "the guide says so", guideFlat(guidePart("## 4.")) contains ("Quoted text has no escapes: `" & quote & "a\nb" & quote & "` is four characters")
+end TestGuideQuotedTextHasNoEscapes
+
+on TestGuideFileUrlsAreNotUtf8
+   local tPath, tWord, tData, tRead, tPart
+   put specialFolderPath("temporary") & "/xta-guide-utf8-" & the milliseconds & ".txt" into tPath
+   -- "cafe" with an acute accent: four characters, five bytes of UTF-8
+   put "caf" & numToCodepoint(233) into tWord
+   put textEncode(tWord, "UTF-8") into url ("binfile:" & tPath)
+   put url ("binfile:" & tPath) into tData
+   TestAssert "textEncode and binfile: write UTF-8", the number of bytes of tData is 5
+   put url ("file:" & tPath) into tRead
+   TestAssert "file: does not read UTF-8", tRead is not tWord and the number of chars of tRead is 5
+   TestAssert "binfile: and textDecode do", textDecode(url ("binfile:" & tPath), "UTF-8") is tWord
+   put tWord into url ("file:" & tPath)
+   put url ("binfile:" & tPath) into tData
+   TestAssert "file: does not write UTF-8", the number of bytes of tData is 4
+   -- A letter no 8-bit encoding has
+   put "x" & numToCodepoint(20013) into url ("file:" & tPath)
+   put url ("binfile:" & tPath) into tData
+   TestAssert "and writes a question mark for what its encoding lacks", the number of bytes of tData is 2 and byteToNum(byte 2 of tData) is 63
+   delete file tPath
+   put guideFlat(guidePart("## 2.")) into tPart
+   TestAssert "the guide says so, with the way to read and write UTF-8", tPart contains "in the system's own 8-bit encoding, not UTF-8" \
+         and tPart contains ("`put textDecode(url (" & quote & "binfile:" & quote & " & tPath), " & quote & "UTF-8" & quote & ") into tText`") \
+         and tPart contains ("`put textEncode(tText, " & quote & "UTF-8" & quote & ") into url (" & quote & "binfile:" & quote & " & tPath)`")
+end TestGuideFileUrlsAreNotUtf8
+
+on TestGuideWhereFilesGo
+   local tPart
+   put guideFlat(guidePart("## 2.")) into tPart
+   TestAssert "the documents folder is given on every desktop", specialFolderPath("documents") is not empty and specialFolderPath("home") is not empty
+   if the platform is "Linux" then
+      TestAssert "Linux has no support folder", specialFolderPath("support") is empty
+   else if the platform is "MacOS" or the platform is "Win32" then
+      TestAssert "Windows and macOS have a support folder", specialFolderPath("support") is not empty
+   end if
+   TestAssert "the guide says so", tPart contains ("settings under `specialFolderPath(" & quote & "support" & quote & ")` (empty on Linux: use a folder under " & quote & "home" & quote & " there)")
+end TestGuideWhereFilesGo
+
+on TestGuideRepeatForEachReadsACopy
+   local tList, tLine, tSeen, tIndex
+   put "a" & return & "b" & return & "c" into tList
+   repeat for each line tLine in tList
+      put toUpper(tLine) into tLine
+   end repeat
+   -- Compared to the letter: "a" is "A" while the caseSensitive is false
+   set the caseSensitive to true
+   TestAssert "changing the loop's variable leaves the list as it was", tList is ("a" & return & "b" & return & "c")
+   set the caseSensitive to false
+   repeat for each line tLine in tList
+      put tLine & space after tSeen
+      if tLine is "a" then
+         delete line 2 of tList
+         put return & "z" after tList
+      end if
+   end repeat
+   TestAssert "the loop does not see a change made to the list while it runs", tSeen is "a b c "
+   TestAssert "which is made all the same", tList is ("a" & return & "c" & return & "z")
+   repeat with tIndex = 1 to the number of lines of tList
+      put toUpper(line tIndex of tList) into line tIndex of tList
+   end repeat
+   set the caseSensitive to true
+   TestAssert "repeat with a counter changes the list itself", tList is ("A" & return & "C" & return & "Z")
+   set the caseSensitive to false
+   TestAssert "the guide says so", guideFlat(guidePart("## 4.")) contains "tLine is a copy: changing it does not change tList, and the loop does not see a change made to tList while it runs"
+end TestGuideRepeatForEachReadsACopy
+
+on guideTick
+   put the milliseconds into sGuideTicked
+end guideTick
+
+on TestGuideATimeWithNoUnitIsTicks
+   local tStart, tWaited, tPart
+   put the milliseconds into tStart
+   wait 30
+   put the milliseconds - tStart into tWaited
+   TestDiagnostic "wait 30 took" && tWaited && "milliseconds"
+   TestAssert "wait 30 is half a second: thirty ticks, not seconds or milliseconds", tWaited >= 450 and tWaited < 3000
+   put empty into sGuideTicked
+   put the milliseconds into tStart
+   send "guideTick" to me in 30
+   repeat 100 times
+      if sGuideTicked is not empty then
+         exit repeat
+      end if
+      wait 50 milliseconds with messages
+   end repeat
+   TestDiagnostic "send in 30 arrived after" && sGuideTicked - tStart && "milliseconds"
+   TestAssert "send in 30 arrives after half a second too", sGuideTicked is not empty and sGuideTicked - tStart >= 450 and sGuideTicked - tStart < 3000
+   put guideFlat(guidePart("## 2.")) into tPart
+   TestAssert "the guide says so", tPart contains "A time with no unit is in ticks, sixtieths of a second (`wait 30` is half a second): always name the unit"
+end TestGuideATimeWithNoUnitIsTicks
+
+on TestGuideConvertAndDateItems
+   local tDate, tItems, tSeconds
+   put "2026-03-15" into tDate
+   convert tDate to seconds
+   TestAssert "convert leaves a date written year-month-day as it is", tDate is "2026-03-15"
+   -- 1 January 2026, 00:00 UTC
+   put 1767225600 into tSeconds
+   put tSeconds into tItems
+   convert tItems to dateItems
+   add 45 to item 3 of tItems
+   TestAssert "adding 45 to the day of 1 January gives a day no month has", item 3 of tItems > 31
+   convert tItems to dateItems
+   TestAssert "converting again carries what overflows", item 3 of tItems <= 31 and item 2 of tItems is 2
+   convert tItems to seconds
+   TestAssert "and the date is 45 days on", (tItems - tSeconds) / 86400 is 45
+   TestAssert "the guide says so", guideFlat(guidePart("## 2.")) contains ("leaves " & quote & "2026-03-15" & quote & " as it is: do arithmetic on `the seconds`, or on dateItems, where what overflows is carried when you convert again")
+end TestGuideConvertAndDateItems
+
+on TestGuideDispatchGivesTheResult
+   local tStack, tResult
+   create invisible stack "xtaGuideProbe"
+   put the long id of stack "xtaGuideProbe" into tStack
+   set the script of tStack to "command guideAnswers" & return & "   return " & quote & "the value" & quote & return & "end guideAnswers" & return & \
+         "function guideGives" & return & "   return " & quote & "a function's value" & quote & return & "end guideGives"
+   dispatch "guideAnswers" to tStack
+   put the result into tResult
+   TestAssert "after dispatch, it says the handler was there and the result holds what it returned", it is "handled" and tResult is "the value"
+   dispatch function "guideGives" to tStack
+   put the result into tResult
+   TestAssert "a function's value too", it is "handled" and tResult is "a function's value"
+   dispatch "guideNotThere" to tStack
+   TestAssert "a handler that is not there is no error", it is "unhandled"
+   TestAssert "the guide says so", guideFlat(guidePart("## 2.")) contains "use it for a handler that may not be there. What the handler returned is in `the result`."
+end TestGuideDispatchGivesTheResult
+
+on TestGuideRegexIsCaseSensitive
+   local tPart
+   set the caseSensitive to false
+   TestAssert "matchText tells capitals from small letters while the caseSensitive is false", not matchText("ABC", "abc") and "ABC" is "abc"
+   TestAssert "(?i) ignores case", matchText("ABC", "(?i)abc")
+   set the caseSensitive to true
+   TestAssert "replaceText too", replaceText("ABC", "b", "x") is "ABC" and replaceText("ABC", "(?i)b", "x") is "AxC"
+   TestAssert "replaceText puts the same text for every match: no \1 and no $1", replaceText("abc", "(b)", "[\1]") is "a[\1]c" \
+         and replaceText("abc", "(b)", "[$1]") is "a[$1]c"
+   set the caseSensitive to false
+   put guideFlat(guidePart("## 4.")) into tPart
+   TestAssert "the guide says so", tPart contains "are case-sensitive even while `the caseSensitive` is false: begin a pattern with `(?i)`" \
+         and tPart contains "it has no `\1` or `$1`"
+end TestGuideRegexIsCaseSensitive
+
+on TestGuideDigestsAreBytes
+   local tDigest, tHex, tText, tPart
+   put "abc" into tText
+   put messageDigest(textEncode(tText, "UTF-8"), "sha-256") into tDigest
+   TestAssert "a SHA-256 digest is 32 bytes, not text", the number of bytes of tDigest is 32
+   get binaryDecode("H*", tDigest, tHex)
+   TestAssert "binaryDecode puts its hex form into a variable", tHex is "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+   put "caf" & numToCodepoint(233) into tText
+   TestAssert "text given as it is and as UTF-8 bytes have different digests", messageDigest(tText, "sha-256") is not messageDigest(textEncode(tText, "UTF-8"), "sha-256")
+   put guideFlat(guidePart("## 4.")) into tPart
+   TestAssert "the guide says so", tPart contains ("`put messageDigest(textEncode(tText, " & quote & "UTF-8" & quote & "), " & quote & "sha-256" & quote & ") into tDigest`") \
+         and tPart contains ("`get binaryDecode(" & quote & "H*" & quote & ", tDigest, tHex)` puts the hex into tHex")
+end TestGuideDigestsAreBytes
+
+on TestGuideUrlEncodeOfUtf8
+   local tText, tPart
+   -- A letter no 8-bit encoding has
+   put numToCodepoint(20013) into tText
+   TestAssert "urlEncode alone makes it a question mark", urlEncode(tText) is "%3F"
+   TestAssert "as UTF-8 bytes it is kept", urlEncode(textEncode(tText, "UTF-8")) is "%E4%B8%AD"
+   TestAssert "and read back", textDecode(urlDecode("%E4%B8%AD"), "UTF-8") is tText
+   put guideFlat(guidePart("## 4.")) into tPart
+   TestAssert "the guide says so", tPart contains ("into `%3F`: for a web address use `urlEncode(textEncode(tText, " & quote & "UTF-8" & quote & "))`") \
+         and tPart contains ("`textDecode(urlDecode(tData), " & quote & "UTF-8" & quote & ")` to read one")
+end TestGuideUrlEncodeOfUtf8
+
+on TestGuideScriptOnlyStackKeepsItsScriptAlone
+   local tPath, tText, tDefault, tName
+   put specialFolderPath("temporary") & "/xta-guide-so-" & the milliseconds & ".livecodescript" into tPath
+   put the defaultStack into tDefault
+   create invisible stack "xtaGuideProbe"
+   set the defaultStack to "xtaGuideProbe"
+   create button "Lost"
+   set the cNote of stack "xtaGuideProbe" to "lost too"
+   set the script of stack "xtaGuideProbe" to "on guideHello" & return & "end guideHello"
+   set the scriptOnly of stack "xtaGuideProbe" to true
+   set the filename of stack "xtaGuideProbe" to tPath
+   save stack "xtaGuideProbe"
+   set the defaultStack to tDefault
+   delete stack "xtaGuideProbe"
+   put textDecode(url ("binfile:" & tPath), "UTF-8") into tText
+   TestDiagnostic tText
+   TestAssert "the file is text that begins with the word script and the stack's name", \
+         tText contains ("script " & quote & "xtaGuideProbe" & quote & return & "on guideHello") and offset("script ", tText) <= 2
+   put the short name of stack tPath into tName
+   TestAssert "opened again it has its script", the script of stack tName contains "on guideHello"
+   TestAssert "and nothing else: no control, no custom property", the number of controls of stack tName is 0 and the cNote of stack tName is empty
+   delete stack tName
+   delete file tPath
+   TestAssert "the guide says so", guideFlat(guidePart("## 4.")) contains ("A script-only stack is a text file that begins `script " & quote & "Name" & quote & "`, then the script. Nothing else is saved")
+end TestGuideScriptOnlyStackKeepsItsScriptAlone
+
+on TestGuidePassInACalledCommand
+   local tStack, tError, tPart
+   create invisible stack "xtaGuideProbe"
+   put the long id of stack "xtaGuideProbe" into tStack
+   set the script of tStack to "command guideOuter" & return & "   guideInner" & return & "   set the cWentOn of me to true" & return & "end guideOuter" & return & \
+         "command guideInner" & return & "   set the cRan of me to true" & return & "   pass guideInner" & return & "end guideInner"
+   try
+      dispatch "guideOuter" to tStack
+   catch tError
+   end try
+   TestDiagnostic tError
+   TestAssert "a command that ends in pass, called by name, runs", the cRan of tStack is true
+   TestAssert "and then throws in its caller: no handler further on (3.7)", item 1 of line 1 of tError is 573 and item 4 of line 1 of tError is "guideInner" \
+         and the cWentOn of tStack is not true
+   -- keyDown: typing into a field whose handler keeps the message
+   set the defaultStack to "xtaGuideProbe"
+   create field "Kept"
+   create field "Passed"
+   set the script of field "Kept" to "on keyDown pKey" & return & "end keyDown"
+   set the script of field "Passed" to "on keyDown pKey" & return & "   pass keyDown" & return & "end keyDown"
+   go invisible stack "xtaGuideProbe"
+   select after text of field "Kept"
+   type "ab"
+   select after text of field "Passed"
+   type "ab"
+   TestAssert "a keyDown handler that does not pass stops the typing", field "Kept" is empty
+   TestAssert "one that passes does not", field "Passed" is "ab"
+   put guideFlat(guidePart("## 4.")) into tPart
+   TestAssert "the guide says so", tPart contains "runs and then throws in its caller when nothing further on handles it (3.7)" \
+         and tPart contains "handler that does not `pass` it stops the typing, the closing or the quitting"
+end TestGuidePassInACalledCommand
+
+on TestGuideOneLineIfInsideABlock
+   guideCompiles false, "a one-line if inside a block if, then else if (3.6)", \
+         "if tA is 1 then" & return & "   if tB is 1 then beep" & return & "else if tA is 2 then" & return & "   beep 2" & return & "end if"
+   guideCompiles true, "the inner if as a block", \
+         "if tA is 1 then" & return & "   if tB is 1 then" & return & "      beep" & return & "   end if" & return & "else if tA is 2 then" & return & "   beep 2" & return & "end if"
+   TestAssert "the guide says so", guideFlat(guidePart("## 4.")) contains "followed by `else if` on the next line does not compile (3.6): write the inner `if` as a block"
+end TestGuideOneLineIfInsideABlock
+
+-- What made room: the notes on sockets, textFont and opaque, and some of
+-- part 3. The guide still fits, with what is added in OXT-Beyond.
+on TestGuideStillFits
+   TestDiagnostic the number of chars of guideText()
+   TestAssert "under 32 KB with the paragraph on OXT-Beyond and the last line", guideText() contains "What OXT-Beyond adds" and the number of chars of guideText() < 32768
+   TestAssert "the notes that made room are gone", not (guideText() contains "socketTimeout") and not (guideText() contains "language tag")
+end TestGuideStillFits

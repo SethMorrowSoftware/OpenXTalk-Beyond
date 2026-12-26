@@ -77,7 +77,8 @@ lends its script to the object, where `me` is the object itself.
 `send "refresh" to card "Main"` and `dispatch "refresh" to card "Main"`
 deliver a message to a given object. `send` throws when nothing
 handles it; `dispatch` does not, and sets `it` to "handled",
-"unhandled" or "passed".
+"unhandled" or "passed": use it for a handler that may not be there.
+What the handler returned is in `the result`.
 
 **Variables and constants.**
 
@@ -174,14 +175,20 @@ Script errors throw, and `try` catches them.
 **Files.** Paths use slashes on every platform.
 `put url ("file:" & tPath) into tText` and
 `put tText into url ("file:" & tPath)` read and write text (line endings
-are converted); `binfile:` reads and writes bytes unchanged. For larger
+are converted) in the system's own 8-bit encoding, not UTF-8; `binfile:`
+reads and writes bytes unchanged. For a UTF-8 file:
+`put textDecode(url ("binfile:" & tPath), "UTF-8") into tText` and
+`put textEncode(tText, "UTF-8") into url ("binfile:" & tPath)`. For larger
 work: `open file tPath for read` (or `for write`, which empties the
 file, or `for append`), `read from file tPath until EOF`,
 `write tText to file tPath`, `close file tPath`.
 `specialFolderPath("documents")` (also "desktop", "temporary",
 "resources", "engine"), `the defaultFolder`, `files(tFolder)`,
 `folders(tFolder)`, `there is a file tPath`, `create folder tPath`,
-`delete file tPath`, `rename file tOld to tNew`.
+`delete file tPath`, `rename file tOld to tNew`. Keep the user's files
+under "documents" and settings under `specialFolderPath("support")`
+(empty on Linux: use a folder under "home" there), not beside the
+application.
 
 **The internet.** `put url "https://example.com/data.json" into tData`
 (then check `the result`), `post tBody to url tUrl` (the answer is in
@@ -203,7 +210,11 @@ repeatedly, `send "tick" to me in 500 milliseconds` from the handler
 itself; `the result` right after it is the message's id for
 `cancel tId`, and `the pendingMessages` lists what is waiting. Do not
 loop with `wait` to poll; if you must wait, `wait 100 milliseconds with
-messages` keeps the program responsive.
+messages` keeps the program responsive. A time with no unit is in ticks,
+sixtieths of a second (`wait 30` is half a second): always name the
+unit. `convert` reads dates as the system writes them and leaves
+"2026-03-15" as it is: do arithmetic on `the seconds`, or on dateItems,
+where what overflows is carried when you convert again.
 
 **Comments.** `--`, `#` and `//` to the end of the line, `/* ... */`
 for a block. A backslash at the end of a line continues the statement on
@@ -215,33 +226,27 @@ the next line.
 OXT-Beyond, which also opens LiveCode's .livecode and .rev files; a
 script-only stack, code alone, is a .livecodescript text file, or
 .oxtscript in OXT-Beyond); its cards are its pages.
-Controls: `button` (its `style`: "standard", "checkbox",
-"radioButton", "menu", with a `menuMode` of "pulldown", "option",
-"popup", "comboBox" or "tabbed"), `field` (text; `lockText` true makes it
-read-only; `listBehavior` true makes a list), `scrollbar`, `graphic`
-(its `style`: "rectangle", "roundRect", "oval", "line", "polygon",
-"curve", "regular"), `image`, `player`, `widget`, and `group`, which holds
-other controls and can be shared by several cards as a background.
+Controls: `button` (its `style` makes it a checkbox, a radio button or
+a menu), `field` (`lockText` true makes it read-only, `listBehavior`
+true a list), `scrollbar`, `graphic`, `image`, `player`, `widget`, and
+`group`, which holds other controls and can be shared by several cards
+as a background.
 
 **Naming them.** `button "Save"`, `field 2`, `card "Settings"`,
-`stack "Inventory"`, `group "Toolbar"`, `widget "Clock"`, and qualified
-when it is not the current card of the default stack:
-`field "Total" of card "Summary" of stack "Inventory"`. Short forms:
-`btn`, `fld`, `cd`, `grp`, `img`. `the long id of button "Save"` is a
-reference that stays right when the control's name or layer changes:
-keep that one in a variable. `me` is the object whose script is running, `the target` is
-the object the message was first sent to, `this card` and `this stack`
-are the current ones. `the number of buttons of this card`,
-`the short name of control 3`.
+`stack "Inventory"`, and qualified when it is not the current card of
+the default stack: `field "Total" of card "Summary" of stack "Inventory"`.
+`the long id of button "Save"` is a reference that stays right when the
+control's name or layer changes: keep that one in a variable. `me` is
+the object whose script is running, `the target` is the object the
+message was first sent to, `this card` and `this stack` are the current
+ones.
 
 **Properties.** `set the rect of button "Save" to 20,300,120,326` (left,
 top, right, bottom, in pixels from the top left of the card), `the loc`
-(its centre), `the width`, `the height`, `the left`, `the top`,
-`the topLeft`, `the label` of a button, `the text` of a field, `the name`,
-`the visible`, `the enabled`, `the textFont`, `the textSize`,
-`the textStyle` ("bold", "italic"), `the foregroundColor` and
-`the backgroundColor` (a colour name, or "255,128,0"), `the opaque`,
-`the showBorder`, `the borderWidth`, `the layer`, `the tooltip`.
+(its centre), `the width`, `the height`, `the label` of a button,
+`the text` of a field, `the visible`, `the enabled`,
+`the foregroundColor` and `the backgroundColor` (a colour name, or
+"255,128,0"), `the layer`.
 Custom properties hold data on an object: `set the cLastSaved of this
 stack to the seconds` and `put the cLastSaved of this stack into tWhen`.
 The card is as big as the stack's window: `the width of this card`,
@@ -275,22 +280,15 @@ a block of statements the user can run once from the Message Box
 card script, and what every card shares in the stack script. Code shared
 by several stacks goes in a library: a script-only stack loaded with
 `start using stack "MyLib"`. Many controls that act alike can share a
-behavior. Say plainly which script each piece goes in, and how to open
-it (Object > Card Script, Object > Stack Script, or the control's
-Edit Script).
+behavior. Say how to open each script (Object > Card Script,
+Object > Stack Script, or the control's Edit Script).
 
-**Messages objects get.** `mouseUp`, `mouseDown`, `mouseDoubleUp`,
-`mouseEnter`, `mouseLeave`, `mouseMove`; `menuPick pItem` (menu buttons);
-`keyDown pKey`, `rawKeyDown`, `returnInField`, `enterInField`,
-`textChanged`, `closeField` (a field's text changed and it lost focus),
-`exitField`; `preOpenStack`, `openStack`, `closeStack`, `resizeStack`,
-`preOpenCard`, `openCard`, `closeCard`; `linkClicked pText` (grouped
-text in a locked field); `shutdownRequest`. Use `send ... in` rather than
-`idle` for anything periodic.
-
-**Moving around.** `go to card "Settings"`, `go next card`,
-`go to stack "Other"`, `open stack "Tool"`, `close this stack`,
-`palette stack "Tool"`, `modal stack "Ask Name"`.
+**Messages objects get.** `mouseUp`, `mouseEnter`, `mouseLeave`;
+`menuPick pItem` (menu buttons); `keyDown pKey`, `returnInField`,
+`closeField` (a field's text changed and it lost focus);
+`preOpenStack`, `openStack`, `closeStack`, `resizeStack`, `preOpenCard`,
+`openCard`, `closeCard`. Use `send ... in` rather than `idle` for
+anything periodic.
 
 **Dialogs.** `answer "Save the changes?" with "Cancel" or "Save"` (`it`
 is the button clicked), `ask "Your name:" with "Ann"` (`it` is the text;
@@ -343,6 +341,9 @@ from pictures).
 - Declaring one name twice at the top of a script stops the whole script
   from compiling (1.6). When you add handlers to a user's script, do not
   declare again what it already declares.
+- Quoted text has no escapes: `"a\nb"` is four characters, with no line
+  break. Join the parts with `&`: `"a" & return & "b"`, and `tab` and
+  `quote` the same way. `format("a\nb")` does read `\n`, `\t` and `\"`.
 - Use straight quotes only. Curly quotes stop a script from compiling on
   OpenXTalk, even in a comment (1.4); to show one in text, use
   `numToCodepoint(8220)` and its kin.
@@ -380,6 +381,10 @@ from pictures).
   `set the caseSensitive to true` when case matters.
 - Test for a whole number with `is an integer`, not by comparing with
   `trunc` (2.12).
+- In `repeat for each line tLine in tList`, tLine is a copy: changing it
+  does not change tList, and the loop does not see a change made to
+  tList while it runs. To change a list, build a new one, or use
+  `repeat with i = 1 to the number of lines of tList`.
 - `repeat with i = 1 to 6 step 2` runs with i as 1, 3, 5 and then 7:
   the loop ends only once the counter has reached the end value, so a
   step that does not land on it runs once more, past it (3.1). End the
@@ -388,6 +393,9 @@ from pictures).
 - A `throw` inside a `catch` reaches the caller on OXT-Beyond 0.2.4 and
   later, but OpenXTalk and LiveCode drop it (3.2). To pass an error on,
   keep it in a variable and throw after `end try`.
+- Inside a block `if`, a one-line `if tA then doThis` followed by
+  `else if` on the next line does not compile (3.6): write the inner
+  `if` as a block, ending in `end if`.
 - Call a command that takes no parameters by its name alone
   (`refreshList`), never `refreshList()`, which does not compile (3.3).
   A function always takes brackets: `listCount()`.
@@ -396,6 +404,11 @@ from pictures).
   in use, or its script does not compile (3.4).
 - `send`, `dispatch` and a callback (`with message "gotData"`) reach only
   handlers that are not private (3.5).
+- A command of your own that ends in `pass`, called by name, runs and
+  then throws in its caller when nothing further on handles it (3.7):
+  `pass` only what the engine sends, or what a handler further on takes.
+  A `keyDown`, `closeStackRequest` or `shutdownRequest` handler that
+  does not `pass` it stops the typing, the closing or the quitting.
 - A control named without its stack (`field "Status"`) is looked for in
   the default stack. In a handler run by `send ... in`, a socket or URL
   callback or a library, the default stack may be another one: name the
@@ -405,10 +418,6 @@ from pictures).
   (5.6). Name the card to look elsewhere.
 - Go to a card with `go to card "X"`, or name its stack too:
   `card "X" of me` after `go` does not compile (5.11).
-- `textFont` takes one font name; a comma in it starts a language tag
-  (5.12).
-- A field shows its `backgroundColor` only when its `opaque` is true
-  (5.13).
 - Setting the `menuHistory` of an option menu to another line sends it
   `menuPick`, as if the user had chosen; set it under `lock messages`
   when only the display should change (5.14).
@@ -421,13 +430,21 @@ from pictures).
 - Putting text into an item or line past the end adds the delimiters
   needed: with "a,b" in tList, `put "d" into item 4 of tList` makes it
   "a,b,,d".
-- A socket's `socketTimeout` message comes again and again while a read
-  waits; on a working connection, ignore it (6.1). `read from socket ...
-  until crlf` keeps the crlf at the end of the data (6.10). A read with
-  no `until` or `for` delivers whatever has arrived, in pieces (6.11). A
-  failed `accept connections` shows only in `the result` (6.12).
 - `open file ... for write` empties the file first; use `for append` to
   add to it (6.14).
+- `matchText` and `replaceText` take PCRE patterns and are case-sensitive
+  even while `the caseSensitive` is false: begin a pattern with `(?i)`
+  to ignore case. `replaceText` puts the same text in place of every
+  match: it has no `\1` or `$1`.
+- Digests take and give bytes:
+  `put messageDigest(textEncode(tText, "UTF-8"), "sha-256") into tDigest`,
+  then `get binaryDecode("H*", tDigest, tHex)` puts the hex into tHex.
+- `urlEncode` turns a character outside the system's 8-bit set into
+  `%3F`: for a web address use `urlEncode(textEncode(tText, "UTF-8"))`,
+  and `textDecode(urlDecode(tData), "UTF-8")` to read one.
+- A script-only stack is a text file that begins `script "Name"`, then
+  the script. Nothing else is saved: its controls and custom properties
+  are gone when it is opened again.
 
 ## 5. House style
 
