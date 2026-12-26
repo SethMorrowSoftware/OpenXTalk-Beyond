@@ -5,8 +5,7 @@ script "TestXTalkAssistantGuide"
 -- the guide says must be true: its examples compile, the statements it
 -- writes inline compile, and what part 4 says about this engine holds here.
 -- What it says only of OpenXTalk (curly quotes, 1.4) and what needs a
--- window, a socket or a second card (5.3, 5.6, 5.11 to 5.13, 6.1 to 6.12)
--- is not run here.
+-- window or a second card (5.3, 5.6) is not run here.
 
 -- Calls counted by guideCounted (engine note 2.5)
 local sGuideCalls
