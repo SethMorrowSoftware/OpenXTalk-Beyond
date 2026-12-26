@@ -160,6 +160,34 @@ on TestToolbarOfTheScriptEditor
    TestAssert "dark: Step Into's lines are light", item 1 of tUndo > item 1 of tDim + 60
 end TestToolbarOfTheScriptEditor
 
+-- The picture of a Linux window (the Geometry page of the Property
+-- Inspector): its dark title bar, with the three buttons in it, stays as it
+-- is, pixel for pixel, and what is below becomes dark. (Two of the buttons
+-- were garbled once: their greys are bytes that are letters as text, and a
+-- capital and a small one were taken for the same.)
+on TestLinuxWindowKeepsItsTitleBar
+   local tButton, tPixels, tDark, tWidth, tRow, tWrong, i
+   put newButton(210118) into tButton
+   revIDEIconsForAppearance tButton, true
+   TestAssert "dark: it has its copy", the icon of tButton is kDarkOffset + 210118
+   put the imageData of pictureOf(210118) into tPixels
+   put the imageData of pictureOf(kDarkOffset + 210118) into tDark
+   put 4 * the width of pictureOf(210118) into tWidth
+   put 0 into tWrong
+   set the caseSensitive to true
+   repeat with i = 0 to 21
+      if byte i * tWidth + 1 to (i + 1) * tWidth of tPixels is not byte i * tWidth + 1 to (i + 1) * tWidth of tDark then
+         add 1 to tWrong
+      end if
+   end repeat
+   TestDiagnostic tWrong && "rows of the title bar differ"
+   TestAssert "dark: the title bar and its buttons are as they were", tWrong is 0
+   put byte 40 * tWidth + 41 to 40 * tWidth + 44 of tPixels into tRow
+   TestAssert "light: the window is light", byteToNum(byte 2 of tRow) > 200
+   put byte 40 * tWidth + 41 to 40 * tWidth + 44 of tDark into tRow
+   TestAssert "dark: the window is dark", byteToNum(byte 2 of tRow) < 80
+end TestLinuxWindowKeepsItsTitleBar
+
 on TestOtherPicturesAreLeft
    local tButton
    -- (no icon, one of nobody's, and one of the IDE's with colours)

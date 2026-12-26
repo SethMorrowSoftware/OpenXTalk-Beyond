@@ -3253,7 +3253,9 @@ private function ideDarkIcon pIcon
    put the imageData of tIcon into tData
    put the alphaData of tIcon into tAlphas
    -- (a pixel is four bytes: nothing, red, green and blue; most are like
-   -- one before them, and what that became is kept)
+   -- one before them, and what that became is kept. As text a byte can be a
+   -- letter, and a capital is not the small one.)
+   set the caseSensitive to true
    if pIcon is among the items of kIconsOnWhite then
       put tData into tMade
       ideClearAround tMade, tAlphas, the width of tIcon
