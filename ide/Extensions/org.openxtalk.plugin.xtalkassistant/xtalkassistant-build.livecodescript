@@ -1603,10 +1603,10 @@ private function xtbTryOnStandIn pChange, pPlan, pRefs
    return tProblem
 end xtbTryOnStandIn
 
--- What the stand-in of a stack is not given: what would show it, cover
--- the screen or change the menus, and the card to be on, which only the
--- real stack has
-constant kNotOnStandInStack = "visible,invisible,showing,iconic,fullscreen,currentCard,menubar"
+-- What the stand-in of a stack is not given: a name, which it is found
+-- by, what would show it, cover the screen or change the menus, and the
+-- card to be on, which only the real stack has
+constant kNotOnStandInStack = "name,visible,invisible,showing,iconic,fullscreen,currentCard,menubar"
 
 -- The problem with the values pChange gives a stack, or empty. They are
 -- set on a new hidden stack, which goes at once. If none can be made,

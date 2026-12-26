@@ -2136,6 +2136,14 @@ on TestAStacksValuesAreTriedFirst
    put xtaBuildApply(tPlan) into tApplied
    TestAssert "and are set on the stack itself", tApplied["ok"] is true and the title of tStack is "Mine" and the width of tStack is 321 \
          and the resizable of tStack is false
+
+   -- The stand-in keeps its own name, or it could not be found again
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`TriedStack`,`properties`:{`name`:`TriedOther`,`width`:300}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"] & return & tPlan["lines"]
+   TestAssert "a new stack's values are tried too, and nothing is left of it", tPlan["ok"] is true \
+         and there is not a stack "TriedOther" and there is not a stack "TriedStack" and there is not a stack "revXTalkAssistantStandInStack"
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`TriedStack`,`properties`:{`height`:`tall`}}]}", tStack) into tPlan
+   TestAssert "a wrong one is told", tPlan["ok"] is false and tPlan["problems"] contains "change 1: setting height to " & quote & "tall" & quote & " failed"
 end TestAStacksValuesAreTriedFirst
 
 -- A widget's own property is taken in properties where the widget has
