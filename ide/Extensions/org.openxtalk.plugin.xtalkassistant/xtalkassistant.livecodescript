@@ -6279,6 +6279,11 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
          -- runs, so "there is not a stack" did not see it: xtaWindowIsOpen)
          if sStopAsked is true or not xtaWindowIsOpen() then
             put (sStopAsked is not true) into tClosed
+            -- (Stop pressed while the last tool ran or asked kept no tool
+            -- from running: the task ends here all the same, and says so)
+            if sStopAsked is true then
+               put true into tSkipped
+            end if
             exit repeat
          end if
          -- Told its tools are used up, the model has one answer more to

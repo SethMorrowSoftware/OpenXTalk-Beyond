@@ -4278,3 +4278,33 @@ on TestAClosedWindowIsNotAsked
          and the label of button "Send" of stack kWindow is "Send"
    delete stack "xtaTestWork"
 end TestAClosedWindowIsNotAsked
+
+-- Stop pressed while the last tool the model asked for runs, here while
+-- the bar asks, ends the task there too: the window says so under what
+-- was done and offers to go on, as it does when Stop comes before a tool.
+-- Before, only a tool that Stop kept from running brought the note.
+on TestStopInTheLastToolSaysWhy
+   local tPort, tCalls, tConversation, tNote, tLine
+   put "make_changes" into tCalls[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "," & TestQ("rect") & ":[10,10,110,34]}]}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Never asked for.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   TestPressStopIn 400
+   put "Add a button" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic sDuring[1]["before stop"]["activity"]
+   TestDiagnostic tConversation
+   TestAssert "Stop came while the bar asked", sDuring[1]["before stop"]["activity"] begins with "Waiting for your answer"
+   TestAssert "nothing was changed, and the model was not asked again", sServed is 1 and there is not a button "Hello" of stack "xtaTestWork" \
+         and "Did not apply the changes: you pressed Stop" is among the lines of tConversation
+   put "Stopped here: you pressed Stop." into tNote
+   put lineOffset(tNote, tConversation) into tLine
+   TestAssert "the window says under it that the task stopped there", tLine > 0 and line tLine of tConversation is tNote
+   TestAssert "with Go on", tLine > 0 and line tLine + 1 of tConversation is "Go on"
+   delete stack "xtaTestWork"
+end TestStopInTheLastToolSaysWhy
