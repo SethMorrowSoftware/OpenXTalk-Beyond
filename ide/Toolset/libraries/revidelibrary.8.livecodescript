@@ -3105,6 +3105,30 @@ command revIDEPlainFieldFrames pWindow, pPlatform
    end repeat
 end revIDEPlainFieldFrames
 
+-- OXT-Beyond: a plain grey frame, in light and dark, for the groups of the
+-- window pWindow (a stack's long id) that have the system's (threeD, two
+-- pixels). On macOS the system draws nothing there any more, so that a
+-- group's name stood over nothing; and on Linux the frame of a group that
+-- does not show its name was a black line at the left and top alone. Around
+-- a name Linux's is a good one, as Windows's always is, and those stay. The
+-- engine leaves the room for the name in the plain frame too. pPlatform
+-- answers for that system; empty is this one.
+command revIDEPlainGroupFrames pWindow, pPlatform
+   local tGroup, i, j
+   if pPlatform is empty then put the platform into pPlatform
+   if pPlatform is not among the items of "MacOS,Linux" then exit revIDEPlainGroupFrames
+   repeat with i = 1 to the number of cards of pWindow
+      repeat with j = 1 to the number of groups of card i of pWindow
+         put the long id of group j of card i of pWindow into tGroup
+         if not (the threeD of tGroup and the showBorder of tGroup and the borderWidth of tGroup is 2) then next repeat
+         if pPlatform is "Linux" and the showName of tGroup then next repeat
+         set the threeD of tGroup to false
+         set the borderWidth of tGroup to 1
+         set the borderColor of tGroup to "128,128,128"
+      end repeat
+   end repeat
+end revIDEPlainGroupFrames
+
 -- OXT-Beyond: draws pObject (the long id of an image, or of a button that
 -- is only its picture) light in the dark appearance: a picture of dark
 -- lines, in a row of one of the IDE's lists, could hardly be seen there. In

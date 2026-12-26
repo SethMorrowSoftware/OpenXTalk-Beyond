@@ -590,6 +590,10 @@ command updateContextMenu pContext
   put "-" & return after tText
   put "Edit..." after tText
   
+  -- OXT-Beyond: with the window's letters, as the editor's other menus. The
+  -- gutter has the code's, for its line numbers, and the menu took those
+  set the textFont of button "Breakpoint Context Menu" of me to the effective textFont of the owner of me
+  set the textSize of button "Breakpoint Context Menu" of me to the effective textSize of the owner of me
   set the text of button "Breakpoint Context Menu" of me to tText
   set the cTarget of button "Breakpoint Context Menu" of me to line 4 of pContext
 end updateContextMenu
