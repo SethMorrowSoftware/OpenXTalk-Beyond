@@ -87,6 +87,10 @@ script "org.openxtalk.plugin.mcpbridge"
 --    mcbBuildToolsWindow(pTools, pOff, pChanging, pReadOnly),
 --    mcbToolsWindowOff(), mcbToolsWindowDone pKeep
 --                                (the menu's Read Only and Tools)
+--    mcbClaudeConfigFiles(pPlatform, pFolders), mcbNodeByPath(pPlatform,
+--    pFolders), mcbWriteClaudeConfig(pFile, pName, pServerPath,
+--    pBridgeFile, pNode)         (Add to Claude Desktop, apart from its
+--                                windows so that they can be tested)
 
 constant kTitle = "xTalk MCP Bridge"
 constant kTools = "org.openxtalk.plugin.mcpbridge-tools"
@@ -978,24 +982,75 @@ private command mcbOtherAppsDialog
    end if
 end mcbOtherAppsDialog
 
--- Where the Claude desktop app keeps its settings file
+-- Where the Claude desktop app keeps its settings file: the files to add
+-- the server to, one a line (mcbClaudeConfigFiles)
 private function mcbClaudeConfigPath
-   local tFolder
-   switch the platform
-      case "Win32"
-         put $APPDATA into tFolder
-         replace backslash with slash in tFolder
-         return tFolder & "/Claude/claude_desktop_config.json"
-      case "MacOS"
-         return specialFolderPath("home") & "/Library/Application Support/Claude/claude_desktop_config.json"
-      default
-         put $XDG_CONFIG_HOME into tFolder
-         if tFolder is empty then
-            put specialFolderPath("home") & "/.config" into tFolder
-         end if
-         return tFolder & "/Claude/claude_desktop_config.json"
-   end switch
+   return mcbClaudeConfigFiles(the platform, mcbSystemFolders())
 end mcbClaudeConfigPath
+
+-- The folders of this computer that Claude's settings file and Node.js are
+-- looked for in, with slashes: the user's home, and what the environment
+-- names (on Windows the application data folders and Program Files;
+-- elsewhere the folders a version manager of Node.js was told to use)
+private function mcbSystemFolders
+   local tFolders, tKey
+   put specialFolderPath("home") into tFolders["home"]
+   put $APPDATA into tFolders["appData"]
+   put $LOCALAPPDATA into tFolders["localAppData"]
+   put $ProgramFiles into tFolders["programFiles"]
+   put $XDG_CONFIG_HOME into tFolders["xdgConfig"]
+   put $NVM_DIR into tFolders["nvm"]
+   put $NVM_HOME into tFolders["nvmWindows"]
+   put $FNM_DIR into tFolders["fnm"]
+   put $VOLTA_HOME into tFolders["volta"]
+   repeat for each key tKey in tFolders
+      replace backslash with slash in tFolders[tKey]
+   end repeat
+   return tFolders
+end mcbSystemFolders
+
+-- The Claude desktop app's settings files on a computer of the platform
+-- pPlatform whose folders are pFolders (mcbSystemFolders): the files to
+-- add the server to, one a line. On Windows, Claude installed from the
+-- Microsoft Store keeps its settings in a folder of its own (under
+-- Packages in the user's local application data, in a folder whose name
+-- begins Claude_) and does not read the usual one, so the bridge said
+-- "Added" and Claude showed nothing. Each such install is given, and the
+-- usual file with them only when its folder is there (Claude's own
+-- installer was used too). With no Store install it is the usual file,
+-- as it was before; so it is on a Mac and elsewhere.
+function mcbClaudeConfigFiles pPlatform, pFolders
+   local tFiles, tFolder, tPackages, tNames, tName
+   switch pPlatform
+      case "Win32"
+         put pFolders["localAppData"] & "/Packages" into tPackages
+         if pFolders["localAppData"] is not empty and there is a folder tPackages then
+            put folders(tPackages) into tNames
+            sort lines of tNames
+            repeat for each line tName in tNames
+               if tName begins with "Claude_" then
+                  put tPackages & slash & tName & "/LocalCache/Roaming/Claude/claude_desktop_config.json" & return after tFiles
+               end if
+            end repeat
+         end if
+         put pFolders["appData"] & "/Claude" into tFolder
+         if tFiles is empty or there is a folder tFolder then
+            put tFolder & "/claude_desktop_config.json" & return after tFiles
+         end if
+         delete the last char of tFiles
+         break
+      case "MacOS"
+         put pFolders["home"] & "/Library/Application Support/Claude/claude_desktop_config.json" into tFiles
+         break
+      default
+         put pFolders["xdgConfig"] into tFolder
+         if tFolder is empty then
+            put pFolders["home"] & "/.config" into tFolder
+         end if
+         put tFolder & "/Claude/claude_desktop_config.json" into tFiles
+   end switch
+   return tFiles
+end mcbClaudeConfigFiles
 
 -- The path as the platform writes it, for the user to read
 private function mcbNativePath pPath
@@ -1005,50 +1060,145 @@ private function mcbNativePath pPath
    return pPath
 end mcbNativePath
 
--- True when a program named node can be found on the PATH, or on a Mac
--- where its installers put it: an app opened from the Finder or the Dock
--- has the system's PATH, without /usr/local/bin (nodejs.org's installer)
--- or /opt/homebrew/bin (Homebrew), and the bridge said Node.js was not
--- installed when it was
-private function mcbHasNode
-   local tOut, tResult, tHide, tFile
-   if the platform is "MacOS" then
-      repeat for each item tFile in "/usr/local/bin/node,/opt/homebrew/bin/node,/opt/local/bin/node"
-         if there is a file tFile then
-            return true
-         end if
-      end repeat
+-- The node program as Claude's settings should name it: "node" when the
+-- system finds it by that name, as before; else its full path where an
+-- installer or a version manager put it (mcbNodeByPath), which Claude's
+-- app, started with the same PATH as this IDE, would not find by name
+-- either; empty when there is none.
+private function mcbNodePath
+   if mcbNodeOnPath() then
+      return "node"
    end if
+   return mcbNativePath(mcbNodeByPath(the platform, mcbSystemFolders()))
+end mcbNodePath
+
+-- True when a program named node is found on the PATH
+private function mcbNodeOnPath
+   local tOut, tResult, tHide, tWhere
    put the hideConsoleWindows into tHide
    set the hideConsoleWindows to true
    if the platform is "Win32" then
-      put shell("where node") into tOut
+      -- where.exe by its full path: a PATH without System32 (seen on a
+      -- user's PC) still finds node, but not where
+      put "where" into tWhere
+      if $SystemRoot is not empty and there is a file ($SystemRoot & "/System32/where.exe") then
+         put quote & $SystemRoot & "\System32\where.exe" & quote into tWhere
+      end if
+      put shell(tWhere && "node") into tOut
    else
       put shell("command -v node") into tOut
    end if
    put the result into tResult
    set the hideConsoleWindows to tHide
    return tResult is 0 and word 1 to -1 of tOut is not empty
-end mcbHasNode
+end mcbNodeOnPath
 
--- Adds OXT-Beyond's entry to the Claude desktop app's settings file, after
--- the user says yes, keeping the rest of the file as it was and a copy of
--- it beside it. When the file cannot be read as JSON, the whole entry goes
--- on the clipboard for the user to put in by hand.
-private command mcbAddToClaudeDesktop
-   local tPath, tFolder, tOld, tData, tMerged, tNote, tProblem, tError
-   put mcbClaudeConfigPath() into tPath
-   if not mcbHasNode() then
-      put return & return & "Node.js does not seem to be installed (no node program was found). Install it from nodejs.org first, or use Save Desktop Extension..., which needs none." into tNote
+-- Where Node.js is on a computer of the platform pPlatform whose folders
+-- are pFolders (mcbSystemFolders), for when it is not on the PATH: the
+-- full path, with slashes, of the node program in the first of the
+-- places its installers and version managers put it, or empty. An app
+-- opened from the Finder, the Dock or a desktop's menu has the system's
+-- PATH, without /usr/local/bin (nodejs.org's installer), Homebrew's and
+-- MacPorts' folders, or what nvm, fnm and Volta add in a terminal, and
+-- the bridge said Node.js was not installed when it was. pFolders["root"]
+-- is put before the fixed places (the tests' stand-in for the disk).
+function mcbNodeByPath pPlatform, pFolders
+   local tPlaces, tPlace, tHome, tRoot, tFolder
+   put pFolders["home"] into tHome
+   put pFolders["root"] into tRoot
+   if pPlatform is "Win32" then
+      -- nodejs.org's installer; nvm for Windows, its newest version; fnm's
+      -- default version; Volta
+      if pFolders["programFiles"] is not empty then
+         put pFolders["programFiles"] & "/nodejs/node.exe" & return after tPlaces
+      end if
+      put pFolders["nvmWindows"] into tFolder
+      if tFolder is empty and pFolders["appData"] is not empty then
+         put pFolders["appData"] & "/nvm" into tFolder
+      end if
+      if tFolder is not empty then
+         put mcbNewestNode(tFolder, "node.exe") & return after tPlaces
+      end if
+      if pFolders["appData"] is not empty then
+         put pFolders["appData"] & "/fnm/aliases/default/node.exe" & return after tPlaces
+      end if
+      if pFolders["localAppData"] is not empty then
+         put pFolders["localAppData"] & "/Volta/bin/node.exe" & return after tPlaces
+      end if
+   else
+      if pPlatform is "MacOS" then
+         put tRoot & "/usr/local/bin/node" & return & tRoot & "/opt/homebrew/bin/node" & return & tRoot & "/opt/local/bin/node" & return after tPlaces
+      else
+         put tRoot & "/usr/local/bin/node" & return & tRoot & "/snap/bin/node" & return after tPlaces
+      end if
+      if tHome is not empty then
+         -- Volta; fnm's default version; nvm's newest
+         put pFolders["volta"] into tFolder
+         if tFolder is empty then
+            put tHome & "/.volta" into tFolder
+         end if
+         put tFolder & "/bin/node" & return after tPlaces
+         if pFolders["fnm"] is not empty then
+            put pFolders["fnm"] & "/aliases/default/bin/node" & return after tPlaces
+         end if
+         if pPlatform is "MacOS" then
+            put tHome & "/Library/Application Support/fnm/aliases/default/bin/node" & return after tPlaces
+         end if
+         put tHome & "/.local/share/fnm/aliases/default/bin/node" & return & tHome & "/.fnm/aliases/default/bin/node" & return after tPlaces
+         put pFolders["nvm"] into tFolder
+         if tFolder is empty then
+            put tHome & "/.nvm" into tFolder
+         end if
+         put mcbNewestNode(tFolder & "/versions/node", "bin/node") & return after tPlaces
+      end if
    end if
-   answer question "Add " & mcbHostName() & " to the Claude desktop app's settings file?" & return & return & mcbNativePath(tPath) & return & return & \
-         "Its other settings stay as they are, and a copy of the file is kept beside it as claude_desktop_config.json.bak. Claude runs the bridge's server with Node.js." & tNote \
-         with "Cancel" or "Add" titled kTitle
-   if it is not "Add" then
-      exit mcbAddToClaudeDesktop
+   repeat for each line tPlace in tPlaces
+      if tPlace is not empty and there is a file tPlace then
+         return tPlace
+      end if
+   end repeat
+   return empty
+end mcbNodeByPath
+
+-- The file pInside of the newest version of Node.js among the folders of
+-- pFolder that are named for a version (v20.11.1), or empty
+private function mcbNewestNode pFolder, pInside
+   local tNames, tName, tBest, tBestKey, tKey
+   if there is not a folder pFolder then
+      return empty
    end if
-   if there is a file tPath then
-      put url ("binfile:" & tPath) into tData
+   put folders(pFolder) into tNames
+   set the itemDelimiter to "."
+   repeat for each line tName in tNames
+      if not matchText(tName, "^v[0-9]+\.[0-9]+\.[0-9]+$") or there is not a file (pFolder & slash & tName & slash & pInside) then
+         next repeat
+      end if
+      put char 2 to -1 of item 1 of tName * 1000000 + item 2 of tName * 1000 + item 3 of tName into tKey
+      if tBest is empty or tKey > tBestKey then
+         put tName into tBest
+         put tKey into tBestKey
+      end if
+   end repeat
+   if tBest is empty then
+      return empty
+   end if
+   return pFolder & slash & tBest & slash & pInside
+end mcbNewestNode
+
+-- Adds the server's entry (pName, run by pNode with the server
+-- pServerPath; pBridgeFile as mcbDesktopConfigText takes it) to the Claude
+-- desktop app's settings file pFile, keeping the rest of the file as it
+-- was. A copy of the file as it was is kept beside it: the first time as
+-- <file>.bak, which is never written again, so that it stays the user's
+-- own file from before the bridge touched it (a second Add used to write
+-- over it); later as <file>.bak2, the file as it was before the newest
+-- Add. An array: "problem" when the file cannot be read as JSON or
+-- written (it is then as it was), else "backup", the copy made, when one
+-- was; and "text", what the file holds or should hold.
+function mcbWriteClaudeConfig pFile, pName, pServerPath, pBridgeFile, pNode
+   local tDone, tFolder, tOld, tData, tMerged, tBackup, tProblem, tError
+   if there is a file pFile then
+      put url ("binfile:" & pFile) into tData
       put textDecode(tData, "UTF-8") into tOld
       -- A byte order mark some editors write
       if char 1 of tOld is numToCodepoint(65279) then
@@ -1056,33 +1206,120 @@ private command mcbAddToClaudeDesktop
       end if
    end if
    try
-      put mcbDesktopConfigText(tOld, mcbServerName(), mcbServerPath(), mcbBridgeFile()) into tMerged
+      put mcbDesktopConfigTextWith(tOld, pName, pServerPath, pBridgeFile, pNode) into tMerged
    catch tError
       put line 1 of tError into tMerged["problem"]
    end try
    if tMerged["problem"] is not empty then
-      set the clipboardData["text"] to mcbDesktopConfig()
-      answer error "The settings file could not be changed:" && tMerged["problem"] & "." & return & return & \
-            mcbHostName() & "'s entry is on the clipboard. In Claude, open Settings > Developer > Edit Config, paste it (Ctrl+V) inside " & quote & "mcpServers" & quote & \
-            ", save, and quit and reopen Claude." titled kTitle
-      exit mcbAddToClaudeDesktop
+      put tMerged["problem"] into tDone["problem"]
+      put "unread" into tDone["why"]
+      return tDone
    end if
+   put tMerged["text"] into tDone["text"]
    set the itemDelimiter to slash
-   put item 1 to -2 of tPath into tFolder
+   put item 1 to -2 of pFile into tFolder
    if there is not a folder tFolder then
-      create folder tFolder
+      mcbCreateFolders tFolder
    end if
    if tData is not empty then
-      put tData into url ("binfile:" & tPath & ".bak")
+      if there is not a file (pFile & ".bak") then
+         put pFile & ".bak" into tBackup
+      else if url ("binfile:" & pFile & ".bak") is not tData then
+         put pFile & ".bak2" into tBackup
+      end if
+      if tBackup is not empty then
+         put tData into url ("binfile:" & tBackup)
+         put the result into tProblem
+         if tProblem is not empty then
+            put "no copy of it could be kept (" & tProblem & ")" into tDone["problem"]
+            put "unwritten" into tDone["why"]
+            return tDone
+         end if
+         put tBackup into tDone["backup"]
+      end if
    end if
-   put textEncode(tMerged["text"], "UTF-8") into url ("binfile:" & tPath)
+   put textEncode(tMerged["text"], "UTF-8") into url ("binfile:" & pFile)
    put the result into tProblem
    if tProblem is not empty then
-      set the clipboardData["text"] to tMerged["text"]
-      answer error "The settings file could not be written (" & tProblem & "). What it should hold is on the clipboard: in Claude, open Settings > Developer > Edit Config, replace the text with it (Ctrl+V), save, and quit and reopen Claude." titled kTitle
+      put tProblem into tDone["problem"]
+      put "unwritten" into tDone["why"]
+   end if
+   return tDone
+end mcbWriteClaudeConfig
+
+-- Creates the folder pFolder and those above it that are missing
+private command mcbCreateFolders pFolder
+   local tAbove
+   if pFolder is empty or there is a folder pFolder then
+      exit mcbCreateFolders
+   end if
+   set the itemDelimiter to slash
+   put item 1 to -2 of pFolder into tAbove
+   if tAbove is not empty and tAbove is not pFolder then
+      mcbCreateFolders tAbove
+   end if
+   create folder pFolder
+end mcbCreateFolders
+
+-- Adds OXT-Beyond's entry to the Claude desktop app's settings file, after
+-- the user says yes, keeping the rest of the file as it was and a copy of
+-- it beside it (mcbWriteClaudeConfig). The windows name the file, or the
+-- files where Claude keeps more than one on this computer
+-- (mcbClaudeConfigFiles), and the node program when it goes in by its
+-- full path. When a file cannot be read as JSON, the whole entry goes on
+-- the clipboard for the user to put in by hand.
+private command mcbAddToClaudeDesktop
+   local tFiles, tFile, tNode, tNote, tDone, tWritten, tFailed, tText, tKept, tSay
+   put mcbClaudeConfigPath() into tFiles
+   put mcbNodePath() into tNode
+   if tNode is empty then
+      put return & return & "Node.js does not seem to be installed (no node program was found). Install it from nodejs.org first, or use Save Desktop Extension..., which needs none." into tNote
+   else if tNode is not "node" then
+      put " (" & tNode & ")" into tSay
+   end if
+   if the number of lines of tFiles > 1 then
+      put "Add " & mcbHostName() & " to the Claude desktop app's settings files? Claude keeps more than one on this computer:" into tText
+   else
+      put "Add " & mcbHostName() & " to the Claude desktop app's settings file?" into tText
+   end if
+   answer question tText & return & return & mcbNativePath(tFiles) & return & return & \
+         "Its other settings stay as they are. A copy of the file as it is now is kept beside it: claude_desktop_config.json.bak the first time, which is not written over again, and .bak2 after that. Claude runs the bridge's server with Node.js" & tSay & "." & tNote \
+         with "Cancel" or "Add" titled kTitle
+   if it is not "Add" then
       exit mcbAddToClaudeDesktop
    end if
-   answer information "Added. Now quit the Claude desktop app completely and open it again: closing its window is not enough (on Windows, right-click its icon by the clock and choose Quit; on a Mac, Claude > Quit Claude)." & return & return & \
+   repeat for each line tFile in tFiles
+      put mcbWriteClaudeConfig(tFile, mcbServerName(), mcbServerPath(), mcbBridgeFile(), tNode) into tDone
+      if tDone["problem"] is empty then
+         put mcbNativePath(tFile) & return after tWritten
+      else
+         put mcbNativePath(tFile) && "(" & tDone["problem"] & ")" & return after tFailed
+         if tDone["why"] is "unwritten" and tDone["text"] is not empty then
+            put tDone["text"] into tKept
+         end if
+      end if
+   end repeat
+   delete the last char of tWritten
+   delete the last char of tFailed
+   if tWritten is empty then
+      if tKept is not empty then
+         set the clipboardData["text"] to tKept
+         answer error "The settings file could not be written:" & return & tFailed & return & return & \
+               "What it should hold is on the clipboard: in Claude, open Settings > Developer > Edit Config, replace the text with it (Ctrl+V), save, and quit and reopen Claude." titled kTitle
+      else
+         set the clipboardData["text"] to mcbDesktopConfig()
+         answer error "The settings file could not be changed:" & return & tFailed & return & return & \
+               mcbHostName() & "'s entry is on the clipboard. In Claude, open Settings > Developer > Edit Config, paste it (Ctrl+V) inside " & quote & "mcpServers" & quote & \
+               ", save, and quit and reopen Claude." titled kTitle
+      end if
+      exit mcbAddToClaudeDesktop
+   end if
+   put "Added to:" & return & tWritten into tText
+   if tFailed is not empty then
+      put return & return & "Not changed:" & return & tFailed after tText
+   end if
+   answer information tText & return & return & \
+         "Now quit the Claude desktop app completely and open it again: closing its window is not enough (on Windows, right-click its icon by the clock and choose Quit; on a Mac, Claude > Quit Claude)." & return & return & \
          "Then ask Claude to list your " & mcbHostName() & " stacks. If it cannot, Claude's log of the server is in its logs folder (Settings > Developer shows it), as mcp-server-" & mcbServerName() & ".log." titled kTitle
 end mcbAddToClaudeDesktop
 
@@ -1182,10 +1419,18 @@ private function mcbMcpJson
 end mcbMcpJson
 
 private function mcbDesktopConfig
-   local tPath, tFile, tEnv
+   local tPath, tFile, tEnv, tNode
    put mcbServerPath() into tPath
    replace backslash with backslash & backslash in tPath
    replace quote with backslash & quote in tPath
+   -- node by the name the system finds it by, or by its full path where
+   -- it does not (mcbNodePath); "node" too when none was found
+   put mcbNodePath() into tNode
+   if tNode is empty then
+      put "node" into tNode
+   end if
+   replace backslash with backslash & backslash in tNode
+   replace quote with backslash & quote in tNode
    put mcbBridgeFile() into tFile
    if tFile is not empty then
       replace backslash with backslash & backslash in tFile
@@ -1193,7 +1438,7 @@ private function mcbDesktopConfig
       put "," & return & "  " & quote & "env" & quote & ": {" & quote & "OXT_MCP_BRIDGE_FILE" & quote & ": " & quote & tFile & quote & "}" into tEnv
    end if
    return quote & mcbServerName() & quote & ": {" & return & \
-         "  " & quote & "command" & quote & ": " & quote & "node" & quote & "," & return & \
+         "  " & quote & "command" & quote & ": " & quote & tNode & quote & "," & return & \
          "  " & quote & "args" & quote & ": [" & quote & tPath & quote & "]" & tEnv & return & "}"
 end mcbDesktopConfig
 

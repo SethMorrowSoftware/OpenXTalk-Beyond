@@ -3396,3 +3396,190 @@ on TestTheMenusSwitchesAreKept
    delete stack "org.openxtalk.plugin.mcpbridge"
    TestPrefsGone
 end TestTheMenusSwitchesAreKept
+
+--------------------------------------------------------------------------------
+-- Add to Claude Desktop: where Claude keeps its settings, where Node.js
+-- is when it is not on the PATH, and the copy kept of the user's own
+-- file. With stand-in folders: the Windows and Mac places are not run on
+-- those systems here.
+
+-- Creates the folder pFolder and those above it
+private command TestMakeFolders pFolder
+   local tAbove
+   if pFolder is empty or there is a folder pFolder then
+      exit TestMakeFolders
+   end if
+   set the itemDelimiter to slash
+   put item 1 to -2 of pFolder into tAbove
+   TestMakeFolders tAbove
+   create folder pFolder
+end TestMakeFolders
+
+private command TestMakeFile pFile
+   set the itemDelimiter to slash
+   TestMakeFolders item 1 to -2 of pFile
+   put "x" into url ("binfile:" & pFile)
+end TestMakeFile
+
+-- Deletes a stand-in folder and all in it: only one of these tests' own,
+-- in the temporary folder
+private command TestRemoveTree pFolder
+   local tName
+   if not (pFolder begins with (specialFolderPath("temporary") & "/mcbtest-")) or there is not a folder pFolder then
+      exit TestRemoveTree
+   end if
+   repeat for each line tName in files(pFolder)
+      delete file (pFolder & slash & tName)
+   end repeat
+   repeat for each line tName in folders(pFolder)
+      if tName is not ".." and tName is not "." then
+         TestRemoveTree pFolder & slash & tName
+      end if
+   end repeat
+   delete folder pFolder
+end TestRemoveTree
+
+on TestClaudesSettingsFilesAreFound
+   local tPlugin, tRoot, tFolders, tFiles, tStore
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+   put specialFolderPath("temporary") & "/mcbtest-claude-" & the milliseconds into tRoot
+   put tRoot & "/Roaming" into tFolders["appData"]
+   put tRoot & "/Local" into tFolders["localAppData"]
+   put tRoot & "/home" into tFolders["home"]
+   TestMakeFolders tRoot & "/Roaming"
+   TestMakeFolders tRoot & "/Local"
+   -- Windows with Claude's own installer, or no Claude yet: the usual file
+   dispatch function "mcbClaudeConfigFiles" to stack tPlugin with "Win32", tFolders
+   put the result into tFiles
+   TestAssert "Windows: the usual file, as before", it is "handled" and tFiles is (tRoot & "/Roaming/Claude/claude_desktop_config.json")
+   -- Claude from the Microsoft Store keeps its settings in its package
+   TestMakeFolders tRoot & "/Local/Packages/Claude_pzs8sxrjxfjjc"
+   TestMakeFolders tRoot & "/Local/Packages/Clipchamp.Clipchamp_yxz26nhyzhsrt"
+   TestMakeFolders tRoot & "/Local/Packages/NotClaude_abc"
+   put tRoot & "/Local/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/claude_desktop_config.json" into tStore
+   dispatch function "mcbClaudeConfigFiles" to stack tPlugin with "Win32", tFolders
+   put the result into tFiles
+   TestDiagnostic tFiles
+   TestAssert "Windows, Claude from the Store: the file in its package, and only that", tFiles is tStore
+   -- Both installs: both files, the Store's first
+   TestMakeFolders tRoot & "/Roaming/Claude"
+   dispatch function "mcbClaudeConfigFiles" to stack tPlugin with "Win32", tFolders
+   put the result into tFiles
+   TestAssert "Windows, both installs: both files", tFiles is (tStore & return & tRoot & "/Roaming/Claude/claude_desktop_config.json")
+   dispatch function "mcbClaudeConfigFiles" to stack tPlugin with "MacOS", tFolders
+   TestAssert "a Mac: in the user's Library, as before", the result is (tRoot & "/home/Library/Application Support/Claude/claude_desktop_config.json")
+   dispatch function "mcbClaudeConfigFiles" to stack tPlugin with "Linux", tFolders
+   TestAssert "elsewhere: in .config, as before", the result is (tRoot & "/home/.config/Claude/claude_desktop_config.json")
+   put tRoot & "/xdg" into tFolders["xdgConfig"]
+   dispatch function "mcbClaudeConfigFiles" to stack tPlugin with "Linux", tFolders
+   TestAssert "or where XDG_CONFIG_HOME says", the result is (tRoot & "/xdg/Claude/claude_desktop_config.json")
+   delete stack "org.openxtalk.plugin.mcpbridge"
+   TestRemoveTree tRoot
+end TestClaudesSettingsFilesAreFound
+
+on TestNodeIsFoundWhereInstallersPutIt
+   local tPlugin, tRoot, tFolders, tNode
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+   put specialFolderPath("temporary") & "/mcbtest-node-" & the milliseconds into tRoot
+   put tRoot into tFolders["root"]
+   put tRoot & "/home" into tFolders["home"]
+   TestMakeFolders tRoot & "/home"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "MacOS", tFolders
+   TestAssert "no Node.js anywhere: none is named", it is "handled" and the result is empty
+   -- nvm keeps a folder per version: the newest by its numbers, which
+   -- sorted as text would be 9.11.2
+   TestMakeFile tRoot & "/home/.nvm/versions/node/v9.11.2/bin/node"
+   TestMakeFile tRoot & "/home/.nvm/versions/node/v20.11.1/bin/node"
+   TestMakeFile tRoot & "/home/.nvm/versions/node/v18.20.4/bin/node"
+   TestMakeFolders tRoot & "/home/.nvm/versions/node/v22.1.0"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "Linux", tFolders
+   put the result into tNode
+   TestDiagnostic tNode
+   TestAssert "nvm: its newest version that has a node program", tNode is (tRoot & "/home/.nvm/versions/node/v20.11.1/bin/node")
+   -- fnm's default version and Volta come before a guess at nvm's
+   TestMakeFile tRoot & "/home/.local/share/fnm/aliases/default/bin/node"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "Linux", tFolders
+   TestAssert "fnm: its default version", the result is (tRoot & "/home/.local/share/fnm/aliases/default/bin/node")
+   TestMakeFile tRoot & "/home/.volta/bin/node"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "Linux", tFolders
+   TestAssert "Volta", the result is (tRoot & "/home/.volta/bin/node")
+   -- A Mac's installers, which an app opened from the Finder does not
+   -- have on its PATH
+   TestMakeFile tRoot & "/opt/homebrew/bin/node"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "MacOS", tFolders
+   TestAssert "a Mac: Homebrew's", the result is (tRoot & "/opt/homebrew/bin/node")
+   dispatch function "mcbNodeByPath" to stack tPlugin with "Linux", tFolders
+   TestAssert "which is not looked for elsewhere", the result is (tRoot & "/home/.volta/bin/node")
+   TestMakeFile tRoot & "/usr/local/bin/node"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "MacOS", tFolders
+   TestAssert "nodejs.org's installer first", the result is (tRoot & "/usr/local/bin/node")
+   -- Windows
+   put empty into tFolders
+   put tRoot & "/Roaming" into tFolders["appData"]
+   put tRoot & "/Local" into tFolders["localAppData"]
+   put tRoot & "/Program Files" into tFolders["programFiles"]
+   dispatch function "mcbNodeByPath" to stack tPlugin with "Win32", tFolders
+   TestAssert "Windows, no Node.js: none is named", the result is empty
+   TestMakeFile tRoot & "/Roaming/nvm/v18.20.4/node.exe"
+   TestMakeFile tRoot & "/Roaming/nvm/v20.11.1/node.exe"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "Win32", tFolders
+   TestAssert "Windows: nvm's newest version", the result is (tRoot & "/Roaming/nvm/v20.11.1/node.exe")
+   TestMakeFile tRoot & "/Program Files/nodejs/node.exe"
+   dispatch function "mcbNodeByPath" to stack tPlugin with "Win32", tFolders
+   TestAssert "Windows: nodejs.org's installer first", the result is (tRoot & "/Program Files/nodejs/node.exe")
+   delete stack "org.openxtalk.plugin.mcpbridge"
+   TestRemoveTree tRoot
+end TestNodeIsFoundWhereInstallersPutIt
+
+on TestTheFirstCopyOfClaudesSettingsIsKept
+   local tPlugin, tRoot, tFile, tOriginal, tSecond, tDone, tParsed, tNew
+   TestStart
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+   put specialFolderPath("temporary") & "/mcbtest-config-" & the milliseconds into tRoot
+   put tRoot & "/a/Claude/claude_desktop_config.json" into tFile
+   TestMakeFile tFile
+   put "{" & quote & "globalShortcut" & quote & ": " & quote & "Ctrl+Space" & quote & "}" into tOriginal
+   put tOriginal into url ("binfile:" & tFile)
+   dispatch function "mcbWriteClaudeConfig" to stack tPlugin with tFile, "oxt-beyond", "/opt/server.js", empty, "node"
+   put the result into tDone
+   TestAssert "the entry is added", it is "handled" and tDone["problem"] is empty
+   put xtaJsonParse(textDecode(url ("binfile:" & tFile), "UTF-8")) into tParsed
+   TestAssert "node by its name, and the user's setting kept", xtaJsonText(xtaJsonGet(tParsed, "mcpServers/oxt-beyond/command")) is "node" \
+         and xtaJsonText(xtaJsonMember(tParsed, "globalShortcut")) is "Ctrl+Space"
+   TestAssert "a copy of the user's file is kept, and named", tDone["backup"] is (tFile & ".bak") and url ("binfile:" & tFile & ".bak") is tOriginal
+   -- The user changes a setting in Claude, and adds the IDE again (it
+   -- moved, or found Node.js somewhere else)
+   put textDecode(url ("binfile:" & tFile), "UTF-8") into tSecond
+   replace "Ctrl+Space" with "Alt+Space" in tSecond
+   put textEncode(tSecond, "UTF-8") into url ("binfile:" & tFile)
+   dispatch function "mcbWriteClaudeConfig" to stack tPlugin with tFile, "oxt-beyond", "/new/server.js", empty, "/opt/homebrew/bin/node"
+   put the result into tDone
+   TestAssert "the second Add leaves the first copy as it was", tDone["problem"] is empty and url ("binfile:" & tFile & ".bak") is tOriginal
+   TestAssert "and keeps the file as it was before it in a second copy", tDone["backup"] is (tFile & ".bak2") \
+         and textDecode(url ("binfile:" & tFile & ".bak2"), "UTF-8") is tSecond
+   put xtaJsonParse(textDecode(url ("binfile:" & tFile), "UTF-8")) into tParsed
+   TestAssert "node by its full path where it was found by path", xtaJsonText(xtaJsonGet(tParsed, "mcpServers/oxt-beyond/command")) is "/opt/homebrew/bin/node" \
+         and xtaJsonText(xtaJsonItem(xtaJsonGet(tParsed, "mcpServers/oxt-beyond/args"), 1)) is "/new/server.js" \
+         and xtaJsonText(xtaJsonMember(tParsed, "globalShortcut")) is "Alt+Space"
+   -- A file that is not JSON is left alone, with no copy made
+   put tRoot & "/b/claude_desktop_config.json" into tFile
+   TestMakeFile tFile
+   put "{" & quote & "a" & quote & ": " into url ("binfile:" & tFile)
+   dispatch function "mcbWriteClaudeConfig" to stack tPlugin with tFile, "oxt-beyond", "/opt/server.js", empty, "node"
+   put the result into tDone
+   TestAssert "a file that cannot be read is left as it was", tDone["problem"] is not empty and url ("binfile:" & tFile) is ("{" & quote & "a" & quote & ": ") \
+         and there is not a file (tFile & ".bak")
+   -- No file yet, in folders that are not there yet (the Store's)
+   put tRoot & "/c/LocalCache/Roaming/Claude/claude_desktop_config.json" into tFile
+   dispatch function "mcbWriteClaudeConfig" to stack tPlugin with tFile, "oxt-beyond", "C:\OXT\server.js", empty, "C:\Program Files\nodejs\node.exe"
+   put the result into tDone
+   put xtaJsonParse(textDecode(url ("binfile:" & tFile), "UTF-8")) into tParsed
+   TestAssert "a new file is made, with its folders, and no copy", tDone["problem"] is empty and tDone["backup"] is empty and there is not a file (tFile & ".bak")
+   TestAssert "a Windows path of node is written as JSON takes it", xtaJsonText(xtaJsonGet(tParsed, "mcpServers/oxt-beyond/command")) is "C:\Program Files\nodejs\node.exe"
+   -- The bridge's own function still names node as it did
+   put mcbDesktopConfigText(empty, "oxt-beyond", "/opt/server.js") into tNew
+   TestAssert "without a path, node by its name", xtaJsonText(xtaJsonGet(xtaJsonParse(tNew["text"]), "mcpServers/oxt-beyond/command")) is "node"
+   delete stack "org.openxtalk.plugin.mcpbridge"
+   TestRemoveTree tRoot
+   TestAssert "the stand-in files are cleared away", there is not a folder tRoot
+end TestTheFirstCopyOfClaudesSettingsIsKept

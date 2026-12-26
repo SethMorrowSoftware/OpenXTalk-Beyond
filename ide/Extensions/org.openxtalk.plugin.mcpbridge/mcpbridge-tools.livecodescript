@@ -121,6 +121,8 @@ script "org.openxtalk.plugin.mcpbridge-tools"
 --    mcbUndoLast()                       the newest change still applied, undone
 --    mcbDesktopConfigText(pOld, pName, pServerPath)  Claude desktop's
 --                                        config with the bridge's entry added
+--    mcbDesktopConfigTextWith(pOld, pName, pServerPath, pBridgeFile, pNode)
+--                                        the same, with node named as pNode
 --    mcbSetUnasked pOn, mcbIsUnasked()   runs and saves without asking
 --    mcbUnaskedLogPath()                 where those are noted
 --    mcbRelaunchScript(pPlatform, pStart, pPid, pWait)   the script that
@@ -1162,10 +1164,21 @@ end mcbResult
 -- An array with "text", or "problem" when pOld is not a JSON object (the
 -- file is then left to the user).
 function mcbDesktopConfigText pOld, pName, pServerPath, pBridgeFile
+   return mcbDesktopConfigTextWith(pOld, pName, pServerPath, pBridgeFile, "node")
+end mcbDesktopConfigText
+
+-- The same, with the node program named as pNode: "node" for the one the
+-- system finds by that name (empty is the same), or the full path of one
+-- it does not find, which Claude's app would not find either (the
+-- plugin's mcbNodePath)
+function mcbDesktopConfigTextWith pOld, pName, pServerPath, pBridgeFile, pNode
    local tResult, tEntry, tRoot, tServers, tIndex, tName, tText, tError, tParts
    mcbEnsureParts
+   if pNode is empty then
+      put "node" into pNode
+   end if
    put mcbJsonString(pName) & ": {" & return & \
-         "      " & mcbJsonString("command") & ": " & mcbJsonString("node") & "," & return & \
+         "      " & mcbJsonString("command") & ": " & mcbJsonString(pNode) & "," & return & \
          "      " & mcbJsonString("args") & ": [" & mcbJsonString(pServerPath) & "]" into tEntry
    if pBridgeFile is not empty then
       put "," & return & "      " & mcbJsonString("env") & ": {" & mcbJsonString("OXT_MCP_BRIDGE_FILE") & ": " & \
@@ -1220,7 +1233,7 @@ function mcbDesktopConfigText pOld, pName, pServerPath, pBridgeFile
    put "}" & return after tText
    put tText into tResult["text"]
    return tResult
-end mcbDesktopConfigText
+end mcbDesktopConfigTextWith
 
 -- Two JSON member names compared as text whose case counts
 private function mcbSameName pA, pB
