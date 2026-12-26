@@ -916,9 +916,16 @@ private command xtbPlanContainer pNode, @xPlan, @xRefs, @xChange
    put "there is no card" && quote & tValue & quote && "(give a card's id or name, or the ref of a card this batch creates)" into xChange["problem"]
 end xtbPlanContainer
 
+-- The properties that make a field one of the IDE's table fields, as its
+-- inspector names them. The IDE keeps them in the field's custom property
+-- sets (revIDESetTableProperty in the IDE's library), where its table
+-- library reads them, so they are no properties of the engine's.
+constant kTableProperties = "basicTableObject,cellEdit,cellFormat,maxColumnCount"
+
 -- The properties, custom properties and script of a change, checked
 private command xtbPlanValues pNode, pType, @xChange
    local tNames, tNode, tIndex, tRawName, tName, tCount, tScript, tCounts, tCheck, tLine
+   local tTable
    put the propertyNames into tNames
    put xtaJsonMember(pNode, "properties") into tNode
    put 0 into tCount
@@ -951,6 +958,11 @@ private command xtbPlanValues pNode, pType, @xChange
          if tName is "name" and pType is "stack" and xChange["action"] is "set" then
             put "the assistant does not rename a stack (its other scripts would not find it); ask the user to" into xChange["problem"]
             exit xtbPlanValues
+         end if
+         if pType is "field" and tName is among the items of kTableProperties then
+            -- The IDE's own properties of a table field: xtbPlanTable
+            put xtbValue(tNode["members"][tRawName]) into tTable[toLower(tName)]
+            next repeat
          end if
          if not (tName is among the lines of tNames) then
             put "there is no property named" && quote & tName & quote && "(a misspelt property would quietly become a custom property);" && \
@@ -991,6 +1003,12 @@ private command xtbPlanValues pNode, pType, @xChange
          put xtbValue(tNode["members"][tRawName]) into xChange["custom"][tCount]["value"]
       end repeat
    end if
+   if tTable is an array then
+      xtbPlanTable tTable, xChange
+      if xChange["problem"] is not empty then
+         exit xtbPlanValues
+      end if
+   end if
 
    put xtaJsonMember(pNode, "script") into tNode
    put false into xChange["hasScript"]
@@ -1025,6 +1043,62 @@ private command xtbPlanValues pNode, pType, @xChange
       put tScript into xChange["script"]
    end if
 end xtbPlanValues
+
+-- Adds the table properties of a field (pTable, by name in lower case)
+-- to xChange as the custom properties the IDE keeps them in: they are set
+-- and undone as custom properties are, and "shown" is the name each is
+-- told to the user by. A field made a table also gets what the IDE gives
+-- it then: what it shows as the text the table holds.
+private command xtbPlanTable pTable, @xChange
+   local tCount, tName, tValue, tKey, tText, tIndex
+   put the number of elements of xChange["custom"] into tCount
+   repeat for each item tName in kTableProperties
+      put toLower(tName) into tKey
+      if tKey is not among the keys of pTable then
+         next repeat
+      end if
+      put pTable[tKey] into tValue
+      if tName is "maxColumnCount" then
+         if tValue is not empty and not (tValue is an integer and tValue > 0) then
+            put "maxColumnCount is a whole number above 0, or empty for no limit" into xChange["problem"]
+            exit xtbPlanTable
+         end if
+         put "cREVTable[" & quote & "maxColumnCount" & quote & "]" into tKey
+      else
+         if tValue is not a boolean then
+            put tName && "is true or false" into xChange["problem"]
+            exit xtbPlanTable
+         end if
+         if tName is "basicTableObject" then
+            put "cREVGeneral[" & quote & "table" & quote & "]" into tKey
+         else
+            put "cREVTable[" & quote & tKey & quote & "]" into tKey
+         end if
+      end if
+      add 1 to tCount
+      put tKey into xChange["custom"][tCount]["name"]
+      put tValue into xChange["custom"][tCount]["value"]
+      put tName into xChange["custom"][tCount]["shown"]
+      if tName is "basicTableObject" and tValue is true then
+         -- The text it will have: this change's, else the field's own
+         put empty into tText
+         if xChange["action"] is "set" and xChange["longId"] is not empty then
+            if there is a xChange["longId"] then
+               put the text of xChange["longId"] into tText
+            end if
+         end if
+         repeat with tIndex = 1 to the number of elements of xChange["properties"]
+            if xChange["properties"][tIndex]["name"] is "text" then
+               put xChange["properties"][tIndex]["value"] into tText
+            end if
+         end repeat
+         add 1 to tCount
+         put "cREVTable[" & quote & "currentview" & quote & "]" into xChange["custom"][tCount]["name"]
+         put tText into xChange["custom"][tCount]["value"]
+         put tName into xChange["custom"][tCount]["shown"]
+      end if
+   end repeat
+end xtbPlanTable
 
 private command xtbPlanSet pNode, @xPlan, @xRefs, @xChange
    xtbPlanObject pNode, xPlan, xRefs, xChange
@@ -1227,18 +1301,36 @@ end xtbSetLabel
 
 -- ": label, textSize; custom property cScore; a script of 12 lines"
 private function xtbValuesLabel pChange
-   local tParts, tList, tIndex, tLines
+   local tParts, tList, tIndex, tLines, tShown, tCustom, tTold
    repeat with tIndex = 1 to the number of elements of pChange["properties"]
       if tList is not empty then
          put ", " after tList
       end if
       put pChange["properties"][tIndex]["name"] after tList
    end repeat
+   -- A table field's properties are told by the names they were given by
+   -- (xtbPlanTable), with the properties, and each one once
+   repeat with tIndex = 1 to the number of elements of pChange["custom"]
+      put pChange["custom"][tIndex]["shown"] into tShown
+      if tShown is empty or tShown is among the items of tTold then
+         next repeat
+      end if
+      put tShown & comma after tTold
+      if tList is not empty then
+         put ", " after tList
+      end if
+      put tShown after tList
+   end repeat
    if tList is not empty then
       put tList into tParts
    end if
    put empty into tList
+   put 0 into tCustom
    repeat with tIndex = 1 to the number of elements of pChange["custom"]
+      if pChange["custom"][tIndex]["shown"] is not empty then
+         next repeat
+      end if
+      add 1 to tCustom
       if tList is not empty then
          put ", " after tList
       end if
@@ -1248,7 +1340,7 @@ private function xtbValuesLabel pChange
       if tParts is not empty then
          put "; " after tParts
       end if
-      if the number of elements of pChange["custom"] is 1 then
+      if tCustom is 1 then
          put "custom property" && tList after tParts
       else
          put "custom properties" && tList after tParts

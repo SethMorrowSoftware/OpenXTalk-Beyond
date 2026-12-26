@@ -2077,6 +2077,47 @@ on TestThePlanNamesAMemberItDoesNotRead
    TestAssert "no notes for a batch that is read whole", tPlan["ok"] is true and tPlan["notes"] is empty
 end TestThePlanNamesAMemberItDoesNotRead
 
+-- A field is made one of the IDE's table fields by the properties its
+-- inspector has for one, which the IDE keeps in custom property sets
+on TestARealTableField
+   local tStack, tPlan, tApplied, tField, tNotes, tSets, tUndone
+   put TestUserStack() into tStack
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`table field`,`name`:`Grid`," & \
+         "`properties`:{`text`:`a\tb`,`basicTableObject`:true,`cellEdit`:true,`maxColumnCount`:3},`custom_properties`:{`cMine`:`1`}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"] & return & tPlan["lines"]
+   TestAssert "the plan takes them", tPlan["ok"] is true
+   TestAssert "and tells them by their names", tPlan["lines"] contains "with text, basicTableObject, cellEdit, maxColumnCount; custom property cMine"
+   put xtaBuildApply(tPlan) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true and there is a field "Grid" of card 1 of tStack
+   put the long id of field "Grid" of card 1 of tStack into tField
+   TestAssert "it is a table of the IDE's", the cREVGeneral["table"] of tField is true and the cREVTable["celledit"] of tField is true
+   TestAssert "that holds what it shows", the cREVTable["currentview"] of tField is ("a" & tab & "b") and the text of tField is ("a" & tab & "b")
+   TestAssert "with its most columns", the cREVTable["maxColumnCount"] of tField is 3
+   TestAssert "and its custom property", the cMine of tField is 1
+
+   put the long id of field "Notes" of card 1 of tStack into tNotes
+   put the customPropertySets of tNotes into tSets
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tNotes & ",`properties`:{`basicTableObject`:true}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a field there already", tPlan["ok"] is true
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "is made a table, holding its text", tApplied["ok"] is true and the cREVGeneral["table"] of tNotes is true \
+         and the cREVTable["currentview"] of tNotes is the text of tNotes
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "and Undo takes that back", tUndone["ok"] is true and the cREVGeneral["table"] of tNotes is empty \
+         and the customPropertySets of tNotes is tSets
+
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`properties`:{`basicTableObject`:true}}]}", tStack) into tPlan
+   TestAssert "a button has no such property, as before", tPlan["ok"] is false and tPlan["problems"] contains "there is no property named"
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`field`,`properties`:{`cellEdit`:`perhaps`}}]}", tStack) into tPlan
+   TestAssert "true or false", tPlan["ok"] is false and tPlan["problems"] contains "cellEdit is true or false"
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`table field`,`name`:`Plain`}]}", tStack) into tPlan
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "the kind without them is made as it was", tApplied["ok"] is true \
+         and the cREVGeneral["table"] of field "Plain" of card 1 of tStack is empty
+end TestARealTableField
+
 -- What xtaCodeScan finds in code written with ` for each double quote
 private function TestScan pCode
    replace "`" with quote in pCode
