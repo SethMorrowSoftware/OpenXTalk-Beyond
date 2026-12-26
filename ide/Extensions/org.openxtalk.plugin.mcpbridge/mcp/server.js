@@ -235,20 +235,36 @@ const TOOLS = [
   },
   {
     name: 'list_stacks',
-    title: 'List the open stacks',
-    description: 'Lists the user\'s stacks open in OXT-Beyond (not the IDE\'s own): each one\'s name, file, cards and ' +
-      'substacks, and which one the user is working on (that of the script open in the Script Editor, else the stack in front).',
+    title: 'List the stacks',
+    description: 'Lists the user\'s stacks that are in memory in OXT-Beyond (not the IDE\'s own): each one\'s name, file, cards and ' +
+      'substacks, whether it is open in a window or only loaded, with no window, whether it has changes that are not saved, ' +
+      'and which one the user is working on (that of the script open in the Script Editor, else the stack in front).',
     inputSchema: { type: 'object', properties: {} },
     annotations: READ_ONLY
   },
   {
     name: 'ide_context',
     title: 'See what the user has in front of them',
-    description: 'Tells what the user has in front of them in OXT-Beyond: the stack they work on and the card in front, the ' +
+    description: 'Tells what the user has in front of them in OXT-Beyond: the stack they work on and the card in front (when ' +
+      'no stack is open in a window, the stacks that are loaded), the ' +
       'objects selected with the pointer tool, the script open in the Script Editor with the line its caret is on (and ' +
-      'whether it holds changes they have not applied), the last error the IDE showed them with the script around it, and ' +
+      'whether it holds changes they have not applied), the last error the IDE showed them with the script around it, the ' +
+      'last lines the Message Box showed, and ' +
       'whether a script is paused in the debugger. Use it when the user speaks of "this", "the selected button" or "the error".',
     inputSchema: { type: 'object', properties: {} },
+    annotations: READ_ONLY
+  },
+  {
+    name: 'ide_info',
+    title: 'See which IDE this is',
+    description: 'Tells which IDE and engine this is, and what is installed in it: the IDE\'s name and version, the engine\'s ' +
+      'version, the platform and the screens, the extensions, libraries and widget kinds installed, and how many fonts ' +
+      'there are. Use it before you rely on something that not every xTalk IDE has (a library, a widget, a newer command), ' +
+      'and when the user asks what they have.',
+    inputSchema: {
+      type: 'object',
+      properties: { fonts: { type: 'boolean', description: 'List every font by name, not only how many there are' } }
+    },
     annotations: READ_ONLY
   },
   {
@@ -330,14 +346,23 @@ const TOOLS = [
   {
     name: 'lookup_dictionary',
     title: 'Look up the Dictionary',
-    description: 'Looks up an entry of the OXT-Beyond Dictionary: a command, function, property, message, keyword, constant ' +
-      'or control structure of xTalk Script (put, split, topStack, mouseUp, repeat...). Gives its syntax, parameters, ' +
-      'description and examples, or the entries with the nearest names when there is none. Look up what you are not sure ' +
+    description: 'Looks up the OXT-Beyond Dictionary, which covers xTalk Script (its commands, functions, properties, ' +
+      'messages, keywords, constants and control structures) and every library, widget and the data grid. Give term to ' +
+      'read one entry (put, split, topStack, mouseUp, repeat, JsonImport, dgData...): its syntax, parameters, ' +
+      'description and examples, or the entries with the nearest names when there is none. Or give search to find ' +
+      'entries: a short list of those whose name or summary has the words, which type, library and new_only narrow. ' +
+      'Each answer names the entry\'s library. Look up what you are not sure ' +
       'exists or how it is written, rather than guess.',
     inputSchema: {
       type: 'object',
-      properties: { term: { type: 'string', description: 'The entry\'s name alone: topStack, not the topStack' } },
-      required: ['term']
+      properties: {
+        term: { type: 'string', description: 'To read one entry: its name alone (topStack, not the topStack)' },
+        search: { type: 'string', description: 'To find entries: words to look for in entry names and summaries' },
+        type: { type: 'string', description: 'Only entries of this type: command, function, property, message, keyword, ' +
+          'control structure, object, constant, widget, library...' },
+        library: { type: 'string', description: 'Only entries of this library, by its name or a part of it (JSON, data grid)' },
+        new_only: { type: 'boolean', description: 'Only entries that are new in OXT-Beyond\'s engine' }
+      }
     },
     annotations: READ_ONLY
   },
@@ -430,15 +455,20 @@ const TOOLS = [
   {
     name: 'run_code',
     title: 'Run code',
-    description: 'Runs xTalk Script statements and gives back what they put into the Message Box (put with no container), ' +
+    description: 'Runs xTalk Script statements and gives back what they put into the Message Box (every put with no ' +
+      'container, in order), ' +
       'what they returned, and any error with its line. Use it to try code, and to see what a stack does. Where: sandbox ' +
       '(the default), a hidden stack made for the run and deleted after it, where the code can call the handlers you give; ' +
       'or stack, the user\'s stack, as the Message Box runs code there (with the stack\'s own handlers, me being the card ' +
       'or control given by target, the current card when none), after a checkpoint undo_changes goes back to (on the ' +
       'stack, return gives nothing back: put the value instead; a run that changed nothing keeps no checkpoint). Every run is shown to the user in OXT-Beyond first, and ' +
       'runs only when they allow it, unless they turned that asking off (it then runs at once, and is noted in a log): ' +
-      'keep the code short and plain, so that they can read it. Do not use answer or ask: ' +
-      'the run would wait for the user. A run ' +
+      'keep the code short and plain, so that they can read it. The code and its handlers together can be 20,000 ' +
+      'characters at most where OXT-Beyond shows them in its own window, and 3,000 where the question is a plain dialog ' +
+      '(the bridge in another IDE); longer, nothing runs: put long handlers into a script first (make_changes, ' +
+      'edit_script), then run a short call to them. Avoid answer and ask: ' +
+      'the run, and every other call, waits until the dialog is answered (answer_dialog presses a button of a dialog that ' +
+      'a script of the user\'s opened). A run ' +
       'that never ends is stopped only by the user (Control-period, Command-period on a Mac).',
     inputSchema: {
       type: 'object',
@@ -466,8 +496,9 @@ const TOOLS = [
       type: 'object',
       properties: {
         stack: STACK,
-        file: { type: 'string', description: 'Save it as this file: a full path on this computer, in a folder that exists ' +
-          '(.oxtstack is added when it has no stack file\'s extension). Only where the user asked for it, or a stack never saved' },
+        file: { type: 'string', description: 'Save it as this file: a full path on this computer, in a folder that exists, ' +
+          'ending in a stack file\'s extension (.oxtstack or .livecode; .oxtscript or .livecodescript for a script-only ' +
+          'stack; .oxtstack is added when it has none). Only where the user asked for it, or a stack never saved' },
         name: { type: 'string', description: 'A stack never saved only: name it this first (a new stack is "Untitled 1" ' +
           'until named). Undo still finds what you made in it' }
       }
@@ -572,8 +603,9 @@ const TOOLS = [
     description: 'Closes a stack of the user\'s, with its substacks, and takes it out of memory, with messages locked so ' +
       'none of its handlers runs; its file, if it has one, stays as it is. A stack your calls brought in (made with ' +
       'make_changes or by a run, or imported) and never saved closes at once, a copy kept in the temporary folder: close ' +
-      'the test stacks you made when you are done with them. Any other is closed only when the user says yes in ' +
-      'OXT-Beyond, and always asked about when it has changes not saved, since they are lost. Name the stack.',
+      'the test stacks you made when you are done with them. Any other is closed only after the user says yes in ' +
+      'OXT-Beyond (unless they turned that asking off), and one with changes not saved is asked about always, since ' +
+      'they are lost. Name the stack.',
     inputSchema: {
       type: 'object',
       properties: { stack: { type: 'string', description: 'The stack to close, by name, as list_stacks gives it' } },

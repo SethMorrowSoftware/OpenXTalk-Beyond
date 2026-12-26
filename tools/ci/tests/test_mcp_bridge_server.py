@@ -134,6 +134,26 @@ def ide_tools():
     return match.group(1) if match else ''
 
 
+_MATCHING_TOOLS = []
+
+
+def matching_tools():
+    """The tools an OXT-Beyond of this server's own version says it has:
+    those server.js lists, but for the one it answers itself. The stand-ins
+    say these when not told others. That the real list, kTools, is the same
+    is held by the two tests that compare them
+    (test_the_tools_are_those_oxt_and_the_manifest_know and
+    test_web_initialize_names_the_web_server), and so by no other test: a
+    tool that one side has before the other fails those two alone."""
+    if not _MATCHING_TOOLS:
+        listed = subprocess.run(
+            [NODE, '-e', "process.stdout.write(require(process.argv[1]).TOOLS.map((t) => t.name).join(','))", SERVER],
+            env=dict(os.environ, OXT_MCP_LIBRARY='1'), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, check=True)
+        names = listed.stdout.decode('utf-8').split(',')
+        _MATCHING_TOOLS.append(','.join(name for name in names if name != 'pending_result'))
+    return _MATCHING_TOOLS[0]
+
+
 class FakeOXT:
     """OXT-Beyond's side: answers each line with handler(request)."""
 
@@ -158,7 +178,7 @@ class FakeOXT:
         # up in code that does not end, which reads nothing meanwhile
         self.held_up = held_up
         self.token = token
-        self.tools = ide_tools() if tools is None else tools
+        self.tools = matching_tools() if tools is None else tools
         self.hello_delay = hello_delay
         self.requests = []
         self.connections = 0
@@ -255,7 +275,7 @@ class FakeTab:
 
     def __init__(self, port, handler, origin='http://localhost:8000', tools=None, key=WEB_KEY):
         self.handler = handler
-        self.tools = ide_tools() if tools is None else tools
+        self.tools = matching_tools() if tools is None else tools
         self.requests = []
         self.status = None
         self.closed = False
@@ -2239,6 +2259,95 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
         self.assertEqual(self.receive().get('id'), sent)
         self.raw(json.dumps([{'jsonrpc': '2.0', 'id': 'a', 'method': 'ping'}]))
         self.assertEqual(self.receive(), [{'jsonrpc': '2.0', 'id': 'a', 'result': {}}])
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerToolsTest(McpBridgeServerBase):
+    """What the server tells Claude of the tools, and what it does with a
+    call's arguments before OXT-Beyond gets them."""
+
+    def listed(self):
+        """Starts a server and gives its tools by name."""
+        self.start_server()
+        self.initialize()
+        return {t['name']: t for t in self.request('tools/list')['result']['tools']}
+
+    def echo(self, **settings):
+        """Starts a stand-in that answers each call with its tool and
+        arguments as JSON, and a server; told(result) reads them back."""
+        self.start_oxt(lambda request: {'ok': True, 'isError': False,
+                                        'text': json.dumps([request['tool'], request['arguments']], sort_keys=True)})
+        self.start_server(**settings)
+        self.initialize()
+
+    def told(self, result):
+        """What the stand-in of echo() was sent: [tool, arguments]."""
+        self.assertFalse(result['isError'], result)
+        return json.loads(result['content'][0]['text'].split('\n\n')[0])
+
+    def test_lookup_dictionary_reads_one_entry_or_searches(self):
+        tool = self.listed()['lookup_dictionary']
+        schema = tool['inputSchema']
+        # term is as it was, and no longer has to be given
+        self.assertEqual(schema['properties']['term']['type'], 'string')
+        self.assertNotIn('term', schema.get('required', []))
+        for name, kind in (('search', 'string'), ('type', 'string'), ('library', 'string'), ('new_only', 'boolean')):
+            self.assertEqual(schema['properties'][name]['type'], kind, name)
+            self.assertTrue(schema['properties'][name]['description'], name)
+        for word in ('term', 'search', 'every library', 'widget', 'data grid', 'names the entry\'s library'):
+            self.assertIn(word, tool['description'])
+        self.assertIs(tool['annotations']['readOnlyHint'], True)
+
+    def test_lookup_dictionary_arguments_reach_the_ide(self):
+        self.echo()
+        self.assertEqual(self.told(self.call('lookup_dictionary', {'term': 'topStack'})), ['lookup_dictionary', {'term': 'topStack'}])
+        asked = {'search': 'json array', 'type': 'function', 'library': 'JSON', 'new_only': True}
+        self.assertEqual(self.told(self.call('lookup_dictionary', asked)), ['lookup_dictionary', asked])
+
+    def test_ide_info_is_listed_after_ide_context(self):
+        tools = self.listed()
+        names = list(tools)
+        self.assertEqual(names[names.index('ide_context') + 1], 'ide_info')
+        tool = tools['ide_info']
+        self.assertEqual(tool['annotations'], tools['ide_context']['annotations'])
+        self.assertIs(tool['annotations']['readOnlyHint'], True)
+        self.assertEqual(list(tool['inputSchema']['properties']), ['fonts'])
+        self.assertEqual(tool['inputSchema']['properties']['fonts']['type'], 'boolean')
+        self.assertNotIn('required', tool['inputSchema'])
+        for word in ('version', 'platform', 'screens', 'extensions', 'libraries', 'widget', 'fonts'):
+            self.assertIn(word, tool['description'])
+        # ide_context is as it was, but for what it now also tells
+        self.assertEqual(tools['ide_context']['inputSchema'], {'type': 'object', 'properties': {}})
+
+    def test_ide_info_goes_to_the_ide(self):
+        self.echo()
+        self.assertEqual(self.told(self.call('ide_info')), ['ide_info', {}])
+        self.assertEqual(self.told(self.call('ide_info', {'fonts': True})), ['ide_info', {'fonts': True}])
+
+    def test_an_ide_from_before_ide_info_is_said_once(self):
+        # An OXT-Beyond not updated yet: Claude is told, once, that the tool
+        # will fail there and what to do
+        older = ','.join(name for name in matching_tools().split(',') if name != 'ide_info')
+        self.start_oxt(lambda request: {'ok': True, 'isError': False, 'text': 'ran'}, tools=older)
+        self.start_server()
+        self.initialize()
+        first = self.call('list_stacks')['content'][0]['text']
+        self.assertIn('ide_info will fail', first)
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'ran')
+
+    def test_the_descriptions_say_what_the_tools_do(self):
+        tools = self.listed()
+        for name, words in (
+                ('list_stacks', ('in memory', 'open in a window', 'only loaded', 'not saved', 'working on')),
+                ('ide_context', ('stacks that are loaded', 'Message Box', 'last error', 'paused in the debugger')),
+                ('close_stack', ('turned that asking off', 'asked about always', 'temporary folder')),
+                ('run_code', ('every put', 'in order', '20,000', '3,000', 'answer_dialog', 'asking off', 'noted in a log'))):
+            for word in words:
+                self.assertIn(word, tools[name]['description'], name)
+        # save_stack knows a script-only stack's file as the IDE's own Save does
+        file = tools['save_stack']['inputSchema']['properties']['file']['description']
+        for word in ('.oxtstack', '.oxtscript', '.livecodescript'):
+            self.assertIn(word, file)
 
 
 if __name__ == '__main__':
