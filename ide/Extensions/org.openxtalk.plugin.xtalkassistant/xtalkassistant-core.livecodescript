@@ -1333,10 +1333,10 @@ function xtaParseReply pProvider, pStatus, pBody
          end if
          put xtaJsonText(xtaJsonMember(tDoc, "stop_reason")) into tReply["stop"]
          put xtaJsonText(xtaJsonGet(tDoc, "stop_details/category")) into tReply["category"]
-         put xtaJsonText(xtaJsonGet(tDoc, "usage/input_tokens")) into tReply["inputTokens"]
-         put xtaJsonText(xtaJsonGet(tDoc, "usage/output_tokens")) into tReply["outputTokens"]
-         put xtaJsonText(xtaJsonGet(tDoc, "usage/cache_read_input_tokens")) into tReply["cachedTokens"]
-         put xtaJsonText(xtaJsonGet(tDoc, "usage/cache_creation_input_tokens")) into tReply["cacheWriteTokens"]
+         put xtaTokenCount(tDoc, "usage/input_tokens") into tReply["inputTokens"]
+         put xtaTokenCount(tDoc, "usage/output_tokens") into tReply["outputTokens"]
+         put xtaTokenCount(tDoc, "usage/cache_read_input_tokens") into tReply["cachedTokens"]
+         put xtaTokenCount(tDoc, "usage/cache_creation_input_tokens") into tReply["cacheWriteTokens"]
          repeat for each item tName in "cachedTokens,cacheWriteTokens"
             if tReply[tName] is a number and tReply[tName] > 0 then
                add tReply[tName] to tReply["inputTokens"]
@@ -1384,9 +1384,9 @@ function xtaParseReply pProvider, pStatus, pBody
             end if
          end repeat
          put xtaJsonText(xtaJsonGet(tDoc, "choices/1/finish_reason")) into tReply["stop"]
-         put xtaJsonText(xtaJsonGet(tDoc, "usage/prompt_tokens")) into tReply["inputTokens"]
-         put xtaJsonText(xtaJsonGet(tDoc, "usage/completion_tokens")) into tReply["outputTokens"]
-         put xtaJsonText(xtaJsonGet(tDoc, "usage/prompt_tokens_details/cached_tokens")) into tReply["cachedTokens"]
+         put xtaTokenCount(tDoc, "usage/prompt_tokens") into tReply["inputTokens"]
+         put xtaTokenCount(tDoc, "usage/completion_tokens") into tReply["outputTokens"]
+         put xtaTokenCount(tDoc, "usage/prompt_tokens_details/cached_tokens") into tReply["cachedTokens"]
          break
       default
          put "Unknown provider" && quote & pProvider & quote & "." into tReply["error"]
@@ -1398,6 +1398,19 @@ function xtaParseReply pProvider, pStatus, pBody
    put true into tReply["ok"]
    return tReply
 end xtaParseReply
+
+-- A count of tokens in an answer (pDoc), at pPath: empty, which adds
+-- nothing, when there is none or it is not a number. (A word there ended
+-- the question with an error where the counts are added up, and the
+-- answer was lost.)
+private function xtaTokenCount pDoc, pPath
+   local tCount
+   put xtaJsonText(xtaJsonGet(pDoc, pPath)) into tCount
+   if tCount is a number then
+      return tCount
+   end if
+   return empty
+end xtaTokenCount
 
 -- The text of a message's content on OpenAI's API (pContent, a node of
 -- the parsed answer): the string it usually is, or, from a server that

@@ -5798,3 +5798,24 @@ on TestAnAnswerWithNoWordsIsToldOf
    TestDiagnostic field "Conversation" of stack kWindow
    TestAssert "with OpenAI's API too", sServed is 2 and TestCount(field "Conversation" of stack kWindow, tLine) is 2
 end TestAnAnswerWithNoWordsIsToldOf
+
+-- A count of tokens that is not a number: the answer is shown, and the
+-- counts of the question's other requests are added up without it (the
+-- question ended with an error, and the answer was lost)
+on TestAnOddTokenCountDoesNotLoseTheAnswer
+   local tPort, tCalls, tConversation
+   put "lookup_dictionary" into tCalls[1]["name"]
+   put "{" & TestQ("term") & ":" & TestQ("put") & "}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", "{" & TestQ("content") & ":[" & TestTextBlock("It places a value.") & "]," & TestQ("stop_reason") & ":" & TestQ("end_turn") & "," & \
+         TestQ("usage") & ":{" & TestQ("input_tokens") & ":" & TestQ("many") & "," & TestQ("output_tokens") & ":7}}"
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestCatchDialogs "OK"
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation & "/" && field "Status" of stack kWindow & "/" && TestDialogs()
+   TestAssert "the answer is shown", sServed is 2 and tConversation contains "It places a value."
+   TestAssert "with no error", TestDialogs() is empty and not (tConversation contains "Stopped here")
+   TestAssert "the other counts are added up", field "Status" of stack kWindow contains "10 tokens in, 27 out"
+end TestAnOddTokenCountDoesNotLoseTheAnswer

@@ -3186,3 +3186,44 @@ on TestAListOfModelsThatIsStoppedSaysSo
    TestDiagnostic tResult["stopped"] && "/" && tResult["error"]
    TestAssert "nor one from a server that is not there", tResult["stopped"] is empty and tResult["error"] is not empty
 end TestAListOfModelsThatIsStoppedSaysSo
+
+-- A count of tokens that is not a number counts nothing, and the answer is
+-- read all the same
+on TestATokenCountThatIsNoNumberCountsNothing
+   local tCount, tReply, tError, tWrong, tBody
+   repeat for each line tCount in (TestQ("many") & return & "true" & return & "[7]" & return & "{" & TestQ("total") & ":7}" & return & TestQ("") & return & "null")
+      put "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Hello.") & "}]," & \
+            TestQ("stop_reason") & ":" & TestQ("end_turn") & "," & TestQ("usage") & ":{" & TestQ("input_tokens") & ":" & tCount & "," & \
+            TestQ("output_tokens") & ":" & tCount & "," & TestQ("cache_read_input_tokens") & ":5000," & \
+            TestQ("cache_creation_input_tokens") & ":" & tCount & "}}" into tBody
+      put empty into tReply
+      put empty into tError
+      try
+         put xtaParseReply("anthropic", 200, tBody) into tReply
+      catch tError
+      end try
+      if tError is not empty or tReply["text"] is not "Hello." or tReply["inputTokens"] is not 5000 or tReply["outputTokens"] is not empty \
+            or tReply["cachedTokens"] is not 5000 or tReply["cacheWriteTokens"] is not empty then
+         put "anthropic," && tCount & ":" && line 1 of tError && tReply["inputTokens"] & "/" & tReply["outputTokens"] & return after tWrong
+      end if
+      put "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & TestQ("content") & ":" & TestQ("Hello.") & "}," & TestQ("finish_reason") & ":" & TestQ("stop") & "}]," & \
+            TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":" & tCount & "," & TestQ("completion_tokens") & ":7," & \
+            TestQ("prompt_tokens_details") & ":{" & TestQ("cached_tokens") & ":" & tCount & "}}}" into tBody
+      put empty into tReply
+      put empty into tError
+      try
+         put xtaParseReply("openai", 200, tBody) into tReply
+      catch tError
+      end try
+      if tError is not empty or tReply["text"] is not "Hello." or tReply["inputTokens"] is not empty or tReply["outputTokens"] is not 7 \
+            or tReply["cachedTokens"] is not empty then
+         put "openai," && tCount & ":" && line 1 of tError && tReply["inputTokens"] & "/" & tReply["outputTokens"] & return after tWrong
+      end if
+   end repeat
+   TestDiagnostic tWrong
+   TestAssert "the answer is there, and the counts that are numbers", tWrong is empty
+   -- One written as a text, or with a fraction or an exponent, is a number
+   put xtaParseReply("openai", 200, "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & TestQ("content") & ":" & TestQ("Hello.") & "}}]," & \
+         TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":" & TestQ("12") & "," & TestQ("completion_tokens") & ":1e3}}") into tReply
+   TestAssert "one that is written another way counts as before", tReply["inputTokens"] is 12 and tReply["outputTokens"] is 1000
+end TestATokenCountThatIsNoNumberCountsNothing
