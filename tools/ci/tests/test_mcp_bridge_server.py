@@ -3299,5 +3299,113 @@ class McpBridgeServerHelloTest(McpBridgeWebLaterBase):
         self.assertEqual(hellos[1]['token'], 'fedcba9876543210fedcba9876543210')
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerDescriptionsTest(unittest.TestCase):
+    """The tool list says what the tools do now (mcpbridge-tools.livecodescript
+    and the build library it calls), and in no more characters than it had:
+    all of it is sent to the model."""
+
+    #: JSON.stringify(TOOLS) before the list was gone through. A tool or a
+    #: fact added later may need more: raise it then, knowing what it costs.
+    WAS = 30009
+
+    @classmethod
+    def setUpClass(cls):
+        made = subprocess.run(
+            [NODE, '-e', 'process.stdout.write(JSON.stringify(require(process.argv[1]).TOOLS))', SERVER],
+            env=dict(os.environ, OXT_MCP_LIBRARY='1'), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, check=True)
+        cls.listed = made.stdout.decode('utf-8')
+        cls.tools = {t['name']: t for t in json.loads(cls.listed)}
+        with open(os.path.join(PLUGIN, 'mcpbridge-tools.livecodescript'), encoding='utf-8') as f:
+            cls.bridge = f.read()
+        build = os.path.join(PLUGIN, '..', 'org.openxtalk.plugin.xtalkassistant', 'xtalkassistant-build.livecodescript')
+        with open(build, encoding='utf-8') as f:
+            cls.build = f.read()
+
+    def said(self, name):
+        return self.tools[name]['description']
+
+    def test_the_list_is_shorter_than_it_was(self):
+        self.assertLess(len(self.listed), self.WAS)
+
+    def test_a_stack_is_named_or_its_file_as_list_stacks_says(self):
+        takes = [name for name, tool in self.tools.items() if 'stack' in tool['inputSchema'].get('properties', {})]
+        self.assertEqual(takes, ['read_stack', 'read_script', 'search_scripts', 'look_at_card', 'make_changes', 'edit_script',
+                                 'run_code', 'save_stack', 'close_stack', 'set_script_from_file', 'wait_until'])
+        for name in takes:
+            stack = self.tools[name]['inputSchema']['properties']['stack']['description']
+            self.assertIn('list_stacks', stack, name)
+            if name != 'close_stack':
+                self.assertIn('by name or by file as list_stacks says', stack, name)
+        # ... and list_stacks says it once: a name finds a stack in memory,
+        # and a stack file not in memory is loaded only when the user says so
+        listing = self.said('list_stacks')
+        for words in ('stack parameter', 'finds a stack in memory only', 'stack file\'s path', 'not in memory is loaded only after',
+                      'the user says yes', 'turned that asking off'):
+            self.assertIn(words, listing)
+        # (the question, and the one place every tool's stack goes through)
+        self.assertIn('if mcbStackFileRefused(pTool, pArguments, tResult) then return tResult', self.bridge)
+        self.assertIn('"Claude asks to open a stack file."', self.bridge)
+
+    def test_search_scripts_reads_every_stack_in_memory(self):
+        self.assertIn('all their stacks in memory when none is named', self.said('search_scripts'))
+        self.assertNotIn('open stacks', self.said('search_scripts'))
+        stack = self.tools['search_scripts']['inputSchema']['properties']['stack']['description']
+        self.assertIn('in memory when none', stack)
+        self.assertNotIn('open when none', stack)
+
+    def test_run_code_says_of_undo_what_holds_for_a_run_anywhere(self):
+        said = self.said('run_code')
+        # Not that only a run on the stack can be undone, nor that a
+        # sandbox run cannot: the result says which run can
+        self.assertIn('The result gives a change number when undo_changes can take the run back.', said)
+        self.assertIn('after a checkpoint', said)
+        self.assertNotIn('keeps no checkpoint', said)
+        self.assertNotIn('checkpoint undo_changes goes back to', said)
+        self.assertIn('"This is change" && tRan["entry"]', self.bridge)
+
+    def test_make_changes_names_what_a_field_and_a_widget_take(self):
+        said = self.said('make_changes')
+        names = re.search(r'^constant kTableProperties = "([^"]*)"', self.build, re.M).group(1).split(',')
+        self.assertEqual(names, ['basicTableObject', 'cellEdit', 'cellFormat', 'maxColumnCount'])
+        for name in names:
+            self.assertIn(name, said)
+        self.assertIn('table field', said)
+        self.assertIn('a widget takes its own too', said)
+        # The most a batch holds, as the build library has it
+        most = re.search(r'^constant kMaxChanges = (\d+)', self.build, re.M).group(1)
+        self.assertIn('A batch has %s changes at most.' % most, said)
+
+    def test_undo_and_the_list_of_changes_say_what_they_answer(self):
+        listing = self.said('list_changes')
+        self.assertIn('cannot be undone because its stack was closed', listing)
+        self.assertIn('(its stack was closed since, so it cannot be undone)', self.bridge)
+        undo = self.said('undo_changes')
+        for words in ('stays listed for later', 'a script it would replace is running', 'not open under its name',
+                      'a change whose stack was closed cannot be undone', 'No other parameter is read as entry',
+                      'no entry undoes nothing', 'a run goes back to its checkpoint'):
+            self.assertIn(words, undo)
+        self.assertNotIn('a run on the stack goes back', undo)
+        self.assertIn('can be undone later', self.bridge)
+
+    def test_close_stack_says_that_undo_goes_with_the_stack(self):
+        said = self.said('close_stack')
+        self.assertIn('what was changed in it can no longer be undone', said)
+        self.assertIn('holding nothing the user added', said)
+        self.assertNotIn('Name the stack', said)
+        self.assertEqual(self.tools['close_stack']['inputSchema']['required'], ['stack'])
+        self.assertIn('xtaBuildStackGone tName', self.bridge)
+
+    def test_what_the_guide_says_is_not_said_again(self):
+        for name, words in (('search_scripts', 'rather than reading each object'), ('lookup_dictionary', 'rather than guess'),
+                            ('make_changes', 'Read the stack first'), ('make_changes', 'Build a large stack'),
+                            ('look_at_card', 'this shows the card'), ('run_code', 'Use it to try code')):
+            self.assertNotIn(words, self.said(name), name)
+        with open(os.path.join(PLUGIN, 'bridge-guide.md'), encoding='utf-8') as f:
+            guide = ' '.join(f.read().split())
+        for words in ('read them before you change them', 'Build a large one over several batches', '`lookup_dictionary`, or say so'):
+            self.assertIn(words, guide)
+
+
 if __name__ == '__main__':
     unittest.main()

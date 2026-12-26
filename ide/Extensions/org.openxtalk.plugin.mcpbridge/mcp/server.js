@@ -225,7 +225,11 @@ const KINDS = ['button', 'default button', 'checkbox', 'radio button', 'option m
   'tab panel', 'field', 'text area', 'label', 'list field', 'table field', 'rectangle', 'round rectangle', 'oval', 'line',
   'polygon', 'regular polygon', 'curve', 'scrollbar', 'slider', 'progress bar', 'image', 'player', 'group', 'widget', 'card',
   'stack'];
-const STACK = { type: 'string', description: 'The stack or substack, by name, as list_stacks gives it; empty for the one the user is working on' };
+// A tool's stack. What a name finds, and what a stack file's path brings (a
+// question to the user before the file is loaded), is said once, by
+// list_stacks, which each of these points to: eleven tools take a stack,
+// and the whole list is sent to the model.
+const STACK = { type: 'string', description: 'The stack or substack, by name or by file as list_stacks says; empty for the one the user is working on' };
 // Claude Code keeps the tools of a server until it searches for them, bar
 // those marked so, which it loads with the session ("anthropic/alwaysLoad"
 // in a tool's _meta: its documentation of MCP, "Mark a tool to load upfront
@@ -247,9 +251,11 @@ const TOOLS = [
   {
     name: 'list_stacks',
     title: 'List the stacks',
-    description: 'Lists the user\'s stacks that are in memory in OXT-Beyond (not the IDE\'s own): each one\'s name, file, cards and ' +
-      'substacks, whether it is open in a window or only loaded, with no window, whether it has changes that are not saved, ' +
-      'and which one the user is working on (that of the script open in the Script Editor, else the stack in front).',
+    description: 'Lists the user\'s stacks in memory in OXT-Beyond (not the IDE\'s own): each one\'s name, file, cards and ' +
+      'substacks, whether it is open in a window or only loaded, whether it has changes not saved, ' +
+      'and which one the user is working on (that of the script open in the Script Editor, else the stack in front). ' +
+      'A tool\'s stack parameter takes one of these names, which finds a stack in memory only, or a stack file\'s path: a ' +
+      'file not in memory is loaded only after the user says yes in OXT-Beyond (unless they turned that asking off).',
     inputSchema: { type: 'object', properties: {} },
     annotations: READ_ONLY,
     _meta: ALWAYS_LOADED
@@ -262,7 +268,7 @@ const TOOLS = [
       'objects selected with the pointer tool, the script open in the Script Editor with the line its caret is on (and ' +
       'whether it holds changes they have not applied), the last error the IDE showed them with the script around it, the ' +
       'last lines the Message Box showed, and ' +
-      'whether a script is paused in the debugger. Use it when the user speaks of "this", "the selected button" or "the error".',
+      'whether a script is paused in the debugger.',
     inputSchema: { type: 'object', properties: {} },
     annotations: READ_ONLY,
     _meta: ALWAYS_LOADED
@@ -272,8 +278,7 @@ const TOOLS = [
     title: 'See which IDE this is',
     description: 'Tells which IDE and engine this is, and what is installed in it: the IDE\'s name and version, the engine\'s ' +
       'version, the platform and the screens, the extensions, libraries and widget kinds installed, and how many fonts ' +
-      'there are. Use it before you rely on something that not every xTalk IDE has (a library, a widget, a newer command), ' +
-      'and when the user asks what they have.',
+      'there are. Use it before you rely on what not every xTalk IDE has (a library, a widget, a newer command).',
     inputSchema: {
       type: 'object',
       properties: { fonts: { type: 'boolean', description: 'List every font by name, not only how many there are' } }
@@ -325,14 +330,13 @@ const TOOLS = [
     name: 'search_scripts',
     title: 'Search the scripts',
     description: 'Finds text in every script of a stack of the user\'s (the stack, its cards and controls, and its substacks), ' +
-      'or of all their open stacks when none is named: each line found with its object, line number and the handler it is ' +
-      'in, and where a handler of that name is defined. Case is ignored. Use it to find where a handler is defined or ' +
-      'called, or a variable or property is used, rather than reading each object.',
+      'or of all their stacks in memory when none is named: each line found with its object, line number and the handler it is ' +
+      'in, and where a handler of that name is defined. Case is ignored.',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', description: 'What to find: a handler\'s name, a word, a phrase' },
-        stack: { type: 'string', description: 'The stack, by name, searched with its main stack and substacks; every stack of the user\'s open when none' },
+        stack: { type: 'string', description: 'The stack, by name or by file as list_stacks says, searched with its main stack and substacks; every stack of the user\'s in memory when none' },
         regex: { type: 'boolean', description: 'text is a regular expression (PCRE), matched against each line' }
       },
       required: ['text']
@@ -342,9 +346,8 @@ const TOOLS = [
   {
     name: 'look_at_card',
     title: 'Look at a card',
-    description: 'Takes a picture of a card of the user\'s stack as it looks now, to see what you built or what the user ' +
-      'asks about: where the controls are, whether they overlap or are cut off, whether their text fits. read_stack gives ' +
-      'the names, ids and properties; this shows the card. With labels, each control is outlined with its id written on ' +
+    description: 'Takes a picture of a card of the user\'s stack as it looks now: where the controls are, whether they ' +
+      'overlap or are cut off, whether their text fits. With labels, each control is outlined with its id written on ' +
       'it, to match what you see with read_stack; with id, only that control is shown.',
     inputSchema: {
       type: 'object',
@@ -365,8 +368,7 @@ const TOOLS = [
       'read one entry (put, split, topStack, mouseUp, repeat, JsonImport, dgData...): its syntax, parameters, ' +
       'description and examples, or the entries with the nearest names when there is none. Or give search to find ' +
       'entries: a short list of those whose name or summary has the words, which type, library and new_only narrow. ' +
-      'Each answer names the entry\'s library. Look up what you are not sure ' +
-      'exists or how it is written, rather than guess.',
+      'Each answer names the entry\'s library.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -398,21 +400,22 @@ const TOOLS = [
     title: 'Change a stack',
     description: 'Changes the user\'s stack as one batch: creates controls, cards or a new stack; sets properties, custom ' +
       'properties and scripts; deletes controls or cards. The batch is checked first, and a mistake (a property the engine ' +
-      'does not have, with the nearest names, a value it refuses, a script that does not compile) comes back with nothing changed, to correct and ' +
+      'does not have, a value it refuses, a script that does not compile) comes back with nothing changed, to correct and ' +
       'send again. A batch is made whole or not at all, with messages locked (none of the user\'s handlers runs), and ' +
-      'undo_changes takes it back. The result gives the ids of what was created. Read the stack first to know its cards, ' +
-      'ids and scripts. Each change has an action: create (a kind, one of those the schema lists: a control, a group, a ' +
+      'undo_changes takes it back. The result gives the ids of what was created. ' +
+      'Each change has an action: create (a kind, one of those the schema lists: a control, a group, a ' +
       'widget (give its widget_kind), a card or a stack; with name, rect, properties, custom_properties, script, and ref, a word ' +
       'the later changes of the batch can use for it as object, card or group); set (object, and properties, ' +
       'custom_properties or script); or delete (object: a control or a card). A new stack is the first change of its ' +
       'batch, and the rest of the batch is in it; a new card goes after the current card. A script replaces the object\'s ' +
-      'whole script and is made of handlers; to change part of a script, above all a long one (read_stack shows 24,000 ' +
-      'characters of a script), use edit_script. Properties are the engine\'s, by name; a list of numbers is one value ' +
-      '([10, 20] is 10,20). Build a large stack over several batches.',
+      'whole script and is made of handlers; to change part of one, use edit_script. Properties are the engine\'s, by ' +
+      'name (a widget takes its own too); a list of numbers is one value ([10, 20] is 10,20). A field also takes what ' +
+      'makes it one of the IDE\'s table fields: basicTableObject, cellEdit and cellFormat (true or false) and ' +
+      'maxColumnCount. A batch has 100 changes at most.',
     inputSchema: {
       type: 'object',
       properties: {
-        stack: { type: 'string', description: 'The stack or substack to change, by name; empty for the one the user is working on' },
+        stack: STACK,
         changes: {
           type: 'array',
           description: 'The changes, made in order',
@@ -472,17 +475,18 @@ const TOOLS = [
     title: 'Run code',
     description: 'Runs xTalk Script statements and gives back what they put into the Message Box (every put with no ' +
       'container, in order), ' +
-      'what they returned, and any error with its line. Use it to try code, and to see what a stack does. Where: sandbox ' +
+      'what they returned, and any error with its line. Where: sandbox ' +
       '(the default), a hidden stack made for the run and deleted after it, where the code can call the handlers you give; ' +
       'or stack, the user\'s stack, as the Message Box runs code there (with the stack\'s own handlers, me being the card ' +
-      'or control given by target, the current card when none), after a checkpoint undo_changes goes back to (on the ' +
-      'stack, return gives nothing back: put the value instead; a run that changed nothing keeps no checkpoint). Every run is shown to the user in OXT-Beyond first, and ' +
+      'or control given by target, the current card when none; return gives nothing back there: put the value instead), ' +
+      'after a checkpoint. The result gives a change number when undo_changes can take the run back. ' +
+      'Every run is shown to the user in OXT-Beyond first, and ' +
       'runs only when they allow it, unless they turned that asking off (it then runs at once, and is noted in a log): ' +
       'keep the code short and plain, so that they can read it. The code and its handlers together can be 20,000 ' +
       'characters at most where OXT-Beyond shows them in its own window, and 3,000 where the question is a plain dialog ' +
       '(the bridge in another IDE); longer, nothing runs: put long handlers into a script first (make_changes, ' +
       'edit_script), then run a short call to them. Avoid answer and ask: ' +
-      'the run, and every other call, waits until the dialog is answered (answer_dialog presses a button of a dialog that ' +
+      'the run, and every other call, waits until the dialog is answered (answer_dialog answers one that ' +
       'a script of the user\'s opened). A run ' +
       'that never ends is stopped only by the user (Control-period, Command-period on a Mac).',
     inputSchema: {
@@ -491,7 +495,7 @@ const TOOLS = [
         code: { type: 'string', description: 'Statements, as typed into the Message Box' },
         where: { type: 'string', enum: ['sandbox', 'stack'] },
         handlers: { type: 'string', description: 'sandbox: whole handlers the code can call' },
-        stack: { type: 'string', description: 'stack: the stack or substack, by name; empty for the one the user is working on' },
+        stack: { type: 'string', description: 'stack: the stack or substack, by name or by file as list_stacks says; empty for the one the user is working on' },
         target: { type: 'integer', description: 'stack: the id of the card or control that is me' }
       },
       required: ['code']
@@ -506,7 +510,7 @@ const TOOLS = [
       'where the user chooses, in a file dialog only they can answer; with file, it is saved there instead, as Save As ' +
       'does, and keeps that file from then on (a file of another stack, or any other file already there, is not ' +
       'replaced). Save when the ' +
-      'user asks you to, or offer to when you have built a new stack. Saving cannot be undone.',
+      'user asks. Saving cannot be undone.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -524,17 +528,20 @@ const TOOLS = [
     name: 'list_changes',
     title: 'List the changes',
     description: 'Lists what was changed or run on the user\'s stacks through these tools since the bridge was turned on, ' +
-      'each with its number, and whether it was undone.',
+      'each with its number, and whether it is applied, was undone, or cannot be undone because its stack was closed since.',
     inputSchema: { type: 'object', properties: {} },
     annotations: READ_ONLY
   },
   {
     name: 'undo_changes',
     title: 'Undo changes',
-    description: 'Undoes a change (by its number, from list_changes or the result of make_changes or run_code; the newest ' +
+    description: 'Undoes a change (entry, its number, from list_changes or the result of the call that made it; the newest ' +
       'still applied when none), and every later one on the same stack, newest first: what was created is deleted, what ' +
-      'was set gets its properties and script back, what was deleted comes back, and a run on the stack goes back to its ' +
-      'checkpoint. When the user has changed those objects since, they are asked in OXT-Beyond first. Read the stack again after.',
+      'was set gets its properties and script back, what was deleted comes back, and a run goes back to its ' +
+      'checkpoint. When the user has changed those objects since, they are asked in OXT-Beyond first. What cannot be ' +
+      'undone yet (a script it would replace is running, the stack is not open under its name) stays listed for ' +
+      'later; a change whose stack was closed cannot be undone. No other parameter is read as entry: a call with ' +
+      'another one and no entry undoes nothing. Read the stack again after.',
     inputSchema: { type: 'object', properties: { entry: { type: 'integer', description: 'The number of the change' } } },
     annotations: CHANGES
   },
@@ -551,10 +558,9 @@ const TOOLS = [
     name: 'stop_paused_script',
     title: 'Stop the paused script',
     description: 'Stops the script of the user\'s that is paused in the debugger, as Stop in the Script Editor does: the rest ' +
-      'of that handler, and of those that called it, does not run (what it did already stays done). While a script is ' +
-      'paused, code run in OXT-Beyond waits for it; ide_context, debug_state and a call refused as busy say where it is ' +
-      'paused. Read debug_state first when the user wants the error fixed, then stop it. It answers even while another ' +
-      'call waits.',
+      'of that handler, and of those that called it, does not run (what it did already stays done). While it is ' +
+      'paused, code run in OXT-Beyond waits. Read debug_state first when the user wants the error fixed, then stop ' +
+      'it. It answers even while another call waits.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
@@ -616,11 +622,12 @@ const TOOLS = [
     name: 'close_stack',
     title: 'Close a stack',
     description: 'Closes a stack of the user\'s, with its substacks, and takes it out of memory, with messages locked so ' +
-      'none of its handlers runs; its file, if it has one, stays as it is. A stack your calls brought in (made with ' +
-      'make_changes or by a run, or imported) and never saved closes at once, a copy kept in the temporary folder: close ' +
-      'the test stacks you made when you are done with them. Any other is closed only after the user says yes in ' +
+      'none of its handlers runs; its file, if it has one, stays as it is, and what was changed in it can no longer be ' +
+      'undone. A stack your calls brought in (made with ' +
+      'make_changes or by a run, or imported), never saved and holding nothing the user added, closes at once, a copy ' +
+      'kept in the temporary folder. Any other is closed only after the user says yes in ' +
       'OXT-Beyond (unless they turned that asking off), and one with changes not saved is asked about always, since ' +
-      'they are lost. Name the stack.',
+      'they are lost.',
     inputSchema: {
       type: 'object',
       properties: { stack: { type: 'string', description: 'The stack to close, by name, as list_stacks gives it' } },
@@ -632,8 +639,7 @@ const TOOLS = [
     name: 'set_script_from_file',
     title: 'Set a script from a file',
     description: 'Sets the whole script of a stack, a card or a control of the user\'s to the text of a file on this ' +
-      'computer (UTF-8), for a script too long to send in a call: a test harness, a library, a script the user keeps in a ' +
-      'file. OXT-Beyond shows the user the file\'s path, its size and its text first and sets the script only when they ' +
+      'computer (UTF-8), for a script too long to send in a call: a test harness, a library. OXT-Beyond shows the user the file\'s path, its size and its text first and sets the script only when they ' +
       'allow it, unless they turned that asking off (it is then noted in the log, with the file\'s digest). The text is ' +
       'compiled first and set only when it compiles; undo_changes takes it back. Nothing runs: open the stack again, or ' +
       'call a handler with run_code, afterwards. For a script you write yourself, use make_changes or edit_script, which ' +
@@ -642,7 +648,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         file: { type: 'string', description: 'The full path of the file with the script, on this computer' },
-        stack: { type: 'string', description: 'The stack or substack, by name; empty for the one the user is working on' },
+        stack: STACK,
         id: { type: 'integer', description: 'The id of the card or control whose script is set; none for the stack\'s own script' }
       },
       required: ['file']
@@ -663,7 +669,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        stack: { type: 'string', description: 'The stack or substack, by name; empty for the one the user is working on' },
+        stack: STACK,
         id: { type: 'integer', description: 'The id of the card or control to look at; none for the stack itself' },
         property: { type: 'string', description: 'The property to read, one word (text, label, hilite, visible, thumbPosition...); text when none' },
         contains: { type: 'string', description: 'Wait until the value contains this text' },
@@ -679,7 +685,7 @@ const TOOLS = [
     name: 'set_quiet',
     title: 'Quiet the engine\'s sounds',
     description: 'Turns the sounds OXT-Beyond\'s engine plays off (quiet true) or back on (false), for testing stacks that ' +
-      'play sounds as they open or run (old HyperCard stacks, games) without noise at the user\'s desk: it sets the ' +
+      'play sounds as they open or run: it sets the ' +
       'engine\'s playLoudness to 0, and puts back what it was. It is put back by itself when the bridge is turned off ' +
       'or OXT-Beyond quits, and ide_context says while it is on. On Windows that is OXT-Beyond\'s own loudness; on a Mac ' +
       'and on Linux the playLoudness is the computer\'s, so say so to the user first there. A beep still sounds on ' +
@@ -694,8 +700,7 @@ const TOOLS = [
   {
     name: 'restart_ide',
     title: 'Restart OXT-Beyond',
-    description: 'Quits OXT-Beyond and starts it again, for a test that needs a fresh engine (a library that can be loaded ' +
-      'once, a setting read at start-up) or an IDE that misbehaves, after the user says yes in OXT-Beyond (unless they ' +
+    description: 'Quits OXT-Beyond and starts it again, for a test that needs a fresh engine or an IDE that misbehaves, after the user says yes in OXT-Beyond (unless they ' +
       'turned asking off). OXT-Beyond quits as File > Quit does: it asks the user about stacks with changes not saved, ' +
       'and stays open if they cancel. The stacks open now are not opened again. The bridge comes back on with OXT-Beyond ' +
       'when the user keeps it on; this waits about half a minute for that and says whether it is back. Save what must ' +
