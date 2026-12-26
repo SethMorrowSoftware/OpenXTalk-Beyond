@@ -267,8 +267,8 @@ local sUndone
 -- What the open script that was last looked at is to the model (as
 -- xtaScriptContext gives it, its "shown"), until the question it goes with
 -- keeps it (xtaQuestionBegins); and the scripts the batch of changes being
--- asked about would set, by object (xtaScriptKey), until it is applied or
--- not (xtaNoteScriptsWritten)
+-- asked about would set (keys 1 to N, as xtaCutScriptWarning lists them),
+-- until it is applied or not (xtaNoteScriptsWritten)
 local sContextShown, sScriptsSet
 -- How the conversation was left when it was last shown
 -- (xtaShowConversation): its "scroll", whether that was its end ("end"),
@@ -5019,77 +5019,204 @@ private function xtaScriptPrint pScript
    return base64Encode(md5Digest(textEncode(pScript, "UTF-8")))
 end xtaScriptPrint
 
--- What the model was last shown, in this conversation, of the script of
--- the object pKey (xtaScriptKey), whose script is pScript now: the newest
--- of what read_stack gave it (the "shown" of a tool's result) and what
--- went with a question as the open script (the question's
--- "contextShown"). A script the assistant has set since is one the model
--- knows whole (the "wrote" of the batch's result, by key), for as long as
--- the script is still what was set. Empty when it was shown none of it, or
--- knows all of it.
--- What was shown is also found by the script itself (its "print", that of
--- the whole script then, against that of pScript): the key holds the
--- stack's long id, which for a stack never saved is its name, so a new
--- name or the first save changed it, and the script the model had seen
--- only the first part of was then replaced with no warning.
-private function xtaScriptShownBefore pKey, pScript
-   local tIndex, tCall, tPrint, tShown, tEmpty
+-- The key the object pObject (a long id) had before its stack was saved
+-- for the first time: the long id of a stack never saved is its name, and
+-- of one that has a file, the file's path. What the model was shown of a
+-- script, or wrote, in a stack that the user saved since is found by this.
+private function xtaScriptKeyUnsaved pObject
+   local tKey, tMain
+   put xtaScriptKey(pObject) into tKey
+   put xtaMainStackOf(xtaStackOfObject(pObject)) into tMain
+   if tMain is not empty and tKey ends with tMain then
+      put "stack" && quote & the short name of tMain & quote into char -(the number of chars of tMain) to -1 of tKey
+   end if
+   return tKey
+end xtaScriptKeyUnsaved
+
+-- The print of the script pObject has itself, for the open script of the
+-- Script Editor (xtaScriptContext): what is open there may have changes
+-- that are not applied yet, and is then newer than the object's own. The
+-- model that was given it knows of that one too. Empty when it cannot be
+-- read.
+private function xtaScriptShownApplied pObject
+   local tPrint, tError
+   try
+      put xtaScriptPrint(the script of pObject) into tPrint
+   catch tError
+      put empty into tPrint
+   end try
+   return tPrint
+end xtaScriptShownApplied
+
+-- What the model knows, from this conversation, of the script of the
+-- object pObject (a long id), which is pScript now. It has been given a
+-- script by read_stack (the "shown" of a tool's result) and with a
+-- question as the open script (the question's "contextShown"), and it has
+-- set one itself (the "wrote" of a batch's result, by object, the print
+-- of each). Returns an array whose "known" is
+--    "whole": it was given the whole of the script as it is now, or wrote
+--       it, by any of these ways, whatever else it was given only in part;
+--       or the script is in what the user wrote, in what a tool gave (code
+--       that ran) or in the model's own answers;
+--    "part": what it was given last of this script is only the first part
+--       of it ("shownLines", so many lines);
+--    "read" or "wrote": it was given the whole of the script, or wrote it,
+--       and the script is another now;
+--    "none": it was given nothing of it.
+-- An object is known by its key (xtaScriptKey), and by the key it had
+-- before its stack was saved for the first time. A script is also found by
+-- itself (its "print"), because a new name for a stack never saved changes
+-- the key.
+private function xtaScriptShownBefore pObject, pScript
+   local tIndex, tCall, tKeys, tKey, tPrint, tShown, tLast, tPart, tWrote
+   put xtaScriptKey(pObject) into tKeys[1]
+   put xtaScriptKeyUnsaved(pObject) into tKeys[2]
    put xtaScriptPrint(pScript) into tPrint
    repeat with tIndex = the number of elements of sTurns down to 1
-      put sTurns[tIndex]["contextShown"] into tShown
-      if tShown["key"] is pKey or (tShown["print"] is not empty and tShown["print"] is tPrint) then
-         return tShown
-      end if
-      repeat with tCall = the number of elements of sTurns[tIndex]["results"] down to 1
-         if sTurns[tIndex]["results"][tCall]["wrote"][pKey] is not empty then
-            if sTurns[tIndex]["results"][tCall]["wrote"][pKey] is tPrint then
-               return tEmpty
-            end if
+      -- (a question's turn has no results, and a tools' turn no script
+      -- open in the Script Editor)
+      put the number of elements of sTurns[tIndex]["results"] into tCall
+      repeat while tCall >= 0
+         if tCall is 0 then
+            put sTurns[tIndex]["contextShown"] into tShown
          else
             put sTurns[tIndex]["results"][tCall]["shown"] into tShown
-            if tShown["key"] is pKey or (tShown["print"] is not empty and tShown["print"] is tPrint) then
+            put sTurns[tIndex]["results"][tCall]["wrote"] into tWrote
+            repeat for each key tKey in tWrote
+               if tWrote[tKey] is tPrint then
+                  put "whole" into tLast["known"]
+                  return tLast
+               end if
+               if tLast is not an array and (tKey is tKeys[1] or tKey is tKeys[2]) then
+                  put "wrote" into tLast["known"]
+               end if
+            end repeat
+         end if
+         subtract 1 from tCall
+         if tShown is not an array then
+            next repeat
+         end if
+         if tShown["cut"] is true then
+            put "part" into tShown["known"]
+            -- Its first part is of the script as it is now: that says more
+            -- than what the model knew of another script there
+            if tPart is not an array and tShown["print"] is tPrint then
+               put tShown into tPart
+            end if
+         else
+            if tShown["print"] is tPrint or tShown["applied"] is tPrint then
+               put "whole" into tShown["known"]
                return tShown
             end if
+            put "read" into tShown["known"]
+         end if
+         if tLast is not an array and (tShown["key"] is tKeys[1] or tShown["key"] is tKeys[2]) then
+            put tShown into tLast
          end if
       end repeat
    end repeat
-   return tEmpty
+   if xtaScriptShownAsText(pScript) then
+      put "whole" into tLast["known"]
+      return tLast
+   end if
+   if tPart is an array then
+      return tPart
+   end if
+   if tLast is not an array then
+      put "none" into tLast["known"]
+   end if
+   return tLast
 end xtaScriptShownBefore
 
+-- True when the script pScript stands whole in the text of the
+-- conversation: the user wrote it in a question, a tool gave it (code that
+-- ran and put it), or the model wrote it in an answer
+private function xtaScriptShownAsText pScript
+   local tIndex, tCall
+   set the caseSensitive to true
+   repeat while the last char of pScript is return
+      delete the last char of pScript
+   end repeat
+   if pScript is empty then
+      return false
+   end if
+   repeat with tIndex = 1 to the number of elements of sTurns
+      if sTurns[tIndex]["text"] contains pScript then
+         return true
+      end if
+      repeat with tCall = 1 to the number of elements of sTurns[tIndex]["results"]
+         if sTurns[tIndex]["results"][tCall]["text"] contains pScript then
+            return true
+         end if
+      end repeat
+   end repeat
+   return false
+end xtaScriptShownAsText
+
 -- What the user reads first, before Apply, when the batch pPlan (as
--- xtaBuildPlan gives it) would set a script the model was shown only the
--- first part of, in this conversation: whose script, how many lines it has
--- now and how many it would have. A script is replaced whole, so the part
--- the model never saw would go. The user still decides: they may want it
--- replaced. Empty when the batch sets no such script. (It also notes the
--- scripts the batch would set, for xtaNoteScriptsWritten.)
+-- xtaBuildPlan gives it) would replace a script that is not what the model
+-- has seen in this conversation: whose script, how many lines it has now
+-- and how many it would have, and whether the model was shown only the
+-- first part of it, or never read it, or read or wrote it before it was
+-- changed. A script is replaced whole, so what the model does not know of
+-- would go. The user still decides: they may want it replaced. Empty when
+-- the batch replaces no such script: an object that had no script loses
+-- none, and neither does one that is given the script it has. (It also
+-- lists the scripts the batch would set, for xtaNoteScriptsWritten: the
+-- "script", and the object's "key", or for an object the batch itself
+-- makes, which has no id yet, the "change" and the batch's "stack" or, for
+-- a new stack, its "name".)
 private function xtaCutScriptWarning pPlan
-   local tIndex, tChange, tObject, tScript, tShown, tAfter, tWarning, tError
+   local tIndex, tChange, tObject, tScript, tKnown, tAfter, tWarning, tError, tWhy, tSet
    put empty into sScriptsSet
    repeat with tIndex = 1 to the number of elements of pPlan["changes"]
       put pPlan["changes"][tIndex] into tChange
-      if tChange["action"] is not "set" or tChange["hasScript"] is not true or tChange["longId"] is empty then
+      if tChange["hasScript"] is not true or not (tChange["action"] is among the items of "create,set") then
          next repeat
       end if
+      put empty into tSet
+      put tChange["script"] into tSet["script"]
       put tChange["longId"] into tObject
+      if tChange["action"] is "create" or tObject is empty then
+         put tIndex into tSet["change"]
+         put pPlan["stack"] into tSet["stack"]
+         put pPlan["name"] into tSet["name"]
+         put tSet into sScriptsSet[the number of elements of sScriptsSet + 1]
+         next repeat
+      end if
       try
          put the script of tObject into tScript
-         put xtaScriptShownBefore(xtaScriptKey(tObject), tScript) into tShown
-         put tChange["script"] into sScriptsSet[xtaScriptKey(tObject)]
+         put xtaScriptKey(tObject) into tSet["key"]
+         put tSet into sScriptsSet[the number of elements of sScriptsSet + 1]
+         if word 1 to -1 of tScript is empty or xtaScriptPrint(tScript) is xtaScriptPrint(tChange["script"]) then
+            next repeat
+         end if
+         put xtaScriptShownBefore(tObject, tScript) into tKnown
       catch tError
          next repeat
       end try
-      if tShown["cut"] is not true then
-         next repeat
-      end if
+      switch tKnown["known"]
+         case "whole"
+            next repeat
+         case "part"
+            put "The assistant was shown only the first part of it (its first" && tKnown["shownLines"] && "lines)." into tWhy
+            break
+         case "read"
+            put "It has changed since the assistant read it." into tWhy
+            break
+         case "wrote"
+            put "It has changed since the assistant wrote it." into tWhy
+            break
+         default
+            put "The assistant has not read it in this conversation." into tWhy
+      end switch
       if word 1 to -1 of tChange["script"] is empty then
          put "would have none" into tAfter
       else
          put "would have" && the number of lines of tChange["script"] into tAfter
       end if
       put "Careful: this replaces the whole script of" && the name of tObject & ", which has" && the number of lines of tScript && \
-            xtaCounted(the number of lines of tScript, "line", "lines") && "now and" && tAfter & ". The assistant was shown only the first part of it (its first" && \
-            tShown["shownLines"] && "lines)." & return after tWarning
+            xtaCounted(the number of lines of tScript, "line", "lines") && "now and" && tAfter & "." && tWhy & return after tWarning
    end repeat
    if tWarning is not empty then
       put return after tWarning
@@ -5099,17 +5226,61 @@ end xtaCutScriptWarning
 
 -- After make_changes (xResult, its result): a script the batch set is one
 -- the model knows whole, as it wrote it, so the user is not warned about
--- it again. Kept with the result (its "wrote": by object, the script's
--- print), for the conversation.
+-- it again until it is changed. Kept with the result (its "wrote": by
+-- object, the script's print), for the conversation.
 private command xtaNoteScriptsWritten @xResult
-   local tKey
-   if xResult["entry"] is not empty and sScriptsSet is an array then
-      repeat for each key tKey in sScriptsSet
-         put xtaScriptPrint(sScriptsSet[tKey]) into xResult["wrote"][tKey]
+   local tIndex, tKey
+   if xResult["entry"] is not empty then
+      repeat with tIndex = 1 to the number of elements of sScriptsSet
+         put sScriptsSet[tIndex]["key"] into tKey
+         if tKey is empty then
+            put xtaScriptKeyMade(sScriptsSet[tIndex], xResult["text"]) into tKey
+         end if
+         put xtaScriptPrint(sScriptsSet[tIndex]["script"]) into xResult["wrote"][tKey]
       end repeat
    end if
    put empty into sScriptsSet
 end xtaNoteScriptsWritten
+
+-- The key (xtaScriptKey) of an object that a batch made, or found by its
+-- ref, once the batch is made: pSet is what xtaCutScriptWarning listed of
+-- it, and pText what the batch gives the model, which has a line for each
+-- change with the object's id (- change 2: created button "OK" (id 1004)
+-- on card id 1002). When no id is found there, a key that no object has:
+-- the script is then known by itself alone.
+private function xtaScriptKeyMade pSet, pText
+   local tLine, tStart, tMade, tStack, tId, tError
+   put "- change" && pSet["change"] & ":" into tStart
+   repeat for each line tLine in pText
+      if tLine begins with tStart then
+         put char (the number of chars of tStart + 1) to -1 of tLine into tMade
+         exit repeat
+      end if
+   end repeat
+   put pSet["stack"] into tStack
+   if tStack is empty then
+      try
+         put the long id of stack pSet["name"] into tStack
+      catch tError
+         put empty into tStack
+      end try
+   end if
+   if word 2 of tMade is "stack" then
+      return tStack
+   end if
+   -- Its name is one word, in quotes; one with no name is card id 1002
+   if word 3 of tMade is "id" then
+      put word 4 of tMade into tId
+   else
+      put word 5 of tMade into tId
+   end if
+   replace ")" with empty in tId
+   replace ":" with empty in tId
+   if tId is not an integer then
+      put "change" && pSet["change"] into tId
+   end if
+   return tId && "of" && tStack
+end xtaScriptKeyMade
 
 private function xtaToolLastError
    local tError, tResult
@@ -7239,6 +7410,7 @@ private function xtaScriptContext
             tShown["shownLines"] && "of its" && tShown["lines"] && "lines. Do not replace this script as a whole: you have only this part of it.)" after tScript
    end if
    put xtaScriptKey(the long id of tObject) into tShown["key"]
+   put xtaScriptShownApplied(tObject) into tShown["applied"]
    put tShown into tContext["shown"]
    put tShown into sContextShown
    put tScript into tContext["script"]

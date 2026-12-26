@@ -5881,3 +5881,245 @@ on TestALongListSaysThatQuotesAskForEveryWord
          line 27 of tAnswer["text"] is "And 6 more. Give a type or a library to narrow it, or other words to bring other entries first."
    TestRemoveDictionary
 end TestALongListSaysThatQuotesAskForEveryWord
+
+--------------------------------------------------------------------------------
+-- What the bar says before a script is replaced that is not what the
+-- model last saw
+--
+-- The bar warned of a script the model was shown only the first part of,
+-- and of nothing else: a script the user had changed since the model read
+-- it, or one it never read, was replaced with no word, and the user's
+-- newer lines were gone.
+
+-- The stack xtaTestWork with the button "One", whose script is pScript.
+-- Returns the button's id.
+private function TestMakeWorkWithAScript pScript
+   local tOldDefault
+   put the defaultStack into tOldDefault
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   set the defaultStack to "xtaTestWork"
+   create button "One"
+   set the defaultStack to tOldDefault
+   set the script of button "One" of stack "xtaTestWork" to pScript
+   return the id of button "One" of stack "xtaTestWork"
+end TestMakeWorkWithAScript
+
+-- A question that the model answers with the call pName (pInput is its
+-- input, JSON), then with a word; pAnswers are the user's, for the bar
+private command TestAskForACall pPrompt, pName, pInput, pAnswers
+   local tCalls
+   put pName into tCalls[1]["name"]
+   put pInput into tCalls[1]["input"]
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   put pPrompt into field "Prompt" of stack kWindow
+   TestAnswerAsks pAnswers
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+end TestAskForACall
+
+-- What the bar says first of a script, and how many lines it has and would
+-- have
+private function TestReplacesScriptOf pButton, pNow, pAfter
+   return "Careful: this replaces the whole script of button" && quote & pButton & quote & "; which has" && pNow && "now and would have" && pAfter & "."
+end TestReplacesScriptOf
+
+-- The model reads a script whole, and the user then adds to it by hand:
+-- the bar says so before it is replaced, until the model has read it as
+-- it is now. A script the assistant wrote and the user then changed is
+-- the same.
+on TestAScriptChangedSinceItWasReadIsNotReplacedUnnoticed
+   local tId, tRead, tScript
+   put TestMakeWorkWithAScript("on mouseUp" & return & "end mouseUp") into tId
+   put "{" & TestQ("id") & ":" & tId & "}" into tRead
+   TestOpenTheWindow "http://127.0.0.1:" & TestStartServer("200 OK", TestAnswer("Hello."))
+   put "Hello" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAskForACall "Read my button", "read_stack", tRead, "yes"
+   TestAssert "the script was read", field "Conversation" of stack kWindow contains ("Read button" && quote & "One" & quote)
+
+   -- The user's own lines, since
+   put "on mouseUp" & return & "   myWork" & return & "end mouseUp" & return & return & "on myWork" & return & "   beep" & return & "end myWork" into tScript
+   set the script of button "One" of stack "xtaTestWork" to tScript
+   TestAskForACall "Make it beep", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep" & return & "end mouseUp"), "no"
+   TestAssert "the bar says first that the script has changed since it was read, and how long it is and would be", item 2 of line 1 of sAsked begins with \
+         (TestReplacesScriptOf("One", "7 lines", "3") && "It has changed since the assistant read it.\n\nChange button")
+   TestAssert "Don't Apply: the user's lines stay", the script of button "One" of stack "xtaTestWork" begins with tScript
+
+   -- Read again, it is what the model knows
+   TestAskForACall "Read it again", "read_stack", tRead, empty
+   TestAskForACall "Make it beep", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep" & return & "end mouseUp"), "yes"
+   TestAssert "read as it is now: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote) \
+         and the number of lines of the script of button "One" of stack "xtaTestWork" is 3
+
+   -- Undo puts back what the model has read
+   dispatch "xtaConversationLink" to stack kMain with "undo,1"
+   TestAssert "Undo puts the user's lines back", the script of button "One" of stack "xtaTestWork" begins with tScript
+   TestAskForACall "Make it beep after all", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep" & return & "end mouseUp"), "yes"
+   TestAssert "which the model has read: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote) \
+         and the number of lines of the script of button "One" of stack "xtaTestWork" is 3
+
+   -- The assistant wrote it, and the user changed it
+   set the script of button "One" of stack "xtaTestWork" to "on mouseUp" & return & "   beep 3" & return & "end mouseUp" & return
+   TestAskForACall "Beep twice", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep 2" & return & "end mouseUp"), "yes"
+   TestAssert "a script the assistant wrote and the user changed", item 2 of line 1 of sAsked begins with \
+         (TestReplacesScriptOf("One", "3 lines", "3") && "It has changed since the assistant wrote it.")
+
+   -- Its own script again, and then the one that is there already, which
+   -- loses nothing
+   TestAskForACall "Beep twice, please", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep 2" & return & "end mouseUp"), "yes"
+   TestAssert "what the assistant wrote and nobody changed: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote)
+   set the script of button "One" of stack "xtaTestWork" to "on mouseUp" & return & "   beep 9" & return & "end mouseUp"
+   TestAskForACall "Beep nine times", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep 9" & return & "end mouseUp"), "no"
+   TestAssert "the same script as it has now: nothing is lost, and nothing is said", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote)
+   delete stack "xtaTestWork"
+end TestAScriptChangedSinceItWasReadIsNotReplacedUnnoticed
+
+-- The model saw the outline, which says only how long a script is, and
+-- sets a script it never read
+on TestAScriptNeverReadIsNotReplacedUnnoticed
+   local tId, tOldDefault, tNone
+   put TestMakeWorkWithAScript("on mouseUp" & return & "   beep" & return & "end mouseUp") into tId
+   put the defaultStack into tOldDefault
+   set the defaultStack to "xtaTestWork"
+   create button "None"
+   set the defaultStack to tOldDefault
+   put the id of button "None" of stack "xtaTestWork" into tNone
+   TestOpenTheWindow "http://127.0.0.1:" & TestStartServer("200 OK", TestAnswer("Hello."))
+   put "Hello" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAskForACall "What is in my stack?", "read_stack", "{}", "yes"
+   TestAskForACall "Make it beep twice", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep" & return & "   beep" & return & "end mouseUp"), "no"
+   TestAssert "the bar says first that the script was never read, and how long it is and would be", item 2 of line 1 of sAsked begins with \
+         (TestReplacesScriptOf("One", "3 lines", "4") && "The assistant has not read it in this conversation.\n\nChange button")
+   TestAssert "Don't Apply: the script stays", the number of lines of the script of button "One" of stack "xtaTestWork" is 3
+   TestAskForACall "Take its script out", "make_changes", TestSetScriptCall(tId, empty), "no"
+   TestAssert "a script that goes altogether", item 2 of line 1 of sAsked begins with (TestReplacesScriptOf("One", "3 lines", "none") && "The assistant has not read it")
+   TestAskForACall "And the other button", "make_changes", TestSetScriptCall(tNone, "on mouseUp" & return & "   beep" & return & "end mouseUp"), "yes"
+   TestAssert "a script for a button that had none: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "None" & quote) \
+         and the script of button "None" of stack "xtaTestWork" contains "beep"
+   -- What it knew is forgotten with the conversation
+   dispatch "xtaNewConversation" to stack kMain
+   TestAskForACall "Beep twice", "make_changes", TestSetScriptCall(tNone, "on mouseUp" & return & "   beep 2" & return & "end mouseUp"), "no"
+   TestAssert "in a new conversation the assistant has not read what it wrote in the last", item 2 of line 1 of sAsked begins with \
+         (TestReplacesScriptOf("None", "3 lines", "3") && "The assistant has not read it in this conversation.")
+   delete stack "xtaTestWork"
+end TestAScriptNeverReadIsNotReplacedUnnoticed
+
+-- A script the model has seen the whole of as it is now, by any way, is
+-- replaced with no warning, whatever else it saw only in part: the open
+-- script went whole with the question and read_stack then gave its first
+-- part; the open script had changes not applied yet; the user wrote it in
+-- the question; code that ran gave it.
+on TestAScriptSeenWholeIsReplacedWithNoWarning
+   local tId, tButton, tScript, tIndex, tNew
+   repeat with tIndex = 1 to 350
+      put "on longHandler" & tIndex & return & "   put" && tIndex && "into field 1 -- a line of some length" & return & "end longHandler" & tIndex & return after tScript
+   end repeat
+   delete the last char of tScript
+   put TestMakeWorkWithAScript(tScript) into tId
+   put the long id of button "One" of stack "xtaTestWork" into tButton
+   put "on mouseUp" & return & "   beep" & return & "end mouseUp" into tNew
+   TestOpenTheWindow "http://127.0.0.1:" & TestStartServer("200 OK", TestAnswer("Hello."))
+   TestDiagnostic the number of chars of tScript && "characters"
+
+   -- Whole with the question, then in part by read_stack
+   TestOpenInScriptEditor tButton, tScript
+   put "What does this script do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestCloseScriptEditor
+   TestAskForACall "Read the button too", "read_stack", "{" & TestQ("id") & ":" & tId & "}", "yes"
+   TestAssert "read_stack gave its first part", TestLastResult(3, 1) contains "You were shown only the first part of this script"
+   TestAskForACall "Make it beep", "make_changes", TestSetScriptCall(tId, tNew), "no"
+   TestAssert "it went whole with the question: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote)
+
+   -- Changes in the Script Editor that are not applied yet: the model has
+   -- a newer script than the button
+   set the script of tButton to "on mouseUp" & return & "   -- to do" & return & "end mouseUp"
+   TestOpenInScriptEditor tButton, "on mouseUp" & return & "   beep 4" & return & "end mouseUp"
+   TestAskForACall "Correct this script", "make_changes", TestSetScriptCall(tId, tNew), "no"
+   TestAssert "the open script is newer than the button's: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote)
+   TestCloseScriptEditor
+   set the script of tButton to "on mouseUp" & return & "   beep 4" & return & "end mouseUp"
+   TestAskForACall "Correct it", "make_changes", TestSetScriptCall(tId, tNew), "no"
+   TestAssert "nor once it is applied", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote)
+   set the script of tButton to "on mouseUp" & return & "   beep 5" & return & "end mouseUp"
+   TestAskForACall "Correct it, please", "make_changes", TestSetScriptCall(tId, tNew), "no"
+   TestAssert "a change since is warned of", item 2 of line 1 of sAsked begins with (TestReplacesScriptOf("One", "3 lines", "3") && "It has changed since the assistant read it.")
+
+   -- The user gives it in the question
+   TestAskForACall "My button has this:" & return & the script of tButton & return & "Beep once.", "make_changes", TestSetScriptCall(tId, tNew), "no"
+   TestAssert "the script was in the question: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote)
+
+   -- Code that ran gave it
+   set the script of tButton to "on mouseUp" & return & "   beep 6" & return & "end mouseUp"
+   TestAskForACall "Read it with code", "run_code", "{" & TestQ("where") & ":" & TestQ("stack") & "," & \
+         TestQ("code") & ":" & TestQ("put the script of button" && quote & "One" & quote) & "}", "yes"
+   TestDiagnostic TestLastResult(the number of elements of sRequests, 1)
+   TestAskForACall "Beep once", "make_changes", TestSetScriptCall(tId, tNew), "no"
+   TestAssert "code that ran gave it whole: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "One" & quote)
+   delete stack "xtaTestWork"
+end TestAScriptSeenWholeIsReplacedWithNoWarning
+
+-- A script the assistant gave an object it made is one it knows, also
+-- after the stack was saved for the first time, which gives the object
+-- another long id; and one that the user changed since is told as one it
+-- wrote
+on TestAScriptOfAnObjectTheAssistantMadeIsKnownToIt
+   local tFile, tCreate, tBeep, tId, tNew
+   put specialFolderPath("temporary") & "/xta-test-made-" & the milliseconds & ".livecode" into tFile
+   put "on mouseUp" & return & "   beep" & return & "end mouseUp" into tBeep
+   get TestMakeWorkWithAScript(empty)
+   TestOpenTheWindow "http://127.0.0.1:" & TestStartServer("200 OK", TestAnswer("Hello."))
+   put "Hello" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Made") & "," & TestQ("script") & ":" & TestQ(tBeep) & "}]}" into tCreate
+   TestAskForACall "Make a button that beeps", "make_changes", tCreate, "yes"
+   TestAssert "a new object needs no warning", item 2 of line 1 of sAsked begins with ("Create a button" && quote & "Made" & quote)
+   put the id of button "Made" of stack "xtaTestWork" into tId
+   TestAskForACall "Beep twice", "make_changes", TestSetScriptCall(tId, "on mouseUp" & return & "   beep 2" & return & "end mouseUp"), "yes"
+   TestAssert "the assistant wrote its script: no warning", item 2 of line 1 of sAsked begins with ("Change button" && quote & "Made" & quote)
+
+   -- A card with no name is made with a script, and the user changes that
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("card") & "," & \
+         TestQ("script") & ":" & TestQ("on openCard" & return & "end openCard") & "}]}" into tNew
+   TestAskForACall "Make a card", "make_changes", tNew, "yes"
+   TestDiagnostic TestLastResult(the number of elements of sRequests, 1)
+   set the script of card 2 of stack "xtaTestWork" to "on openCard" & return & "   beep" & return & "end openCard"
+   TestAskForACall "Beep twice there", "make_changes", TestSetScriptCall(the short id of card 2 of stack "xtaTestWork", \
+         "on openCard" & return & "   beep 2" & return & "end openCard"), "no"
+   TestAssert "a card with no name that the assistant made", item 2 of line 1 of sAsked begins with "Careful: this replaces the whole script of card id" \
+         and item 2 of line 1 of sAsked contains "It has changed since the assistant wrote it."
+   go card 1 of stack "xtaTestWork"
+
+   -- The user saves the stack for the first time and works on the script
+   set the fileName of stack "xtaTestWork" to tFile
+   save stack "xtaTestWork"
+   set the script of button "Made" of stack "xtaTestWork" to "on mouseUp" & return & "   beep 2" & return & "   myWork" & return & "end mouseUp"
+   TestAskForACall "Beep once", "make_changes", TestSetScriptCall(tId, tBeep), "no"
+   TestAssert "the stack was saved since: it is still the script the assistant wrote", item 2 of line 1 of sAsked begins with \
+         (TestReplacesScriptOf("Made", "4 lines", "3") && "It has changed since the assistant wrote it.")
+   delete stack "xtaTestWork"
+   delete file tFile
+
+   -- A new stack, and a button in it that gets its script by its ref
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("stack") & "," & \
+         TestQ("name") & ":" & TestQ("xtaTestNew") & "," & TestQ("script") & ":" & TestQ("on openStack" & return & "end openStack") & "},{" & \
+         TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & TestQ("name") & ":" & TestQ("Two (id 7)") & "," & \
+         TestQ("ref") & ":" & TestQ("two") & "," & TestQ("script") & ":" & TestQ(tBeep) & "},{" & TestQ("action") & ":" & TestQ("set") & "," & \
+         TestQ("object") & ":" & TestQ("two") & "," & TestQ("script") & ":" & TestQ("on mouseUp" & return & "   beep 7" & return & "end mouseUp") & "}]}" into tNew
+   TestAskForACall "Make a new stack", "make_changes", tNew, "yes"
+   TestDiagnostic TestLastResult(the number of elements of sRequests, 1)
+   put the id of button "Two (id 7)" of stack "xtaTestNew" into tId
+   TestAssert "the new stack is there", the script of button "Two (id 7)" of stack "xtaTestNew" contains "beep 7"
+   set the script of button "Two (id 7)" of stack "xtaTestNew" to "on mouseUp" & return & "   myWork" & return & "end mouseUp"
+   TestAskForACall "Beep once", "make_changes", TestSetScriptCall(tId, tBeep), "no"
+   TestAssert "a script given by ref in a new stack", item 2 of line 1 of sAsked contains "It has changed since the assistant wrote it."
+   set the script of stack "xtaTestNew" to "on openStack" & return & "   beep" & return & "end openStack"
+   TestAskForACall "Beep when it opens", "make_changes", TestSetScriptCall(TestQ("stack"), "on openStack" & return & "end openStack"), "no"
+   TestAssert "and the new stack's own", item 2 of line 1 of sAsked begins with ("Careful: this replaces the whole script of stack" && quote & "xtaTestNew" & quote) \
+         and item 2 of line 1 of sAsked contains "It has changed since the assistant wrote it."
+   delete stack "xtaTestNew"
+end TestAScriptOfAnObjectTheAssistantMadeIsKnownToIt
