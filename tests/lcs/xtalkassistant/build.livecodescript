@@ -3755,7 +3755,7 @@ end TestAStackInTheUsersStackFilesIsAFileToAskAbout
 -- a file's path may have commas, and ~ is the home folder for a stack
 -- that has no file of its own, as for the engine
 on TestAListedStackByEveryFormOfItsName
-   local tFolder, tStack, tFile, tComma, tTarget, tWay, tName, tHome
+   local tFolder, tStack, tFile, tComma, tTarget, tWay, tName, tHome, tIsHome
    put TestRealTemporary() & "/xtatest-forms-" & the milliseconds & "-" & random(100000) into tFolder
    put TestUserStack() into tStack
    get TestStackIn("xtaTestListed", tFolder & "/app")
@@ -3804,10 +3804,17 @@ on TestAListedStackByEveryFormOfItsName
       set the stackFiles of stack "xtaTestUnsaved" to "xtaTestTilde,~/xtaTestListed.livecode"
       put $HOME into tHome
       put tFolder & "/app" into $HOME
+      put there is a file "~/xtaTestListed.livecode" into tIsHome
       put xtaTargetStack("xtaTestTilde", tStack) into tTarget
       put tHome into $HOME
       TestDiagnostic tTarget["problem"]
-      TestAssert "a file in the home folder is found", tTarget["file"] is tFile
+      if tIsHome then
+         TestAssert "a file in the home folder is found", tTarget["file"] is tFile
+      else
+         -- (LiveCode 9.6.3's engine has the folder from the list of users
+         -- and not from HOME, and a browser has no home folder)
+         TestAssert "a file that the engine does not find there is not asked about", tTarget["file"] is empty
+      end if
       delete stack "xtaTestUnsaved"
    end if
    xtaBuildTestOnlyStackFileRule empty

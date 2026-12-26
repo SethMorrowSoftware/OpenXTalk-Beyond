@@ -5624,6 +5624,9 @@ end TestAnAnswerThatEndedHasItsCallsCarriedOut
 -- From now on, every "answer" is answered with pReply (a button's name)
 private command TestCatchDialogs pReply
    local tStub
+   -- (a browser's page and a phone show dialogs of their own, which no
+   -- stack stands in for, and wait for an answer)
+   TestSkipIfNot "desktop"
    put "local sShown" & return & \
          "on openStack" & return & "put the dialogData & numToChar(1) after sShown" & return & \
          "set the dialogData to the cReply of me" & return & "close stack `Answer Dialog`" & return & "end openStack" & return & \
@@ -6412,7 +6415,7 @@ on TestTheDictionaryIsReadAgainWhenItsFileHasChanged
 
    -- (a file dated years ahead, as one copied from a clock that is wrong:
    -- it must not be read at every lookup from then on)
-   if the platform is not "win32" then
+   if the platform is among the items of "MacOS,Linux" then
       get shell("touch -t 203501010000" && quote & tFile & quote)
       put xtaDictionaryLookup(empty, "json") into tAnswer
       dictTestForgetCalls
