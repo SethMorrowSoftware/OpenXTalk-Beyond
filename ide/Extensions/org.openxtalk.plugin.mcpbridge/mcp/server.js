@@ -99,7 +99,7 @@ const readline = require('readline');
 // them (SERVER_VERSION), so that it changes whenever what Claude is told
 // of the tools does: at 0.2.0 from the first release to 0.2.8-dp.1, a
 // client had no way to see that it had changed
-const SERVER_BASE_VERSION = '0.3.0';
+const SERVER_BASE_VERSION = '0.4.0';
 // The bridge protocol this speaks (the "protocol" of the IDE's file and of
 // its answer to hello)
 const BRIDGE_PROTOCOL = 1;

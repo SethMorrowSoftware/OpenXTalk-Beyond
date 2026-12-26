@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "oxt-beyond",
   "display_name": "OXT-Beyond",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Read and build the xTalk stacks open in OXT-Beyond: cards, controls, scripts and new stacks, with code checked and run on its engine.",
   "long_description": "The xTalk MCP Bridge of OXT-Beyond, a free IDE for xTalk Script (the language of LiveCode Community and OpenXTalk). With the bridge turned on in OXT-Beyond (Development > Plugins > xTalk MCP Bridge), Claude can list and read the stacks open there, look at their cards, look up the Dictionary, compile code, build controls, cards, scripts and new stacks as checked batches that can be undone, run code in a sandbox or on a stack, and save. It talks only to OXT-Beyond on this computer.",
   "author": {
