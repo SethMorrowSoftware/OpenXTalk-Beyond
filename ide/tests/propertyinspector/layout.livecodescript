@@ -290,5 +290,42 @@ on TestInspectObjectInANarrowRow
       TestAssert "a row of" && tWidth & ": the button's words fit", the formattedWidth of tButton <= the width of tButton
       TestAssert "a row of" && tWidth & ": it says what it does", tShown is item (3 - (tWidth div 150)) of "Inspect object,Inspect"
       TestAssert "a row of" && tWidth & ": and does it", the short name of tButton is "Inspect object"
+      TestAssert "a row of" && tWidth & ": the buttons are as high as a Mac's", \
+            the height of tButton is 24 and the height of button "Edit script" of tEditor is 24
+      TestAssert "a row of" && tWidth & ": and in the row", the bottom of tButton <= the bottom of tEditor
    end repeat
 end TestInspectObjectInANarrowRow
+
+-- The buttons and menus of the Inspector's rows, as they are in the files:
+-- lower than these a Mac's lose their upper edge. (The menu of the custom
+-- property sets gets its height when the page is laid out.)
+on TestTheButtonsAreAsHighAsAMacs
+   local tFolder, tFile, tStack, tCard, tWords, tLow, tCount, tLoaded
+   set the itemDelimiter to slash
+   put the long id of stack (item 1 to -3 of the filename of this me & "/_windowwords.livecodescript") into tWords
+   put revEnvironmentToolsetPath() & "/palettes/inspector/editors" into tFolder
+   put files(tFolder) into tLoaded
+   filter tLoaded with "*.livecode"
+   put 0 into tCount
+   insert the script of tWords into back
+   try
+      repeat for each line tFile in tLoaded
+         lock messages
+         put the short name of stack (tFolder & slash & tFile) into tStack
+         unlock messages
+         if tStack is "com.livecode.pi.customprops" then next repeat
+         repeat with tCard = 1 to the number of cards of stack tStack
+            put buttonsTooLow(tStack, tCard) into tLow
+            add 1 to tCount
+            if tLow is not empty then
+               TestDiagnostic tStack & ":" && tLow
+               TestAssert "the buttons of" && tStack && "are high enough", false
+            end if
+         end repeat
+      end repeat
+      TestAssert "the buttons of" && tCount && "cards are high enough", tCount > 30
+   catch tError
+      TestAssert "no error:" && tError, false
+   end try
+   remove the script of tWords from back
+end TestTheButtonsAreAsHighAsAMacs

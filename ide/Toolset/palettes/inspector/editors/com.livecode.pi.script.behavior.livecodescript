@@ -39,7 +39,7 @@ getProp editorMinWidth
 end editorMinWidth
 
 constant kFieldHeight = 21
-constant kButtonHeight = 23
+constant kButtonHeight = 24
 constant kControlGap = 5
 on editorResize
    lock screen

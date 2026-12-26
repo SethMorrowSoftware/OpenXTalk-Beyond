@@ -91,6 +91,17 @@ on TestTheWordsOfTheDialogsHaveRoom
    end repeat
 end TestTheWordsOfTheDialogsHaveRoom
 
+-- "Set Entry Point": a Mac's buttons are 24 high, and lose their upper line
+-- below that
+on TestTheButtonsOfTheEntryPoint
+   local tName
+   repeat for each item tName in "OK,Cancel"
+      TestAssert tName && "is as high as a Mac's", the height of button tName of card 1 of stack "revSEDebugEntryDialog" is 24
+      TestAssert tName && "is in the window", \
+            the bottom of button tName of card 1 of stack "revSEDebugEntryDialog" < the height of stack "revSEDebugEntryDialog"
+   end repeat
+end TestTheButtonsOfTheEntryPoint
+
 -- What is in the window about changes from outside, from top to bottom:
 -- the words, the list, the buttons, and the window's edge
 on TestTheRowsOfTheModifiedDialog
