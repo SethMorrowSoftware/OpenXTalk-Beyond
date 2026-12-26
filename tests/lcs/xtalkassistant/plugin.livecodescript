@@ -2371,3 +2371,115 @@ on TestTheDictionaryToolSearches
          and ("Searched the Dictionary for" && quote & "frobnicate" & quote & ": no entry") is among the lines of tConversation
    TestRemoveDictionary
 end TestTheDictionaryToolSearches
+
+--------------------------------------------------------------------------------
+-- How a question ends: the reason the model stopped, a request tried again,
+-- Stop, a closed window, and the tools of a long task
+
+-- A question whose answer is one call to lookup_dictionary and pText,
+-- stopped for pStop, then "It places a value." for whatever is asked next
+private function TestStoppedCall pText, pStop
+   local tPort, tContent
+   put TestCallBlock("lookup_dictionary", "{" & TestQ("term") & ":" & TestQ("put") & "}", 1) into tContent
+   if pText is not empty then
+      put TestTextBlock(pText) & "," before tContent
+   end if
+   put TestStartServer("200 OK", TestStopAnswer(tContent, pStop)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("It places a value.")
+   return tPort
+end TestStoppedCall
+
+-- An answer that ended because the conversation filled the model's context
+-- stops wherever the room ran out. Its call was carried out as if the
+-- answer were whole; now it is not, more room is not asked for (there is
+-- none to give), and the window says why the answer ends there.
+on TestAFullContextIsNotCarriedOut
+   local tPort, tNote, tConversation
+   put TestStoppedCall("Let me look.", "model_context_window_exceeded") into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked once: nothing went back, and no more room was asked for", sServed is 1
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the call was not carried out", not (tConversation contains "Looked up")
+   put "Cut off because the conversation is now longer than the model can take in at once (its context is full)," && \
+         "while the model was writing a call to lookup_dictionary, which was not carried out." && \
+         "Press New to start a new conversation, or ask for less at a time." into tNote
+   TestAssert "what it said is shown, and why it ends there", tConversation contains "Let me look." and tNote is among the lines of tConversation
+   TestDiagnostic field "Status" of stack kWindow
+   TestAssert "the status line says so", field "Status" of stack kWindow contains "the conversation has filled the model's context"
+   put "Go on" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the next question sends what was said, and no call", sServed is 2 and TestRequestBody() contains "Let me look." \
+         and not (TestRequestBody() contains "tool_use")
+end TestAFullContextIsNotCarriedOut
+
+-- An answer the provider could not finish in the form its tools need is to
+-- be discarded: its call is not carried out, and it is not sent back
+on TestAnAnswerTheProviderCouldNotFinish
+   local tPort, tNote, tConversation, tDoc
+   put TestStoppedCall("I'll look.", "schema_enforcement_failed") into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked once", sServed is 1
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the call was not carried out", not (tConversation contains "Looked up")
+   put "The provider could not finish this answer in the form its tools need. Nothing it asked for was done," && \
+         "and it is not sent with your next question. Ask again." into tNote
+   TestAssert "the window says why", tNote is among the lines of tConversation
+   TestAssert "and so does the status line", field "Status" of stack kWindow contains "the provider could not finish the answer"
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestRequestBody()) into tDoc
+   TestAssert "the next question does not send it", sServed is 2 and not (TestRequestBody() contains "I'll look.") \
+         and not (TestRequestBody() contains "tool_use") and xtaJsonCount(xtaJsonMember(tDoc, "messages")) is 2
+end TestAnAnswerTheProviderCouldNotFinish
+
+-- An answer the provider paused is not finished: nothing it asked for is
+-- done, and the window says to ask it to go on
+on TestAPausedAnswerIsNotCarriedOut
+   local tPort, tNote, tConversation
+   put TestStoppedCall("Searching.", "pause_turn") into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked once", sServed is 1
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the call was not carried out", not (tConversation contains "Looked up")
+   put "The provider paused this answer before it was finished. Nothing it asked for was done. Ask the assistant to go on." into tNote
+   TestAssert "the window says why", tConversation contains "Searching." and tNote is among the lines of tConversation
+   TestAssert "and so does the status line", field "Status" of stack kWindow contains "the provider paused the answer"
+end TestAPausedAnswerIsNotCarriedOut
+
+-- Tools are used when the answer stopped to wait for them ("tool_use",
+-- OpenAI's "tool_calls"), or when a server of the user's own says "stop" or
+-- nothing; not when the provider says the answer ended for another reason
+on TestToolsWaitForTheirStopReason
+   local tPort, tNote, tConversation
+   put TestStoppedCall("Here.", "end_turn") into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "an answer that ended is not carried out", sServed is 1 and not (tConversation contains "Looked up")
+   put "The model asked for lookup_dictionary, but the provider ended the answer there (end_turn) and did not wait for it," && \
+         "so nothing it asked for was done. Ask the assistant to go on." into tNote
+   TestAssert "and the window says so", tNote is among the lines of tConversation
+   put TestStoppedCall(empty, "stop") into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   put "And now?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestAssert "a server that says stop has its call carried out", sServed is 2 and tConversation contains "Looked up" \
+         and tConversation contains "It places a value."
+   put TestStoppedCall(empty, empty) into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   put "And again?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "and one that says nothing", sServed is 2 and TestCount(field "Conversation" of stack kWindow, "Looked up") is 2
+end TestToolsWaitForTheirStopReason

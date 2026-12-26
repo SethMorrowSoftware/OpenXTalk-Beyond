@@ -5401,6 +5401,19 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
          put xtaRefusalNote(tProvider, tReply["category"]) into tCutNote
          put true into tRefused
          put empty into tReply["calls"]
+      else if not xtaStopRunsTools(tReply["stop"]) then
+         -- Tools are used only for an answer that stopped to wait for them.
+         -- One that ended for another reason (the conversation filled the
+         -- model's context, the provider could not finish it or paused it)
+         -- is not whole: before, its calls were carried out as if it were.
+         -- The window says why it ends there. More room would not help one
+         -- that filled the context, so it is not asked for again.
+         put xtaStopNote(tReply["stop"], tCallName) into tCutNote
+         if tReply["stop"] is "schema_enforcement_failed" then
+            -- (the provider says to discard it: it is not sent back)
+            put true into tRefused
+         end if
+         put empty into tReply["calls"]
       end if
       put empty into tCalls
       if tTools is not empty then
@@ -5554,6 +5567,15 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       else if tReply["stop"] is "refusal" or tReply["stop"] is "content_filter" then
          put xtaDot() & "the provider stopped the answer on safety grounds" after tStatus
          put "warn" into tKind
+      else if tReply["stop"] is "model_context_window_exceeded" then
+         put xtaDot() & "the answer was cut off: the conversation has filled the model's context" after tStatus
+         put "warn" into tKind
+      else if tReply["stop"] is "schema_enforcement_failed" then
+         put xtaDot() & "the provider could not finish the answer" after tStatus
+         put "warn" into tKind
+      else if tReply["stop"] is "pause_turn" then
+         put xtaDot() & "the provider paused the answer" after tStatus
+         put "warn" into tKind
       end if
       if tCrash is not empty then
          put xtaDot() & "stopped on an error" after tStatus
@@ -5646,6 +5668,40 @@ private function xtaRefusalNote pProvider, pCategory
    put ". Nothing it asked for was done, and it is not sent with your next question." after tNote
    return tNote
 end xtaRefusalNote
+
+-- Whether an answer that stopped for pStop (Anthropic's stop_reason,
+-- OpenAI's finish_reason) waits for the tools it asked for: "tool_use" and
+-- "tool_calls" say so, and a server of the user's own may say "stop" or
+-- nothing at all. An answer that ended for any other reason is not carried
+-- out (xtaStopNote).
+private function xtaStopRunsTools pStop
+   return pStop is empty or pStop is among the items of "tool_use,tool_calls,stop"
+end xtaStopRunsTools
+
+-- Why an answer that stopped for pStop, which is not a reason to use its
+-- tools, ends where it does, for the window: pCallName is the last tool it
+-- asked for (empty when none). Empty for an answer that simply ended and
+-- asked for nothing. (The length limit and a refusal have notes of their
+-- own, xtaCutNote and xtaRefusalNote.)
+private function xtaStopNote pStop, pCallName
+   local tNote
+   switch pStop
+      case "model_context_window_exceeded"
+         put "Cut off because the conversation is now longer than the model can take in at once (its context is full)" into tNote
+         if pCallName is not empty then
+            put ", while the model was writing a call to" && pCallName & ", which was not carried out" after tNote
+         end if
+         return tNote & ". Press New to start a new conversation, or ask for less at a time."
+      case "schema_enforcement_failed"
+         return "The provider could not finish this answer in the form its tools need. Nothing it asked for was done, and it is not sent with your next question. Ask again."
+      case "pause_turn"
+         return "The provider paused this answer before it was finished. Nothing it asked for was done. Ask the assistant to go on."
+   end switch
+   if pCallName is empty then
+      return empty
+   end if
+   return "The model asked for" && pCallName & ", but the provider ended the answer there (" & pStop & ") and did not wait for it, so nothing it asked for was done. Ask the assistant to go on."
+end xtaStopNote
 
 -- The conversation as it is sent: the open script goes with the latest
 -- question that had one, so that it is sent once rather than with every
