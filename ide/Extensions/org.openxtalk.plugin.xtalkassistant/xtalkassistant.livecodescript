@@ -5624,9 +5624,11 @@ end xtaUndone
 -- the error to be explained themselves (pAsked true: More > Explain the
 -- Last Error): before, the tool last_error, which asks nothing, sent them
 -- also after the user chose Don't Allow. Left out, the text says so, and
--- "left" is true.
+-- "left" is true; it points the model to read_stack only where that can
+-- ask: for the stack the question is about, when the user has not said no
+-- to it for this question.
 private function xtaLastError pAsked
-   local tErrors, tIndex, tFound, tWhere, tObject, tStack, tName, tScript, tExcerpt, tPassword, tError, tResult, tMain
+   local tErrors, tIndex, tFound, tWhere, tObject, tStack, tName, tScript, tExcerpt, tPassword, tError, tResult, tMain, tWork
    if there is not a stack kErrorHook then
       return empty
    end if
@@ -5686,8 +5688,13 @@ private function xtaLastError pAsked
             put return & "The script of" && tName & ", around line" && tWhere["line"] & ":" & return & tExcerpt after tResult["text"]
          else
             put return & "The lines of the script around line" && tWhere["line"] && "were left out: the user has not let the assistant read the stack" && \
-                  quote & the short name of tMain & quote & ". To see them, use read_stack, which asks the user first, or ask the user to show you the handler." \
-                  after tResult["text"]
+                  quote & the short name of tMain & quote & "." after tResult["text"]
+            put xtaWorkStack() into tWork
+            if tWork["stack"] is tMain and sReadRefused[tMain] is not true then
+               put " To see them, use read_stack, which asks the user first." after tResult["text"]
+            else
+               put " Go on without them, or ask the user to show you the handler." after tResult["text"]
+            end if
             put true into tResult["left"]
          end if
       end if

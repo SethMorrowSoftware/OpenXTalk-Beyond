@@ -3983,6 +3983,8 @@ on TestTheLastErrorGoesWithoutScriptLinesUntilReadingIsAllowed
    TestQueueAnswer "200 OK", TestAnswer("I still cannot see it.")
    TestQueueAnswer "200 OK", TestToolAnswer(tRead)
    TestQueueAnswer "200 OK", TestAnswer("tX is not declared.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("That one I cannot see.")
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    put the defaultStack into tOldDefault
    create stack "xtaTestWork"
@@ -4009,6 +4011,7 @@ on TestTheLastErrorGoesWithoutScriptLinesUntilReadingIsAllowed
    TestAssert "the lines of the script do not", not (tText contains "put tX + 1 into tY") and not (tText contains "on mouseUp")
    TestAssert "and the model is told that they were left out", tText contains ("The lines of the script around line 3 were left out: " & \
          "the user has not let the assistant read the stack" && quote & "xtaTestWork" & quote & ".")
+   TestAssert "and that read_stack asks the user", tText ends with "To see them, use read_stack, which asks the user first."
    TestDiagnostic field "Conversation" of stack kWindow
    TestAssert "the window says so too", (tLine & ", without the lines of its script") is among the lines of field "Conversation" of stack kWindow
 
@@ -4019,8 +4022,11 @@ on TestTheLastErrorGoesWithoutScriptLinesUntilReadingIsAllowed
    TestAssert "reading the stack was asked about", item 1 of line 1 of sAsked is ("Let the assistant read your stack" && quote & "xtaTestWork" & quote & "?")
    TestAssert "and not allowed", TestLastResult(4, 1) contains "did not allow reading the stack"
    put TestLastResult(4, 2) into tText
+   TestDiagnostic tText
    TestAssert "after Don't Allow the lines of the script do not go", tText contains "error 219" and not (tText contains "put tX + 1 into tY") \
          and tText contains "were left out"
+   TestAssert "and the model is not sent back to read_stack, which the user just refused", not (tText contains "use read_stack") \
+         and tText ends with "Go on without them, or ask the user to show you the handler."
 
    -- Allow: the lines go with the error, as they did before
    put "You may read it" into field "Prompt" of stack kWindow
@@ -4031,5 +4037,27 @@ on TestTheLastErrorGoesWithoutScriptLinesUntilReadingIsAllowed
    TestAssert "once reading is allowed, the lines around the error go with it", tText contains (">3:    put tX + 1 into tY") \
          and tText contains (" 1: on mouseUp") and not (tText contains "left out")
    TestAssert "and the window says what was read, as before", tLine is among the lines of field "Conversation" of stack kWindow
+
+   -- An error in another stack than the one the question is about, which
+   -- read_stack does not read: its lines do not go either
+   create invisible stack "xtaTestElse"
+   set the script of stack "xtaTestElse" to "on errorDialog" & return & "end errorDialog"
+   set the defaultStack to "xtaTestElse"
+   create button "Worse"
+   set the script of button "Worse" to "on mouseUp" & return & "   local tZ" & return & "   put tQ + 2 into tZ" & return & "end mouseUp"
+   put the long id of button "Worse" into tButton
+   set the defaultStack to tOldDefault
+   go stack "xtaTestWork"
+   dispatch "errorDialog" to tButton with "219,3,11,tQ" & return & "241,3,1,mouseUp" & return & "353,0,0," & tButton
+   put "And this one?" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestLastResult(8, 1) into tText
+   TestDiagnostic tText
+   TestAssert "an error in another stack goes without its lines", tText contains ("in the script of" && tButton) \
+         and not (tText contains "put tQ + 2 into tZ") and tText contains ("read the stack" && quote & "xtaTestElse" & quote & ".")
+   TestAssert "and read_stack, which reads the question's stack, is not offered for it", sAsked is empty and not (tText contains "use read_stack") \
+         and tText ends with "Go on without them, or ask the user to show you the handler."
+   delete stack "xtaTestElse"
    delete stack "xtaTestWork"
 end TestTheLastErrorGoesWithoutScriptLinesUntilReadingIsAllowed
