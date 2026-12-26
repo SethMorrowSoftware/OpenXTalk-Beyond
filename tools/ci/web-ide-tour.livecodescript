@@ -825,8 +825,15 @@ on tour_rotate_by
    end if
    tourWait 300
 
+   -- (the window is a patched binary stack, which the pull requests'
+   -- screenshot jobs take from the last release: the one of 0.2.10, which
+   -- does not pass the message, is recorded, not failed;
+   -- tools/oxt/ide-stack-patch.sh --check holds the stack in the
+   -- repository to the patch)
    if sRotateSeen["error"] is not empty then
       put sRotateSeen["error"] into tProblem
+   else if sRotateSeen["OK"]["picture"] is "20,40" and sRotateSeen["OK"]["passes"] is false then
+      tourRecord "INFO rotate-by: the window is the release's, which stays where the engine puts it"
    else if sRotateSeen["OK"]["rect"] is empty or item 2 of sRotateSeen["OK"]["rect"] - 31 < tMenuBar then
       -- (31: the page's title bar above a window, revWebIDEKeepOnPage)
       put "the dialog at" && sRotateSeen["OK"]["rect"] && "is not below the menu bar, which ends at" && tMenuBar into tProblem
@@ -846,6 +853,7 @@ on tourRotateAnswer pButton
    local tCard, tError
    try
       put the long id of card 1 of stack "revRotate" into tCard
+      put the script of tCard contains "pass preOpenStack" into sRotateSeen[pButton]["passes"]
       put the rect of stack "revRotate" into sRotateSeen[pButton]["rect"]
       if pButton is "OK" then
          put 90 into field "Rotate" of tCard

@@ -497,6 +497,20 @@ class RotateBy(unittest.TestCase):
             self.assertIn('if sRotateSeen["OK"]["picture"] is not "20,40" then', step)
             self.assertIn('if sRotateSeen["Cancel"]["picture"] is not sRotateSeen["OK"]["picture"] then', step)
 
+    def test_the_last_releases_window_is_recorded_in_the_web_ide(self):
+        # the pull requests' screenshot jobs of the web IDE take its binary
+        # stacks from the last release (web-ide.yml): a window whose card
+        # keeps the message is that one, and is written down. The window of
+        # the repository passes it, and is held to its place and to Cancel
+        step, answer = self.tour('web-ide-tour.livecodescript')
+        passes = 'put the script of tCard contains "pass preOpenStack" into sRotateSeen[pButton]["passes"]'
+        self.assertIn(passes, answer)
+        release = step.index('sRotateSeen["OK"]["passes"] is false then\n      tourRecord "INFO')
+        self.assertLess(step.index('if sRotateSeen["error"] is not empty then'), release)
+        self.assertLess(release, step.index('item 2 of sRotateSeen["OK"]["rect"] - 31 < tMenuBar then'))
+        with open(self.CARD, encoding='utf-8') as f:
+            self.assertIn('pass preOpenStack', f.read())
+
 
 class TourGoesOn(unittest.TestCase):
     """An error that ends every handler of the tour's (not one a try
