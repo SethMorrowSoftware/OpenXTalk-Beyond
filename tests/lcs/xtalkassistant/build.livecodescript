@@ -3060,6 +3060,25 @@ on TestABatchThatDeletesEveryCardIsRefused
    put xtaBuildUndo(tApplied["entry"], false) into tUndone
    TestAssert "and is undone", tUndone["ok"] is true
    TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+   -- A card that the batch makes counts as any other when the batch deletes
+   -- it again, by its ref
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`card`,`name`:`New`,`ref`:`new`}," & \
+         "{`action`:`delete`,`object`:" & the id of card 1 of tStack & "}," & \
+         "{`action`:`delete`,`object`:" & the id of card 2 of tStack & "}," & \
+         "{`action`:`delete`,`object`:`new`}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a batch that deletes the card it made as well is refused", tPlan["ok"] is false \
+         and tPlan["problems"] contains "change 4: a stack keeps one card at least"
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`card`,`name`:`New`,`ref`:`new`}," & \
+         "{`action`:`delete`,`object`:" & the id of card 1 of tStack & "}," & \
+         "{`action`:`delete`,`object`:`new`}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "one that leaves a card is taken", tPlan["ok"] is true
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "and leaves it", tApplied["ok"] is true and the number of cards of tStack is 1
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "and is undone too", tUndone["ok"] is true
+   TestAssertSameDump "the stack is as it was before it", tDump, xtaStackDump(tStack)
 end TestABatchThatDeletesEveryCardIsRefused
 
 -- A group that is shared (a background) stays in the stack when the only

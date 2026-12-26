@@ -1397,8 +1397,31 @@ private function xtbMakesScriptOnly pChange
    return false
 end xtbMakesScriptOnly
 
+-- The cards that the stack of a batch has once the changes planned so far
+-- are made: those it has now (a new stack begins with one), with the ones
+-- they make, less the ones they delete. (Counted without them, a batch
+-- could delete every card, the ones it had made too: the engine then gives
+-- the stack an empty one, and undo left it there beside the cards it put
+-- back.)
+private function xtbPlannedCards pPlan
+   local tIndex, tCards
+   if pPlan["stack"] is empty then
+      put 1 into tCards
+   else
+      put the number of cards of pPlan["stack"] into tCards
+   end if
+   repeat with tIndex = 1 to the number of elements of pPlan["changes"]
+      if pPlan["changes"][tIndex]["action"] is "create" and pPlan["changes"][tIndex]["type"] is "card" then
+         add 1 to tCards
+      else if pPlan["changes"][tIndex]["action"] is "delete" and pPlan["changes"][tIndex]["objectType"] is "card" then
+         subtract 1 from tCards
+      end if
+   end repeat
+   return tCards
+end xtbPlannedCards
+
 private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
-   local tObject, tIndex, tControl, tCards
+   local tObject, tIndex, tControl
    xtbPlanObject pNode, xPlan, xRefs, xChange
    if xChange["problem"] is not empty then
       exit xtbPlanDelete
@@ -1407,26 +1430,13 @@ private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
       put "the assistant does not delete stacks; ask the user to" into xChange["problem"]
       exit xtbPlanDelete
    end if
+   if xChange["objectType"] is "card" and xtbPlannedCards(xPlan) <= 1 then
+      put "a stack keeps one card at least" into xChange["problem"]
+      exit xtbPlanDelete
+   end if
    put xChange["longId"] into tObject
    if tObject is not empty then
       if xChange["objectType"] is "card" then
-         -- The cards the stack has when this change is made: those it has
-         -- now, with the ones the changes before this one make, less the
-         -- ones they delete. (Counted without them, a batch could delete
-         -- every card: the engine then gives the stack an empty one, and
-         -- undo left it there beside the cards it put back.)
-         put the number of cards of xtbStackOf(tObject) into tCards
-         repeat with tIndex = 1 to the number of elements of xPlan["changes"]
-            if xPlan["changes"][tIndex]["action"] is "create" and xPlan["changes"][tIndex]["type"] is "card" then
-               add 1 to tCards
-            else if xPlan["changes"][tIndex]["action"] is "delete" and xPlan["changes"][tIndex]["objectType"] is "card" then
-               subtract 1 from tCards
-            end if
-         end repeat
-         if tCards <= 1 then
-            put "a stack keeps one card at least" into xChange["problem"]
-            exit xtbPlanDelete
-         end if
          -- A group the card shares with other cards would come back as a
          -- copy of its own, not as the same group
          repeat with tIndex = 1 to the number of groups of tObject
