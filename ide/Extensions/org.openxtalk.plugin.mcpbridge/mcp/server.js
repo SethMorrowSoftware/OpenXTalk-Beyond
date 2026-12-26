@@ -2269,8 +2269,13 @@ const ALIASES = {
 // run_code, handlers is the text of whole handlers: handler is read as it
 // when it holds such text. A handler's name there was dropped until 0.4.0
 // and the code run all the same, and read as handlers it would stop the
-// run: it goes on as it came, and the note says which name is near
+// run: it goes on as it came, and the note says which name is near. So
+// with handlers where handler is one handler's name: a list of names, or
+// a handler's text, is not one, and the whole script is read as before
+const ONE_WORD = (value) => typeof value === 'string' && /^\s*[^\s,;"()]+\s*$/.test(value);
 const ALIAS_WHEN = {
+  read_script: { handlers: ONE_WORD },
+  edit_script: { handlers: ONE_WORD },
   run_code: {
     handler: (value) => typeof value === 'string' &&
       /^[ \t]*(private[ \t]+)?(on|command|function|getprop|setprop|before|after)[ \t]+\S/im.test(value)
