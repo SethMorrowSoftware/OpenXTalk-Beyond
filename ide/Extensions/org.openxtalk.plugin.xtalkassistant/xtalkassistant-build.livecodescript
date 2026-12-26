@@ -34,7 +34,8 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --
 -- Runs. Code runs in a sandbox, a hidden stack made for the run and
 -- deleted after it, or in the user's stack after a checkpoint: the stack's
--- file saved as a copy, which Undo reverts the stack to. Either way the run
+-- file saved as a copy, which Undo reverts the stack to, and which goes
+-- once nothing can be undone with it. Either way the run
 -- is a "send" inside try, so an error comes back here rather than to the
 -- debugger, with what the code put into the Message Box and what it
 -- returned. A run that never ends is stopped only by the engine's
@@ -105,6 +106,9 @@ constant kMaxOutputChars = 4000
 constant kMaxVariables = 40
 constant kMaxKeys = 20
 constant kMaxDebugContexts = 2
+-- How many days nothing has touched the checkpoints another session left
+-- before they are deleted (xtbSweepCheckpoints)
+constant kLeftoverDays = 14
 -- The execution error whose hint names the object the lines before it
 -- were in
 constant kObjectNameError = 353
@@ -140,6 +144,8 @@ local sCheckpointFolder, sCheckpointCount
 local sCheckpointScriptOnly
 -- The size each checkpoint was saved with, by file (xtbCheckpointIsGood)
 local sCheckpointSize
+-- True once the checkpoints that earlier sessions left were looked for
+local sSwept
 -- True while xtaBuildPlan checks a batch whose scripts are only compiled
 -- (its pCompileOnly)
 local sCompileOnly
@@ -2776,11 +2782,7 @@ end xtaBuildStackGone
 private command xtbCloseEntry pIndex
    put "closed" into sJournal[pIndex]["state"]
    -- A run's checkpoint has nothing left to revert
-   if sJournal[pIndex]["checkpoint"] is not empty then
-      if there is a file sJournal[pIndex]["checkpoint"] then
-         delete file sJournal[pIndex]["checkpoint"]
-      end if
-   end if
+   xtbDropCheckpoint pIndex
 end xtbCloseEntry
 
 -- Asks the IDE, once, to say when a stack is taken out of memory and when
@@ -3142,6 +3144,11 @@ private function xtbUndoEntries pList, pForce
       end if
       put "undone" into sJournal[tIndex]["state"]
       add 1 to tCount
+      -- Its checkpoint has done its work. One that did not put everything
+      -- back is left, as it may be the user's only copy of the rest
+      if tProblems is empty then
+         xtbDropCheckpoint tIndex
+      end if
       if tWhole and tProblems is empty then
          -- The stack is as it was before this entry, so the later runs on
          -- it that could not be undone, now or before, are undone with it
@@ -3151,6 +3158,7 @@ private function xtbUndoEntries pList, pForce
             end if
             if sJournal[tGone]["state"] is "lost" or (sJournal[tGone]["state"] is "applied" and tGone is among the lines of tWaiting) then
                put "undone" into sJournal[tGone]["state"]
+               xtbDropCheckpoint tGone
                put tGone & return after tWith
                add 1 to tCount
             end if
@@ -3240,7 +3248,8 @@ end xtbTakesStackBack
 
 -- Marks the run pIndex as one that could not be undone, its checkpoint
 -- being gone or damaged: "lost", a state of its own, so that it is neither
--- called undone nor tried again. Returns the words for it, which the user
+-- called undone nor tried again. What is left of a damaged one goes, as
+-- nothing can be put back from it. Returns the words for it, which the user
 -- reads in the Assistant's window, and a model through the bridge.
 private function xtbLoseRun pIndex
    local tWhy
@@ -3249,6 +3258,7 @@ private function xtbLoseRun pIndex
       put "damaged" into tWhy
    end if
    put "lost" into sJournal[pIndex]["state"]
+   xtbDropCheckpoint pIndex
    return "The run that changed the stack" && quote & sJournal[pIndex]["main"] & quote && "could not be undone:" && \
          "the copy of the stack that was saved before the run is" && tWhy & ". What that run changed stays as it is."
 end xtbLoseRun
@@ -4016,18 +4026,170 @@ end xtbValueText
 -- saveStackRequest, so the IDE does not count it as saved), then the
 -- stack's file set back, so the stack is saved where it was, and an
 -- unsaved stack stays unsaved. Restoring is "revert" with the stack's
--- file set to the checkpoint for the moment. The files go when the
--- assistant is turned off.
+-- file set to the checkpoint for the moment.
+--
+-- A checkpoint goes as soon as nothing can be undone with it: its run was
+-- undone, or never can be. One is kept although its run cannot be undone:
+-- that of a stack the run itself closed, which may be all there is of a
+-- stack never saved. All of them go when the assistant is turned off, and
+-- what a session that ended without that left goes when a later one
+-- starts (xtbSweepCheckpoints). The files are the user's alone to read.
+
+-- What earlier sessions left is looked for when this library is started.
+-- (The engine sends this more than once for one start, and again for each
+-- library started after this one: it does nothing then.)
+on libraryStack
+   xtbSweepCheckpoints
+   pass libraryStack
+end libraryStack
+
+-- Deletes the checkpoints of sessions that ended without turning the
+-- assistant off (the IDE crashed, or was ended). In the temporary folder,
+-- the folder xtalkassistant-<process>-<seconds>-<number> holds those of one
+-- session. This one has none yet, so a folder with this process's own id
+-- is from a process that had it before, and goes. Any other goes only when
+-- nothing in it was touched for kLeftoverDays days and no process with its
+-- id is running: an IDE left open for weeks still needs its checkpoints.
+-- (Folders without a process in their name, xtalkassistant-<seconds>-
+-- <number>, are from before it was there; how old they are decides.)
+private command xtbSweepCheckpoints
+   local tTemp, tLine, tName, tProcess, tRest, tRunning, tAsked, tError
+   if sSwept is true or sCheckpointFolder is not empty then
+      exit xtbSweepCheckpoints
+   end if
+   put true into sSwept
+   put false into tAsked
+   -- (nothing here may keep the assistant from starting)
+   try
+      put specialFolderPath("temporary") into tTemp
+      if tTemp is empty or there is not a folder tTemp then
+         exit xtbSweepCheckpoints
+      end if
+      repeat for each line tLine in folders(tTemp, "detailed")
+         put urlDecode(item 1 of tLine) into tName
+         put empty into tProcess
+         put empty into tRest
+         if not matchText(tName, "^xtalkassistant-([0-9]+)-[0-9]+(-[0-9]+)?$", tProcess, tRest) then
+            next repeat
+         end if
+         if tRest is empty then
+            put empty into tProcess
+         end if
+         if tProcess is empty or tProcess is not the processID then
+            if not xtbIsLeftOver(tTemp & "/" & tName, item 5 of tLine) then
+               next repeat
+            end if
+            if tProcess is not empty then
+               if not tAsked then
+                  put true into tAsked
+                  put xtbProcesses() into tRunning
+               end if
+               -- (kept when the system does not say what is running)
+               if tRunning is empty or tProcess is among the lines of tRunning then
+                  next repeat
+               end if
+            end if
+         end if
+         xtbDeleteCheckpoints tTemp & "/" & tName
+      end repeat
+   catch tError
+   end try
+end xtbSweepCheckpoints
+
+-- True when the folder pFolder, last changed at pChanged (in seconds), and
+-- each file in it were not touched for kLeftoverDays days. One whose time
+-- the system does not give counts as touched.
+private function xtbIsLeftOver pFolder, pChanged
+   local tLine, tLimit
+   put the seconds - kLeftoverDays * 86400 into tLimit
+   if pChanged is not a number or pChanged > tLimit then
+      return false
+   end if
+   repeat for each line tLine in files(pFolder, "detailed")
+      if item 5 of tLine is not a number or item 5 of tLine > tLimit then
+         return false
+      end if
+   end repeat
+   return true
+end xtbIsLeftOver
+
+-- Deletes the checkpoints in pFolder, then the folder when that leaves it
+-- empty: a file that was not made here is not deleted
+private command xtbDeleteCheckpoints pFolder
+   local tFile
+   repeat for each line tFile in files(pFolder)
+      if matchText(tFile, "^checkpoint-[0-9]+\.livecode$") then
+         delete file (pFolder & "/" & tFile)
+      end if
+   end repeat
+   if files(pFolder) is empty then
+      delete folder pFolder
+   end if
+end xtbDeleteCheckpoints
+
+-- The ids of the processes that are running, one per line, or empty when
+-- the system does not say (a list without this process's own is no answer)
+private function xtbProcesses
+   local tText, tLine, tProcess, tList, tOldHide, tError
+   try
+      if the platform is "Win32" then
+         -- (no console window for it)
+         put the hideConsoleWindows into tOldHide
+         set the hideConsoleWindows to true
+         try
+            put shell("tasklist /NH /FO CSV") into tText
+         catch tError
+         end try
+         set the hideConsoleWindows to tOldHide
+         repeat for each line tLine in tText
+            if matchText(tLine, "^\x22[^\x22]*\x22,\x22([0-9]+)\x22", tProcess) then
+               put tProcess & return after tList
+            end if
+         end repeat
+      else if there is a folder "/proc/self" then
+         put folders("/proc") into tList
+      else
+         repeat for each line tLine in shell("ps -A -o pid=")
+            put word 1 of tLine & return after tList
+         end repeat
+      end if
+   catch tError
+      return empty
+   end try
+   if the processID is not among the lines of tList then
+      return empty
+   end if
+   return tList
+end xtbProcesses
+
+-- Deletes the checkpoint of the entry pIndex, when it has one: nothing can
+-- be undone with it any more
+private command xtbDropCheckpoint pIndex
+   local tFile
+   put sJournal[pIndex]["checkpoint"] into tFile
+   if tFile is empty then
+      exit xtbDropCheckpoint
+   end if
+   if there is a file tFile then
+      delete file tFile
+   end if
+   delete variable sCheckpointSize[tFile]
+   delete variable sCheckpointScriptOnly[tFile]
+end xtbDropCheckpoint
 
 -- True while the checkpoint pFile can be gone back to: its file is there,
 -- with the size it was saved with. A revert takes the stack out of memory
 -- before it reads the file, so one cut short or written over since would
--- take the user's stack away and put nothing back.
+-- take the user's stack away and put nothing back. (One whose size the
+-- system does not say is not called damaged: it would be given up, and
+-- deleted.)
 private function xtbCheckpointIsGood pFile
+   local tSize
    if pFile is empty or there is not a file pFile then
       return false
    end if
-   return sCheckpointSize[pFile] is empty or sCheckpointSize[pFile] is xtbFileSize(pFile)
+   put xtbFileSize(pFile) into tSize
+   return tSize is empty or sCheckpointSize[pFile] is empty or sCheckpointSize[pFile] is tSize
 end xtbCheckpointIsGood
 
 -- The size of the file pFile in bytes, or empty when the system does not
@@ -4052,18 +4214,21 @@ end xtbFileSize
 -- Saves a checkpoint of the main stack of pStack; returns its file, or
 -- empty with the reason in the result
 function xtaCheckpointSave pStack
-   local tMain, tFile, tOldFile, tError, tProblem, tScriptOnly
+   local tMain, tFile, tOldFile, tError, tProblem, tScriptOnly, tOldMask
    put xtbMainStackOf(pStack) into tMain
+   -- (when this library was started with messages locked)
+   xtbSweepCheckpoints
    if sCheckpointFolder is empty or there is not a folder sCheckpointFolder then
-      put specialFolderPath("temporary") & "/xtalkassistant-" & the seconds & "-" & random(100000) into sCheckpointFolder
+      put specialFolderPath("temporary") & "/xtalkassistant-" & the processID & "-" & the seconds & "-" & random(100000) into sCheckpointFolder
+      put xtbPrivateFiles() into tOldMask
       create folder sCheckpointFolder
+      xtbPrivateFilesEnd tOldMask
       if there is not a folder sCheckpointFolder then
          put empty into sCheckpointFolder
          return "the folder for checkpoints could not be made in" && specialFolderPath("temporary") for error
       end if
-      -- The copies of the user's stacks are theirs alone to read, where
-      -- the system lets that be said (the temporary folder is often shared)
-      if the platform is not "Win32" then
+      if tOldMask is empty and the platform is not "Win32" then
+         -- (where the engine could not be told)
          get shell("chmod 700" && quote & sCheckpointFolder & quote)
       end if
    end if
@@ -4076,6 +4241,7 @@ function xtaCheckpointSave pStack
    -- and the stack is script-only again after it, and after a revert.
    put (the scriptOnly of tMain is true) into tScriptOnly
    lock messages
+   put xtbPrivateFiles() into tOldMask
    try
       if tScriptOnly then
          set the scriptOnly of tMain to false
@@ -4085,6 +4251,7 @@ function xtaCheckpointSave pStack
    catch tError
       put xtbErrorMessage(tError) into tProblem
    end try
+   xtbPrivateFilesEnd tOldMask
    if tScriptOnly then
       set the scriptOnly of tMain to true
       put true into sCheckpointScriptOnly[tFile]
@@ -4100,6 +4267,32 @@ function xtaCheckpointSave pStack
    put xtbFileSize(tFile) into sCheckpointSize[tFile]
    return tFile
 end xtaCheckpointSave
+
+-- What is made from here until xtbPrivateFilesEnd is the user's alone to
+-- read, where the system has file modes: a checkpoint has the user's
+-- scripts and data in it, and the temporary folder is often one that every
+-- user of the computer shares. (On Windows it is the user's own.) Returns
+-- what xtbPrivateFilesEnd puts back.
+private function xtbPrivateFiles
+   local tOldMask, tError
+   if the platform is "Win32" then
+      return empty
+   end if
+   try
+      put the umask into tOldMask
+      -- (63 is 077 in octal: nothing for the group, nothing for others)
+      set the umask to (tOldMask bitOr 63)
+   catch tError
+      return empty
+   end try
+   return tOldMask
+end xtbPrivateFiles
+
+private command xtbPrivateFilesEnd pOldMask
+   if pOldMask is an integer then
+      set the umask to pOldMask
+   end if
+end xtbPrivateFilesEnd
 
 -- Reverts the main stack of pStack to the checkpoint pPath; the result is
 -- empty, or what went wrong
@@ -6758,4 +6951,6 @@ command xtaBuildCleanup
    put 0 into sCheckpointCount
    put empty into sCheckpointScriptOnly
    put empty into sCheckpointSize
+   -- The next start looks for what is left again
+   put empty into sSwept
 end xtaBuildCleanup

@@ -337,7 +337,6 @@ function mcbServerStart pAssistantFolder, pAsker, pInfoFile
    put pAsker into sAsker
    put false into sBusy
    mcbEnsureParts
-   mcbDeleteOldCheckpoints
    mcbStartErrorHook
    get binaryDecode("H*", randomBytes(16), tHex)
    put tHex into sToken
@@ -476,7 +475,6 @@ function mcbLinkStart pAssistantFolder, pAsker
       put empty into sAsker
       throw tError
    end try
-   mcbDeleteOldCheckpoints
    mcbStartErrorHook
    put true into sLink
    if sLinkGeneration is not an integer then
@@ -713,33 +711,6 @@ private command mcbOwnerOnly pPath, pMode
       get shell("chmod" && pMode && quote & pPath & quote)
    end if
 end mcbOwnerOnly
-
--- The xTalk Assistant's checkpoints (copies of the user's stacks, taken
--- before a run on one) are deleted when it, or this bridge, is turned off;
--- an IDE that quit without that, or crashed, leaves them in the temporary
--- folder. Those more than a day old are deleted here.
-private command mcbDeleteOldCheckpoints
-   local tTemp, tFolder, tMade, tFile, tError
-   put specialFolderPath("temporary") into tTemp
-   if tTemp is empty or there is not a folder tTemp then
-      exit mcbDeleteOldCheckpoints
-   end if
-   repeat for each line tFolder in folders(tTemp)
-      if not matchText(tFolder, "^xtalkassistant-([0-9]+)-[0-9]+$", tMade) then
-         next repeat
-      end if
-      if the seconds - tMade < 86400 then
-         next repeat
-      end if
-      try
-         repeat for each line tFile in files(tTemp & "/" & tFolder)
-            delete file (tTemp & "/" & tFolder & "/" & tFile)
-         end repeat
-         delete folder (tTemp & "/" & tFolder)
-      catch tError
-      end try
-   end repeat
-end mcbDeleteOldCheckpoints
 
 on mcbConnection pSocket
    local tHost

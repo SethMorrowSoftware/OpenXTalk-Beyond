@@ -2687,8 +2687,8 @@ on TestASandboxRunPastTheCheckpointLimit
    put xtaCheckpointSave(the long id of stack "xtaTestW7") into tCheckpoint
    delete file tCheckpoint
    TestDiagnostic files(tFolder)
-   TestAssert "the checkpoints of the stacks left as they were are gone: one is kept for each entry", the number of lines of files(tFolder) is 4 \
-         and the number of elements of xtaBuildEntries() is 4
+   TestAssert "the checkpoints of the stacks left as they were are gone: one is kept for the entry that can still be undone", \
+         the number of lines of files(tFolder) is 1 and the number of elements of xtaBuildEntries() is 4
    put xtaBuildUndo(4, false) into tUndone
    TestAssert "it is undone", tUndone["ok"] is true and the cMark of stack "xtaTestW4" is 1
 end TestASandboxRunPastTheCheckpointLimit
@@ -2742,7 +2742,7 @@ on TestASandboxRunThatRenamesOrClosesAStack
    put item 1 to -2 of tCheckpoint into tFolder
    delete file tCheckpoint
    TestDiagnostic files(tFolder)
-   TestAssert "no checkpoint is left that an entry does not hold", the number of lines of files(tFolder) is 2
+   TestAssert "no checkpoint is left but that of the stack the run closed", the number of lines of files(tFolder) is 1
 end TestASandboxRunThatRenamesOrClosesAStack
 
 -- A run in the sandbox that makes one stack of the user's part of another:
@@ -3788,3 +3788,265 @@ on TestARunWaitsForAnEarlierOneThatIsRefusedForNow
    TestDiagnostic tUndone["error"]
    TestAssert "both are undone after it", tUndone["ok"] is true and tUndone["undone"] is ("2" & return & "1" & return)
 end TestARunWaitsForAnEarlierOneThatIsRefusedForNow
+
+-- A checkpoint is deleted once nothing can use it any more. They were kept
+-- until the assistant was turned off: a copy of the user's stack for every
+-- run of the day. The checkpoints of the runs that can still be undone
+-- stay, and bring the stack back.
+on TestACheckpointGoesWhenItsRunIsUndone
+   local tStack, tFolder, tFirst, tSecond, tThird, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tFirst
+   put TestRunWithCheckpoint(tStack, 2, tFolder) into tSecond
+   put TestRunWithCheckpoint(tStack, 3, tFolder) into tThird
+   TestAssert "three runs, each with its checkpoint", there is a file tFirst["file"] and there is a file tSecond["file"] and there is a file tThird["file"]
+   put xtaBuildUndo(3, false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "the last run is undone", tUndone["ok"] is true and the cRan of stack kUserStack is 2
+   TestAssert "its checkpoint is gone", there is not a file tThird["file"]
+   TestAssert "those of the runs before it are not", there is a file tFirst["file"] and there is a file tSecond["file"]
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "which bring the stack back", tUndone["ok"] is true and the cRan of stack kUserStack is empty
+   TestAssert "then they are gone too", files(tFolder) is empty
+end TestACheckpointGoesWhenItsRunIsUndone
+
+-- A run whose undo is refused for now can still be undone, so its
+-- checkpoint stays
+on TestACheckpointStaysWhileItsRunCannotBeUndoneYet
+   local tStack, tFolder, tButton, tRan, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   put the long id of button "Go" of card 1 of tStack into tButton
+   set the script of tButton to "on xtaTestWait" & return & "wait 600 milliseconds with messages" & return & "end xtaTestWait"
+   put empty into sLate
+   put 1 into sLate["entry"]
+   put true into sLate["force"]
+   send "xtaTestUndoNow" to me in 100 milliseconds
+   send "xtaTestWait" to tButton
+   put sLate["undone"] into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "refused while a handler of the stack waits", sLate["done"] is true and tUndone["ok"] is false and tUndone["undone"] is empty
+   TestAssert "the checkpoint is still there", there is a file tRan["file"]
+   put xtaBuildUndo(1, true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "and the run is undone with it later", tUndone["ok"] is true and the cRan of stack kUserStack is empty
+   TestAssert "then it is gone", there is not a file tRan["file"]
+end TestACheckpointStaysWhileItsRunCannotBeUndoneYet
+
+-- A checkpoint that is damaged goes when its run is given up, and the
+-- checkpoint of another stack's run stays
+on TestADamagedCheckpointIsDeletedAndNoOther
+   local tStack, tOther, tFolder, tRan, tOtherRan, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOther") into tOther
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   put TestRunWithCheckpoint(tOther, 2, tFolder) into tOtherRan
+   put char 1 to 200 of url ("binfile:" & tRan["file"]) into url ("binfile:" & tRan["file"])
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "the run cannot be undone", tUndone["ok"] is false and tUndone["lost"] is ("1" & return) and tUndone["error"] contains "is damaged"
+   TestAssert "its checkpoint is gone", there is not a file tRan["file"]
+   TestAssert "the other stack's is not", there is a file tOtherRan["file"]
+   put xtaBuildUndo(2, false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "and brings that stack back", tUndone["ok"] is true and the cRan of stack "xtaTestOther" is empty
+   delete stack "xtaTestOther"
+end TestADamagedCheckpointIsDeletedAndNoOther
+
+-- A run that closes its stack cannot be undone, but its checkpoint may be
+-- all there is of a stack that was never saved: it stays until the
+-- assistant is turned off. One whose stack the user closes goes with it.
+on TestTheCheckpointOfAStackItsRunClosedStays
+   local tStack, tOther, tFolder, tBefore, tRan, tFile, tOtherRan, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOther") into tOther
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tOther, 1, tFolder) into tOtherRan
+   put files(tFolder) into tBefore
+   put xtaRunCode(TestRunPlan("{`code`:`delete stack \`" & kUserStack & "\``,`where`:`stack`}", tStack)) into tRan
+   put TestNewFiles(tFolder, tBefore) into tFile
+   put xtaBuildEntries() into tEntries
+   TestDiagnostic tRan["text"]
+   TestAssert "a run closes its stack", kUserStack is not among the lines of the mainStacks and tEntries[2]["state"] is "closed"
+   TestAssert "the copy of that stack is kept", the number of lines of tFile is 1 and there is a file tFile
+   lock messages
+   delete stack "xtaTestOther"
+   unlock messages
+   dispatch "ideDestroyStack" to stack kBuild with ("stack" && quote & "xtaTestOther" & quote)
+   put xtaBuildEntries() into tEntries
+   TestAssert "one whose stack the user closes is not", tEntries[1]["state"] is "closed" and there is not a file tOtherRan["file"]
+   TestAssert "and the first is still there then", there is a file tFile
+   xtaBuildCleanup
+   TestAssert "until the assistant is turned off", there is not a file tFile and there is not a folder tFolder
+end TestTheCheckpointOfAStackItsRunClosedStays
+
+-- Checkpoints that no session of this test made: the folder pName in the
+-- temporary folder, with a checkpoint in it, and nothing touched for pDays
+-- days. Returns its path.
+private function TestLeftover pName, pDays
+   local tFolder
+   put specialFolderPath("temporary") & "/xtalkassistant-" & pName into tFolder
+   create folder tFolder
+   put "a stack" into url ("binfile:" & tFolder & "/checkpoint-1.livecode")
+   TestAge tFolder & "/checkpoint-1.livecode", pDays
+   TestAge tFolder, pDays
+   return tFolder
+end TestLeftover
+
+-- Makes pPath look as if nothing had touched it for pDays days
+private command TestAge pPath, pDays
+   local tWhen
+   if pDays is 0 then
+      exit TestAge
+   end if
+   put the seconds - pDays * 86400 into tWhen
+   convert tWhen from seconds to dateItems
+   get shell("touch -t" && item 1 of tWhen & format("%02d%02d%02d%02d", item 2 of tWhen, item 3 of tWhen, item 4 of tWhen, item 5 of tWhen) \
+         && quote & pPath & quote)
+end TestAge
+
+-- The build library as a new session of the IDE starts it: nothing in its
+-- journal, and no folder of its own yet
+private command TestStartTheLibraryAgain
+   local tFile
+   put the fileName of stack kBuild into tFile
+   stop using stack kBuild
+   delete stack kBuild
+   start using stack tFile
+end TestStartTheLibraryAgain
+
+private command TestDeleteLeftovers pFolders
+   local tFolder, tFile
+   repeat for each line tFolder in pFolders
+      if there is not a folder tFolder then
+         next repeat
+      end if
+      repeat for each line tFile in files(tFolder)
+         delete file (tFolder & "/" & tFile)
+      end repeat
+      delete folder tFolder
+   end repeat
+end TestDeleteLeftovers
+
+-- An IDE that crashed, or quit without turning the assistant off, leaves
+-- its checkpoints. The next session deletes what a process of its own id
+-- left, and what nothing has touched for fourteen days; nothing that an
+-- IDE still running may need, and nothing it did not make.
+on TestWhatEarlierSessionsLeftGoesWhenTheLibraryStarts
+   local tMe, tOwn, tDead, tOldName, tRecent, tRecentOldName, tRunning, tOneTouched, tNotes, tOthers, tAll
+   TestSkipIfNot "shell"
+   if the platform is "Win32" then
+      TestSkip "what earlier sessions left goes", "no touch here, to make a file look old"
+      exit TestWhatEarlierSessionsLeftGoesWhenTheLibraryStarts
+   end if
+   -- (names no other engine that runs these tests uses at the same time;
+   -- 99999999 is more than any system gives a process)
+   put the processID into tMe
+   put TestLeftover(tMe & "-1700000000-1", 0) into tOwn
+   put TestLeftover("99999999-1700000000-" & tMe & "2", 15) into tDead
+   put TestLeftover("1700000000-" & tMe & "3", 15) into tOldName
+   put TestLeftover("99999999-1700000000-" & tMe & "4", 13) into tRecent
+   put TestLeftover(the seconds & "-" & tMe & "5", 0) into tRecentOldName
+   -- (process 1 is always running)
+   put TestLeftover("1-1700000000-" & tMe & "6", 15) into tRunning
+   put TestLeftover("99999999-1700000000-" & tMe & "7", 15) into tOneTouched
+   put "a stack" into url ("binfile:" & tOneTouched & "/checkpoint-2.livecode")
+   TestAge tOneTouched, 15
+   put TestLeftover("99999999-1700000000-" & tMe & "8", 15) into tNotes
+   put "notes" into url ("binfile:" & tNotes & "/notes.txt")
+   TestAge tNotes & "/notes.txt", 15
+   TestAge tNotes, 15
+   put TestLeftover("of-mine-" & tMe, 15) into tOthers
+   put tOwn & return & tDead & return & tOldName & return & tRecent & return & tRecentOldName & return & tRunning & return & \
+         tOneTouched & return & tNotes & return & tOthers into tAll
+   TestStartTheLibraryAgain
+   TestAssert "a folder of this process's own id is gone", there is not a folder tOwn
+   TestAssert "one that nothing touched for fifteen days is gone", there is not a folder tDead
+   TestAssert "also with a name that does not say whose it is", there is not a folder tOldName
+   TestAssert "one touched thirteen days ago stays", there is a file (tRecent & "/checkpoint-1.livecode")
+   TestAssert "one made now by another session stays", there is a file (tRecentOldName & "/checkpoint-1.livecode")
+   TestAssert "one of a process that is running stays, however old", there is a file (tRunning & "/checkpoint-1.livecode")
+   TestAssert "one with a checkpoint made since stays whole", there is a file (tOneTouched & "/checkpoint-1.livecode") \
+         and there is a file (tOneTouched & "/checkpoint-2.livecode")
+   TestAssert "a file that is no checkpoint stays", there is a file (tNotes & "/notes.txt") and there is not a file (tNotes & "/checkpoint-1.livecode")
+   TestAssert "and a folder of another name", there is a file (tOthers & "/checkpoint-1.livecode")
+   TestDeleteLeftovers tAll
+end TestWhatEarlierSessionsLeftGoesWhenTheLibraryStarts
+
+-- The engine tells a library that it was started more than once, and again
+-- for each library started after it: none of that touches what this
+-- session keeps
+on TestTheCheckpointsOfThisSessionStayWhenALibraryStarts
+   local tStack, tFolder, tRan, tUndone, tOwn, tItems
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   set the itemDelimiter to "-"
+   put item -3 to -1 of tFolder into tItems
+   TestAssert "the folder is named by this process's id", item 1 of tItems is the processID
+   set the itemDelimiter to comma
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   TestAssert "a run, with its checkpoint", tRan["entry"] is 1 and there is a file tRan["file"]
+   start using stack kBuild
+   send "libraryStack" to stack kBuild
+   create invisible stack "xtaTestLibrary"
+   start using stack "xtaTestLibrary"
+   TestAssert "it is still there", there is a file tRan["file"]
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "and brings the stack back", tUndone["ok"] is true and the cRan of stack kUserStack is empty
+   stop using stack "xtaTestLibrary"
+   delete stack "xtaTestLibrary"
+   -- Turned off and on again: a new session, for which the last one's
+   -- folder is one of its own id
+   xtaBuildCleanup
+   put TestLeftover(the processID & "-1700000000-9", 0) into tOwn
+   start using stack kBuild
+   TestAssert "after the assistant is turned off, what is left goes at the next start", there is not a folder tOwn
+   TestDeleteLeftovers tOwn
+end TestTheCheckpointsOfThisSessionStayWhenALibraryStarts
+
+-- The checkpoints hold the user's scripts, and the temporary folder is
+-- often one that every user of the computer shares. The folder was the
+-- user's alone, the files in it were not.
+on TestCheckpointsAreTheUsersAloneToRead
+   local tStack, tFile, tFolder, tOldMask, tFiles, tFolderMode, tFileMode, tMask, tNext
+   TestSkipIfNot "shell"
+   if the platform is "Win32" then
+      TestSkip "checkpoints are the user's alone", "no file modes here"
+      exit TestCheckpointsAreTheUsersAloneToRead
+   end if
+   put TestUserStack() into tStack
+   put the umask into tOldMask
+   -- (022: others may read what this process makes, as most systems have it)
+   set the umask to 18
+   put xtaCheckpointSave(tStack) into tFile
+   put the umask into tMask
+   set the itemDelimiter to "/"
+   put item 1 to -2 of tFile into tFolder
+   set the itemDelimiter to comma
+   put char 1 to 10 of shell("ls -ld" && quote & tFolder & quote) into tFolderMode
+   put char 1 to 10 of shell("ls -l" && quote & tFile & quote) into tFileMode
+   TestDiagnostic tFolderMode && tFileMode
+   TestAssert "nobody else gets into the folder", tFolderMode is "drwx------"
+   TestAssert "nor reads a file of it", tFileMode begins with "-rw" and char 5 to 10 of tFileMode is "------"
+   TestAssert "the files made after it are as they were", tMask is 18
+   -- A checkpoint that cannot be saved (a folder is in its place) leaves
+   -- that as it was too
+   put tFolder & "/checkpoint-2.livecode" into tNext
+   create folder tNext
+   put xtaCheckpointSave(tStack) into tFile
+   TestAssert "a checkpoint that could not be saved", tFile is empty and there is a folder tNext
+   TestAssert "leaves that as it was too", the umask is 18
+   set the umask to tOldMask
+   delete folder tNext
+   xtaBuildCleanup
+end TestCheckpointsAreTheUsersAloneToRead

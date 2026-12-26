@@ -5075,3 +5075,26 @@ on TestUndoSaysWhenARunsCheckpointIsGone
    TestAssert "and with no number there is nothing to undo", TestIsError(tReply) and TestText(tReply) contains "nothing to undo"
    delete stack kUserStack
 end TestUndoSaysWhenARunsCheckpointIsGone
+
+-- Turning the bridge on deleted every folder of checkpoints whose name was
+-- more than a day old: also that of an IDE that had been running since
+-- yesterday, whose runs could then not be undone any more, this one with
+-- the Assistant on among them. What is left over is for the Assistant's
+-- library to delete, which looks at when it was last touched.
+on TestTurningTheBridgeOnKeepsTheCheckpointsOfARunningIDE
+   local tFolder
+   put specialFolderPath("temporary") & "/xtalkassistant-" & the seconds - 2 * 86400 & "-" & the processID & "1" into tFolder
+   create folder tFolder
+   put "a stack" into url ("binfile:" & tFolder & "/checkpoint-1.livecode")
+   TestStart
+   TestAssert "a checkpoint made now, in the folder of an IDE started two days ago, stays when the server starts", \
+         there is a file (tFolder & "/checkpoint-1.livecode")
+   mcbServerStop
+   TestStartLink
+   TestAssert "and when the link does", there is a file (tFolder & "/checkpoint-1.livecode")
+   mcbLinkStop
+   if there is a file (tFolder & "/checkpoint-1.livecode") then
+      delete file (tFolder & "/checkpoint-1.livecode")
+   end if
+   delete folder tFolder
+end TestTurningTheBridgeOnKeepsTheCheckpointsOfARunningIDE
