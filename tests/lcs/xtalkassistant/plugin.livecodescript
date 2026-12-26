@@ -6685,3 +6685,33 @@ on TestAStackRunThatChangedAnotherHasUndoForEach
    TestAssert "and the other the run's own", the cCount of stack "xtaTestWork" is empty
    TestDeleteStacks "xtaTestWork,xtaTestOther"
 end TestAStackRunThatChangedAnotherHasUndoForEach
+
+-- A run that went beyond the stack's own handlers without a question is
+-- stopped, and the same code, sent again, is asked about
+on TestARunThatWasStoppedIsAskedAboutNextTime
+   local tPort, tCode, tScript
+   create stack "xtaTestOther"
+   create button "Far" in card 1 of stack "xtaTestOther"
+   put "on mouseUp" & return & "set the cReached of this stack to true" & return & "end mouseUp" into tScript
+   set the script of it to tScript
+   create stack "xtaTestWork"
+   create button "Near" in card 1 of stack "xtaTestWork"
+   set the script of it to "on mouseUp" & return & "end mouseUp"
+   set the script of stack "xtaTestWork" to "on goThere" & return & "go stack " & quote & "xtaTestOther" & quote & return & "end goThere"
+   go stack "xtaTestWork"
+   put "goThere" & return & "send " & quote & "mouseUp" & quote & " to button 1" into tCode
+   put TestStartServer("200 OK", TestRunOnTheStack("put 1")) into tPort
+   TestQueueAnswer "200 OK", TestRunOnTheStack(tCode)
+   TestQueueAnswer "200 OK", TestRunOnTheStack(tCode)
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Go there and click" into field "Prompt" of stack kWindow
+   TestAnswerAsks "session,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the first time it is stopped, unasked", TestToldOfRun(2) contains "mouseUp was stopped on its way to the stack"
+   TestAssert "the second time it is asked about", the number of lines of sAsked is 2 and item 2 of line 2 of sAsked contains "It was stopped when it ran without a question" \
+         and item 3 of line 2 of sAsked is false
+   TestAssert "and runs when the user says so", TestToldOfRun(3) contains "no error" and the cReached of stack "xtaTestOther" is true
+   TestDeleteStacks "xtaTestWork,xtaTestOther"
+end TestARunThatWasStoppedIsAskedAboutNextTime

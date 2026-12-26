@@ -261,6 +261,9 @@ local sAsk
 -- Where the user let code run without asking, until the assistant is
 -- turned off: "sandbox", or the long id of a main stack
 local sRunAllowed
+-- The code whose run on such a stack went beyond the stack's own handlers
+-- and was stopped, by the stack: it is asked about when it comes again
+local sRunHeld
 -- What the user undid since the last question, a line each, to tell the
 -- model with the next one
 local sUndone
@@ -427,6 +430,7 @@ private command xtaShutDown
    put empty into sKeyAsked
    put empty into sAsk
    put empty into sRunAllowed
+   put empty into sRunHeld
    put empty into sUndone
    xtaStopTicking
    put empty into sWork
@@ -5725,7 +5729,7 @@ private function xtaToolRunCode pInput
       put tRun["beyond"] into tBeyond
       put (tRun["covered"] is true) into tCovered
    end if
-   if sRunAllowed[tPlace] is true and tCovered then
+   if sRunAllowed[tPlace] is true and tCovered and sRunHeld[tPlace][tRun["code"]] is not true then
       -- The run is held to the stack's own handlers while it runs
       put true into tRun["unasked"]
    else
@@ -5752,6 +5756,10 @@ private function xtaToolRunCode pInput
          put tRun["ownCalls"] into tOwn
          replace return with ", " in tOwn
          put "It uses handlers of this stack, which are not shown here (" & tOwn & ")." & return after tWarning
+      end if
+      if tCovered and sRunHeld[tPlace][tRun["code"]] is true then
+         put "It was stopped when it ran without a question, because it went beyond the handlers of this stack." & return after tWarning
+         put empty into tSession
       end if
       if tBeyond is not empty then
          put tBeyond into tUnseen
@@ -5791,6 +5799,10 @@ private function xtaToolRunCode pInput
    end if
    xtaPhase "tool", "Running the code (" & xtaInterruptKeys() && "stops it)"
    put xtaRunCode(tRun) into tRan
+   if tRan["held"] is true then
+      -- (the same code, sent again, is asked about)
+      put true into sRunHeld[tPlace][tRun["code"]]
+   end if
    put tRan["text"] into tResult["text"]
    put (tRan["ok"] is not true) into tResult["error"]
    put tRan["summary"] into tResult["summary"]

@@ -4761,7 +4761,7 @@ on TestRunUnaskedIsHeldToItsStack
    put TestUnasked("goElsewhere" & return & "send `mouseUp` to button 1", tStack, tRun) into tRan
    TestAssert "the plan covers it", tRun["covered"] is true
    TestAssert "a message to another stack's button stops the run" & TestWhy(tRan["text"]), tRan["ok"] is false \
-         and tRan["text"] contains "mouseUp was not sent to the stack " & quote & "xtaTestElsewhere" & quote and the cReached of tElsewhere is empty
+         and tRan["text"] contains ("mouseUp was stopped on its way to the stack" && quote & "xtaTestElsewhere" & quote) and tRan["held"] is true and the cReached of tElsewhere is empty
    go tStack
    put TestUnasked("goElsewhere" & return & "dispatch `ownBeep` to field `Notes`", tStack, tRun) into tRan
    TestAssert "so does a dispatched one" & TestWhy(tRan["text"]), tRan["ok"] is false and the cReached of tElsewhere is empty
@@ -4771,7 +4771,7 @@ on TestRunUnaskedIsHeldToItsStack
    go tStack
    put TestUnasked("goElsewhere" & return & "try" & return & "send `mouseUp` to button 1" & return & "catch tE" & return & "end try", tStack, tRun) into tRan
    TestAssert "and one whose error the code keeps to itself is said too" & TestWhy(tRan["text"]), tRan["ok"] is false \
-         and tRan["text"] contains "was not sent to the stack" and the cReached of tElsewhere is empty
+         and tRan["text"] contains "was stopped on its way to the stack" and the cReached of tElsewhere is empty
    go tStack
    TestAssert "nothing is left before the scripts then either", the frontScripts is empty and there is not a stack "revXTalkAssistantGuard"
 
@@ -4940,3 +4940,31 @@ on TestAStackRunThatChangesAnotherStackCanBeUndone
    delete stack "xtaTestThird"
    delete stack "xtaTestRenamed"
 end TestAStackRunThatChangesAnotherStackCanBeUndone
+
+-- A message is asked about, and not only stopped, when the object it goes
+-- to is there already and a script beyond the stack would answer
+on TestAllowanceAsksWhenAnObjectOfTheStackPassesItOn
+   local tStack, tElsewhere, tRun, tRan
+   put TestStackWithHandlers() into tStack
+   put TestNewStack("xtaTestElsewhere") into tElsewhere
+   create button "Shared" in card 1 of tElsewhere
+   TestSetScript it, "on mouseUp" & return & "set the cReached of stack `xtaTestElsewhere` to true" & return & "end mouseUp"
+   create button "Lent" in card "Main" of tStack
+   set the behavior of it to the long id of button "Shared" of card 1 of tElsewhere
+   go tStack
+   TestAsked "a click on a button whose behavior is in another stack", "send `mouseUp` to button `Lent`", tStack, "sends messages"
+   TestAsked "the same with dispatch", "dispatch `mouseUp` to button `Lent` of card `Main` of me", tStack, "sends messages"
+   TestAsked "the same with call", "call `mouseUp` of button `Lent`", tStack, "sends messages"
+   TestAsked "a message that no handler answers there", "send `ownBeep` to button `Go`", tStack, "sends messages"
+   TestAsked "a name that is called of an object and sent too", "call `mouseUp` of button `Go`" & return & "send `mouseUp` to me", tStack, "sends messages"
+   TestCovered "the button beside it", "send `mouseUp` to button `Go`", tStack
+   TestCovered "a click on a field with no script for it", "send `mouseUp` to field `Notes`", tStack
+   TestCovered "one on an object that is not there yet", "send `mouseUp` to button `Later`", tStack
+   TestAssert "the plan leaves the defaultStack as it was", the short name of the defaultStack is kUserStack
+   -- A button that the text leaves to a variable is looked at as it runs
+   put TestUnasked("put `Lent` into tName" & return & "send `mouseUp` to button tName", tStack, tRun) into tRan
+   TestAssert "one named by a variable is stopped" & TestWhy(tRan["text"]), tRun["covered"] is true and tRan["held"] is true and tRan["ok"] is false \
+         and the cReached of tElsewhere is empty and tRan["text"] contains "Send the same code again, and the user is asked."
+   put TestUnasked("call `ownBeep` of field `Notes`" & return & "put field `Notes`", tStack, tRun) into tRan
+   TestAssert "a call of an object is answered by it, and not by the card" & TestWhy(tRan["text"]), tRan["ok"] is true and tRan["held"] is false and tRan["output"] is "beeped"
+end TestAllowanceAsksWhenAnObjectOfTheStackPassesItOn
