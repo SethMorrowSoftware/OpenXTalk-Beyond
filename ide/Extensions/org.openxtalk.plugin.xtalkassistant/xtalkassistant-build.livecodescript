@@ -131,6 +131,9 @@ local sStepsFailed
 local sPutBack
 -- This session's folder of checkpoints, and how many it has
 local sCheckpointFolder, sCheckpointCount
+-- The checkpoints of stacks that were script-only when they were saved,
+-- by file
+local sCheckpointScriptOnly
 -- True while xtaBuildPlan checks a batch whose scripts are only compiled
 -- (its pCompileOnly)
 local sCompileOnly
@@ -3625,7 +3628,7 @@ end xtbValueText
 -- Saves a checkpoint of the main stack of pStack; returns its file, or
 -- empty with the reason in the result
 function xtaCheckpointSave pStack
-   local tMain, tFile, tOldFile, tError, tProblem
+   local tMain, tFile, tOldFile, tError, tProblem, tScriptOnly
    put xtbMainStackOf(pStack) into tMain
    if sCheckpointFolder is empty or there is not a folder sCheckpointFolder then
       put specialFolderPath("temporary") & "/xtalkassistant-" & the seconds & "-" & random(100000) into sCheckpointFolder
@@ -3643,13 +3646,25 @@ function xtaCheckpointSave pStack
    add 1 to sCheckpointCount
    put sCheckpointFolder & "/checkpoint-" & sCheckpointCount & ".livecode" into tFile
    put the fileName of tMain into tOldFile
+   -- A script-only stack is saved as its script alone, so its checkpoint
+   -- held nothing else: undoing a run took away the cards and controls
+   -- the stack had in memory. The checkpoint is saved as a whole stack,
+   -- and the stack is script-only again after it, and after a revert.
+   put (the scriptOnly of tMain is true) into tScriptOnly
    lock messages
    try
+      if tScriptOnly then
+         set the scriptOnly of tMain to false
+      end if
       save tMain as tFile
       put the result into tProblem
    catch tError
       put xtbErrorMessage(tError) into tProblem
    end try
+   if tScriptOnly then
+      set the scriptOnly of tMain to true
+      put true into sCheckpointScriptOnly[tFile]
+   end if
    set the fileName of tMain to tOldFile
    unlock messages
    if tProblem is not empty or there is not a file tFile then
@@ -3699,6 +3714,10 @@ function xtaCheckpointRestore pPath, pStack, pFileName
    if there is a stack tName then
       set the fileName of stack tName to tOldFile
       if tProblem is empty then
+         -- (the checkpoint of a script-only stack is a whole stack)
+         if sCheckpointScriptOnly[pPath] is true then
+            set the scriptOnly of stack tName to true
+         end if
          xtbPutWindowsBack the long id of stack tName, tWindows
       end if
    end if
@@ -5739,4 +5758,5 @@ command xtaBuildCleanup
    end if
    put empty into sCheckpointFolder
    put 0 into sCheckpointCount
+   put empty into sCheckpointScriptOnly
 end xtaBuildCleanup

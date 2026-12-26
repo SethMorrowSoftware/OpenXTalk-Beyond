@@ -2342,3 +2342,45 @@ on TestACardWithABackgroundOfItsOwnIsNotDeleted
    TestAssert "undone", tUndone["ok"] is true
    TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
 end TestACardWithABackgroundOfItsOwnIsNotDeleted
+
+-- A script-only stack is saved as its script alone, and so was the
+-- checkpoint of a run on one: Undo then took away the cards and controls
+-- the stack had in memory (what its own code builds when it opens, and
+-- what was typed there), without a question
+on TestUndoOfARunOnAScriptOnlyStackKeepsWhatItHolds
+   local tFolder, tFile, tText, tStack, tDump, tRan, tUndone
+   TestSkipIfNot "shell"
+   put specialFolderPath("temporary") & "/xtatest-so-" & the milliseconds & "-" & random(100000) into tFolder
+   create folder tFolder
+   put tFolder & "/scriptonly.livecodescript" into tFile
+   put "script " & quote & "xtaTestScriptOnly" & quote & return & "on mouseUp" & return & "   beep" & return & "end mouseUp" & return into tText
+   put tText into url ("binfile:" & tFile)
+   lock messages
+   go invisible stack tFile
+   unlock messages
+   put the long id of stack "xtaTestScriptOnly" into tStack
+   TestAssert "the stack is script-only", the scriptOnly of tStack is true
+   create button "Built" in the long id of card 1 of tStack
+   create field "Typed" in the long id of card 1 of tStack
+   set the text of field "Typed" of card 1 of tStack to "typed by the user"
+   put xtaStackDump(tStack) into tDump
+
+   put xtaRunCode(TestRunPlan("{`code`:`set the cRan of this stack to 1`,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the run is in the journal", tRan["ok"] is true and tRan["entry"] is 1
+   TestAssert "the stack is still script-only, with its file", the scriptOnly of stack "xtaTestScriptOnly" is true \
+         and the fileName of stack "xtaTestScriptOnly" is tFile
+   put xtaBuildUndo(tRan["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   put the long id of stack "xtaTestScriptOnly" into tStack
+   TestAssert "what the stack held is still there", there is a button "Built" of card 1 of tStack \
+         and field "Typed" of card 1 of stack "xtaTestScriptOnly" is "typed by the user"
+   TestAssertSameDump "the stack is as it was before the run", tDump, xtaStackDump(tStack)
+   TestAssert "it is script-only again, with its file", the scriptOnly of tStack is true and the fileName of tStack is tFile
+   TestAssert "and its file was not written", url ("binfile:" & tFile) is tText
+   lock messages
+   delete stack "xtaTestScriptOnly"
+   unlock messages
+   TestDeleteFolder tFolder
+end TestUndoOfARunOnAScriptOnlyStackKeepsWhatItHolds
