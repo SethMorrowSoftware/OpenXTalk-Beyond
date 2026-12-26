@@ -1807,8 +1807,14 @@ class DualBridge {
     return this.desktop.running() !== '';
   }
 
+  // Sends a call with one of the two, which its ticket then names: what
+  // is asked about that call later (what it waits for, whether a request
+  // can go past it) is asked of the one that carries it. Asked of the last
+  // one used, a call the desktop IDE had was never answered early by a
+  // server that found the port taken: that one tries the web IDE first.
   use(bridge, tool, args, state) {
     this.last = bridge;
+    state.carrier = bridge;
     if (this.said !== bridge) {
       this.said = bridge;
       this.note = bridge === this.desktop
@@ -1829,6 +1835,9 @@ class DualBridge {
         throw e;
       }
       if (this.desktopOn()) {
+        // It waits its turn again, with the desktop IDE: left as begun,
+        // one that waited too long there was never told that it is busy
+        ticket.started = false;
         return this.use(this.desktop, tool, args, ticket);
       }
       throw new BridgeError(e.message + ' (Or, for OXT-Beyond on the desktop: open it and turn its xTalk MCP Bridge on; this ' +
@@ -1840,16 +1849,21 @@ class DualBridge {
     return this.web.waiting + this.desktop.waiting;
   }
 
-  status() {
-    return this.last.status();
+  // The one that carries the call of this ticket; with none, the last used
+  of(ticket) {
+    return (ticket && ticket.carrier) || this.last;
   }
 
-  statusInfo() {
-    return this.last.statusInfo();
+  status(ticket) {
+    return this.of(ticket).status();
   }
 
-  canCallAside() {
-    return this.last.canCallAside();
+  statusInfo(ticket) {
+    return this.of(ticket).statusInfo();
+  }
+
+  canCallAside(ticket) {
+    return this.of(ticket).canCallAside();
   }
 
   running() {
@@ -1860,8 +1874,8 @@ class DualBridge {
     return this.last.backAgain(token, waitMs);
   }
 
-  giveUp(error) {
-    this.last.giveUp(error);
+  giveUp(error, ticket) {
+    this.of(ticket).giveUp(error);
   }
 
   takeToolsNote() {
@@ -1903,14 +1917,16 @@ class PendingCalls {
     this.next = 1;
   }
 
-  // Keeps work's outcome (a promise of an MCP result) under a new number
-  add(tool, work) {
+  // Keeps work's outcome (a promise of an MCP result) under a new number;
+  // ticket is the call's, for what it still waits for
+  add(tool, work, ticket) {
     const number = this.next++;
-    const entry = { number, tool, done: false, result: null, settled: null };
+    const entry = { number, tool, done: false, result: null, settled: null, ticket: ticket || null };
     entry.settled = work.then((result) => result, (e) => textResult('The call failed: ' + e.message, true))
       .then((result) => {
         entry.done = true;
         entry.result = result;
+        entry.ticket = null;
       });
     this.calls.set(number, entry);
     // The oldest that are done go first when too many are kept
@@ -2026,7 +2042,7 @@ async function callTool(params, state) {
   });
   state.tool = name;
   state.work = work;
-  if (!(ANSWER_WAIT_MS > 0) || !bridge.canCallAside()) {
+  if (!(ANSWER_WAIT_MS > 0)) {
     return work;
   }
   // Answered early while OXT-Beyond asks the user (ANSWER_WAIT_MS), and
@@ -2055,30 +2071,33 @@ async function callTool(params, state) {
       }
       // Only a call that has gone to OXT-Beyond waits for the user's answer
       // to its question, or for a long run; one waiting its turn here is
-      // told it is busy
-      if (!state.started) {
+      // told it is busy. And only where what it waits for can be asked on
+      // a connection of its own, which is looked at here, not when the
+      // call was made: which IDE carries it is known only once it has gone
+      // (DualBridge.use)
+      if (!state.started || !bridge.canCallAside(state)) {
         timer = setTimeout(look, ANSWER_RECHECK_MS);
         return;
       }
-      bridge.statusInfo().then((info) => {
+      bridge.statusInfo(state).then((info) => {
         if (done || state.cancelled) {
           return;
         }
         if (info.asking) {
           done = true;
           state.deferred = true;
-          resolve(textResult(deferredText(pending.add(name, work), name, info.text), false));
+          resolve(textResult(deferredText(pending.add(name, work, state), name, info.text), false));
         } else if (info.busy || !info.answered) {
           // A tool runs there, or its engine lets nothing else in (code
           // that does not wait): the call takes long
           done = true;
           state.deferred = true;
-          resolve(textResult(runningText(pending.add(name, work), name, Math.round((Date.now() - began) / 1000), info.text), false));
+          resolve(textResult(runningText(pending.add(name, work, state), name, Math.round((Date.now() - began) / 1000), info.text), false));
         } else if (++idle >= 2) {
           // OXT-Beyond says, twice, that no tool runs there, and this
           // call has no answer: the answer went to a connection that had
           // gone (untilOf says how), and none will come
-          bridge.giveUp(new BridgeError(ANSWER_LOST));
+          bridge.giveUp(new BridgeError(ANSWER_LOST), state);
         } else {
           timer = setTimeout(look, ANSWER_RECHECK_MS);
         }
@@ -2122,7 +2141,7 @@ async function pendingResult(args, state) {
     return textResult('Cancelled.', true);
   }
   if (!entry.done) {
-    const info = await bridge.statusInfo();
+    const info = await bridge.statusInfo(entry.ticket);
     return textResult('Call ' + entry.number + ' (' + entry.tool + ') is not done yet. Call pending_result again to keep ' +
       'waiting; do not send it again.' + (info.text ? '\n\n' + info.text : ''), false);
   }
@@ -2165,7 +2184,7 @@ async function handle(message) {
       // One already sent goes on in OXT-Beyond (a run the user may still
       // allow): what comes of it is kept for pending_result
       if (state.started && state.work && !state.deferred) {
-        pending.add(state.tool, state.work);
+        pending.add(state.tool, state.work, state);
       }
     }
     return;
@@ -2201,7 +2220,7 @@ async function handle(message) {
       const token = params && params._meta && params._meta.progressToken;
       let ticks = 0;
       const progress = (token === undefined || token === null) ? null : setInterval(() => {
-        bridge.status().then((text) => {
+        bridge.status(state).then((text) => {
           if (text && inFlight.get(id) === state) {
             ticks++;
             process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress',

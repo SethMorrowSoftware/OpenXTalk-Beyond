@@ -1822,6 +1822,71 @@ class McpBridgeWebServerTest(McpBridgeServerBase):
         # The next call is relayed as before
         self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'from the page')
 
+    def held_desktop(self, **fake):
+        """A stand-in desktop IDE whose run_code waits until the event
+        returned is set, three seconds at most."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def handler(request):
+            if request['tool'] == 'run_code':
+                release.wait(3)
+            return {'ok': True, 'isError': False, 'text': request['tool']}
+        self.start_oxt(handler, **fake)
+        return release
+
+    def test_web_a_second_server_answers_early_for_the_desktop_ide(self):
+        # The server that found the port taken (Claude's desktop app starts
+        # two) tries the web IDE first, then takes the call to the desktop
+        # IDE. Whether it could be answered early was decided before that,
+        # for the web IDE: so never, and Claude's app gave up on the call.
+        release = self.held_desktop(status='OXT-Beyond is waiting for the user to answer its question "Claude asks to run code."',
+                                    asking=True)
+        self.start_web()
+        self.initialize()
+        self.second_server(OXT_MCP_ANSWER_WAIT_MS='300')
+        started = time.time()
+        result = self.call('run_code', {'code': 'put 1'})
+        self.assertLess(time.time() - started, 2.5)
+        self.assertFalse(release.is_set())
+        text = result['content'][0]['text']
+        self.assertIn('Not done yet', text)
+        self.assertIn('pending_result with request 1', text)
+        self.assertIn('Claude asks to run code.', text)
+        # While it waits, pending_result says what for, as the desktop IDE says it
+        result = self.call('pending_result', {'request': 1, 'wait_seconds': 0})
+        self.assertIn('is not done yet', result['content'][0]['text'])
+        self.assertIn('waiting for the user', result['content'][0]['text'])
+        release.set()
+        result = self.call('pending_result', {'request': 1, 'wait_seconds': 10})
+        self.assertIn('Call 1 (run_code) is done', result['content'][0]['text'])
+        self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], ['run_code'])
+
+    def test_web_a_second_server_says_the_desktop_ide_is_busy(self):
+        # A call behind a long one, on that same server: it had begun (with
+        # the web IDE, which was not there), so it was never told that the
+        # desktop IDE is busy, and waited out the whole run
+        release = self.held_desktop(status='OXT-Beyond is carrying out run_code (for 0 seconds).', asking=False)
+        self.start_web()
+        self.initialize()
+        self.second_server(OXT_MCP_ANSWER_WAIT_MS='0', OXT_MCP_BUSY_WAIT_MS='300')
+        first = self.send('tools/call', {'name': 'run_code', 'arguments': {'code': 'put 1'}})
+        self.assertTrue(self.wait_for(lambda: [r for r in self.oxt.requests if r['method'] == 'call']), 'the desktop IDE got the run')
+        started = time.time()
+        second = self.send('tools/call', {'name': 'list_stacks', 'arguments': {}})
+        reply = self.receive()
+        self.assertEqual(reply.get('id'), second)
+        self.assertLess(time.time() - started, 2.5)
+        self.assertFalse(release.is_set())
+        self.assertTrue(reply['result']['isError'])
+        self.assertIn('busy', reply['result']['content'][0]['text'])
+        self.assertIn('carrying out run_code', reply['result']['content'][0]['text'])
+        release.set()
+        reply = self.receive()
+        self.assertEqual(reply.get('id'), first)
+        self.assertTrue(reply['result']['content'][0]['text'].startswith('run_code'))
+        self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], ['run_code'])
+
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
 class McpBridgeServerFaultsTest(McpBridgeServerBase):
