@@ -4127,3 +4127,93 @@ on TestUndoOfANumberNoChangeHas
    put xtaBuildUndo(1, false) into tUndone
    TestAssert "which was undone already now", tUndone["ok"] is false and tUndone["error"] contains "undone already"
 end TestUndoOfANumberNoChangeHas
+
+-- A change to a stack, applied to pStack: the entry's number
+private function TestSetOfStack pStack, pProperties
+   local tApplied
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{" & pProperties & "}}]}", pStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   return tApplied["entry"]
+end TestSetOfStack
+
+-- Where a stack's window is, and how large, is the user's: they move and
+-- resize it while they work, and Undo does not ask about it. Undo of any
+-- change to the stack put the window back where it had been before.
+on TestUndoLeavesTheWindowWhereTheUserPutIt
+   local tStack, tEntry, tUndone
+   put TestUserStack() into tStack
+   set the rect of tStack to 100, 100, 500, 400
+   put TestSetOfStack(tStack, "`title`:`New`") into tEntry
+   TestAssert "the title is set", tEntry is 1 and the title of tStack is "New"
+   set the rect of tStack to 300, 200, 900, 700
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"] && the rect of tStack
+   TestAssert "undo takes the title back", tUndone["ok"] is true and the title of tStack is empty
+   TestAssert "the window stays as the user left it", the rect of tStack is "300,200,900,700" and tUndone["note"] is empty
+
+   -- What the change itself did to the window goes back where the user
+   -- has left it alone
+   put TestSetOfStack(tStack, "`rect`:[50,60,650,460]") into tEntry
+   TestAssert "a change moves and resizes the window", the rect of tStack is "50,60,650,460"
+   put xtaBuildUndo(tEntry, false) into tUndone
+   TestAssert "undone, it is back", tUndone["ok"] is true and the rect of tStack is "300,200,900,700"
+
+   put TestSetOfStack(tStack, "`rect`:[50,60,650,460]") into tEntry
+   set the topLeft of tStack to 400, 300
+   put xtaBuildUndo(tEntry, false) into tUndone
+   TestDiagnostic the rect of tStack && tUndone["note"]
+   TestAssert "moved since, it stays there, with the size it had before the change", tUndone["ok"] is true \
+         and the rect of tStack is "400,300,1000,800"
+   TestAssert "and the answer says so", tUndone["note"] contains kUserStack
+
+   put TestSetOfStack(tStack, "`rect`:[50,60,650,460]") into tEntry
+   set the rect of tStack to 50, 60, 750, 560
+   put xtaBuildUndo(tEntry, false) into tUndone
+   TestDiagnostic the rect of tStack && tUndone["note"]
+   TestAssert "resized since, it keeps that size, at the place it had before the change", tUndone["ok"] is true \
+         and the rect of tStack is "400,300,1100,800" and tUndone["note"] contains kUserStack
+
+   -- (a width is not among the properties the engine lists for a stack)
+   put TestSetOfStack(tStack, "`width`:300,`height`:250") into tEntry
+   TestDiagnostic the rect of tStack
+   TestAssert "a change to the width and height", the width of tStack is 300 and the height of tStack is 250
+   set the topLeft of tStack to 10, 40
+   put xtaBuildUndo(tEntry, false) into tUndone
+   TestDiagnostic the rect of tStack
+   TestAssert "goes back at the place the user moved it to", tUndone["ok"] is true and the rect of tStack is "10,40,710,540"
+   put TestSetOfStack(tStack, "`width`:300,`height`:250") into tEntry
+   set the width of tStack to 333
+   put xtaBuildUndo(tEntry, false) into tUndone
+   TestDiagnostic the rect of tStack
+   TestAssert "a width the user gave it since stays, the height goes back", tUndone["ok"] is true and the width of tStack is 333 and the height of tStack is 500
+end TestUndoLeavesTheWindowWhereTheUserPutIt
+
+-- Several changes, the window moved between two of them, and a batch that
+-- fails and takes itself back: each puts back what it did, and no more
+on TestUndoOfSeveralChangesLeavesTheWindowToTheUser
+   local tStack, tEntry, tUndone, tApplied
+   put TestUserStack() into tStack
+   set the rect of tStack to 100, 100, 500, 400
+   put TestSetOfStack(tStack, "`rect`:[120,120,620,520]") into tEntry
+   set the topLeft of tStack to 200, 210
+   put TestSetOfStack(tStack, "`rect`:[10,40,310,340],`minWidth`:200") into tEntry
+   TestAssert "two changes, the window moved between them", tEntry is 2 and the rect of tStack is "10,40,310,340"
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic the rect of tStack
+   TestAssert "the size is that before both, the place that the user chose", tUndone["ok"] is true and the rect of tStack is "200,210,600,510"
+
+   set the rect of tStack to 100, 100, 500, 400
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`rect`:[10,40,310,340]}}," & \
+         "{`action`:`set`,`object`:" & the id of button "Go" of card 1 of tStack & ",`properties`:{`label`:`x`}}]}", tStack)) into tApplied
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "a batch that changed more than the window", tUndone["ok"] is true and the rect of tStack is "100,100,500,400" \
+         and the label of button "Go" of card 1 of tStack is empty
+   -- (the second change fails, and the first is taken back)
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`rect`:[10,40,310,340]}}," & \
+         "{`action`:`delete`,`object`:" & the id of button "Go" of card 1 of tStack & "}]}", tStack) into tApplied
+   put 999999 into tApplied["changes"][2]["object"]
+   put xtaBuildApply(tApplied) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "a batch that fails puts the window back", tApplied["ok"] is false and tApplied["error"] contains "failed" \
+         and the rect of tStack is "100,100,500,400"
+end TestUndoOfSeveralChangesLeavesTheWindowToTheUser

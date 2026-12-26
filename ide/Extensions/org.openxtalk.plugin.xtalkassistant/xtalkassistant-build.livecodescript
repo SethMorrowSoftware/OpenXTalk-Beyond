@@ -97,6 +97,9 @@ constant kRefusedProperties = "id,altId,script,properties,customProperties,custo
 -- What is set on the real object only: it depends on the objects around
 -- it, or would load a file
 constant kNotOnStandIn = "layer,number,defaultButton"
+-- What moves or resizes a stack's window (in lower case), which Undo puts
+-- back with care (xtbRestoreWindow)
+constant kWindowProperties = "rect,rectangle,width,height,left,top,right,bottom,loc,location,topleft,topright,bottomleft,bottomright"
 -- The most text of one value, of what a run put into the Message Box and
 -- of what it returned, given back to the model
 constant kMaxValueChars = 2000
@@ -146,6 +149,9 @@ local sCheckpointScriptOnly
 local sCheckpointSize
 -- True once the checkpoints that earlier sessions left were looked for
 local sSwept
+-- The stacks whose window an undo left as the user has moved or resized it
+-- since, though the batch had moved or resized it too, one per line
+local sWindowsKept
 -- True while xtaBuildPlan checks a batch whose scripts are only compiled
 -- (its pCompileOnly)
 local sCompileOnly
@@ -2984,6 +2990,8 @@ end xtbRenamedRef
 -- about, and "entries" the entries that would be undone, newest first.
 -- Returns "ok", "undone" (the entries, one per line), "count" (how many
 -- they are, or would be), "summary" (for the user), "changed", or "error".
+-- "note" says what stays as the user has it all the same (a window that
+-- they moved or resized after the batch had).
 -- "left" is the part of "error"
 -- that is about entries not undone, which stay applied and can be undone
 -- later (their stack is not open now, or a script that undoing would
@@ -3104,6 +3112,7 @@ private function xtbUndoEntries pList, pForce
    lock screen
    lock messages
    put 0 into tCount
+   put empty into sWindowsKept
    repeat for each line tIndex in pList
       put false into tKeep
       put empty into tProblems
@@ -3218,6 +3227,10 @@ private function xtbUndoEntries pList, pForce
    end repeat
    put pList into tResult["undone"]
    put tCount into tResult["count"]
+   repeat for each line tMain in sWindowsKept
+      put "The window of the stack" && quote & tMain & quote && "keeps the place or the size that the user gave it since." & space after tResult["note"]
+   end repeat
+   delete the last char of tResult["note"]
    if tCount is 1 then
       put "Undid 1 set of changes" into tResult["summary"]
    else if tCount > 0 then
@@ -3463,7 +3476,7 @@ private command xtbUndoStep pStep
       case "changed"
          put xtbFind(tObject) into tObject
          if tObject is not empty then
-            xtbRestore tObject, pStep["snapshot"], pStep["names"], pStep["extras"]
+            xtbRestore tObject, pStep["snapshot"], pStep["names"], pStep["extras"], pStep["window"]
          end if
          break
       case "deleted"
@@ -3500,9 +3513,15 @@ end xtbSnapshot
 -- the properties the change set (pNames), newest first, then any other
 -- that changed with them. pExtras: what the change set that a snapshot
 -- does not hold (xtbKeepExtras), as it was before, by name
-private command xtbRestore pObject, pSnap, pNames, pExtras
-   local tIndex, tName, tNow, tOldRelayer, tSet, tError, tIsControl, tScriptKept
+private command xtbRestore pObject, pSnap, pNames, pExtras, pWindow
+   local tIndex, tName, tNow, tOldRelayer, tSet, tError, tIsControl, tScriptKept, tIsStack, tWindowNow
    set the caseSensitive to true
+   -- (before anything else of the stack is put back: its minWidth, for
+   -- one, would resize the window)
+   put word 1 of pObject is "stack" into tIsStack
+   if tIsStack then
+      put the rect of pObject into tWindowNow
+   end if
    -- The engine does not set a script while one of its handlers runs
    -- (error 360). That once ended the restore at its first line, with no
    -- property put back either: the rest is now put back, and the script
@@ -3518,6 +3537,9 @@ private command xtbRestore pObject, pSnap, pNames, pExtras
    -- Before the custom properties: a name that was a custom property and
    -- was not there before goes again with them
    repeat for each key tName in pExtras
+      if tIsStack and toLower(tName) is among the items of kWindowProperties then
+         next repeat
+      end if
       try
          set tName of pObject to pExtras[tName]
       catch tError
@@ -3539,6 +3561,9 @@ private command xtbRestore pObject, pSnap, pNames, pExtras
    set the relayerGroupedControls to true
    repeat with tIndex = the number of lines of pNames down to 1
       put line tIndex of pNames into tName
+      if tIsStack and toLower(tName) is among the items of kWindowProperties then
+         next repeat
+      end if
       if tName is among the keys of pSnap["properties"] then
          try
             if tName is "layer" and tIsControl then
@@ -3552,7 +3577,7 @@ private command xtbRestore pObject, pSnap, pNames, pExtras
    end repeat
    put the properties of pObject into tNow
    repeat for each key tName in pSnap["properties"]
-      if tName is among the items of "id,altId,fileName" then
+      if tName is among the items of "id,altId,fileName" or (tIsStack and toLower(tName) is among the items of kWindowProperties) then
          next repeat
       end if
       -- A layer the batch did not set is left as it is. It is another
@@ -3574,10 +3599,54 @@ private command xtbRestore pObject, pSnap, pNames, pExtras
       end if
    end repeat
    set the relayerGroupedControls to tOldRelayer
+   if tIsStack then
+      xtbRestoreWindow pObject, pSnap["properties"]["rect"], pWindow, tWindowNow
+   end if
    if tScriptKept then
       throw "the script of" && xtbLabel(pObject) && "is running, so it was not put back (the rest of that change was): stop it, then undo again"
    end if
 end xtbRestore
+
+-- Puts the window of pStack back where it was before a batch, and to its
+-- size then (pBefore, its rect). The window is the user's to move and
+-- resize, and Undo does not ask about it: so its place goes back only while
+-- it is where the batch left it (pAfter, its rect once the batch was made),
+-- and its width and its height each while they are as the batch left them.
+-- pNow is its rect when this undo began. pAfter is empty for a batch that
+-- failed and is taken back at once: then all of it goes back.
+private command xtbRestoreWindow pStack, pBefore, pAfter, pNow
+   local tLeft, tTop, tWidth, tHeight, tKept, tRect
+   if the number of items of pBefore is not 4 then
+      exit xtbRestoreWindow
+   end if
+   put item 1 of pBefore into tLeft
+   put item 2 of pBefore into tTop
+   put item 3 of pBefore - item 1 of pBefore into tWidth
+   put item 4 of pBefore - item 2 of pBefore into tHeight
+   if the number of items of pAfter is 4 then
+      put false into tKept
+      if item 1 to 2 of pNow is not item 1 to 2 of pAfter then
+         put (item 1 to 2 of pAfter is not item 1 to 2 of pBefore) into tKept
+         put item 1 of pNow into tLeft
+         put item 2 of pNow into tTop
+      end if
+      if (item 3 of pNow - item 1 of pNow) is not (item 3 of pAfter - item 1 of pAfter) then
+         put tKept or ((item 3 of pAfter - item 1 of pAfter) is not tWidth) into tKept
+         put item 3 of pNow - item 1 of pNow into tWidth
+      end if
+      if (item 4 of pNow - item 2 of pNow) is not (item 4 of pAfter - item 2 of pAfter) then
+         put tKept or ((item 4 of pAfter - item 2 of pAfter) is not tHeight) into tKept
+         put item 4 of pNow - item 2 of pNow into tHeight
+      end if
+      if tKept and the short name of pStack is not among the lines of sWindowsKept then
+         put the short name of pStack & return after sWindowsKept
+      end if
+   end if
+   put tLeft & comma & tTop & comma & (tLeft + tWidth) & comma & (tTop + tHeight) into tRect
+   if the rect of pStack is not tRect then
+      set the rect of pStack to tRect
+   end if
+end xtbRestoreWindow
 
 -- What is needed to put pObject (a control or a card) back after it is
 -- deleted: a copy in the hold stack, and its id, place and layer, and the
@@ -3820,6 +3889,10 @@ private command xtbTakePrints @xEntry
       put tStep["object"] into tObject
       if xtbFind(tObject) is not empty then
          put xtbPrint(xtbFind(tObject)) into xEntry["prints"][tObject]
+         -- (a print leaves out where a stack's window is)
+         if tStep["op"] is "changed" and word 1 of tObject is "stack" then
+            put the rect of xtbFind(tObject) into xEntry["steps"][tIndex]["window"]
+         end if
       end if
    end repeat
 end xtbTakePrints

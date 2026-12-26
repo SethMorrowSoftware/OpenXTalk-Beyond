@@ -4348,9 +4348,15 @@ private function mcbUndo pEntry, pAsk, pForUser
    put true into tResult["ok"]
    if pForUser then
       put tUndone["summary"] & ": the stack is as it was before Claude changed it." into tResult["text"]
+      if tUndone["note"] is not empty then
+         put " Its window keeps the place or the size that you gave it since." after tResult["text"]
+      end if
    else
       put tUndone["summary"] & ":" && mcbChangeNumbers(tUndone["undone"]) & \
             ". The stack is as it was before: read it again before changing it." into tResult["text"]
+      if tUndone["note"] is not empty then
+         put space & tUndone["note"] after tResult["text"]
+      end if
    end if
    return tResult
 end mcbUndo

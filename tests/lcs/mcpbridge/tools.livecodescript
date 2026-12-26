@@ -5154,3 +5154,29 @@ on TestUndoSaysWhichWasUndoneAndWhichWasNot
    TestAssert "the answer says so, by number", TestText(tReply) begins with "Undid 2 sets of changes, but" \
          and TestText(tReply) contains "Undone: numbers 3 and 1. Not undone: number 2."
 end TestUndoSaysWhichWasUndoneAndWhichWasNot
+
+-- A window that the user has moved since a change moved it stays where it
+-- is when the change is undone. The answer says so, as "the stack is as it
+-- was before" is not all of it then.
+on TestUndoSaysThatTheWindowStaysWhereTheUserPutIt
+   local tStack, tReply, tUndone
+   TestStart
+   put TestUserStack() into tStack
+   set the rect of tStack to 100, 100, 500, 400
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`rect`:[50,60,650,460]}}]}") into tReply
+   put TestCall("undo_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "left alone, it goes back", not TestIsError(tReply) and the rect of tStack is "100,100,500,400" and not (TestText(tReply) contains "window")
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`rect`:[50,60,650,460]}}]}") into tReply
+   set the topLeft of tStack to 300, 200
+   put TestCall("undo_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "moved since, it stays, and Claude is told", not TestIsError(tReply) and the rect of tStack is "300,200,700,500" \
+         and TestText(tReply) contains ("The window of the stack" && quote & kUserStack & quote && "keeps the place or the size that the user gave it since.")
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`rect`:[50,60,650,460]}}]}") into tReply
+   set the topLeft of tStack to 310, 210
+   put mcbUndoLast() into tUndone
+   TestDiagnostic tUndone["text"]
+   TestAssert "and so is the user, in their own words", tUndone["ok"] is true and the rect of tStack is "310,210,710,510" \
+         and tUndone["text"] ends with "Its window keeps the place or the size that you gave it since."
+end TestUndoSaysThatTheWindowStaysWhereTheUserPutIt
