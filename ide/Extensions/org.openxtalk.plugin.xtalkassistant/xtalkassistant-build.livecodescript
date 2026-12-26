@@ -2449,7 +2449,7 @@ private function xtbUndoEntries pList, pForce
             end if
          end if
          if tKeep then
-            put "the stack could not be taken back to how it was before the run (" & tProblems & "). If one of its scripts is running, stop it, then undo again" into tProblems
+            put "The stack could not be taken back to how it was before the run (" & tProblems & "). If one of its scripts is running, stop it, then undo again." into tProblems
          end if
       else
          xtbUndoSteps sJournal[tIndex]["steps"]
@@ -2546,8 +2546,10 @@ private function xtbUndoBlocked pList
          end repeat
       end if
       if tBlocked is not empty then
-         return "a script of" && xtbLabel(tBlocked) && "is running (the debugger is paused in it, or it waits), and undoing would replace it:" && \
-               "ask the user to stop it (Stop, in the Script Editor), then undo again"
+         -- (read by the user in the Assistant's window, and by a model
+         -- through the bridge: it is worded for both)
+         return "A script of" && xtbLabel(tBlocked) && "is running (the debugger is paused in it, or it waits), and undoing would replace it:" && \
+               "stop it (Stop, in the Script Editor), then undo again."
       end if
    end repeat
    return empty

@@ -1599,6 +1599,8 @@ on TestUndoIsRefusedWhileTheScriptItSetsBackRuns
    TestAssert "undo was tried while the handler ran", sLate["done"] is true
    TestAssert "it says that the script is running", tUndone["ok"] is false and tUndone["undone"] is empty and tUndone["error"] contains "is running" \
          and tUndone["left"] is not empty
+   -- The user reads it too, in the Assistant's window
+   TestAssert "in words for the user as well as a model", tUndone["error"] begins with "A script of" and not (tUndone["error"] contains "ask the user")
    TestAssert "nothing was undone", the label of tButton is "Changed" and the rect of tButton is "5,5,200,60"
    put xtaBuildEntries() into tEntries
    TestAssert "and the entry is kept", tEntries[1]["state"] is "applied"
