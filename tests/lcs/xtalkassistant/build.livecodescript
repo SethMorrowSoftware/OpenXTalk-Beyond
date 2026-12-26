@@ -1880,3 +1880,107 @@ on TestARunCheckedBeforeSaveAsIsRefused
    delete file tA
    delete file tB
 end TestARunCheckedBeforeSaveAsIsRefused
+
+--------------------------------------------------------------------------------
+-- What a run can reach, and what the answers say
+
+-- The scan reads code: a word in a literal or a comment is not one
+on TestRiskScanLeavesWordsAlone
+   TestAssert "a button named Save", TestRisks("send `mouseUp` to button `Save`") is empty
+   TestAssert "a field named URL", TestRisks("put field `URL` into tX") is empty
+   TestAssert "comments", TestRisks("-- do not print or quit here" & return & "put 1 into tX # nor save" & return & \
+         "/* quit */ put 2 into tX // print" & return & "/* save" & return & "quit */ put 3 into tX") is empty
+   TestAssert "a literal that do runs is code", "quitting" is among the lines of TestRisks("do `quit`")
+   TestAssert "so is the message of a send", "quitting" is among the lines of TestRisks("send `quit` to me")
+   TestAssert "a url's scheme is still read", TestRisks("put url (`binfile:` & tPath) into tX") is "files"
+   TestAssert "a statement continued on the next line", "files" is among the lines of TestRisks("open \" & return & "file tPath")
+end TestRiskScanLeavesWordsAlone
+
+-- What the scan did not find
+on TestRiskScanFindsMore
+   TestAssert "a part of another stack deleted", "other stacks" is among the lines of TestRisks("delete card 2 of stack `MyApp`")
+   TestAssert "this stack is the code's own", TestRisks("delete card 2 of this stack") is empty
+   TestAssert "so is a stack it makes", TestRisks("create invisible stack `Mine`" & return & "delete stack `Mine`") is "stacks saved, closed or deleted"
+   TestAssert "a script set", "scripts it changes" is among the lines of TestRisks("set the script of stack `MyApp` to empty")
+   TestAssert "a script read", "scripts it reads" is among the lines of TestRisks("return the script of button 1 of stack `MyApp`")
+   TestAssert "a script set is not one read", not ("scripts it reads" is among the lines of TestRisks("set the script of me to empty"))
+   TestAssert "the IDE's save", "stacks saved, closed or deleted" is among the lines of TestRisks("revIDEActionSaveStack the long id of this stack")
+   TestAssert "the shell of", "other programs" is among the lines of TestRisks("get the shell of `ls`")
+   TestAssert "the value of", "code it builds as it runs" is among the lines of TestRisks("get the value of tText")
+   TestAssert "merge", "code it builds as it runs" is among the lines of TestRisks("get merge(tText)")
+   TestAssert "export to a file", "files" is among the lines of TestRisks("export snapshot from rect 0,0,10,10 to file tPath as PNG")
+   TestAssert "write to a file", "files" is among the lines of TestRisks("write tData to file tPath")
+   TestAssert "the files of a folder", "files" is among the lines of TestRisks("put the files into tX")
+   TestAssert "insert script", "scripts that stay in use" is among the lines of TestRisks("insert the script of button 1 into back")
+   TestAssert "start using", "scripts that stay in use" is among the lines of TestRisks("start using stack tName")
+   TestAssert "revZip", "files" is among the lines of TestRisks("revZipOpenArchive tPath, `write`")
+   TestAssert "allowInterrupts", "settings that stay changed" is among the lines of TestRisks("set the allowInterrupts to false")
+   TestAssert "a do after a semicolon", "code it builds as it runs" is among the lines of TestRisks("put 1; do tText")
+   TestAssert "a do after then", "code it builds as it runs" is among the lines of TestRisks("if tX then do tText")
+   TestAssert "a message that is built", "code it builds as it runs" is among the lines of TestRisks("send tCommand to me")
+   TestAssert "cut", "the clipboard" is among the lines of TestRisks("cut button 1")
+   TestAssert "copy to the clipboard", "the clipboard" is among the lines of TestRisks("copy field 1")
+   TestAssert "copy to a card is not", not ("the clipboard" is among the lines of TestRisks("copy field 1 to card 2"))
+   TestAssert "a database", "databases" is among the lines of TestRisks("get revOpenDatabase(`sqlite`, tPath)")
+   TestAssert "the registry", "the registry" is among the lines of TestRisks("get setRegistry(tKey, tValue)")
+   TestAssert "a click", "the mouse, the keyboard or the menus" is among the lines of TestRisks("click at 10,10")
+   TestAssert "a global", "global variables" is among the lines of TestRisks("global gCount" & return & "put 1 into gCount")
+   TestAssert "a picture of the screen", "pictures of the screen" is among the lines of TestRisks("import snapshot from rect 0,0,10,10")
+end TestRiskScanFindsMore
+
+-- What keeps the scan from vouching for code: a handler the code did not
+-- bring, a message sent, a stack named
+on TestCodeScanSaysWhatItCannotSee
+   local tScan
+   put TestScan("put double(2) into tX" & return & "tidyUp tX" & return & "put the number of lines of (the keys of tA) into tN") into tScan
+   TestDiagnostic tScan["calls"]
+   TestAssert "the handlers it did not bring", tScan["calls"] is ("double" & return & "tidyUp")
+   TestAssert "said for the user", tScan["unseen"] is "calls handlers that are not in this code (double, tidyUp)"
+   TestAssert "which is not a risk by itself", tScan["risks"] is empty
+   put TestScan("function double pX" & return & "return pX * 2" & return & "end double" & return & "put double(2) into tX") into tScan
+   TestAssert "a handler it brings is not one", tScan["calls"] is empty and tScan["unseen"] is empty
+   put TestScan("local tX, tY, tZ" & return & "repeat with tI = 1 to (the number of lines of tX)" & return & \
+         "if (tI > 1) and not (tY is empty) then put char (2) of line (tI) of tX & format(`%s`, tY) into tZ else add 1 to tZ" & return & \
+         "end repeat" & return & "switch tZ" & return & "case 1" & return & "break" & return & "default" & return & "end switch" & return & \
+         "try" & return & "put max(1, 2) into field (`Notes`)" & return & "catch tError" & return & "finally" & return & "end try") into tScan
+   TestDiagnostic tScan["calls"]
+   TestAssert "ordinary code calls nothing of another's", tScan["calls"] is empty and tScan["unseen"] is empty and tScan["risks"] is empty
+   put TestScan("dispatch `refresh` to card 1 with tX") into tScan
+   TestAssert "a message sent", tScan["unseen"] is "sends messages"
+   put TestScan("put the short name of stack `Mine` & the name of stack tOther into tX") into tScan
+   TestAssert "a stack named by a literal", tScan["stacks"] is "Mine"
+   TestAssert "and one that the text does not settle", tScan["anyStack"] is true
+   TestAssert "names a stack", tScan["unseen"] is "names a stack"
+   put TestScan("put the short name of the topStack into tX") into tScan
+   TestAssert "the topStack is any stack", tScan["anyStack"] is true and "other stacks" is among the lines of tScan["risks"]
+   put TestScan("put the short name of this stack into tX") into tScan
+   TestAssert "this stack is not another", tScan["stacks"] is empty and tScan["anyStack"] is false and tScan["unseen"] is empty
+end TestCodeScanSaysWhatItCannotSee
+
+-- Which of the user's stacks code names: the sandbox does not keep a run
+-- from them
+on TestStacksNamed
+   local tStack, tOther, tNamed
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOtherStack") into tOther
+   create invisible stack "xtaTestSub"
+   set the mainStack of stack "xtaTestSub" to kUserStack
+   put xtaStacksNamed(TestJson("delete button 1 of stack `xtaTestUserStack`")) into tNamed
+   TestAssert "by its name", tNamed is the long id of stack kUserStack
+   put xtaStacksNamed(TestJson("delete button 1 of stack `xtaTestSub`")) into tNamed
+   TestAssert "by a substack's name", tNamed is the long id of stack kUserStack
+   put xtaStacksNamed(TestJson("put `xtaTestOtherStack` into tName" & return & "put tName into tX")) into tNamed
+   TestAssert "by a literal that is its name", tNamed is the long id of stack "xtaTestOtherStack"
+   put xtaStacksNamed("put the mainStacks into tX") into tNamed
+   TestAssert "every one, when the text does not settle it", the long id of stack kUserStack is among the lines of tNamed \
+         and the long id of stack "xtaTestOtherStack" is among the lines of tNamed
+   TestAssert "none of the IDE's or the assistant's", not (tNamed contains "org.openxtalk.plugin.xtalkassistant")
+   TestAssert "none", xtaStacksNamed("put the short name of this stack into tX") is empty
+   delete stack "xtaTestOtherStack"
+end TestStacksNamed
+
+-- What xtaCodeScan finds in code written with ` for each double quote
+private function TestScan pCode
+   replace "`" with quote in pCode
+   return xtaCodeScan(pCode)
+end TestScan

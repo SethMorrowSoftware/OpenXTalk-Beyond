@@ -3894,55 +3894,510 @@ end xtbRunTraceLines
 -- What pCode does that cannot be undone, as words for the user, one per
 -- line: "files", "the network", "other programs", "stacks saved, closed
 -- or deleted", "quitting", "the clipboard", "printing", "messages sent for
--- later", "code it builds as it runs". It reads the code, so it cannot see
--- what a handler the code calls does: the user is told that too.
+-- later", "code it builds as it runs", "other stacks", "scripts it
+-- changes", "scripts it reads", "scripts that stay in use", "settings
+-- that stay changed", "databases", "the registry", "global variables",
+-- "the mouse, the keyboard or the menus", "pictures of the screen". It
+-- reads the code, so it cannot see what a handler the code calls does: the
+-- user is told that too. It names what the code seems to use; it never
+-- says that code is safe.
 function xtaRiskScan pCode
-   local tCode, tRisks
-   put toLower(pCode) into tCode
-   if matchText(tCode, "url\s*\(?\s*\x22(file|binfile|resfile):") or matchText(tCode, "\b(open|close)\s+file\b") \
-         or matchText(tCode, "\b(read\s+from|write\s+to)\s+file\b") or matchText(tCode, "\bdelete\s+(file|folder|directory)\b") \
-         or matchText(tCode, "\bcreate\s+(folder|directory|alias)\b") or matchText(tCode, "\brename\s") \
-         or matchText(tCode, "\brev(copy|delete|move)(file|folder)\b") or matchText(tCode, "\bthe\s+(defaultfolder|directory)\b") then
+   local tScan
+   put xtaCodeScan(pCode) into tScan
+   return tScan["risks"]
+end xtaRiskScan
+
+-- Words that open or close a block, a handler or a declaration: the first
+-- word of a statement that is none of these, and no command of the
+-- engine's, calls a handler
+constant kScanStructure = "on,command,function,private,getprop,setprop,before,after,end,if,then,else,repeat,switch,case,default,break,next,exit,pass,return,try,catch,finally,throw,local,global,constant,variable,script"
+-- Words that a bracket may follow without being a function called
+constant kScanWords = "the,of,in,into,to,from,at,with,without,and,or,not,is,a,an,among,contains,mod,div,bitand,bitor,bitxor,bitnot,by,for,each,while,until,times,step,as,onto,this,me,it,there,no,any,first,second,third,fourth,fifth,sixth,seventh,eighth,ninth,tenth,last,middle,mid,previous,prev,char,chars,character,characters,word,words,line,lines,item,items,token,tokens,byte,bytes,codepoint,codepoints,codeunit,codeunits,sentence,sentences,paragraph,paragraphs,segment,segments,trueword,truewords,element,elements,key,button,btn,buttons,field,fld,fields,image,img,images,graphic,grc,graphics,group,grp,groups,background,bg,bkgnd,backgrounds,card,cd,cards,stack,stacks,scrollbar,sb,scrollbars,player,players,widget,widgets,control,controls,window,audioclip,videoclip,eps,menu,menuitem,layer,part,url,file,folder,directory,process,socket,driver,printer,down,up,begins,ends,within,through,thru,empty,true,false"
+
+-- Reads pCode (statements, handlers or both) and returns an array:
+--    risks     what it seems to use that cannot be undone (see xtaRiskScan)
+--    unseen    what keeps the scan from vouching for it, one per line, each
+--              a way to end "it ...": "names a stack", "sends messages",
+--              "calls handlers that are not in this code (a, b)"
+--    calls     the handlers it calls and did not bring, one per line
+--    stacks    the stacks it names by a literal, one per line (never "this
+--              stack", nor a stack that the code makes)
+--    anyStack  true when it names a stack in a way that its text does not
+--              settle (a variable, the topStack, the mainStacks, ...)
+--    literals  the text of its literals, one per line
+-- Comments and the text of literals are not read as code, but for a
+-- literal that the code runs (do, send, call, dispatch, value, merge).
+-- This is a list of what to look for, read from the code's text, so code
+-- can be written to get past it: it names risks and never clears code.
+function xtaCodeScan pCode
+   local tScan, tParts, tRunParts, tCode, tAll, tRisks, tLiteral, tUnseen, tRest, tShown, tName, tCount
+   put xtbScanParts(pCode) into tParts
+   put tParts["code"] into tCode
+   put tCode into tAll
+   if tParts["run"] is not empty then
+      put xtbScanParts(tParts["run"]) into tRunParts
+      put return & tRunParts["code"] after tAll
+   end if
+   put tParts["literals"] into tScan["literals"]
+
+   -- The stacks it names
+   put false into tScan["anyStack"]
+   xtbScanStacks tCode, tParts["literals"], tScan
+   if tRunParts["code"] is not empty then
+      xtbScanStacks tRunParts["code"], empty, tScan
+   end if
+   if matchText(tAll, "\b(topstack|mainstacks?|openstacks|defaultstack|mousestack|clickstack|substacks|revloadedstacks|templatestack)\b") \
+         or matchText(tAll, "\b(mousecontrol|selectedobjects?|selobjs?|selectedfield|selectedimage|selectedbutton|selectedgraphic|focusedobject)\b") \
+         or matchText(tAll, "\b(clickfield|foundfield|dragsource|dragdestination|menuobject|controlatloc|controlatscreenloc)\b") \
+         or xtbScanBuiltIn(tAll, "stacks|windows") then
+      put true into tScan["anyStack"]
+   end if
+   repeat for each line tLiteral in tParts["literals"]
+      -- (a literal that reads as the start of a reference to a stack)
+      if matchText(tLiteral, "(?i)(^\s*|\bof\s+)stack\b") then
+         put true into tScan["anyStack"]
+         exit repeat
+      end if
+   end repeat
+
+   if matchText(tAll, "url\s*\(?\s*\x22(file|binfile|resfile):") or matchText(tAll, "\b(open|close|read|write|seek)\b[^\n]*\b(file|driver)\b") \
+         or matchText(tAll, "\bdelete\s+(file|folder|directory)\b") \
+         or matchText(tAll, "\bcreate\s+(folder|directory|alias)\b") or matchText(tAll, "\brename\s") \
+         or matchText(tAll, "\brev(copy|delete|move)(file|folder)\b") or matchText(tAll, "\bthe\s+(defaultfolder|directory)\b") \
+         or matchText(tAll, "\b(export|import)\b[^\n]*\bfile\b") or matchText(tAll, "\brevzip") \
+         or matchText(tAll, "\bset\s+(the\s+)?filename\b") or matchText(tAll, "\brevxml[a-z0-9_]*file") \
+         or xtbScanBuiltIn(tAll, "files|folders|directories|drives|volumes|setresource|deleteresource|copyresource|getresource|getresources") then
       put "files" & return after tRisks
    end if
-   if matchText(tCode, "url\s*\(?\s*\x22(https?|ftp):") or matchText(tCode, "\b(load|unload)\s+url\b") \
-         or matchText(tCode, "\bopen\s+(secure\s+)?socket\b") or matchText(tCode, "\baccept\s+(datagram\s+)?connections\b") \
-         or matchText(tCode, "\b(read\s+from|write\s+to)\s+socket\b") or matchText(tCode, "\blaunch\s+url\b") \
-         or matchText(tCode, "\bpost\b[^\n]*\bto\s+url\b") or matchText(tCode, "\blibur") then
+   if matchText(tAll, "url\s*\(?\s*\x22(https?|ftp):") or matchText(tAll, "\b(load|unload)\s+url\b") \
+         or matchText(tAll, "\bopen\s+(secure\s+)?(datagram\s+)?socket\b") or matchText(tAll, "\baccept\s+(secure\s+)?(datagram\s+)?connections\b") \
+         or matchText(tAll, "\b(read|write|close)\b[^\n]*\bsocket\b") or matchText(tAll, "\blaunch\s+url\b") \
+         or matchText(tAll, "\bpost\b[^\n]*\bto\s+url\b") or matchText(tAll, "\blibur") \
+         or matchText(tAll, "\b(tsnet|revbrowser)") or xtbScanBuiltIn(tAll, "hostnametoaddress|hostaddresstoname|dnsservers") then
       put "the network" & return after tRisks
    end if
-   if not ("files" is among the lines of tRisks) and not ("the network" is among the lines of tRisks) and matchText(tCode, "\burl\b") then
+   if not ("files" is among the lines of tRisks) and not ("the network" is among the lines of tRisks) and matchText(tAll, "\burl\b") then
       put "files or the network" & return after tRisks
    end if
-   if matchText(tCode, "\bshell\s*\(") or matchText(tCode, "\b(open|close|kill)\s+process\b") \
-         or matchText(tCode, "\blaunch\b(?!\s+url)") or matchText(tCode, "\bthe\s+shellcommand\b") \
-         or matchText(tCode, "\bas\s+(applescript|vbscript|javascript)\b") then
+   if xtbScanBuiltIn(tAll, "shell") or matchText(tAll, "\b(open|close|kill)\s+process\b") \
+         or matchText(tAll, "\b(read|write)\b[^\n]*\bprocess\b") \
+         or matchText(tAll, "\blaunch\b(?!\s+url)") or matchText(tAll, "\bthe\s+shellcommand\b") \
+         or matchText(tAll, "\bas\s+(applescript|vbscript|javascript|jscript)\b") or matchText(tAll, "\brev(gourl|mail)") \
+         or matchText(tAll, "\b(send|request|reply)\b[^\n]*\b(to\s+program|appleevent)\b") then
       put "other programs" & return after tRisks
    end if
-   if matchText(tCode, "\b(save|revert)\b") or matchText(tCode, "\b(delete|close)\s+(this\s+)?stack\b") then
+   if matchText(tAll, "\b(save|revert)\b") or matchText(tAll, "\b(delete|close)\s+(this\s+)?stack\b") \
+         or matchText(tAll, "\b(revide|ide)[a-z0-9_]*(save|revert|close|delete|purge)") or matchText(tAll, "\brev(save|revert)") then
       put "stacks saved, closed or deleted" & return after tRisks
    end if
-   if matchText(tCode, "\bquit\b") then
+   if matchText(tAll, "\bquit\b") then
       put "quitting" & return after tRisks
    end if
-   if matchText(tCode, "\b(fullclipboarddata|clipboarddata|rawclipboarddata)\b") or matchText(tCode, "\bpaste\b") \
-         or matchText(tCode, "(^|\n|\bthen)\s*copy\s*($|\n|\belse)") then
+   if matchText(tAll, "\b(fullclipboarddata|clipboarddata|rawclipboarddata)\b") or matchText(tAll, "\bpaste\b") \
+         or matchText(tAll, "(?m)^\s*cut\b") or matchText(tAll, "(?m)^\s*copy\b(?![^\n]*\bto\b)") then
       put "the clipboard" & return after tRisks
    end if
-   if matchText(tCode, "\bprint\b") or matchText(tCode, "\bopen\s+printing\b") or matchText(tCode, "\brevprint") then
+   if matchText(tAll, "\bprint\b") or matchText(tAll, "\bopen\s+printing\b") or matchText(tAll, "\brevprint") then
       put "printing" & return after tRisks
    end if
-   if matchText(tCode, "\bsend\b[^\n]*\bin\s+[0-9a-z(]") then
+   if matchText(tAll, "\bsend\b[^\n]*\bin\s+[0-9a-z(]") then
       put "messages sent for later" & return after tRisks
    end if
-   if matchText(tCode, "(^|\n|\bthen|\belse)\s*do\b") or matchText(tCode, "\bvalue\s*\(") then
+   if matchText(tAll, "(?m)^\s*(do|debugdo)\b") or xtbScanBuiltIn(tAll, "value|merge") or tParts["built"] is true then
       put "code it builds as it runs" & return after tRisks
    end if
-   if tRisks is not empty then
-      delete the last char of tRisks
+   if tScan["stacks"] is not empty or tScan["anyStack"] then
+      put "other stacks" & return after tRisks
    end if
-   return tRisks
-end xtaRiskScan
+   if matchText(tAll, "\bset\s+(the\s+)?(script|behavior|parentscript)\s+of\b") then
+      put "scripts it changes" & return after tRisks
+   end if
+   -- (a script that is read goes where the run's answer goes)
+   put replaceText(tAll, "\bset\s+(the\s+)?script\s+of\b", "set") into tRest
+   if matchText(tRest, "\bscript\s+of\b") then
+      put "scripts it reads" & return after tRisks
+   end if
+   if matchText(tAll, "(?m)^\s*(insert|start\s+using|stop\s+using|load\s+extension|unload\s+extension)\b") \
+         or matchText(tAll, "(?m)^\s*remove\b[^\n]*\bscript\b") then
+      put "scripts that stay in use" & return after tRisks
+   end if
+   if matchText(tAll, "\bset\s+(the\s+)?(allowinterrupts|securemode|lockerrordialogs|cantabort|errormode|breakpoints|watchedvariables|tracestack|traceabort|tracereturn|traceuntil|tracedelay|debugcontext|scriptexecutionerrors|scriptparsingerrors|externals|stackfiles|revlibrarymapping)\b") \
+         or matchText(tAll, "(?m)^\s*choose\b") then
+      put "settings that stay changed" & return after tRisks
+   end if
+   if matchText(tAll, "\brev(db|opendatabase|closedatabase|executesql|datafromquery|querydatabase|commitdatabase|rollbackdatabase|moveto[a-z]*record|queryresult|database)") then
+      put "databases" & return after tRisks
+   end if
+   if xtbScanBuiltIn(tAll, "setregistry|deleteregistry|queryregistry|listregistry") then
+      put "the registry" & return after tRisks
+   end if
+   if matchText(tAll, "(?m)^\s*global\b") or matchText(tAll, "\b(globals|globalnames)\b") then
+      put "global variables" & return after tRisks
+   end if
+   if matchText(tAll, "(?m)^\s*(click|type|drag|domenu)\b") or matchText(tAll, "\bset\s+(the\s+)?screenmouseloc\b") then
+      put "the mouse, the keyboard or the menus" & return after tRisks
+   end if
+   if matchText(tAll, "\bsnapshot\b") then
+      put "pictures of the screen" & return after tRisks
+   end if
+   delete the last char of tRisks
+   put tRisks into tScan["risks"]
+
+   -- What it cannot see into
+   put xtbScanCalls(tCode, pCode) into tScan["calls"]
+   if tScan["stacks"] is not empty or tScan["anyStack"] then
+      put "names a stack" & return after tUnseen
+   end if
+   if matchText(tAll, "(?m)^\s*(send|dispatch|call)\b") then
+      put "sends messages" & return after tUnseen
+   end if
+   if tScan["calls"] is not empty then
+      put 0 into tCount
+      repeat for each line tName in tScan["calls"]
+         add 1 to tCount
+         if tCount > 5 then
+            put ", and" && the number of lines of tScan["calls"] - 5 && "more" after tShown
+            exit repeat
+         end if
+         if tShown is not empty then
+            put ", " after tShown
+         end if
+         put tName after tShown
+      end repeat
+      put "calls handlers that are not in this code (" & tShown & ")" & return after tUnseen
+   end if
+   delete the last char of tUnseen
+   put tUnseen into tScan["unseen"]
+   return tScan
+end xtaCodeScan
+
+-- The user's main stacks that pCode names, their long ids one per line: by
+-- the name of the stack or of a substack of it in a literal, or every one
+-- of them when the code names a stack in a way its text does not settle.
+-- The sandbox does not keep a run from them, so what runs code can ask
+-- which of them to look after.
+function xtaStacksNamed pCode
+   return xtbStacksNamed(xtaCodeScan(pCode))
+end xtaStacksNamed
+
+private function xtbStacksNamed pScan
+   local tNamed, tMain, tLong, tNames, tName, tIsNamed
+   repeat for each line tMain in the mainStacks
+      if there is not a stack tMain then
+         next repeat
+      end if
+      put the long id of stack tMain into tLong
+      if xtbIsIDEStack(tLong) or xtbIsAssistantObject(tLong) then
+         next repeat
+      end if
+      put pScan["anyStack"] is true into tIsNamed
+      if not tIsNamed then
+         put tMain & return & the effective fileName of stack tMain & return & the substacks of stack tMain into tNames
+         repeat for each line tName in tNames
+            if tName is empty then
+               next repeat
+            end if
+            if tName is among the lines of pScan["stacks"] or tName is among the lines of pScan["literals"] then
+               put true into tIsNamed
+               exit repeat
+            end if
+         end repeat
+      end if
+      if tIsNamed then
+         put tLong & return after tNamed
+      end if
+   end repeat
+   delete the last char of tNamed
+   return tNamed
+end xtbStacksNamed
+
+-- True when pCode calls one of the engine's functions (pNames, a regular
+-- expression's choices) in either of its two forms: name(...) or the name
+private function xtbScanBuiltIn pCode, pNames
+   return matchText(pCode, "\b(" & pNames & ")\s*\(") \
+         or matchText(pCode, "\bthe\s+((detailed|long|short|abbreviated|abbrev|abbr|english|system|internet)\s+)?(" & pNames & ")\b")
+end xtbScanBuiltIn
+
+-- pCode as the scan reads it. An array: "code" (lower case, one statement
+-- per line: comments taken out, the text of each literal blanked but for a
+-- url's scheme, continued lines joined, and what follows ";", "then" and
+-- "else" on a line of its own), "literals" (the text of the literals, one
+-- per line, in the order of the code's quotes), "run" (the literals that
+-- the code runs as code: those of do, the message of send, call and
+-- dispatch, those beside value and merge) and "built" (true when what a
+-- send or a call runs is not one plain literal).
+private function xtbScanParts pCode
+   local tParts, tLine, tLineNo, tLastCloser, tTriple, tState, tText, tLiterals, tOut, tJoined, tPending
+   local tLits, tSeen, tStatement, tBare, tCount, tIndex
+   replace crlf with return in pCode
+   replace numToChar(13) with return in pCode
+   replace tab with space in pCode
+   put quote & quote & quote into tTriple
+   -- OXT-Beyond: three quotes at a line's end open a text of many lines
+   -- when a later line starts with three quotes
+   put 0 into tLastCloser
+   if pCode contains tTriple then
+      put 0 into tLineNo
+      repeat for each line tLine in pCode
+         add 1 to tLineNo
+         if matchText(tLine, "^ *" & tTriple) then
+            put tLineNo into tLastCloser
+         end if
+      end repeat
+   end if
+   put 0 into tLineNo
+   repeat for each line tLine in pCode
+      add 1 to tLineNo
+      put xtbScanLine(tLine, tState, tText, tLiterals, (tLineNo < tLastCloser)) & return after tOut
+   end repeat
+   put toLower(tOut) into tOut
+
+   repeat for each line tLine in tOut
+      put word 1 to -1 of tLine into tLine
+      if the last char of tLine is "\" then
+         delete the last char of tLine
+         put tLine & space after tPending
+         next repeat
+      end if
+      put tPending & tLine & return after tJoined
+      put empty into tPending
+   end repeat
+   if tPending is not empty then
+      put tPending & return after tJoined
+   end if
+   replace ";" with return in tJoined
+   put replaceText(tJoined, "\bthen\b", "then" & return) into tJoined
+   put replaceText(tJoined, "\belse\b", return & "else" & return) into tJoined
+   delete the last char of tJoined
+   put tJoined into tParts["code"]
+   put tLiterals into tParts["literals"]
+   delete the last char of tParts["literals"]
+
+   -- The literals that are run as code: each literal left two quotes in
+   -- the code, so counting quotes says which literals a statement has
+   put tLiterals into tLits
+   split tLits by return
+   put 0 into tSeen
+   put false into tParts["built"]
+   repeat for each line tStatement in tJoined
+      put tStatement into tBare
+      replace quote with empty in tBare
+      put (the number of chars of tStatement - the number of chars of tBare) div 2 into tCount
+      if matchText(tStatement, "^\s*(do|debugdo)\b") or matchText(tStatement, "\b(value|merge)\s*\(") \
+            or matchText(tStatement, "\bthe\s+(value|merge)\b") then
+         repeat with tIndex = tSeen + 1 to tSeen + tCount
+            put tLits[tIndex] & return after tParts["run"]
+         end repeat
+      else if matchText(tStatement, "^\s*(send|call|dispatch)\b") then
+         if matchText(tStatement, "^\s*(send|call|dispatch)\s+(command\s+|function\s+)?\x22[^\x22]*\x22\s*(to\b|in\b|with\b|$)") then
+            put tLits[tSeen + 1] & return after tParts["run"]
+         else if not matchText(tStatement, "^\s*dispatch\b") then
+            -- (dispatch calls a handler by its name; send and call run
+            -- what they are given when no handler has that name)
+            put true into tParts["built"]
+         end if
+      end if
+      add tCount to tSeen
+   end repeat
+   return tParts
+end xtbScanParts
+
+-- One line as the scan reads it: its comments taken out, and each literal
+-- left as two quotes (with a url's scheme between them, which says
+-- whether the url is a file or an address). xState carries a block comment
+-- ("comment") or a text of many lines ("text", gathered in xText) over to
+-- the next line; the text of each literal is added to xLiterals.
+private function xtbScanLine pLine, @xState, @xText, @xLiterals, pMayOpenText
+   local tOut, tRest, tTriple, tFirst, tKind, tMark, tAt, tEnd, tLiteral
+   put quote & quote & quote into tTriple
+   put pLine into tRest
+   if xState is "text" then
+      if not matchText(tRest, "^ *" & tTriple) then
+         -- (a line of the text: the statement that opened it goes on)
+         put tRest & space after xText
+         return "\"
+      end if
+      put xText & return after xLiterals
+      put empty into xText
+      put empty into xState
+      delete char 1 to offset(tTriple, tRest) + 2 of tRest
+   end if
+   repeat forever
+      if xState is "comment" then
+         put offset("*/", tRest) into tEnd
+         if tEnd is 0 then
+            return tOut
+         end if
+         delete char 1 to tEnd + 1 of tRest
+         put empty into xState
+         put space after tOut
+      end if
+      -- What comes first: a literal, a comment to the line's end, or the
+      -- start of a block comment
+      put 0 into tFirst
+      repeat for each item tMark in (quote & ",--,#,//,/*")
+         put offset(tMark, tRest) into tAt
+         if tAt > 0 and (tFirst is 0 or tAt < tFirst) then
+            put tAt into tFirst
+            put tMark into tKind
+         end if
+      end repeat
+      if tFirst is 0 then
+         return tOut & tRest
+      end if
+      put char 1 to tFirst - 1 of tRest after tOut
+      delete char 1 to tFirst - 1 of tRest
+      if tKind is quote then
+         if pMayOpenText and tRest begins with tTriple and matchText(char 4 to -1 of tRest, "^ *$") then
+            put "text" into xState
+            put empty into xText
+            return tOut & quote & quote & " \"
+         end if
+         delete char 1 of tRest
+         put offset(quote, tRest) into tEnd
+         if tEnd is 0 then
+            put tRest into tLiteral
+            put empty into tRest
+         else
+            put char 1 to tEnd - 1 of tRest into tLiteral
+            delete char 1 to tEnd of tRest
+         end if
+         put tLiteral & return after xLiterals
+         put quote & xtbScanScheme(tLiteral) & quote after tOut
+      else if tKind is "/*" then
+         delete char 1 to 2 of tRest
+         put "comment" into xState
+      else
+         return tOut
+      end if
+   end repeat
+end xtbScanLine
+
+-- The scheme that a literal begins with, when it is one of a url's
+private function xtbScanScheme pLiteral
+   local tScheme
+   if matchText(pLiteral, "(?i)^\s*(file|binfile|resfile|https?|ftp):", tScheme) then
+      return toLower(tScheme) & ":"
+   end if
+   return empty
+end xtbScanScheme
+
+-- Adds to xScan the stacks that pCode (as xtbScanParts gives it, with its
+-- literals) names: "stacks" by a literal, "anyStack" otherwise. "this
+-- stack" is the code's own, and so is a stack that it creates.
+private command xtbScanStacks pCode, pLiterals, @xScan
+   local tLits, tSeen, tStatement, tRest, tStart, tEnd, tBefore, tAfter, tBare, tDone, tName, tMade, tNames
+   put pLiterals into tLits
+   split tLits by return
+   put 0 into tSeen
+   repeat for each line tStatement in pCode
+      put tStatement into tRest
+      put 0 into tDone
+      repeat while matchChunk(tRest, "\b(stack)\b", tStart, tEnd)
+         put char 1 to tStart - 1 of tRest into tBefore
+         put char tEnd + 1 to -1 of tRest into tAfter
+         put tBefore into tBare
+         replace quote with empty in tBare
+         add (the number of chars of tBefore - the number of chars of tBare) to tDone
+         delete char 1 to tEnd of tRest
+         if matchText(tBefore, "\bthis\s+$") then
+            next repeat
+         end if
+         put empty into tName
+         if matchText(tAfter, "^\s*\x22") then
+            put tLits[tSeen + (tDone div 2) + 1] into tName
+         end if
+         if matchText(tBefore, "\bcreate\s+(invisible\s+)?$") then
+            if tName is not empty then
+               put tName & return after tMade
+            end if
+         else if tName is not empty then
+            put tName & return after tNames
+         else
+            put true into xScan["anyStack"]
+         end if
+      end repeat
+      put tStatement into tBare
+      replace quote with empty in tBare
+      add (the number of chars of tStatement - the number of chars of tBare) div 2 to tSeen
+   end repeat
+   repeat for each line tName in tNames
+      if tName is among the lines of tMade or tName is among the lines of xScan["stacks"] then
+         next repeat
+      end if
+      if xScan["stacks"] is not empty then
+         put return after xScan["stacks"]
+      end if
+      put tName after xScan["stacks"]
+   end repeat
+end xtbScanStacks
+
+-- The handlers that pCode (as xtbScanParts gives it) calls and does not
+-- define, one per line, as pSource spells them: a statement's first word
+-- that is no command of the engine's, and a name before a bracket that is
+-- no function of the engine's. The engine itself says which are its own
+-- (the commandNames, the functionNames).
+private function xtbScanCalls pCode, pSource
+   local tCommands, tFunctions, tWord, tOwn, tStatement, tKind, tName, tCalls, tSeen, tRest, tStart, tEnd, tFound, tSpelt
+   repeat for each line tWord in toLower(the commandNames)
+      put true into tCommands[tWord]
+   end repeat
+   repeat for each item tWord in kScanStructure
+      put true into tCommands[tWord]
+   end repeat
+   put tCommands into tFunctions
+   repeat for each line tWord in toLower(the functionNames)
+      put true into tFunctions[tWord]
+   end repeat
+   repeat for each item tWord in kScanWords
+      put true into tFunctions[tWord]
+   end repeat
+   repeat for each line tStatement in pCode
+      put word 1 of tStatement into tKind
+      put word 2 of tStatement into tName
+      if tKind is "private" then
+         put word 2 of tStatement into tKind
+         put word 3 of tStatement into tName
+      end if
+      if tKind is among the items of "on,command,function,getprop,setprop,before,after" and tName is not empty then
+         put true into tOwn[tName]
+      end if
+   end repeat
+   repeat for each line tStatement in pCode
+      put empty into tFound
+      if matchText(tStatement, "^\s*([a-z_][a-z0-9_.]*)", tWord) then
+         if tWord is among the items of "on,command,function,getprop,setprop,before,after,private,end" then
+            -- (the first or the last line of a handler names it)
+            next repeat
+         end if
+         if tCommands[tWord] is not true then
+            put tWord & return after tFound
+         end if
+      end if
+      put tStatement into tRest
+      repeat while matchChunk(tRest, "([a-z_][a-z0-9_.]*)\s*\(", tStart, tEnd)
+         put char tStart to tEnd of tRest into tWord
+         delete char 1 to tEnd of tRest
+         if tFunctions[tWord] is not true then
+            put tWord & return after tFound
+         end if
+      end repeat
+      repeat for each line tWord in tFound
+         if tOwn[tWord] is true or tSeen[tWord] is true then
+            next repeat
+         end if
+         put true into tSeen[tWord]
+         put tWord into tSpelt
+         replace "." with "\." in tWord
+         if matchText(pSource, "(?i)(?<![a-z0-9_.])(" & tWord & ")(?![a-z0-9_.])", tName) then
+            put tName into tSpelt
+         end if
+         put tSpelt & return after tCalls
+      end repeat
+   end repeat
+   delete the last char of tCalls
+   return tCalls
+end xtbScanCalls
 
 --------------------------------------------------------------------------------
 -- The debugger
