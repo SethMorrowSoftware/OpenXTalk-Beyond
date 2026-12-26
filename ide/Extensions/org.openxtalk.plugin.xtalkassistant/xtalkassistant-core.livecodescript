@@ -91,6 +91,8 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --    xtaIsXTalkLang(pLang), xtaXTalkBlocks(pBlocks)   which blocks are xTalk
 --    xtaSystemPrompt()                     the short guide, built in
 --    xtaReadGuide(pPath)                   the guide (xtalk-guide.md)
+--    xtaGuideForHost(pText), xtaHostLine(), xtaPlatformName(pPlatform)
+--                                          the guide as this IDE's model reads it
 --    xtaDeclaredNames(pScript)             what a script declares at its top
 --    xtaScriptCounts(pCode)                its handlers and its statements
 --    xtaCheckScript(pCode, pDeclared), xtaCheckBlocks(pBlocks, pDeclared),
@@ -1824,9 +1826,18 @@ function xtaXTalkBlocks pBlocks
    return tBlocks
 end xtaXTalkBlocks
 
+-- The two lines of a guide file around what holds only in OXT-Beyond. The
+-- model is given what is between them in OXT-Beyond alone, and the two
+-- lines themselves in no IDE (xtaGuideForHost).
+constant kGuideBeyondFrom = "<!-- OXT-Beyond only: from here -->"
+constant kGuideBeyondTo = "<!-- OXT-Beyond only: to here -->"
+
 -- The guide the assistant is given first (xtalk-guide.md in the plugin's
 -- folder), or empty when it cannot be read. It is plain ASCII text; the
--- line endings are made returns, whatever the file has.
+-- line endings are made returns, whatever the file has. The plugin also
+-- runs in other IDEs than OXT-Beyond, so the file does not say which one
+-- it is in: what it says of OXT-Beyond alone is left out elsewhere, and
+-- its last line here names the IDE (xtaGuideForHost).
 function xtaReadGuide pPath
    local tData, tText
    if there is not a file pPath then
@@ -1839,8 +1850,60 @@ function xtaReadGuide pPath
    put textDecode(tData, "UTF-8") into tText
    replace crlf with return in tText
    replace numToChar(13) with return in tText
-   return word 1 to -1 of tText
+   return xtaGuideForHost(word 1 to -1 of tText)
 end xtaReadGuide
+
+-- A guide's text as the model is to read it in this IDE: the lines between
+-- the two marker lines are kept in OXT-Beyond and left out in any other
+-- IDE, the marker lines are left out everywhere, and one last line names
+-- the IDE (xtaHostLine). A text with only one of the two lines, or with
+-- them the wrong way round, keeps all its other lines.
+function xtaGuideForHost pText
+   local tFrom, tTo, tKeep, tSkipping, tLine, tOut
+   put offset(kGuideBeyondFrom, pText) into tFrom
+   put offset(kGuideBeyondTo, pText) into tTo
+   put (xtaHostName() is "OXT-Beyond") or tFrom is 0 or tTo < tFrom into tKeep
+   put false into tSkipping
+   repeat for each line tLine in pText
+      if word 1 to -1 of tLine is kGuideBeyondFrom then
+         put not tKeep into tSkipping
+         next repeat
+      end if
+      if word 1 to -1 of tLine is kGuideBeyondTo then
+         put false into tSkipping
+         next repeat
+      end if
+      if not tSkipping then
+         put tLine & return after tOut
+      end if
+   end repeat
+   put word 1 to -1 of tOut into tOut
+   if tOut is empty then
+      return empty
+   end if
+   return tOut & return & return & xtaHostLine()
+end xtaGuideForHost
+
+-- The sentence that tells the model which IDE this is, its engine's version
+-- and the platform. It is the same for every request of a session (no time
+-- and no date), so that a provider which keeps the text before a
+-- conversation from one request to the next still can.
+function xtaHostLine
+   return "This IDE is " & xtaHostName() & ", with engine " & the version & ", on " & xtaPlatformName(the platform) & "."
+end xtaHostLine
+
+-- A platform as people call it, from what the platform gives
+function xtaPlatformName pPlatform
+   switch pPlatform
+      case "MacOS"
+         return "macOS"
+      case "Win32"
+         return "Windows"
+      case "HTML5"
+         return "the web (HTML5, in a browser)"
+   end switch
+   return pPlatform
+end xtaPlatformName
 
 -- The short guide: what the assistant is told before the conversation when
 -- the guide cannot be read, or when the user asks for the short one (for a
@@ -1855,10 +1918,12 @@ end xtaReadGuide
 -- Dictionary's entries for them), so no line asks for a guard in an if of
 -- its own; a repeat with a step is not ignored, it can run once more, past
 -- its end (3.1; tests/lcs/xtalkassistant/guide.livecodescript runs both).
+-- It does not say which IDE it is given in, since the plugin runs in more
+-- than one: its last line does (xtaHostLine).
 function xtaSystemPrompt
    local tPrompt
-   put "You are the xTalk Assistant inside " & xtaHostName() & ", a free development environment" && \
-         "that continues OpenXTalk Lite and LiveCode Community 9.x. Its users build" && \
+   put "You are the xTalk Assistant, inside an IDE of the family of LiveCode Community 9," && \
+         "OpenXTalk and OXT-Beyond; the last line says which. Its users build" && \
          "programs from stacks, cards and controls (buttons, fields, graphics, images," && \
          "groups, widgets) and script them in xTalk Script, the English-like language" && \
          "of the HyperCard tradition that LiveCode calls LiveCode Script. Call it xTalk" && \
@@ -1889,7 +1954,8 @@ function xtaSystemPrompt
    put "- If you are not sure a command, function or property exists in xTalk Script," && \
          "say so rather than inventing one." & return & return after tPrompt
    put "Keep explanations short and plain. When the user shares a script, refer to" && \
-         "its handlers by name." after tPrompt
+         "its handlers by name." & return & return after tPrompt
+   put xtaHostLine() after tPrompt
    return tPrompt
 end xtaSystemPrompt
 

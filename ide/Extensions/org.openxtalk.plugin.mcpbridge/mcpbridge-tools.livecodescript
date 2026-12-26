@@ -1762,6 +1762,11 @@ end mcbStackFileRefused
 --------------------------------------------------------------------------------
 -- The tools that read
 
+-- The two lines of a guide file around what holds only in OXT-Beyond, as
+-- the assistant's core library has them (kGuideBeyondFrom, kGuideBeyondTo)
+constant kGuideBeyondFrom = "<!-- OXT-Beyond only: from here -->"
+constant kGuideBeyondTo = "<!-- OXT-Beyond only: to here -->"
+
 private function mcbToolGuide
    local tBridge, tGuide, tAt, tEnd, tText
    put xtaReadGuide(mcbFolder() & "/" & kBridgeGuideFile) into tBridge
@@ -1776,7 +1781,7 @@ private function mcbToolGuide
             "through this bridge some of it reads differently: there is no assistant window, Insert button or memory here; " & \
             "make_changes and edit_script change the stack as soon as the user allows the tool in this app; run_code asks the " & \
             "user in " & mcbHostName() & " before every run." & return & return & tGuide into tText
-      return mcbResult(tText, false)
+      return mcbResult(mcbGuideForHost(tText), false)
    end if
    -- Sections 2 to 5 of the assistant's guide (the language, objects,
    -- this engine, house style) go where the bridge's guide says
@@ -1788,8 +1793,67 @@ private function mcbToolGuide
       put "## 2. The language" & return & return & xtaSystemPrompt() into tText
    end if
    replace kGuideSections with word 1 to -1 of tText in tBridge
-   return mcbResult(tBridge, false)
+   return mcbResult(mcbGuideForHost(tBridge), false)
 end mcbToolGuide
+
+-- The guide as Claude is to read it in this IDE. The bridge also runs in
+-- other IDEs than OXT-Beyond, so the guide's files do not say which one
+-- they are in: the lines between the two marker lines (what OXT-Beyond
+-- adds) are kept in OXT-Beyond alone, the marker lines are left out
+-- everywhere, and the last line names the IDE, its engine and the
+-- platform, once. The assistant's core library does the same to what it
+-- reads (xtaReadGuide); this does it again, to the same result, because
+-- the core in use may be an older one that does not.
+private function mcbGuideForHost pText
+   local tFrom, tTo, tKeep, tSkipping, tLine, tOut, tHostLine
+   put mcbHostLine() into tHostLine
+   put offset(kGuideBeyondFrom, pText) into tFrom
+   put offset(kGuideBeyondTo, pText) into tTo
+   put (mcbHostName() is "OXT-Beyond") or tFrom is 0 or tTo < tFrom into tKeep
+   put false into tSkipping
+   repeat for each line tLine in pText
+      if word 1 to -1 of tLine is kGuideBeyondFrom then
+         put not tKeep into tSkipping
+         next repeat
+      end if
+      if word 1 to -1 of tLine is kGuideBeyondTo then
+         put false into tSkipping
+         next repeat
+      end if
+      if tSkipping then
+         next repeat
+      end if
+      -- The core's own last line, wherever a part it read has ended up,
+      -- goes with the empty line before it
+      if tLine is tHostLine then
+         if char -2 to -1 of tOut is (return & return) then
+            delete char -1 of tOut
+         end if
+         next repeat
+      end if
+      put tLine & return after tOut
+   end repeat
+   return word 1 to -1 of tOut & return & return & tHostLine
+end mcbGuideForHost
+
+-- The sentence that names the IDE, its engine's version and the platform:
+-- the same every time it is asked for (no time and no date)
+private function mcbHostLine
+   local tPlatform
+   put the platform into tPlatform
+   switch tPlatform
+      case "MacOS"
+         put "macOS" into tPlatform
+         break
+      case "Win32"
+         put "Windows" into tPlatform
+         break
+      case "HTML5"
+         put "the web (HTML5, in a browser)" into tPlatform
+         break
+   end switch
+   return "This IDE is " & mcbHostName() & ", with engine " & the version & ", on " & tPlatform & "."
+end mcbHostLine
 
 private function mcbToolListStacks
    local tWork, tName, tStack, tText, tCount, tFile, tSub, tSubs, tLine, tPassword, tError, tSeenSubs, tSameName

@@ -3927,3 +3927,72 @@ on TestAClientKeptWaitingIsNotDropped
       close socket tClaude
    end if
 end TestAClientKeptWaitingIsNotDropped
+
+--------------------------------------------------------------------------------
+-- The guide names the IDE it is given in
+--
+-- The bridge also runs in LiveCode Community 9.6's IDE and in HyperXTalk's
+-- (tools/plugins), so the guide's two files do not say which IDE they are
+-- in: xtalk_guide's answer ends with a line that does, and holds what is
+-- true of OXT-Beyond alone only there.
+
+-- The platform as the guide's last line names it
+private function TestGuidePlatform
+   if the platform is "Win32" then
+      return "Windows"
+   end if
+   if the platform is "MacOS" then
+      return "macOS"
+   end if
+   return the platform
+end TestGuidePlatform
+
+-- How many times pPart is in pText
+private function TestGuideCount pPart, pText
+   local tCount, tAt, tSkip
+   put 0 into tCount
+   put 0 into tSkip
+   repeat forever
+      put offset(pPart, pText, tSkip) into tAt
+      if tAt is 0 then
+         exit repeat
+      end if
+      add 1 to tCount
+      add tAt to tSkip
+   end repeat
+   return tCount
+end TestGuideCount
+
+on TestTheGuideNamesTheIDE
+   local tText, tLine, tOther, tDefault
+   TestStart
+   put TestText(TestCall("xtalk_guide")) into tText
+   put "This IDE is OXT-Beyond, with engine " & the version & ", on " & TestGuidePlatform() & "." into tLine
+   TestAssert "the last line names the IDE, its engine's version and the platform", line -1 of tText is tLine and line -2 of tText is empty
+   TestAssert "once", TestGuideCount(return & "This IDE is OXT-Beyond, with engine", tText) is 1
+   TestAssert "the same for every call", TestText(TestCall("xtalk_guide")) is tText
+   TestAssert "the guide says where to find it, and no longer that it is in OXT-Beyond", \
+         tText contains "The last line of this guide names the IDE" and not (tText contains "You are working in OXT-Beyond")
+   TestAssert "what OXT-Beyond adds is given in OXT-Beyond, in the part on this engine", \
+         offset("## 4. This engine", tText) > 0 and offset("**What OXT-Beyond adds.**", tText) > offset("## 4. This engine", tText) \
+         and offset("**What OXT-Beyond adds.**", tText) < offset("## 5.", tText)
+   TestAssert "no marker line is left for Claude to read", not (tText contains "<!--")
+   -- In another IDE: a package of the plugin has a compatibility stack
+   -- that names it (tools/plugins/plugin-compat.livecodescript.in)
+   put the defaultStack into tDefault
+   create invisible stack "org.openxtalk.plugin.mcpbridge-compat"
+   set the script of stack "org.openxtalk.plugin.mcpbridge-compat" to \
+         "function xtpcHostName" & return & "return " & quote & "LiveCode" & quote & return & "end xtpcHostName"
+   set the _ideoverride of stack "org.openxtalk.plugin.mcpbridge-compat" to true
+   set the defaultStack to tDefault
+   put TestText(TestCall("xtalk_guide")) into tOther
+   delete stack "org.openxtalk.plugin.mcpbridge-compat"
+   TestAssert "there the last line names that IDE", \
+         line -1 of tOther is ("This IDE is LiveCode, with engine " & the version & ", on " & TestGuidePlatform() & ".")
+   TestAssert "once", TestGuideCount(return & "This IDE is LiveCode, with engine", tOther) is 1 \
+         and not (tOther contains "This IDE is OXT-Beyond")
+   TestAssert "and what OXT-Beyond adds is left out", not (tOther contains "What OXT-Beyond adds") and not (tOther contains "<!--") \
+         and tOther contains "## 4. This engine" and tOther contains "## 5." and tOther contains "## 7. Your tools"
+   TestAssert "nothing else is", the number of lines of tOther < the number of lines of tText \
+         and the number of lines of tText - the number of lines of tOther < 40
+end TestTheGuideNamesTheIDE

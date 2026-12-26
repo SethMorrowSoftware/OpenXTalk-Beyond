@@ -641,3 +641,139 @@ on TestGuideGoToACard
    guideCompiles true, "go to a card", "go to card " & quote & "X" & quote
    guideCompiles true, "go to a card of a stack", "go to card " & quote & "X" & quote & " of stack " & quote & "Main" & quote
 end TestGuideGoToACard
+
+--------------------------------------------------------------------------------
+-- Which IDE this is, and what OXT-Beyond adds
+--
+-- The plugin also runs in LiveCode Community 9.6's IDE and in HyperXTalk's
+-- (tools/plugins), so the guide's files do not say which IDE they are in:
+-- the core library ends what it reads with a line that does, and gives
+-- what holds only in OXT-Beyond only there.
+
+-- A stand-in for the compatibility stack of a package of the plugin
+-- installed in another IDE (tools/plugins/plugin-compat.livecodescript.in),
+-- which is asked for the IDE's name. Empty takes the stand-in away.
+private command guideHost pName
+   local tDefault
+   put the defaultStack into tDefault
+   if there is a stack "org.openxtalk.plugin.xtalkassistant-compat" then
+      delete stack "org.openxtalk.plugin.xtalkassistant-compat"
+   end if
+   if pName is not empty then
+      create invisible stack "org.openxtalk.plugin.xtalkassistant-compat"
+      set the script of stack "org.openxtalk.plugin.xtalkassistant-compat" to \
+            "function xtpcHostName" & return & "return " & quote & pName & quote & return & "end xtpcHostName"
+   end if
+   set the defaultStack to tDefault
+end guideHost
+
+-- How many times pPart is in pText
+private function guideCount pPart, pText
+   local tCount, tAt, tSkip
+   put 0 into tCount
+   put 0 into tSkip
+   repeat forever
+      put offset(pPart, pText, tSkip) into tAt
+      if tAt is 0 then
+         exit repeat
+      end if
+      add 1 to tCount
+      add tAt to tSkip
+   end repeat
+   return tCount
+end guideCount
+
+on TestGuideNamesTheIDE
+   local tLine, tText, tShort
+   put "This IDE is OXT-Beyond, with engine " & the version & ", on " & xtaPlatformName(the platform) & "." into tLine
+   -- The whole sentence is the IDE's name, the engine's version and the
+   -- platform, so it has no time or date in it and a provider can keep
+   -- the text before a conversation from one request to the next
+   TestAssert "the sentence names the IDE, its engine's version and the platform, and nothing else", xtaHostLine() is tLine
+   TestAssert "a platform is named as people name it", xtaPlatformName("Win32") is "Windows" and xtaPlatformName("MacOS") is "macOS" \
+         and xtaPlatformName("Linux") is "Linux" and xtaPlatformName("HTML5") contains "browser"
+   put guideText() into tText
+   TestAssert "it is the guide's last line, after an empty one", line -1 of tText is tLine and line -2 of tText is empty
+   TestAssert "once", guideCount(tLine, tText) is 1
+   TestAssert "the guide says where to find it", guideFlat(tText) contains "The last line of this guide names the IDE"
+   TestAssert "and no longer says that it is inside OXT-Beyond", not (tText contains "inside OXT-Beyond")
+   TestAssert "the marker lines are not for the model", not (tText contains "<!--")
+   TestAssert "what OXT-Beyond adds is given in OXT-Beyond", guidePart("## 4.") contains "**What OXT-Beyond adds.**"
+   put xtaSystemPrompt() into tShort
+   TestAssert "the short guide ends with the same line", line -1 of tShort is tLine and line -2 of tShort is empty
+   TestAssert "and does not say which IDE it is in before that", guideCount("OXT-Beyond", line 1 to -2 of tShort) > 0 \
+         and not (tShort contains "inside OXT-Beyond") and tShort contains "the last line says which"
+end TestGuideNamesTheIDE
+
+on TestGuideInAnotherIDE
+   local tBeyond, tText, tShort, tHostLine, tFile, tLine, tBetween, tIn, tFrom, tTo, tBoth, tOne
+   put "<!-- OXT-Beyond only: from here -->" into tFrom
+   put "<!-- OXT-Beyond only: to here -->" into tTo
+   put guideText() into tBeyond
+   guideHost "LiveCode"
+   put guideText() into tText
+   put xtaSystemPrompt() into tShort
+   put xtaHostLine() into tHostLine
+   put xtaGuideForHost("a" & return & tFrom & return & "b" & return & tTo & return & "c") into tBoth
+   put xtaGuideForHost("a" & return & tFrom & return & "b" & return & "c") into tOne
+   guideHost empty
+   TestAssert "the last line names that IDE", tHostLine is ("This IDE is LiveCode, with engine " & the version & ", on " & xtaPlatformName(the platform) & ".") \
+         and line -1 of tText is tHostLine and line -1 of tShort is tHostLine
+   TestAssert "nothing in the guide says it is OXT-Beyond", not (tText contains "This IDE is OXT-Beyond") and not (tShort contains "inside LiveCode")
+   TestAssert "what OXT-Beyond adds is left out", not (tText contains "What OXT-Beyond adds") \
+         and not (line 1 to -2 of tText contains "BeyondEngine") and not (tText contains "SodiumXT")
+   TestAssert "no marker line is given", not (tText contains "<!--")
+   -- Nothing else goes: the lines between the two marker lines of the
+   -- file, and no other, are what the guide is shorter by
+   put 0 into tBetween
+   put false into tIn
+   put url ("binfile:" & guidePath()) into tFile
+   replace crlf with return in tFile
+   repeat for each line tLine in tFile
+      if tLine is tTo then
+         put false into tIn
+      end if
+      if tIn then
+         add 1 to tBetween
+      end if
+      if tLine is tFrom then
+         put true into tIn
+      end if
+   end repeat
+   TestDiagnostic tBetween && "lines are OXT-Beyond's alone"
+   TestAssert "the file has the two marker lines around some lines", tBetween > 5
+   TestAssert "only those lines are left out", the number of lines of tBeyond - the number of lines of tText is tBetween
+   TestAssert "the parts and the notes after them are all there", tText contains (return & "## 4. This engine" & return) and tText contains (return & "## 7. ") \
+         and tText contains "- An undeclared variable is not an error"
+   TestAssert "lines between the two marker lines go, the others stay", line 1 to 2 of tBoth is ("a" & return & "c")
+   TestAssert "a text with one marker line only keeps its other lines", line 1 to 3 of tOne is ("a" & return & "b" & return & "c")
+   TestAssert "in OXT-Beyond the lines between stay, without the marker lines", \
+         line 1 to 3 of xtaGuideForHost("a" & return & tFrom & return & "b" & return & tTo & return & "c") is ("a" & return & "b" & return & "c")
+   TestAssert "a guide that could not be read stays empty", xtaGuideForHost(empty) is empty
+end TestGuideInAnotherIDE
+
+-- What the guide says OXT-Beyond adds runs on this engine. Each is run
+-- through value or do, so that this file compiles on an engine without
+-- them.
+on TestGuideWhatBeyondAddsRuns
+   local tPart, tValue
+   put guideFlat(guidePart("## 4.")) into tPart
+   put value("[10, 20, 30]") into tValue
+   TestAssert "a literal array of values", tValue is an array and the number of elements of tValue is 3 and tValue[3] is 30
+   do "put {" & quote & "name" & quote & ": " & quote & "Ada" & quote & "} into tValue"
+   TestAssert "a literal array of keys and values", tValue["name"] is "Ada"
+   TestAssert "matches wildcard", value(quote & "notes.txt" & quote && "matches wildcard" && quote & "*.txt" & quote) is true \
+         and value(quote & "notes.md" & quote && "matches wildcard" && quote & "*.txt" & quote) is false
+   TestAssert "matches regex", value(quote & "abc123" & quote && "matches regex" && quote & "^[a-z]+[0-9]+$" & quote) is true
+   put value("the microseconds") into tValue
+   TestAssert "the microseconds", tValue is an integer and tValue div 1000000 >= the seconds - 5 and tValue div 1000000 <= the seconds + 5
+   put value("the sql date") into tValue
+   TestDiagnostic tValue
+   TestAssert "the sql date", matchText(tValue, "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$")
+   TestAssert "the guide names each", tPart contains "literal arrays (`put [10, 20, 30] into tList`" and tPart contains "matches wildcard" \
+         and tPart contains "`matches regex`" and tPart contains "`the microseconds`" and tPart contains "`the sql date`" \
+         and tPart contains "`jsonEncode`"
+   TestAssert "and the engine's version as this engine gives it", tPart contains ("`the version` as" && quote & the version & quote)
+   TestAssert "it says what an entry introduced in 9.7.1 means for a stack that must run elsewhere", \
+         tPart contains (quote & "Introduced in 9.7.1" & quote && "is OXT-Beyond's own: LiveCode Community 9 does not have it")
+end TestGuideWhatBeyondAddsRuns
