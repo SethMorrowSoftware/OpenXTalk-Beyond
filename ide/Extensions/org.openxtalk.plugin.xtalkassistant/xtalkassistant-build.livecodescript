@@ -1198,6 +1198,13 @@ private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
                      "the assistant does not delete such a card: ask the user to" into xChange["problem"]
                exit xtbPlanDelete
             end if
+            -- So would a shared group (a background) that only this card
+            -- shows: the engine keeps it in the stack when the card goes
+            if the sharedBehavior of tControl is true then
+               put "the card shows the group" && quote & the short name of tControl & quote && "which is shared (a background) and would stay in the stack without a card;" && \
+                     "the assistant does not delete such a card: ask the user to" into xChange["problem"]
+               exit xtbPlanDelete
+            end if
          end repeat
       else if xChange["objectType"] is "group" then
          if the number of lines of the cardIds of tObject > 1 then

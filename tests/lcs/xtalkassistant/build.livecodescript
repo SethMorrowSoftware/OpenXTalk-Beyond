@@ -2311,3 +2311,34 @@ on TestABatchThatDeletesEveryCardIsRefused
    TestAssert "and is undone", tUndone["ok"] is true
    TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
 end TestABatchThatDeletesEveryCardIsRefused
+
+-- A group that is shared (a background) stays in the stack when the only
+-- card that shows it is deleted. Undo then put the card back with a copy
+-- of the group under new ids, said that it could not undo, and left the
+-- first group in the stack as well.
+on TestACardWithABackgroundOfItsOwnIsNotDeleted
+   local tStack, tCard, tGroup, tDump, tPlan, tApplied, tUndone
+   put TestUserStack() into tStack
+   put the long id of card 2 of tStack into tCard
+   create group "Bg" in tCard
+   put it into tGroup
+   create field "BgField" in tGroup
+   set the backgroundBehavior of tGroup to true
+   put xtaStackDump(tStack) into tDump
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of tCard & "}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a card that alone shows a background is not deleted", tPlan["ok"] is false \
+         and tPlan["problems"] contains "would stay in the stack" and tPlan["problems"] contains quote & "Bg" & quote
+   TestAssertSameDump "and nothing is changed", tDump, xtaStackDump(tStack)
+   -- A group that is not shared goes with its card, and comes back with it
+   set the backgroundBehavior of tGroup to false
+   set the sharedBehavior of tGroup to false
+   put xtaStackDump(tStack) into tDump
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of tCard & "}]}", tStack) into tPlan
+   TestAssert "a card with a group of its own is deleted, as before", tPlan["ok"] is true
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "applied", tApplied["ok"] is true and the number of cards of tStack is 1
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "undone", tUndone["ok"] is true
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+end TestACardWithABackgroundOfItsOwnIsNotDeleted
