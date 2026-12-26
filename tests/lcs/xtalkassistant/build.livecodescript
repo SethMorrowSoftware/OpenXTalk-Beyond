@@ -1854,3 +1854,27 @@ on TestARunThatMakesItsStackPartOfAnother
    TestAssert "the other stack is as it was", there is a stack "xtaTestOther" and there is a button "Theirs" of card 1 of stack "xtaTestOther" \
          and the number of cards of stack "xtaTestOther" is 1
 end TestARunThatMakesItsStackPartOfAnother
+
+-- A run checked before the stack was saved as another file is not run
+-- through the ids it took: it is refused as one whose stack is no longer
+-- open, and nothing reads the old file
+on TestARunCheckedBeforeSaveAsIsRefused
+   local tStack, tA, tB, tRun, tRan
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put the tempName & "-a.livecode" into tA
+   put the tempName & "-b.livecode" into tB
+   save stack kUserStack as tA
+   put TestRunPlan("{`code`:`put 5 into field \`Notes\``,`where`:`stack`}", the long id of stack kUserStack) into tRun
+   TestAssert "checked", tRun["ok"] is true
+   save stack kUserStack as tB
+   TestCatchReloads
+   put xtaRunCode(tRun) into tRan
+   TestDiagnostic tRan["error"]
+   TestAssert "refused, as today's text has it", tRan["ran"] is false and tRan["error"] is "The stack or the object to run it as is no longer open."
+   TestAssert "the old file was not read" && "(" & xtaTestReloads() && "reads)", xtaTestReloads() is 0
+   TestAssert "nothing ran", field "Notes" of card 1 of stack kUserStack is "hello"
+   TestAssert "and no entry was made", the number of elements of xtaBuildEntries() is 0
+   delete file tA
+   delete file tB
+end TestARunCheckedBeforeSaveAsIsRefused
