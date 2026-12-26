@@ -2678,10 +2678,10 @@ on TestTheUsersStackIsInFrontDuringARun
 
    put TestRunPlan("{`code`:`return inFront()`,`where`:`stack`}", tStack) into tRun
    put xtaRunCode(tRun) into tRan
-   TestAssert "in a run on the stack" & TestWhy(tRan["value"] && tRan["text"]), tRan["value"] is kUserStack & ",false," & tOpen
+   TestAssert "in a run on the stack" & TestWhy(tRan["value"] && tRan["text"]), TestTheUsersInFront(tRan["value"], tOpen)
    put TestUnasked("send `noteFront` to this stack" & return & "return the cFront of this stack", tStack, tRun) into tRan
    TestAssert "in one that was not asked about, which is held to its stack" & TestWhy(tRan["value"] && tRan["text"]), \
-         tRun["guard"] is an array and tRan["value"] is kUserStack & ",false," & tOpen
+         tRun["guard"] is an array and TestTheUsersInFront(tRan["value"], tOpen)
    TestAssert "no message tells of those stacks" & TestWhy(the cHeard of tHeard), the cHeard of tHeard is empty
 
    remove the script of stack "xtaTestHeard" from front
@@ -2689,6 +2689,19 @@ on TestTheUsersStackIsInFrontDuringARun
    TestAssert "nothing is left behind", the frontScripts is empty and there is not a stack "revXTalkAssistantPuts" \
          and there is not a stack "revXTalkAssistantGuard"
 end TestTheUsersStackIsInFrontDuringARun
+
+-- Whether what inFront of the test above gave, pFront, names the user's
+-- stack as the topStack, and no stack of the plugin's among the pOpen that
+-- are open. On a phone the keyboard comes to a stack as an event that waits
+-- its turn, and makes that stack the topStack: the app's own, in front
+-- before the test, can be it again in the middle of a run. There the
+-- topStack need only be none of the plugin's
+private function TestTheUsersInFront pFront, pOpen
+   if the environment is "mobile" and not (item 1 of pFront begins with "revXTalkAssistant") then
+      put kUserStack into item 1 of pFront
+   end if
+   return pFront is (kUserStack & ",false," & pOpen)
+end TestTheUsersInFront
 
 -- A handler for pMessage that notes that it came, and for what
 private function TestHears pMessage
@@ -2872,7 +2885,7 @@ on TestAStacksValuesAreTriedFirst
    put xtaBuildApply(tPlan) into tApplied
    TestAssert "and are set on the stack itself", tApplied["ok"] is true and the title of tStack is "Mine" and the resizable of tStack is false
    -- (on a phone a stack fills the screen, whatever its width is set to)
-   TestAssert "its width too", the width of tStack is 321 or the platform is among the items of "Android,iOS"
+   TestAssert "its width too", the width of tStack is 321 or the environment is "mobile"
 
    -- The stand-in keeps its own name, or it could not be found again
    put TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`TriedStack`,`properties`:{`name`:`TriedOther`,`width`:300}}]}", tStack) into tPlan
