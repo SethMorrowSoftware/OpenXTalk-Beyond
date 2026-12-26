@@ -145,9 +145,11 @@ constant kMaxRequestBytes = 8000000
 constant kSilentSeconds = 5
 -- It is closed at a second look, kSilentLastLook milliseconds after those
 -- seconds, and only when that look comes no later than kSilentLate
--- milliseconds after its time
+-- milliseconds after its time: a late look is followed by another, but
+-- by no more than kSilentLooks of them
 constant kSilentLastLook = 300
 constant kSilentLate = 50
+constant kSilentLooks = 5
 -- The longest side of a picture of a card, in pixels (as the assistant's)
 constant kPictureSide = 1024
 -- The most text of a detail the user is asked about (the code of a run)
@@ -722,15 +724,16 @@ on mcbConnection pSocket
 end mcbConnection
 
 -- Looks at the connection pSocket again (mcbDropSilent): in a few
--- seconds, or, when pLast is true, in a moment and for the last time
-private command mcbWatchSilent pSocket, pLast
+-- seconds, or, when pLast is true, in a moment and for the last time.
+-- pLooks is how many last looks have come late so far.
+private command mcbWatchSilent pSocket, pLast, pLooks
    local tWait
    if pLast is true then
       put kSilentLastLook into tWait
    else
       put kSilentSeconds * 1000 into tWait
    end if
-   send "mcbDropSilent" && quote & pSocket & quote & comma & sSerials[pSocket] & comma & (the milliseconds + tWait) & comma & (pLast is true) \
+   send "mcbDropSilent" && quote & pSocket & quote & comma & sSerials[pSocket] & comma & (the milliseconds + tWait) & comma & (pLast is true) & comma & (pLooks + 0) \
          to me in tWait milliseconds
 end mcbWatchSilent
 
@@ -748,14 +751,21 @@ end mcbWatchSilent
 -- unless a script kept the engine busy again, and then the second look
 -- comes late and is followed by another. While a tool is at work the
 -- seconds are counted again.
-on mcbDropSilent pSocket, pSerial, pDue, pLast
+-- No more than kSilentLooks looks are late in a row, pLooks counting
+-- them: after each one the engine reads its sockets before it handles
+-- the next, so a hello that was waiting has been heard by then. A
+-- connection that sends data with no line end makes every look late,
+-- the engine being busy reading it, and was never closed.
+on mcbDropSilent pSocket, pSerial, pDue, pLast, pLooks
    if pSocket is not among the lines of sClients or pSocket is among the lines of sKnown or sSerials[pSocket] is not pSerial then
       exit mcbDropSilent
    end if
    if sBusy is true then
       mcbWatchSilent pSocket
-   else if pLast is not true or the milliseconds - pDue > kSilentLate then
-      mcbWatchSilent pSocket, true
+   else if pLast is not true then
+      mcbWatchSilent pSocket, true, 0
+   else if the milliseconds - pDue > kSilentLate and pLooks < kSilentLooks then
+      mcbWatchSilent pSocket, true, pLooks + 1
    else
       mcbDropClient pSocket
    end if

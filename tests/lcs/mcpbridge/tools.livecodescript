@@ -4263,3 +4263,58 @@ on TestSaveStackKeepsOutOfTheIDEsFolders
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestSaveStackKeepsOutOfTheIDEsFolders
+
+-- When the bridge's next look at a silent connection is due, in the
+-- milliseconds; empty when none is waiting
+private function TestSilentLookDue
+   local tLine
+   set the itemDelimiter to comma
+   repeat for each line tLine in the pendingMessages
+      if item 3 of tLine is "mcbDropSilent" then
+         return item 2 of tLine * 1000
+      end if
+   end repeat
+   return empty
+end TestSilentLookDue
+
+-- A connection that never sends the token is closed at a look that comes
+-- on time, and a late look was followed by another without end. Data sent
+-- with no line end makes every look late, the engine being busy reading
+-- it, so the program that sent it was never closed and the engine held
+-- all it sent. Here each look is made late by keeping the engine busy.
+on TestASilentConnectionIsClosedThoughEveryLookIsLate
+   local tSilent, tStart, tDue, tLooks, tOpenAtSecond
+   TestStart
+   put "127.0.0.1:" & mcbServerPort() & "|late" into tSilent
+   put empty into sClosed
+   open socket to tSilent
+   read from socket tSilent until numToChar(10) with message "mcbTestLineBack"
+   put 0 into tLooks
+   put the milliseconds into tStart
+   repeat while not (tSilent is among the lines of sClosed) and tLooks < 14 and the milliseconds - tStart < 40000
+      put TestSilentLookDue() into tDue
+      if tDue is empty then
+         wait 20 milliseconds with messages
+         next repeat
+      end if
+      -- Kept from its messages until a moment after the look is due
+      repeat until the milliseconds > tDue + 120
+      end repeat
+      add 1 to tLooks
+      -- The look, and what the sockets brought
+      repeat while TestSilentLookDue() is tDue and the milliseconds - tStart < 40000
+         wait 20 milliseconds with messages
+      end repeat
+      wait 20 milliseconds with messages
+      if tLooks is 2 then
+         put not (tSilent is among the lines of sClosed) into tOpenAtSecond
+      end if
+   end repeat
+   TestDiagnostic "closed:" && (tSilent is among the lines of sClosed) && "after" && tLooks && "late looks and" && the milliseconds - tStart && "ms"
+   TestAssert "one late look does not close it: a hello may be waiting unread", tOpenAtSecond is true
+   TestAssert "it is closed after a few late looks all the same", tSilent is among the lines of sClosed and tLooks < 12
+   TestAssert "and is no client", mcbServerClients() is 0
+   if not (tSilent is among the lines of sClosed) then
+      close socket tSilent
+   end if
+end TestASilentConnectionIsClosedThoughEveryLookIsLate
