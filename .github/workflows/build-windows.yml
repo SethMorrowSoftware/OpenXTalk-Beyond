@@ -898,14 +898,15 @@ jobs:
       # The browser widget, revBrowser (CEF) and the player (DirectShow, and
       # Media Foundation for MP4) in a standalone of the portable zip, with
       # the runner's desktop: a page loads and its JavaScript calls back into
-      # the script, a WAV, the AVI and the MP4 files play, pause and end
+      # the script, a page that needs a login asks for it in a box, a WAV,
+      # the AVI and the MP4 files play, pause and end
       # (tools/ci/media_check.py)
       - name: Browser and player check
         id: media_check
         timeout-minutes: 10
         env:
           VERSION: ${{ steps.product.outputs.version }}
-        run: python tools/ci/media_check.py --package "dist/OXT-Beyond-$env:VERSION-win-x86_64-portable.zip" --platform win-x86_64 --log "$env:RUNNER_TEMP\build-logs\media-check.log"
+        run: python tools/ci/media_check.py --package "dist/OXT-Beyond-$env:VERSION-win-x86_64-portable.zip" --platform win-x86_64 --log "$env:RUNNER_TEMP\build-logs\media-check.log" --snapshots "$env:RUNNER_TEMP\build-logs\media-snapshots"
 
       # A click on a stack's minimize button minimizes it, also for a stack
       # opened the way the IDE opens its menubar (translucent, then opaque),
