@@ -1672,3 +1672,53 @@ on TestUndoOfARunWhileAHandlerWaitsKeepsTheCheckpoint
    TestDiagnostic tUndone["error"]
    TestAssert "a second undo goes back to the checkpoint", tUndone["ok"] is true and field "Notes" of card 1 of stack kUserStack is "hello"
 end TestUndoOfARunWhileAHandlerWaitsKeepsTheCheckpoint
+
+-- A snapshot holds "the properties" of an object, and a stack's
+-- scriptOnly is not among them: undo said it was done and left the stack
+-- script-only, which a save then wrote as its script alone, without its
+-- cards and controls. What a change sets that the snapshot does not hold
+-- is now read first and put back; and the user is told what scriptOnly
+-- means for a stack that has more than a script.
+on TestUndoPutsBackScriptOnly
+   local tStack, tPlan, tApplied, tUndone
+   put TestUserStack() into tStack
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`scriptOnly`:true}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["lines"]
+   TestAssert "the user is told what it means", tPlan["ok"] is true and tPlan["lines"] contains "its script alone"
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "applied", tApplied["ok"] is true and the scriptOnly of tStack is true
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undo puts it back", tUndone["ok"] is true and the scriptOnly of tStack is false
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`title`:`A title`}}]}", tStack) into tPlan
+   TestAssert "another change to the stack has no such warning", tPlan["ok"] is true and not (tPlan["lines"] contains "its script alone")
+end TestUndoPutsBackScriptOnly
+
+-- The same for a widget's own properties, which are set as custom
+-- properties are and are neither among "the properties" nor the
+-- customProperties: undo said it was done, and the value stayed.
+on TestUndoPutsBackAWidgetsOwnProperty
+   local tStack, tWidget, tApplied, tUndone
+   if there is not a folder (TestGetPackagedExtensionsFolder() & "/com.livecode.widget.svgpath") then
+      TestSkip "a widget's own property is put back", "the svgpath widget is not built here"
+      exit TestUndoPutsBackAWidgetsOwnProperty
+   end if
+   TestLoadExtension "com.livecode.library.widgetutils"
+   TestLoadExtension "com.livecode.library.iconsvg"
+   TestLoadExtension "com.livecode.widget.svgpath"
+   put TestUserStack() into tStack
+   create widget "Icon" as "com.livecode.widget.svgpath" in card 1 of tStack
+   put it into tWidget
+   set the iconPresetName of tWidget to "star"
+   set the cMine of tWidget to "kept"
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tWidget & \
+         ",`custom_properties`:{`iconPresetName`:`heart`,`cMine`:`changed`,`cNew`:`made`}}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true and the iconPresetName of tWidget is "heart" and the cMine of tWidget is "changed"
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   TestDiagnostic the iconPresetName of tWidget && "/" && the customKeys of tWidget
+   TestAssert "the widget's own property is as it was", the iconPresetName of tWidget is "star"
+   TestAssert "and its custom properties", the cMine of tWidget is "kept" and the customKeys of tWidget is "cMine"
+end TestUndoPutsBackAWidgetsOwnProperty

@@ -937,7 +937,27 @@ private command xtbPlanSet pNode, @xPlan, @xRefs, @xChange
       end if
    end if
    put xtbSetLabel(xChange, xRefs) into xChange["label"]
+   -- A script-only stack is saved as its script alone: the user is told
+   -- before they say yes to it for a stack that has more than a script
+   if xChange["objectType"] is "stack" and xChange["longId"] is not empty then
+      if xtbMakesScriptOnly(xChange) then
+         if the number of cards of xChange["longId"] > 1 or the number of controls of card 1 of xChange["longId"] > 0 then
+            put " (take care: a script-only stack is saved as its script alone, without its cards and controls)" after xChange["label"]
+         end if
+      end if
+   end if
 end xtbPlanSet
+
+-- True when the change sets scriptOnly to true
+private function xtbMakesScriptOnly pChange
+   local tIndex
+   repeat with tIndex = 1 to the number of elements of pChange["properties"]
+      if pChange["properties"][tIndex]["name"] is "scriptOnly" and pChange["properties"][tIndex]["value"] is true then
+         return true
+      end if
+   end repeat
+   return false
+end xtbMakesScriptOnly
 
 private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
    local tObject, tIndex, tControl
@@ -1672,6 +1692,9 @@ private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
             xtbAddStep xEntry, tStep
             put true into xEntry["snapped"][tObject]
          end if
+         if word 1 of pChange["object"] is not "ref" then
+            xtbKeepExtras xEntry, tObject, pChange
+         end if
          xtbSetValues tObject, pChange
          return "changed" && xtbLabel(tObject) & xtbValuesLabel(pChange)
       case "delete"
@@ -1704,6 +1727,49 @@ end xtbApplyChange
 private command xtbAddStep @xEntry, pStep
    put pStep into xEntry["steps"][the number of elements of xEntry["steps"] + 1]
 end xtbAddStep
+
+-- A snapshot is "the properties" of an object and its custom properties,
+-- which do not hold all that a change can set: a stack's scriptOnly is not
+-- among them, nor are a widget's own properties (set as custom properties
+-- are). Undo left those as the change had set them and said it was done.
+-- So each one the change pChange names that the snapshot of pObject does
+-- not hold is read here, before it is set, into the step's "extras" (the
+-- first value read is kept: it is the one before the batch).
+private command xtbKeepExtras @xEntry, pObject, pChange
+   local tIndex, tStep, tNames, tName, tValue, tError
+   repeat with tIndex = the number of elements of xEntry["steps"] down to 1
+      if xEntry["steps"][tIndex]["op"] is "changed" and xEntry["steps"][tIndex]["object"] is pObject then
+         put tIndex into tStep
+         exit repeat
+      end if
+   end repeat
+   if tStep is empty then
+      exit xtbKeepExtras
+   end if
+   repeat with tIndex = 1 to the number of elements of pChange["properties"]
+      put pChange["properties"][tIndex]["name"] into tName
+      if tName is not among the keys of xEntry["steps"][tStep]["snapshot"]["properties"] then
+         put tName & return after tNames
+      end if
+   end repeat
+   if word 1 of pObject is "widget" then
+      repeat with tIndex = 1 to the number of elements of pChange["custom"]
+         put pChange["custom"][tIndex]["name"] & return after tNames
+      end repeat
+   end if
+   repeat for each line tName in tNames
+      if xEntry["steps"][tStep]["extras"] is an array then
+         if tName is among the keys of xEntry["steps"][tStep]["extras"] then
+            next repeat
+         end if
+      end if
+      try
+         put the tName of pObject into tValue
+         put tValue into xEntry["steps"][tStep]["extras"][tName]
+      catch tError
+      end try
+   end repeat
+end xtbKeepExtras
 
 -- The names of the properties a change sets, one per line, in order
 private function xtbNamesOf pChange
@@ -2451,7 +2517,7 @@ private command xtbUndoStep pStep
          break
       case "changed"
          if there is a tObject then
-            xtbRestore tObject, pStep["snapshot"], pStep["names"]
+            xtbRestore tObject, pStep["snapshot"], pStep["names"], pStep["extras"]
          end if
          break
       case "deleted"
@@ -2476,8 +2542,9 @@ end xtbSnapshot
 
 -- Puts pObject back as pSnap has it: its script and custom properties,
 -- the properties the change set (pNames), newest first, then any other
--- that changed with them
-private command xtbRestore pObject, pSnap, pNames
+-- that changed with them. pExtras: what the change set that a snapshot
+-- does not hold (xtbKeepExtras), as it was before, by name
+private command xtbRestore pObject, pSnap, pNames, pExtras
    local tIndex, tName, tNow, tOldRelayer, tSet, tError, tIsControl, tScriptKept
    set the caseSensitive to true
    -- The engine does not set a script while one of its handlers runs
@@ -2492,6 +2559,14 @@ private command xtbRestore pObject, pSnap, pNames
          put true into tScriptKept
       end try
    end if
+   -- Before the custom properties: a name that was a custom property and
+   -- was not there before goes again with them
+   repeat for each key tName in pExtras
+      try
+         set tName of pObject to pExtras[tName]
+      catch tError
+      end try
+   end repeat
    if xtbValueText(the customProperties of pObject) is not xtbValueText(pSnap["custom"]) then
       set the customProperties of pObject to pSnap["custom"]
    end if
