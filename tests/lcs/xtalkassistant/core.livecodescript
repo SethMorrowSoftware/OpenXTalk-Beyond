@@ -1676,3 +1676,235 @@ on TestAskLocalLoadFails
    TestAssert "says the model could not be loaded, and why", tReply["error"] contains "could not load qwen/qwen3-8b with a context of 16384 tokens" \
          and tReply["error"] contains "Not enough memory"
 end TestAskLocalLoadFails
+
+--------------------------------------------------------------------------------
+-- The Dictionary, every library of it: the index, and the ranking of its
+-- own that the lookup has for the entries nearest a term (xtaNearest stays
+-- as it is, for misspelt properties). Pure functions, on an index made up
+-- here: xTalk Script, four libraries of extensions and xTalk Builder.
+
+private function TestDictionaryIndexLines
+   local tLines
+   put xtaDictionaryIndexLine("URL", "glossary", "LiveCode Script", "The address of a file or of something on the internet.") & return into tLines
+   put xtaDictionaryIndexLine("URL", "keyword", "LiveCode Script", "Designates a container that is a file or on the internet.", empty, empty, "1.0") & return after tLines
+   put xtaDictionaryIndexLine("put", "statement", "LiveCode Builder", "Puts a value into a container.") & return after tLines
+   put xtaDictionaryIndexLine("put", "command", "LiveCode Script", "Places a <value> into a <container>.", empty, "text processing", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("length", "function", "LiveCode Script", "<return|Returns> the number of <character(glossary)> in a string.", "len", "text processing", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("height", "property", "LiveCode Script", "Specifies the distance from an object's top edge to its bottom edge.", empty, "ui", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("icon", "property", "LiveCode Script", "Specifies an image to display in a button.", empty, "ui", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("asin", "function", "LiveCode Script", "Returns the arc sine of a number, in radians.", empty, "math", "1.0") & return after tLines
+   put xtaDictionaryIndexLine("on", "control structure", "LiveCode Script", "Defines a message handler.", empty, empty, "1.0") & return after tLines
+   put xtaDictionaryIndexLine("ArrayToJSON", "function", "LiveCode Script", "Parse an array to JSON", empty, empty, "6.7") & return after tLines
+   put xtaDictionaryIndexLine("revZipOpenArchive", "command", "LiveCode Script", "Opens a zip archive for processing.", empty, empty, "2.7.3") & return after tLines
+   put xtaDictionaryIndexLine("microseconds", "function", "LiveCode Script", "<return|Returns> the number of microseconds since the start of the" & return & "<eon>.", \
+         "microsecond, microsec, microsecs", "math", "9.7.1") & return after tLines
+   put xtaDictionaryIndexLine("matches", "operator", "LiveCode Script", "Returns true if a string matches a wildcard pattern.", empty, empty, "9.7.1") & return after tLines
+   put xtaDictionaryIndexLine("JsonImport", "handler", "JSON Library", "Parse JSON text into a LiveCode value.", empty, "json, library") & return after tLines
+   put xtaDictionaryIndexLine("JsonExport", "handler", "JSON Library", "Format a LiveCode value as JSON text", empty, "json, library") & return after tLines
+   put xtaDictionaryIndexLine("dgData", "property", "Data Grid", "Get or set the data array that the data grid will display.") & return after tLines
+   put xtaDictionaryIndexLine("tsNetGet", "command", "tsNet", "Gets a URL without blocking.") & return after tLines
+   put xtaDictionaryIndexLine("lenDecode", "handler", "Made Up Library", "Decodes a made-up thing.") after tLines
+   return tLines
+end TestDictionaryIndexLines
+
+-- The names of ranked index lines, with commas between them
+private function TestDictionaryNames pRanked
+   local tNames, tLine
+   set the itemDelimiter to tab
+   repeat for each line tLine in pRanked["lines"]
+      put item 1 of tLine & comma after tNames
+   end repeat
+   delete the last char of tNames
+   return tNames
+end TestDictionaryNames
+
+on TestDictionaryIndexLine
+   local tLine
+   put xtaDictionaryIndexLine("put", "command", "LiveCode Script", "Places a value" & return & "into a" & tab & "container. ", "set, place", "text", "1.0") into tLine
+   TestDiagnostic tLine
+   set the itemDelimiter to tab
+   TestAssert "one line, seven parts", the number of lines of tLine is 1 and the number of items of tLine is 7
+   TestAssert "name, type, library", item 1 to 3 of tLine is ("put" & tab & "command" & tab & "LiveCode Script")
+   TestAssert "synonyms, introduced, tags", item 4 to 6 of tLine is ("set, place" & tab & "1.0" & tab & "text")
+   TestAssert "the summary, on one line", item 7 of tLine is "Places a value into a container."
+end TestDictionaryIndexLine
+
+-- The entries nearest a term that has none. With xtaNearest, "json" gave
+-- asin, icon and on, and "zip" no revZip command at all.
+on TestDictionaryRankNearATerm
+   local tLines, tRanked, tNames
+   put TestDictionaryIndexLines() into tLines
+   put xtaDictionaryRank(tLines, "json", empty, empty, false, true) into tRanked
+   put TestDictionaryNames(tRanked) into tNames
+   TestDiagnostic tNames
+   TestAssert "json: the names that begin with it, then one that holds it", tNames is "JsonExport,JsonImport,ArrayToJSON"
+   TestAssert "json: nothing a letter or two away", not ("asin" is among the items of tNames) and not ("icon" is among the items of tNames) \
+         and not ("on" is among the items of tNames)
+   TestAssert "json: how many", tRanked["count"] is 3 and tRanked["words"] is 1 and tRanked["matched"] is 1
+
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "zip", empty, empty, false, true)) into tNames
+   TestDiagnostic tNames
+   TestAssert "zip: the name that holds it", tNames is "revZipOpenArchive"
+
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "lenght", empty, empty, false, true)) into tNames
+   TestDiagnostic tNames
+   TestAssert "two letters changed places", tNames is "length"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "heigth", empty, empty, false, true)) into tNames
+   TestAssert "the same for another word", tNames is "height"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "icom", empty, empty, false, true)) into tNames
+   TestAssert "a letter away, for a short word", tNames is "icon"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "ocom", empty, empty, false, true)) into tNames
+   TestAssert "but not two", tNames is empty
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "mikrosekonds", empty, empty, false, true)) into tNames
+   TestAssert "two letters away, for a long word", tNames is "microseconds"
+
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "microsec", empty, empty, false, true)) into tNames
+   TestAssert "a synonym", tNames is "microseconds"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "len", empty, empty, false, true)) into tNames
+   TestDiagnostic tNames
+   TestAssert "a synonym comes before a name that begins with the word", tNames is "length,lenDecode"
+
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "tsNetGetSync", empty, empty, false, true)) into tNames
+   TestAssert "a name the term holds", tNames is "tsNetGet"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "button", empty, empty, false, true)) into tNames
+   TestAssert "a word of a summary", tNames is "icon"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "math", empty, empty, false, true)) into tNames
+   TestDiagnostic tNames
+   TestAssert "a tag", tNames is "asin,microseconds"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "zzzzzz", empty, empty, false, true)) into tNames
+   TestAssert "nothing near", tNames is empty
+
+   -- A name that is the word comes first, xTalk Script's before xTalk
+   -- Builder's, and an entry of the language before the glossary's
+   put xtaDictionaryRank(tLines, "put", empty, empty, false, true) into tRanked
+   set the itemDelimiter to tab
+   TestDiagnostic tRanked["lines"]
+   TestAssert "xTalk Script's entry before xTalk Builder's", item 1 to 3 of line 1 of tRanked["lines"] is ("put" & tab & "command" & tab & "LiveCode Script") \
+         and item 1 to 3 of line 2 of tRanked["lines"] is ("put" & tab & "statement" & tab & "LiveCode Builder")
+   put xtaDictionaryRank(tLines, "url", empty, empty, false, true) into tRanked
+   TestDiagnostic tRanked["lines"]
+   TestAssert "the keyword before the glossary's entry", item 2 of line 1 of tRanked["lines"] is "keyword" and item 2 of line 2 of tRanked["lines"] is "glossary"
+   TestAssert "then the entries that speak of it", item 1 of line 3 of tRanked["lines"] is "tsNetGet"
+end TestDictionaryRankNearATerm
+
+on TestDictionaryListLine
+   local tLines, tLong
+   put TestDictionaryIndexLines() into tLines
+   TestAssert "an entry of xTalk Script", xtaDictionaryListLine(line lineOffset("put" & tab & "command", tLines) of tLines) \
+         is "put (command, xTalk Script): Places a value into a container."
+   TestAssert "the marks round other entries' names are gone, and it is one line", \
+         xtaDictionaryListLine(line lineOffset("microseconds" & tab, tLines) of tLines) \
+         is "microseconds (function, xTalk Script): Returns the number of microseconds since the start of the eon."
+   TestAssert "a mark that names a kind of entry", xtaDictionaryListLine(line lineOffset("length" & tab, tLines) of tLines) \
+         is "length (function, xTalk Script): Returns the number of character in a string."
+   TestAssert "an entry of a library", xtaDictionaryListLine(line lineOffset("JsonImport" & tab, tLines) of tLines) \
+         is "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value."
+   TestAssert "an entry of xTalk Builder", xtaDictionaryListLine(line lineOffset("put" & tab & "statement", tLines) of tLines) \
+         is "put (statement, xTalk Builder): Puts a value into a container."
+   TestAssert "a name alone", xtaDictionaryListLine(xtaDictionaryIndexLine("mergJSON")) is "mergJSON"
+   repeat 60
+      put "word " after tLong
+   end repeat
+   put xtaDictionaryListLine(xtaDictionaryIndexLine("x", "command", "Lib", tLong)) into tLong
+   TestAssert "a long summary is cut", tLong begins with "x (command, Lib): word word" and tLong ends with " ..." and the number of chars of tLong < 240
+end TestDictionaryListLine
+
+-- An entry of a library other than xTalk Script names its library; one of
+-- xTalk Script reads as it always did
+on TestDictionaryTextNamesTheLibrary
+   local tEntries, tText, tBefore, tIndex
+   put TestDictionaryEntry("put", "command") into tEntries[1]
+   put xtaDictionaryText("put", tEntries) into tBefore
+   put "LiveCode Script" into tEntries[1]["library"]
+   put xtaDictionaryText("put", tEntries) into tText
+   TestAssert "xTalk Script's entry is as it was", tText is tBefore and "put (command)" is among the lines of tText
+   put "JSON Library" into tEntries[1]["library"]
+   put "JsonImport" into tEntries[1]["display name"]
+   put "handler" into tEntries[1]["Type"]
+   put xtaDictionaryText("JsonImport", tEntries) into tText
+   TestDiagnostic line 1 to 4 of tText
+   TestAssert "a library's entry names it", "JsonImport (handler, JSON Library)" is among the lines of tText \
+         and line 1 of tText begins with ("The Dictionary's entry for" && quote & "JsonImport" & quote)
+   TestAssert "and the rest is the same", line 4 to -1 of tText is line 4 to -1 of tBefore
+   put "LiveCode Builder" into tEntries[1]["library"]
+   put xtaDictionaryText("JsonImport", tEntries) into tText
+   TestAssert "xTalk Builder's entry says what xTalk Builder is", "JsonImport (handler, xTalk Builder)" is among the lines of tText \
+         and line -1 of tText begins with "xTalk Builder is the language extensions are written in"
+   -- More entries than are given whole
+   repeat with tIndex = 1 to 6
+      put TestDictionaryEntry("put", "command") into tEntries[tIndex]
+   end repeat
+   put "Data Grid" into tEntries[6]["library"]
+   put xtaDictionaryText("put", tEntries) into tText
+   TestAssert "the entries only named name their library too", "Also: put (command)" is among the lines of tText \
+         and "Also: put (command, Data Grid)" is among the lines of tText
+end TestDictionaryTextNamesTheLibrary
+
+-- A search of the Dictionary: the entries that have the words, the best
+-- first, and what type, library and new_only leave of them
+
+private function TestDictionaryCount pRanked
+   return pRanked["count"]
+end TestDictionaryCount
+
+on TestDictionaryRankASearch
+   local tLines, tRanked, tNames
+   put TestDictionaryIndexLines() into tLines
+   put xtaDictionaryRank(tLines, "json", empty, empty, false, false) into tRanked
+   TestAssert "one word", TestDictionaryNames(tRanked) is "JsonExport,JsonImport,ArrayToJSON" and tRanked["count"] is 3
+   put xtaDictionaryRank(tLines, "parse json", empty, empty, false, false) into tRanked
+   TestDiagnostic TestDictionaryNames(tRanked)
+   TestAssert "two words: the entries that have both", TestDictionaryNames(tRanked) is "JsonImport,ArrayToJSON" \
+         and tRanked["words"] is 2 and tRanked["matched"] is 2
+   put xtaDictionaryRank(tLines, "json banana", empty, empty, false, false) into tRanked
+   TestAssert "no entry has both: those with one", TestDictionaryNames(tRanked) is "JsonExport,JsonImport,ArrayToJSON" \
+         and tRanked["words"] is 2 and tRanked["matched"] is 1
+   put xtaDictionaryRank(tLines, "the URL of a file", empty, empty, false, false) into tRanked
+   set the itemDelimiter to tab
+   TestDiagnostic tRanked["lines"]
+   TestAssert "little words are left out", tRanked["words"] is 2 and tRanked["count"] is 2 \
+         and item 1 to 2 of line 1 of tRanked["lines"] is ("URL" & tab & "keyword") and item 1 to 2 of line 2 of tRanked["lines"] is ("URL" & tab & "glossary")
+   TestAssert "a word of two letters alone is a name or the start of one", TestDictionaryNames(xtaDictionaryRank(tLines, "on", empty, empty, false, false)) is "on"
+   TestAssert "a word spelt wrong finds nothing in a search", TestDictionaryCount(xtaDictionaryRank(tLines, "lenght", empty, empty, false, false)) is 0
+   TestAssert "nothing asked for, nothing given", TestDictionaryCount(xtaDictionaryRank(empty, "json", empty, empty, false, false)) is 0
+
+   -- The type
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "json", "handler", empty, false, false)) into tNames
+   TestAssert "of a type", tNames is "JsonExport,JsonImport"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "json", "Functions", empty, false, false)) into tNames
+   TestAssert "a library's handler is a function too, and a plural is its type", tNames is "JsonExport,JsonImport,ArrayToJSON"
+   put TestDictionaryNames(xtaDictionaryRank(tLines, "json", "property", empty, false, false)) into tNames
+   TestAssert "none of that type", tNames is empty
+   put TestDictionaryNames(xtaDictionaryRank(tLines, empty, "control", empty, false, false)) into tNames
+   TestAssert "part of a type's name, and no word: every entry of it", tNames is "on"
+
+   -- The library
+   put xtaDictionaryRank(tLines, empty, empty, "json", false, false) into tRanked
+   TestAssert "of a library, by name", TestDictionaryNames(tRanked) is "JsonExport,JsonImport" and tRanked["words"] is 0
+   TestAssert "a library's name without its space", TestDictionaryNames(xtaDictionaryRank(tLines, empty, empty, "datagrid", false, false)) is "dgData"
+   TestAssert "xTalk Script by the name the model is told", TestDictionaryCount(xtaDictionaryRank(tLines, empty, empty, "xtalk script", false, false)) is 12
+   TestAssert "and by the name the IDE files it under", TestDictionaryCount(xtaDictionaryRank(tLines, empty, empty, "LiveCode Script", false, false)) is 12
+   TestAssert "xTalk Builder", TestDictionaryNames(xtaDictionaryRank(tLines, "put", empty, "builder", false, false)) is "put"
+   TestAssert "a word of a library's name finds its entries, after the rest", \
+         TestDictionaryNames(xtaDictionaryRank(tLines, "grid", empty, empty, false, false)) is "dgData"
+
+   -- New in OXT-Beyond's engine
+   put TestDictionaryNames(xtaDictionaryRank(tLines, empty, empty, empty, true, false)) into tNames
+   TestAssert "the new entries, by name", tNames is "matches,microseconds"
+   TestAssert "a word among the new", TestDictionaryNames(xtaDictionaryRank(tLines, "micro", empty, empty, true, false)) is "microseconds"
+   TestAssert "a library's entry is not taken for new", TestDictionaryCount(xtaDictionaryRank(tLines, "json", empty, empty, true, false)) is 0
+   TestAssert "all three", TestDictionaryNames(xtaDictionaryRank(tLines, "string", "operator", "script", true, false)) is "matches"
+end TestDictionaryRankASearch
+
+on TestDictionaryIsNew
+   TestAssert "version 9.7.1", xtaDictionaryIsNew("9.7.1") is true
+   TestAssert "version 9.7", xtaDictionaryIsNew("9.7") is true
+   TestAssert "a build of 9.7", xtaDictionaryIsNew("9.7.0-dp-1") is true
+   TestAssert "version 9.10", xtaDictionaryIsNew("9.10") is true
+   TestAssert "version 10.0", xtaDictionaryIsNew("10.0") is true
+   TestAssert "version 9.6.3 is LiveCode's", xtaDictionaryIsNew("9.6.3") is false
+   TestAssert "version 9 alone", xtaDictionaryIsNew("9") is false
+   TestAssert "version 1.0", xtaDictionaryIsNew("1.0") is false
+   TestAssert "no version", xtaDictionaryIsNew(empty) is false
+   TestAssert "not a version", xtaDictionaryIsNew("?.?") is false
+end TestDictionaryIsNew

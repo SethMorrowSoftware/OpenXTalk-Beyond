@@ -177,8 +177,6 @@ constant kMaxReadIds = 20
 constant kMaxSearchMatches = 100
 -- The most characters of a line search_scripts shows
 constant kSearchLineChars = 160
--- The most names lookup_dictionary suggests for a term with no entry
-constant kNearestEntries = 8
 -- set_script_from_file: the most bytes of a file (as a request's), and
 -- how much of its text the question shows where the question is answer's
 -- (OXT-Beyond's panel shows kMaxAskLongChars)
@@ -226,8 +224,6 @@ local sWaiting, sWaitingSince
 -- answered after the server gave up waiting (and closed it) only with
 -- nothing done (mcbAsk)
 local sRequestSocket
--- The Dictionary's entry names, read once (lookup_dictionary's suggestions)
-local sDictionaryNames
 -- True while the web IDE's link is on (mcbLinkStart); the count of its
 -- connections closed or made again (mcbLinkLost); and that count when the
 -- request being answered came, empty while none from the link is: a
@@ -2158,66 +2154,17 @@ private function mcbWithIds pData, pCard, pScale, pSize
    return tData
 end mcbWithIds
 
+-- The Dictionary: the entry named pTerm, of xTalk Script or of any
+-- library the IDE's Dictionary holds (the data grid's, an installed
+-- extension's or widget's). The assistant's core does it
+-- (xtaDictionaryLookup), as for the assistant's own tool: every library is
+-- read there, and a term with no entry is answered with where it was
+-- looked for and the entries nearest it.
 private function mcbToolDictionary pTerm
-   local tTerm, tEntries, tError, tNear, tText
-   put word 1 to -1 of pTerm into tTerm
-   if tTerm is empty then
-      return mcbResult("Give the term to look up.", true)
-   end if
-   try
-      put ideDocsFetchLCSData(tTerm) into tEntries
-      if the number of elements of tEntries is 0 and word 1 of tTerm is "the" and the number of words of tTerm > 1 then
-         put word 2 to -1 of tTerm into tTerm
-         put ideDocsFetchLCSData(tTerm) into tEntries
-      end if
-   catch tError
-      return mcbResult("The Dictionary cannot be read here.", true)
-   end try
-   put xtaDictionaryText(tTerm, tEntries) into tText
-   if the number of elements of tEntries is 0 then
-      put xtaNearest(tTerm, mcbDictionaryNames(), kNearestEntries) into tNear
-      if tNear is not empty then
-         replace return with ", " in tNear
-         put return & "The entries with the nearest names:" && tNear & "." after tText
-      end if
-   end if
-   return mcbResult(tText, false)
+   local tAnswer
+   put xtaDictionaryLookup(pTerm) into tAnswer
+   return mcbResult(tAnswer["text"], tAnswer["error"])
 end mcbToolDictionary
-
--- The names of the xTalk Script entries of the Dictionary, one per line,
--- read once from the IDE's documentation database (empty when it cannot
--- be read)
-private function mcbDictionaryNames
-   local tConnection, tNames, tEntries, tIndex, tError
-   if sDictionaryNames is not empty then
-      return sDictionaryNames
-   end if
-   try
-      ideDocsInitialize
-      put the result into tConnection
-      if tConnection is an integer then
-         put revDataFromQuery(tab, return, tConnection, \
-               "SELECT DISTINCT entry_name FROM dictionary_data WHERE library_name = 'LiveCode Script'") into tNames
-         if tNames begins with "revdberr" then
-            put empty into tNames
-         end if
-      end if
-   catch tError
-      put empty into tNames
-   end try
-   if tNames is empty then
-      try
-         put ideDocsFetchLCSEntries() into tEntries
-         repeat with tIndex = 1 to the number of elements of tEntries
-            put tEntries[tIndex]["display name"] & return after tNames
-         end repeat
-      catch tError
-         put empty into tNames
-      end try
-   end if
-   put tNames into sDictionaryNames
-   return tNames
-end mcbDictionaryNames
 
 private function mcbToolCheck pCode
    local tCheck, tText, tLine

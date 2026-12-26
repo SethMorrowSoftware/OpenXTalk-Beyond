@@ -2627,3 +2627,195 @@ on TestChangesNameAMemberThatIsNotRead
    put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Plain`}]}") into tReply
    TestAssert "nothing is added to an answer without one", not (TestText(tReply) contains "Note:")
 end TestChangesNameAMemberThatIsNotRead
+
+--------------------------------------------------------------------------------
+-- lookup_dictionary, which had no test. It read xTalk Script's entries
+-- alone, so a library's handler (JsonImport), the data grid's dgData and an
+-- extension's tsNetGet had "no entry", and for a term with none it named
+-- whatever was a letter or two away (icon, on and asin for "json").
+
+-- A Dictionary made up for these tests, in place of the IDE's documentation
+-- library: the ideDocsFetch... functions the lookup calls, over entries a
+-- test adds (dictTestAdd: library, name, type, summary, synonyms, the
+-- version it came in), each call noted (dictTestCalls). With
+-- dictTestSetOlder true the functions that read other libraries than xTalk
+-- Script's throw, as in an IDE that does not have them.
+private command TestMakeDictionary
+   local tStub
+   put "local sEntries, sCount, sCalls, sOlder" & return & \
+         "on dictTestAdd pLibrary, pName, pType, pSummary, pSynonyms, pIntroduced" & return & \
+         "local tEntry, tSynonym, tAt" & return & \
+         "put pName into tEntry[`display name`]" & return & "put pType into tEntry[`Type`]" & return & \
+         "put pSummary into tEntry[`Summary`]" & return & "put pName && `<thing>` into tEntry[`Syntax`][1]" & return & \
+         "put 0 into tAt" & return & "repeat for each item tSynonym in pSynonyms" & return & "add 1 to tAt" & return & \
+         "put word 1 to -1 of tSynonym into tEntry[`Synonyms`][tAt]" & return & "end repeat" & return & \
+         "put pIntroduced into tEntry[`Introduced`]" & return & "put pLibrary into tEntry[`library`]" & return & \
+         "add 1 to sCount" & return & "put tEntry into sEntries[sCount]" & return & "end dictTestAdd" & return & \
+         "on dictTestSetOlder pOlder" & return & "put pOlder into sOlder" & return & "end dictTestSetOlder" & return & \
+         "function dictTestCalls" & return & "return sCalls" & return & "end dictTestCalls" & return & \
+         "on dictTestForgetCalls" & return & "put empty into sCalls" & return & "end dictTestForgetCalls" & return & \
+         "private function dictTestPick pLibrary, pName, pNotLibrary" & return & "local tFound, tAt, tIndex" & return & "put 0 into tAt" & return & \
+         "repeat with tIndex = 1 to sCount" & return & \
+         "if pLibrary is not empty and sEntries[tIndex][`library`] is not pLibrary then next repeat" & return & \
+         "if pNotLibrary is not empty and sEntries[tIndex][`library`] is pNotLibrary then next repeat" & return & \
+         "if pName is not empty and sEntries[tIndex][`display name`] is not pName then next repeat" & return & \
+         "add 1 to tAt" & return & "put sEntries[tIndex] into tFound[tAt]" & return & "end repeat" & return & \
+         "return tFound" & return & "end dictTestPick" & return & \
+         "function ideDocsFetchLCSData pName" & return & "put `LCSData ` & pName & return after sCalls" & return & \
+         "return dictTestPick(`LiveCode Script`, pName)" & return & "end ideDocsFetchLCSData" & return & \
+         "function ideDocsFetchLCSEntries" & return & "put `LCSEntries` & return after sCalls" & return & \
+         "return dictTestPick(`LiveCode Script`)" & return & "end ideDocsFetchLCSEntries" & return & \
+         "function ideDocsFetchScriptData pName" & return & "if sOlder is true then throw `no such function here`" & return & \
+         "put `ScriptData ` & pName & return after sCalls" & return & \
+         "return dictTestPick(empty, pName, `LiveCode Builder`)" & return & "end ideDocsFetchScriptData" & return & \
+         "function ideDocsFetchLibraryNames" & return & "local tNames, tIndex" & return & "if sOlder is true then throw `no such function here`" & return & \
+         "put `LibraryNames` & return after sCalls" & return & "repeat with tIndex = 1 to sCount" & return & \
+         "if sEntries[tIndex][`library`] is not among the lines of tNames then put sEntries[tIndex][`library`] & return after tNames" & return & \
+         "end repeat" & return & "return tNames" & return & "end ideDocsFetchLibraryNames" & return & \
+         "function ideDocsFetchLibraryEntries pLibrary" & return & "if sOlder is true then throw `no such function here`" & return & \
+         "put `LibraryEntries ` & pLibrary & return after sCalls" & return & \
+         "return dictTestPick(pLibrary)" & return & "end ideDocsFetchLibraryEntries" into tStub
+   replace "`" with quote in tStub
+   create invisible stack "mcbTestDocs"
+   set the script of stack "mcbTestDocs" to tStub
+   set the _ideoverride of stack "mcbTestDocs" to true
+   start using stack "mcbTestDocs"
+   dictTestAdd "LiveCode Script", "put", "command", "Places a <value> into a <container>.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "topStack", "function", "<return|Returns> the name of the topmost <stack>.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "length", "function", "<return|Returns> the number of characters in a string.", "len", "1.0"
+   dictTestAdd "LiveCode Script", "icon", "property", "Specifies an image to display in a button.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "asin", "function", "Returns the arc sine of a number, in radians.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "on", "control structure", "Defines a message handler.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "ArrayToJSON", "function", "Parse an array to JSON", empty, "6.7"
+   dictTestAdd "LiveCode Script", "microseconds", "function", "<return|Returns> the number of microseconds since the start of the <eon>.", "microsecond, microsec", "9.7.1"
+   dictTestAdd "LiveCode Script", "matches", "operator", "Returns true if a string matches a wildcard pattern.", empty, "9.7.1"
+   dictTestAdd "JSON Library", "JsonImport", "handler", "Parse JSON text into a LiveCode value.", empty, empty
+   dictTestAdd "JSON Library", "JsonExport", "handler", "Format a LiveCode value as JSON text", empty, empty
+   dictTestAdd "Data Grid", "dgData", "property", "Get or set the data array that the data grid will display.", empty, empty
+   dictTestAdd "tsNet", "tsNetGet", "command", "Gets a URL without blocking.", empty, empty
+   dictTestAdd "LiveCode Builder", "put", "statement", "Puts a value into a container.", empty, empty
+   dictTestAdd "LiveCode Builder", "unsafe", "statement", "Marks statements that may call foreign handlers.", empty, empty
+end TestMakeDictionary
+
+-- A term of xTalk Script answers as it always did, and reads nothing but
+-- its own entry
+on TestLookupDictionaryOfXTalkScript
+   local tReply, tText
+   TestStart
+   TestMakeDictionary
+   put TestCall("lookup_dictionary", "{`term`:`put`}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "the entry", not TestIsError(tReply) and line 1 of tText begins with ("The Dictionary's entry for" && quote & "put" & quote) \
+         and "put (command)" is among the lines of tText and "Summary: Places a <value> into a <container>." is among the lines of tText
+   TestAssert "xTalk Script's alone, with nothing of xTalk Builder's", not (tText contains "Builder") and not (tText contains "statement")
+   TestAssert "only that entry was read", dictTestCalls() is ("LCSData put" & return)
+   TestAssert "the text is what it was", tText is xtaDictionaryText("put", ideDocsFetchLCSData("put"))
+   put TestText(TestCall("lookup_dictionary", "{`term`:`the topStack`}")) into tText
+   TestAssert "the topStack is topStack", "topStack (function)" is among the lines of tText \
+         and tText is xtaDictionaryText("topStack", ideDocsFetchLCSData("topStack"))
+end TestLookupDictionaryOfXTalkScript
+
+-- A term that is not of xTalk Script: a library's handler, the data grid's
+-- property, an extension's command, a word of xTalk Builder
+on TestLookupDictionaryOfALibrary
+   local tReply, tText
+   TestStart
+   TestMakeDictionary
+   put TestCall("lookup_dictionary", "{`term`:`JsonImport`}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "a library's handler, with its library", not TestIsError(tReply) and "JsonImport (handler, JSON Library)" is among the lines of tText \
+         and "Summary: Parse JSON text into a LiveCode value." is among the lines of tText and not (tText contains "no entry")
+   put TestText(TestCall("lookup_dictionary", "{`term`:`dgData`}")) into tText
+   TestAssert "the data grid's property", "dgData (property, Data Grid)" is among the lines of tText
+   put TestText(TestCall("lookup_dictionary", "{`term`:`the dgData`}")) into tText
+   TestAssert "with the before it", "dgData (property, Data Grid)" is among the lines of tText
+   put TestText(TestCall("lookup_dictionary", "{`term`:`tsNetGet`}")) into tText
+   TestAssert "an extension's command", "tsNetGet (command, tsNet)" is among the lines of tText
+   put TestText(TestCall("lookup_dictionary", "{`term`:`unsafe`}")) into tText
+   TestDiagnostic tText
+   TestAssert "a word of xTalk Builder alone, which is said", "unsafe (statement, xTalk Builder)" is among the lines of tText \
+         and line -1 of tText begins with "xTalk Builder is the language extensions are written in, not xTalk Script"
+end TestLookupDictionaryOfALibrary
+
+-- A term with no entry anywhere: what that does not mean, the entries
+-- nearest it, and where it was looked for
+on TestLookupDictionaryOfNoEntry
+   local tReply, tText
+   TestStart
+   TestMakeDictionary
+   put TestCall("lookup_dictionary", "{`term`:`json`}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "no entry is not an error", not TestIsError(tReply)
+   TestAssert "says so, and what that does not mean", line 1 of tText is ("The Dictionary has no entry for" && quote & "json" & quote & \
+         ". That does not mean there is no such thing: a handler of a library that is not installed, or of the user's own stacks, is not in the Dictionary.")
+   TestAssert "the nearest entries, each with its type, library and summary", line 2 to 5 of tText is ("The nearest entries:" & return & \
+         "JsonExport (handler, JSON Library): Format a LiveCode value as JSON text" & return & \
+         "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value." & return & \
+         "ArrayToJSON (function, xTalk Script): Parse an array to JSON")
+   TestAssert "and nothing a letter or two away", not (tText contains "icon") and not (tText contains "asin")
+   TestAssert "the libraries it was looked for in", \
+         line -1 of tText is "It was looked for in the 5 libraries the Dictionary has here: xTalk Script, JSON Library, Data Grid, tsNet, xTalk Builder."
+   put TestText(TestCall("lookup_dictionary", "{`term`:`zzzzzz`}")) into tText
+   TestAssert "nothing near: none named", not (tText contains "nearest") and the number of lines of tText is 3
+end TestLookupDictionaryOfNoEntry
+
+-- The index of every library is made when a term is first not found, and
+-- again only when the Dictionary has other libraries than it had
+on TestLookupDictionaryIndexIsMadeOnce
+   local tText, tCalls
+   TestStart
+   TestMakeDictionary
+   put TestText(TestCall("lookup_dictionary", "{`term`:`put`}")) into tText
+   TestAssert "not for a term of xTalk Script", not (dictTestCalls() contains "Library")
+   put TestText(TestCall("lookup_dictionary", "{`term`:`json`}")) into tText
+   put dictTestCalls() into tCalls
+   TestDiagnostic tCalls
+   TestAssert "every library is read", "LibraryEntries LiveCode Script" is among the lines of tCalls and "LibraryEntries JSON Library" is among the lines of tCalls \
+         and "LibraryEntries Data Grid" is among the lines of tCalls and "LibraryEntries tsNet" is among the lines of tCalls \
+         and "LibraryEntries LiveCode Builder" is among the lines of tCalls
+   dictTestForgetCalls
+   put TestText(TestCall("lookup_dictionary", "{`term`:`zip`}")) into tText
+   TestAssert "and not again", not (dictTestCalls() contains "LibraryEntries") and not (tText contains "nearest")
+   -- An extension is installed
+   dictTestAdd "Zip Library", "zipList", "handler", "Lists the files in a zip archive.", empty, empty
+   dictTestForgetCalls
+   put TestText(TestCall("lookup_dictionary", "{`term`:`zip`}")) into tText
+   TestDiagnostic tText
+   TestAssert "until the Dictionary has another library", dictTestCalls() contains "LibraryEntries Zip Library" \
+         and "zipList (handler, Zip Library): Lists the files in a zip archive." is among the lines of tText \
+         and line -1 of tText contains "the 6 libraries"
+end TestLookupDictionaryIndexIsMadeOnce
+
+-- An IDE whose documentation library gives xTalk Script's entries only:
+-- the lookup does what it did, and says that no other library was read
+on TestLookupDictionaryOnAnOlderIDE
+   local tReply, tText
+   TestStart
+   TestMakeDictionary
+   dictTestSetOlder true
+   put TestText(TestCall("lookup_dictionary", "{`term`:`put`}")) into tText
+   TestAssert "xTalk Script's entry, as ever", "put (command)" is among the lines of tText
+   put TestCall("lookup_dictionary", "{`term`:`JsonImport`}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "a library's handler has no entry there", not TestIsError(tReply) \
+         and line 1 of tText begins with ("The Dictionary has no entry for" && quote & "JsonImport" & quote)
+   TestAssert "which is said", line -1 of tText is "It was looked for in xTalk Script alone: no other library of the Dictionary can be read in this IDE."
+   put TestText(TestCall("lookup_dictionary", "{`term`:`json`}")) into tText
+   TestAssert "the nearest of xTalk Script's entries", "ArrayToJSON (function, xTalk Script): Parse an array to JSON" is among the lines of tText \
+         and not (tText contains "JsonImport")
+end TestLookupDictionaryOnAnOlderIDE
+
+-- Where there is no Dictionary at all, and with nothing asked for
+on TestLookupDictionaryWithNoDictionary
+   local tReply
+   TestStart
+   put TestCall("lookup_dictionary", "{`term`:`put`}") into tReply
+   TestAssert "it cannot be read, which is an error", TestIsError(tReply) and TestText(tReply) is "The Dictionary cannot be read here."
+   put TestCall("lookup_dictionary", "{}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "nothing to look up", TestIsError(tReply) and TestText(tReply) is "Give the term to look up."
+end TestLookupDictionaryWithNoDictionary

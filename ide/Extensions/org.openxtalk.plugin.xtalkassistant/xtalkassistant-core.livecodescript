@@ -75,6 +75,12 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --    xtaAsk(pSettings, pSystem, pTurns, pTools)  one round trip, as
 --                                          xtaParseReply
 --    xtaDictionaryText(pTerm, pEntries)    a Dictionary entry, for the model
+--    xtaDictionaryLookup(pTerm)            the Dictionary tool: an entry of
+--                                          any library
+--    xtaDictionaryIndex(), xtaDictionaryForget, xtaDictionaryIndexLine,
+--    xtaDictionaryRank, xtaDictionaryListLine, xtaDictionaryIsNew
+--                                          its index and ranking (see "The
+--                                          Dictionary, every library of it")
 --    xtaErrorText(pTrace), xtaScriptExcerpt(pScript, pLine)
 --                                          an error the user hit, for the model
 --    xtaStackOutline(pStack), xtaObjectText(pObject, pLean)
@@ -2492,6 +2498,26 @@ private function xtaEditDistance pA, pB, pLimit
    return tPrev[tLenB]
 end xtaEditDistance
 
+-- The Dictionary's libraries. The IDE files the language itself under
+-- "LiveCode Script" and the language extensions are written in under
+-- "LiveCode Builder"; the model is told of them as xTalk Script and xTalk
+-- Builder (xtaDictionaryLibraryName). Every other library has the name of
+-- its extension ("JSON Library", "Data Grid").
+constant kDictionaryMainLibrary = "LiveCode Script"
+constant kDictionaryBuilderLibrary = "LiveCode Builder"
+-- The most entries named as nearest a term that has none, how much of a
+-- summary a line shows, and the most libraries the answer for a term with
+-- no entry names
+constant kDictionaryNearLines = 8
+constant kDictionarySummaryChars = 200
+constant kDictionaryMaxLibraryNames = 100
+-- The first version of OXT-Beyond's engine (LiveCode Community 9 ended at
+-- 9.6): an entry introduced in it or later is new in OXT-Beyond
+constant kDictionaryNewMajor = 9
+constant kDictionaryNewMinor = 7
+-- The Dictionary's index (xtaDictionaryIndex), made once and kept
+local sDictionaryIndex
+
 -- The Dictionary's entries for pTerm, as the IDE's ideDocsFetchLCSData gives
 -- them (keys 1 to N, each an array with "display name", "Type", "Summary",
 -- "Syntax" 1 to N, "params" 1 to N with "name", "type" and "description",
@@ -2499,8 +2525,11 @@ end xtaEditDistance
 -- "Example" 1 to N, "Synonyms" 1 to N, "References" (by kind, 1 to N),
 -- "Introduced", "Platforms" 1 to N and "Changes"), as text for the model.
 -- The Dictionary writes a word that is another entry <thus>; that is kept.
+-- An entry of another library than xTalk Script itself (its "library", as
+-- ideDocsFetchScriptData and ideDocsFetchLibraryEntries give it) names it
+-- after its type: "JsonImport (handler, JSON Library)".
 function xtaDictionaryText pTerm, pEntries
-   local tCount, tText, tIndex
+   local tCount, tText, tIndex, tLibrary, tBuilder
    put the number of elements of pEntries into tCount
    if tCount is 0 then
       return "The Dictionary has no entry for" && quote & pTerm & quote & \
@@ -2512,21 +2541,58 @@ function xtaDictionaryText pTerm, pEntries
       put "The Dictionary has" && tCount && "entries for" && quote & pTerm & quote into tText
    end if
    put " (a word in <angle brackets> in its text is the name of another entry):" & return after tText
+   put false into tBuilder
    repeat with tIndex = 1 to tCount
+      put xtaDictionaryEntryLibrary(pEntries[tIndex]) into tLibrary
+      if pEntries[tIndex]["library"] is kDictionaryBuilderLibrary then
+         put true into tBuilder
+      end if
       if tIndex > kDictionaryMaxEntries or the number of chars of tText > kReadMaxChars then
-         put return & "Also:" && pEntries[tIndex]["display name"] && "(" & pEntries[tIndex]["Type"] & ")" after tText
+         if tLibrary is empty then
+            put return & "Also:" && pEntries[tIndex]["display name"] && "(" & pEntries[tIndex]["Type"] & ")" after tText
+         else
+            put return & "Also:" && pEntries[tIndex]["display name"] && "(" & xtaDictionaryKind(pEntries[tIndex]["Type"], tLibrary) & ")" after tText
+         end if
       else
          put return & xtaDictionaryEntry(pEntries[tIndex]) after tText
       end if
    end repeat
+   if tBuilder then
+      put return & "xTalk Builder is the language extensions are written in, not xTalk Script: its entries are not for a stack's scripts." after tText
+   end if
    return tText
 end xtaDictionaryText
 
+-- The library an entry is of, as the model is told it; empty for an entry
+-- of xTalk Script itself, and for one that names no library, whose text
+-- stays as it always was
+private function xtaDictionaryEntryLibrary pEntry
+   local tLibrary
+   put pEntry["library"] into tLibrary
+   if tLibrary is an array or tLibrary is empty or tLibrary is kDictionaryMainLibrary then
+      return empty
+   end if
+   return xtaDictionaryLibraryName(tLibrary)
+end xtaDictionaryEntryLibrary
+
+-- What goes in brackets after an entry's name: its type and its library,
+-- whichever it has
+private function xtaDictionaryKind pType, pLibrary
+   if pType is empty then
+      return pLibrary
+   end if
+   if pLibrary is empty then
+      return pType
+   end if
+   return pType & ", " & pLibrary
+end xtaDictionaryKind
+
 private function xtaDictionaryEntry pEntry
-   local tText, tIndex, tKey, tKeys, tList, tName, tSeen, tDescription
+   local tText, tIndex, tKey, tKeys, tList, tName, tSeen, tDescription, tKind
    put pEntry["display name"] into tText
-   if pEntry["Type"] is not empty then
-      put " (" & pEntry["Type"] & ")" after tText
+   put xtaDictionaryKind(pEntry["Type"], xtaDictionaryEntryLibrary(pEntry)) into tKind
+   if tKind is not empty then
+      put " (" & tKind & ")" after tText
    end if
    put return after tText
    if pEntry["Summary"] is not empty then
@@ -2608,6 +2674,646 @@ private function xtaDictionaryEntry pEntry
    end if
    return tText
 end xtaDictionaryEntry
+
+--------------------------------------------------------------------------------
+-- The Dictionary, every library of it
+--
+-- The Dictionary tool of both plugins (the assistant's own and the MCP
+-- bridge's lookup_dictionary) is xtaDictionaryLookup. It reads the IDE's
+-- documentation library (the ideDocsFetch... functions of
+-- revIDEDocumentationLibrary, which LiveCode 9.6.3's IDE has too), every
+-- call inside try: where one is missing or fails, the lookup does what it
+-- can with the rest, and at the least what it did before, when it read
+-- xTalk Script's entries alone. Nothing here changes anything.
+--
+-- The index is one line for each entry of each library: its name, type,
+-- library, synonyms, the version it was introduced in, its tags and its
+-- summary, with tabs between them (xtaDictionaryIndexLine). The ranking
+-- and the answers work on those lines, so they can be tried without an
+-- IDE, on lines made up for the purpose.
+
+-- What the Dictionary tool answers for pTerm, the name of an entry: the
+-- entry whole, of xTalk Script or of any other library. Returns "text"
+-- (for the model), "error" (true when it could not be done), "found" (how
+-- many entries) and "summary" (one line for the assistant's window).
+function xtaDictionaryLookup pTerm
+   local tTerm, tAnswer
+   put word 1 to -1 of pTerm into tTerm
+   if tTerm is not empty then
+      return xtaDictionaryTermAnswer(tTerm)
+   end if
+   put "Give the term to look up." into tAnswer["text"]
+   put true into tAnswer["error"]
+   put 0 into tAnswer["found"]
+   put "Looked up nothing in the Dictionary" into tAnswer["summary"]
+   return tAnswer
+end xtaDictionaryLookup
+
+-- The entry named pTerm: xTalk Script's, as the lookup always gave it, or
+-- when it has none, that of any other library
+private function xtaDictionaryTermAnswer pTerm
+   local tTerm, tEntries, tError, tAnswer
+   put pTerm into tTerm
+   put 0 into tAnswer["found"]
+   try
+      put ideDocsFetchLCSData(tTerm) into tEntries
+      -- "the topStack" is the entry "topStack"
+      if the number of elements of tEntries is 0 and word 1 of tTerm is "the" and the number of words of tTerm > 1 then
+         put word 2 to -1 of tTerm into tTerm
+         put ideDocsFetchLCSData(tTerm) into tEntries
+      end if
+   catch tError
+      put "The Dictionary cannot be read here." into tAnswer["text"]
+      put true into tAnswer["error"]
+      put "Could not look up" && quote & tTerm & quote && "(the Dictionary cannot be read)" into tAnswer["summary"]
+      return tAnswer
+   end try
+   -- Not a word of xTalk Script: a handler of a library or a widget, perhaps
+   if the number of elements of tEntries is 0 then
+      put xtaDictionaryOtherEntries(pTerm, tTerm) into tEntries
+   end if
+   put false into tAnswer["error"]
+   put the number of elements of tEntries into tAnswer["found"]
+   if tAnswer["found"] > 0 then
+      put xtaDictionaryText(tTerm, tEntries) into tAnswer["text"]
+      put "Looked up" && quote & tTerm & quote && "in the Dictionary" into tAnswer["summary"]
+   else
+      put xtaDictionaryNoEntry(tTerm) into tAnswer["text"]
+      put "Looked up" && quote & tTerm & quote && "in the Dictionary: no entry" into tAnswer["summary"]
+   end if
+   return tAnswer
+end xtaDictionaryTermAnswer
+
+-- The entries named pAsked, or else pTerm (pAsked without its "the"), of
+-- the libraries other than xTalk Script itself, keys 1 to N, each with its
+-- "library"; empty when there is none. First those a script can call (the
+-- data grid's, the installed extensions' and widgets'), which the IDE
+-- gives by name; then those of any library left (xTalk Builder's), found
+-- by the index.
+private function xtaDictionaryOtherEntries pAsked, pTerm
+   local tNames, tName, tFound, tError, tIndex, tLine, tLibraries, tLibrary, tEntries, tKey, tCount
+   put pAsked into tNames
+   if pTerm is not pAsked then
+      put return & pTerm after tNames
+   end if
+   repeat for each line tName in tNames
+      try
+         put ideDocsFetchScriptData(tName) into tFound
+      catch tError
+         put empty into tFound
+      end try
+      if the number of elements of tFound > 0 then
+         return tFound
+      end if
+   end repeat
+   put xtaDictionaryIndex() into tIndex
+   if tIndex is not an array then
+      return empty
+   end if
+   set the itemDelimiter to tab
+   repeat for each line tName in tNames
+      put empty into tLibraries
+      repeat for each line tLine in tIndex["lines"]
+         if item 1 of tLine is tName and item 3 of tLine is not kDictionaryMainLibrary then
+            put true into tLibraries[item 3 of tLine]
+         end if
+      end repeat
+      put empty into tFound
+      put 0 into tCount
+      repeat for each key tLibrary in tLibraries
+         try
+            put ideDocsFetchLibraryEntries(tLibrary) into tEntries
+         catch tError
+            put empty into tEntries
+         end try
+         repeat with tKey = 1 to the number of elements of tEntries
+            if tEntries[tKey]["display name"] is tName then
+               add 1 to tCount
+               put tEntries[tKey] into tFound[tCount]
+               put tLibrary into tFound[tCount]["library"]
+            end if
+         end repeat
+      end repeat
+      if tCount > 0 then
+         return tFound
+      end if
+   end repeat
+   return empty
+end xtaDictionaryOtherEntries
+
+-- What the model is told when no library has an entry named pTerm. "No
+-- entry" alone reads as "there is no such thing", so it says where it
+-- looked and what the Dictionary does not hold, and names the nearest
+-- entries.
+private function xtaDictionaryNoEntry pTerm
+   local tText, tIndex, tRanked, tLine, tCount
+   put xtaDictionaryIndex() into tIndex
+   put "The Dictionary has no entry for" && quote & pTerm & quote & ". That does not mean there is no such thing:" && \
+         "a handler of a library that is not installed, or of the user's own stacks, is not in the Dictionary." into tText
+   if tIndex is an array then
+      put xtaDictionaryRank(tIndex["lines"], pTerm, empty, empty, false, true) into tRanked
+      if tRanked["count"] > 0 then
+         put return & "The nearest entries:" after tText
+         put 0 into tCount
+         repeat for each line tLine in tRanked["lines"]
+            add 1 to tCount
+            if tCount > kDictionaryNearLines then
+               exit repeat
+            end if
+            put return & xtaDictionaryListLine(tLine) after tText
+         end repeat
+      end if
+   end if
+   put return & "Look up an entry by its name alone (topStack, not the topStack)." after tText
+   if tIndex is an array and tIndex["complete"] is true then
+      put the number of lines of tIndex["libraries"] into tCount
+      if tCount is 1 then
+         put return & "It was looked for in the one library the Dictionary has here:" && xtaDictionaryLibraryList(tIndex["libraries"]) & "." after tText
+      else
+         put return & "It was looked for in the" && tCount && "libraries the Dictionary has here:" && xtaDictionaryLibraryList(tIndex["libraries"]) & "." after tText
+      end if
+   else
+      put return & "It was looked for in xTalk Script alone: no other library of the Dictionary can be read in this IDE." after tText
+   end if
+   return tText
+end xtaDictionaryNoEntry
+
+-- The index of the Dictionary: "lines", one for each entry of each library
+-- (xtaDictionaryIndexLine); "libraries", their names as the IDE files
+-- them, one per line, xTalk Script's first; and "complete", true when
+-- every library could be read, false when only xTalk Script's entries
+-- could. Empty when the Dictionary cannot be read at all. It is made the
+-- first time it is needed, which reads every entry (about a third of a
+-- second for the 4,000 of OXT-Beyond's Dictionary), then kept, and made
+-- again only when the Dictionary has other libraries than it had (an
+-- extension installed or removed).
+function xtaDictionaryIndex
+   local tIndex, tNames, tOrdered, tName, tEntries, tPart, tLines, tLibraries, tError
+   try
+      put ideDocsFetchLibraryNames() into tNames
+   catch tError
+      put empty into tNames
+   end try
+   if sDictionaryIndex is an array and sDictionaryIndex["names"] is tNames then
+      return sDictionaryIndex
+   end if
+   -- xTalk Script first, and xTalk Builder, which no script can call, last
+   if kDictionaryMainLibrary is among the lines of tNames then
+      put kDictionaryMainLibrary & return into tOrdered
+   end if
+   repeat for each line tName in tNames
+      if tName is not empty and tName is not kDictionaryMainLibrary and tName is not kDictionaryBuilderLibrary then
+         put tName & return after tOrdered
+      end if
+   end repeat
+   if kDictionaryBuilderLibrary is among the lines of tNames then
+      put kDictionaryBuilderLibrary & return after tOrdered
+   end if
+   repeat for each line tName in tOrdered
+      try
+         put ideDocsFetchLibraryEntries(tName) into tEntries
+      catch tError
+         put empty into tEntries
+      end try
+      put xtaDictionaryLinesOf(tEntries, tName) into tPart
+      if tPart is not empty then
+         put tPart after tLines
+         put tName & return after tLibraries
+      end if
+   end repeat
+   put (tLines is not empty) into tIndex["complete"]
+   if tLines is empty then
+      -- An IDE whose documentation library has no list of the libraries:
+      -- xTalk Script's entries, which are all the lookup read before
+      try
+         put ideDocsFetchLCSEntries() into tEntries
+      catch tError
+         put empty into tEntries
+      end try
+      put xtaDictionaryLinesOf(tEntries, kDictionaryMainLibrary) into tLines
+      put kDictionaryMainLibrary & return into tLibraries
+   end if
+   if tLines is empty then
+      return empty
+   end if
+   delete the last char of tLines
+   delete the last char of tLibraries
+   put tLines into tIndex["lines"]
+   put tLibraries into tIndex["libraries"]
+   put tNames into tIndex["names"]
+   put tIndex into sDictionaryIndex
+   return tIndex
+end xtaDictionaryIndex
+
+-- Forgets the index, so that the next lookup that needs it reads the
+-- Dictionary again
+command xtaDictionaryForget
+   put empty into sDictionaryIndex
+end xtaDictionaryForget
+
+-- The index lines of a library's entries (pEntries, as the IDE's
+-- ideDocsFetchLibraryEntries gives them: keys 1 to N), each ending with a
+-- return
+private function xtaDictionaryLinesOf pEntries, pLibrary
+   local tLines, tKey, tEntry, tLibrary
+   if pEntries is not an array then
+      return empty
+   end if
+   repeat with tKey = 1 to the number of elements of pEntries
+      put pEntries[tKey] into tEntry
+      if tEntry is not an array or tEntry["display name"] is empty then
+         next repeat
+      end if
+      put tEntry["library"] into tLibrary
+      if tLibrary is an array or tLibrary is empty then
+         put pLibrary into tLibrary
+      end if
+      put xtaDictionaryIndexLine(tEntry["display name"], tEntry["Type"], tLibrary, tEntry["Summary"], \
+            xtaDictionaryCommaList(tEntry["Synonyms"]), xtaDictionaryCommaList(tEntry["Tags"]), tEntry["Introduced"]) & return after tLines
+   end repeat
+   return tLines
+end xtaDictionaryLinesOf
+
+-- An array with keys 1 to N as a list with commas; a text as it is
+private function xtaDictionaryCommaList pValue
+   local tList, tKey
+   if pValue is not an array then
+      return pValue
+   end if
+   repeat with tKey = 1 to the number of elements of pValue
+      if pValue[tKey] is an array or pValue[tKey] is empty then
+         next repeat
+      end if
+      if tList is not empty then
+         put ", " after tList
+      end if
+      put pValue[tKey] after tList
+   end repeat
+   return tList
+end xtaDictionaryCommaList
+
+-- One line of the index: an entry's name, type, library, synonyms (with
+-- commas between them), the version it was introduced in, its tags (with
+-- commas) and its summary, with tabs between them
+function xtaDictionaryIndexLine pName, pType, pLibrary, pSummary, pSynonyms, pTags, pIntroduced
+   return xtaDictionaryField(pName) & tab & xtaDictionaryField(pType) & tab & xtaDictionaryField(pLibrary) & tab & \
+         xtaDictionaryField(pSynonyms) & tab & xtaDictionaryField(pIntroduced) & tab & xtaDictionaryField(pTags) & tab & \
+         xtaDictionaryField(pSummary)
+end xtaDictionaryIndexLine
+
+-- pText on one line with no tab in it, for the index
+private function xtaDictionaryField pText
+   if pText is an array then
+      return empty
+   end if
+   replace tab with space in pText
+   replace numToChar(13) with space in pText
+   replace return with space in pText
+   return word 1 to -1 of pText
+end xtaDictionaryField
+
+-- The lines of an index (pLines) that have the words of pQuery, the best
+-- first: for each word, a name that is it, then a synonym that is it, a
+-- name that begins with it, a name or synonym that holds it, a summary or
+-- tag that holds it, and a library whose name holds it; and with pNear
+-- true, for a term that has no entry, a name spelt a letter away (two for
+-- a word of seven letters or more), then a name the word holds. Entries with
+-- more of the words come before any with fewer: when none has them all,
+-- those with the most are given. pType, pLibrary and pNewOnly leave only
+-- the entries of that type, of a library whose name holds pLibrary, and
+-- new in OXT-Beyond's engine; with no word at all, every entry they leave
+-- is given, by name. Returns "lines" (index lines), "count" (how many),
+-- "words" (how many words were looked for) and "matched" (how many of
+-- them the entries given have).
+function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
+   local tWords, tWordCount, tPhrase, tWanted, tWantedLibrary, tLine, tWord, tAny, tName
+   local tMatched, tScore, tOne, tByCount, tBest, tList, tOut, tResult
+   put xtaDictionaryWords(pQuery) into tWords
+   put the number of lines of tWords into tWordCount
+   put tWords into tPhrase
+   replace return with space in tPhrase
+   put toLower(word 1 to -1 of pType) into tWanted
+   put toLower(word 1 to -1 of pLibrary) into tWantedLibrary
+   put 0 into tBest
+   set the itemDelimiter to tab
+   repeat for each line tLine in pLines
+      -- Most lines have none of the words: those are told apart at once
+      if tWordCount > 0 and pNear is not true then
+         put false into tAny
+         repeat for each line tWord in tWords
+            if tLine contains tWord then
+               put true into tAny
+               exit repeat
+            end if
+         end repeat
+         if not tAny then
+            next repeat
+         end if
+      end if
+      put item 1 of tLine into tName
+      if tName is empty then
+         next repeat
+      end if
+      if tWanted is not empty and not xtaDictionaryTypeIs(item 2 of tLine, tWanted) then
+         next repeat
+      end if
+      if tWantedLibrary is not empty and not xtaDictionaryLibraryIs(item 3 of tLine, tWantedLibrary) then
+         next repeat
+      end if
+      if pNewOnly is true and not xtaDictionaryIsNew(item 5 of tLine) then
+         next repeat
+      end if
+      put 0 into tMatched
+      put 0 into tScore
+      if tWordCount > 1 and tName is tPhrase then
+         -- The name is the whole of what was asked for
+         put tWordCount into tMatched
+      else
+         repeat for each line tWord in tWords
+            put xtaDictionaryWordScore(tWord, tName, item 4 of tLine, item 6 of tLine, item 7 of tLine, item 3 of tLine, pNear) into tOne
+            if tOne > 0 then
+               add 1 to tMatched
+               add tOne to tScore
+            end if
+         end repeat
+         if tWordCount > 0 and tMatched is 0 then
+            next repeat
+         end if
+      end if
+      if tWordCount > 0 then
+         -- After the words of the language and the handlers of libraries:
+         -- the entries that explain a term, and xTalk Builder's
+         if item 2 of tLine is "glossary" then
+            add 3000 to tScore
+         end if
+         if item 3 of tLine is kDictionaryBuilderLibrary then
+            add 6000 to tScore
+         end if
+      end if
+      if tMatched > tBest then
+         put tMatched into tBest
+      end if
+      put tScore & tab & tLine & return after tByCount[tMatched]
+   end repeat
+   put tByCount[tBest] into tList
+   if the last char of tList is return then
+      delete the last char of tList
+   end if
+   -- By score, and by name where the scores are the same (a sort keeps the
+   -- order of lines that are equal, so the lesser key is sorted first)
+   sort lines of tList by item 2 of each
+   sort lines of tList numeric by item 1 of each
+   repeat for each line tLine in tList
+      put item 2 to -1 of tLine & return after tOut
+   end repeat
+   if the last char of tOut is return then
+      delete the last char of tOut
+   end if
+   put tOut into tResult["lines"]
+   put the number of lines of tOut into tResult["count"]
+   put tWordCount into tResult["words"]
+   put tBest into tResult["matched"]
+   return tResult
+end xtaDictionaryRank
+
+-- The words of a search, in lower case, one per line, each once, at most
+-- eight. Of several words, those of one or two letters and "the", "and"
+-- and "how" are left out, unless nothing else is left
+private function xtaDictionaryWords pQuery
+   local tQuery, tWord, tWords, tSeen, tCount, tAll, tPass
+   put toLower(pQuery) into tQuery
+   replace comma with space in tQuery
+   replace quote with space in tQuery
+   put the number of words of tQuery into tAll
+   repeat with tPass = 1 to 2
+      put 0 into tCount
+      repeat for each word tWord in tQuery
+         if tPass is 1 and tAll > 1 and (the number of chars of tWord < 3 or tWord is among the items of "the,and,how") then
+            next repeat
+         end if
+         if tSeen[tWord] is true then
+            next repeat
+         end if
+         put true into tSeen[tWord]
+         put tWord & return after tWords
+         add 1 to tCount
+         if tCount >= 8 then
+            exit repeat
+         end if
+      end repeat
+      if tWords is not empty then
+         exit repeat
+      end if
+   end repeat
+   delete the last char of tWords
+   return tWords
+end xtaDictionaryWords
+
+-- How well an entry answers one word (in lower case): 0 when it does not,
+-- else the lower the better, in steps of 10000 from one kind of match to
+-- the next (see xtaDictionaryRank), plus, among names that begin with the
+-- word or hold it, how much longer the name is
+private function xtaDictionaryWordScore pWord, pName, pSynonyms, pTags, pSummary, pLibrary, pNear
+   local tLength, tNameLength, tLimit, tDistance
+   put the number of chars of pWord into tLength
+   put the number of chars of pName into tNameLength
+   if pName is pWord then
+      return 10000
+   end if
+   if pSynonyms is not empty and xtaDictionaryListHas(pSynonyms, pWord) then
+      return 20000
+   end if
+   if pName begins with pWord then
+      return 30000 + min(999, tNameLength - tLength)
+   end if
+   -- A word of one or two letters is in too many names and summaries to
+   -- find anything by
+   if tLength < 3 then
+      return 0
+   end if
+   if pName contains pWord then
+      return 40000 + min(999, tNameLength - tLength)
+   end if
+   if pSynonyms contains pWord then
+      return 40999
+   end if
+   if pTags contains pWord or pSummary contains pWord then
+      return 50000
+   end if
+   -- (the name of an extension's library; every entry of xTalk Script and
+   -- of xTalk Builder has those names)
+   if pLibrary is not kDictionaryMainLibrary and pLibrary is not kDictionaryBuilderLibrary and pLibrary contains pWord then
+      return 60000
+   end if
+   if pNear is true then
+      -- Two letters changed places (lenght for length): the commonest slip
+      if tNameLength is tLength and xtaDictionaryIsSwap(pWord, pName) then
+         return 70000
+      end if
+      if tLength <= 6 then
+         put 1 into tLimit
+      else
+         put 2 into tLimit
+      end if
+      if abs(tNameLength - tLength) <= tLimit then
+         put xtaEditDistance(pWord, toLower(pName), tLimit) into tDistance
+         if tDistance <= tLimit then
+            return 70000 + tDistance * 100 + abs(tNameLength - tLength)
+         end if
+      end if
+      if tNameLength >= 5 and pWord contains pName then
+         return 80000 + min(999, tLength - tNameLength)
+      end if
+   end if
+   return 0
+end xtaDictionaryWordScore
+
+-- True when pA is pB with two letters next to each other changed places
+-- (both of the same length)
+private function xtaDictionaryIsSwap pA, pB
+   local tAt, tLength
+   put the number of chars of pA into tLength
+   repeat with tAt = 1 to tLength - 1
+      if char tAt of pA is not char tAt of pB then
+         return char tAt of pA is char tAt + 1 of pB and char tAt + 1 of pA is char tAt of pB \
+               and char tAt + 2 to -1 of pA is char tAt + 2 to -1 of pB
+      end if
+   end repeat
+   return false
+end xtaDictionaryIsSwap
+
+-- True when pWord is one of the names of pList (names with commas between)
+private function xtaDictionaryListHas pList, pWord
+   local tOne
+   repeat for each item tOne in pList
+      if word 1 to -1 of tOne is pWord then
+         return true
+      end if
+   end repeat
+   return false
+end xtaDictionaryListHas
+
+-- True when an entry of type pEntryType is of the type asked for (pType,
+-- in lower case): the same word, its plural, or a part of it of four
+-- letters or more ("control" for a control structure). A library's
+-- handler is a command or a function to the script that calls it.
+private function xtaDictionaryTypeIs pEntryType, pType
+   if pEntryType is pType then
+      return true
+   end if
+   if pType ends with "s" and pEntryType is char 1 to -2 of pType then
+      return true
+   end if
+   if pEntryType is "handler" and pType is among the items of "command,commands,function,functions" then
+      return true
+   end if
+   return the number of chars of pType >= 4 and pEntryType contains pType
+end xtaDictionaryTypeIs
+
+-- True when the library pEntryLibrary is one asked for by pLibrary (in
+-- lower case): its name, as the IDE files it or as the model is told it,
+-- holds it, with or without the spaces ("datagrid" for Data Grid)
+private function xtaDictionaryLibraryIs pEntryLibrary, pLibrary
+   local tName, tWanted
+   put xtaDictionaryLibraryName(pEntryLibrary) into tName
+   if pEntryLibrary contains pLibrary or tName contains pLibrary then
+      return true
+   end if
+   put pLibrary into tWanted
+   replace space with empty in tWanted
+   replace space with empty in tName
+   return tWanted is not empty and tName contains tWanted
+end xtaDictionaryLibraryIs
+
+-- What the model is told a library is called: xTalk Script and xTalk
+-- Builder for the two the IDE files under LiveCode's names
+private function xtaDictionaryLibraryName pLibrary
+   if pLibrary is kDictionaryMainLibrary then
+      return "xTalk Script"
+   end if
+   if pLibrary is kDictionaryBuilderLibrary then
+      return "xTalk Builder"
+   end if
+   return pLibrary
+end xtaDictionaryLibraryName
+
+-- The names of the libraries (pLibraries, one per line) for a sentence:
+-- with commas, and "and N more" after the first hundred
+private function xtaDictionaryLibraryList pLibraries
+   local tList, tName, tCount
+   put 0 into tCount
+   repeat for each line tName in pLibraries
+      add 1 to tCount
+      if tCount > kDictionaryMaxLibraryNames then
+         put " and" && the number of lines of pLibraries - kDictionaryMaxLibraryNames && "more" after tList
+         exit repeat
+      end if
+      if tList is not empty then
+         put ", " after tList
+      end if
+      put xtaDictionaryLibraryName(tName) after tList
+   end repeat
+   return tList
+end xtaDictionaryLibraryList
+
+-- True when an entry introduced in pIntroduced ("9.7.1") is new in
+-- OXT-Beyond's engine: in 9.7 or later. An entry that does not say when it
+-- came (a library's) is not taken for new.
+function xtaDictionaryIsNew pIntroduced
+   local tVersion, tMajor, tMinor
+   put word 1 of pIntroduced into tVersion
+   set the itemDelimiter to "."
+   put item 1 of tVersion into tMajor
+   put item 2 of tVersion into tMinor
+   if tMajor is not an integer then
+      return false
+   end if
+   if tMinor is not an integer then
+      put 0 into tMinor
+   end if
+   return tMajor > kDictionaryNewMajor or (tMajor is kDictionaryNewMajor and tMinor >= kDictionaryNewMinor)
+end xtaDictionaryIsNew
+
+-- A line of the index as the model reads it in a list:
+-- "name (type, library): summary"
+function xtaDictionaryListLine pLine
+   local tText, tKind, tSummary
+   set the itemDelimiter to tab
+   put item 1 of pLine into tText
+   put xtaDictionaryKind(item 2 of pLine, xtaDictionaryLibraryName(item 3 of pLine)) into tKind
+   if tKind is not empty then
+      put " (" & tKind & ")" after tText
+   end if
+   put xtaDictionaryPlain(item 7 of pLine) into tSummary
+   if the number of chars of tSummary > kDictionarySummaryChars then
+      put char 1 to kDictionarySummaryChars of tSummary & " ..." into tSummary
+   end if
+   if tSummary is not empty then
+      put ":" && tSummary after tText
+   end if
+   return tText
+end xtaDictionaryListLine
+
+-- A summary without the marks the Dictionary puts round a word that is
+-- another entry: <put> is put, <return|returns> is returns and
+-- <URL(keyword)> is URL
+private function xtaDictionaryPlain pText
+   local tOut, tInner, tShown, tGuard
+   put pText into tOut
+   put 0 into tGuard
+   set the itemDelimiter to "|"
+   repeat while tGuard < 40 and matchText(tOut, "<([^<>\s][^<>]*)>", tInner)
+      add 1 to tGuard
+      put tInner into tShown
+      if the number of items of tShown > 1 then
+         put item -1 of tShown into tShown
+      else if the last char of tShown is ")" and offset("(", tShown) > 1 then
+         put char 1 to offset("(", tShown) - 1 of tShown into tShown
+      end if
+      replace "<" & tInner & ">" with tShown in tOut
+   end repeat
+   return tOut
+end xtaDictionaryPlain
 
 -- pText with every line indented by four spaces
 private function xtaIndent pText

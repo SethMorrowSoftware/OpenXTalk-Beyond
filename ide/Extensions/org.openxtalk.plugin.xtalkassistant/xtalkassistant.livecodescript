@@ -3873,8 +3873,10 @@ private function xtaTools
    local tTools, tIndex
    put "lookup_dictionary" into tTools[1]["name"]
    put "Looks up an entry of the " & xtaHostName() & " Dictionary: a command, function, property, message, keyword, constant or control structure of xTalk Script " & \
-         "(put, split, topStack, mouseUp, repeat...). Gives its syntax, parameters, description and examples. Look up what you are not sure exists " & \
-         "or how it is written before you use it in code, rather than guess." into tTools[1]["description"]
+         "(put, split, topStack, mouseUp, repeat...), or a handler or property of a library or widget that is installed (JsonImport, dgData). " & \
+         "Gives its syntax, parameters, description and examples, and names its library. Look up what you are not sure exists " & \
+         "or how it is written before you use it in code, rather than guess. A name the Dictionary does not have may still be a handler " & \
+         "of the user's own stacks or of a library that is not installed." into tTools[1]["description"]
    put "{`type`:`object`,`properties`:{`term`:{`type`:`string`,`description`:`The entry's name alone: topStack, not the topStack`}},`required`:[`term`]}" \
          into tTools[1]["schema"]
    put "check_code" into tTools[2]["name"]
@@ -4096,36 +4098,19 @@ private function xtaRunTool pCall, pDeclared, pProvider
    return tResult
 end xtaRunTool
 
+-- The Dictionary: the entry named pTerm, of xTalk Script or of any library
+-- the IDE's Dictionary holds. The core does it (xtaDictionaryLookup), as
+-- for the MCP bridge's tool.
 private function xtaToolDictionary pTerm
-   local tTerm, tEntries, tError, tResult
+   local tTerm, tAnswer, tResult
    put word 1 to -1 of pTerm into tTerm
-   if tTerm is empty then
-      put "Give the term to look up." into tResult["text"]
-      put true into tResult["error"]
-      put "Looked up nothing in the Dictionary" into tResult["summary"]
-      return tResult
+   if tTerm is not empty then
+      xtaPhase "tool", "Looking up" && quote & tTerm & quote && "in the Dictionary"
    end if
-   xtaPhase "tool", "Looking up" && quote & tTerm & quote && "in the Dictionary"
-   try
-      put ideDocsFetchLCSData(tTerm) into tEntries
-      -- "the topStack" is the entry "topStack"
-      if the number of elements of tEntries is 0 and word 1 of tTerm is "the" and the number of words of tTerm > 1 then
-         put word 2 to -1 of tTerm into tTerm
-         put ideDocsFetchLCSData(tTerm) into tEntries
-      end if
-   catch tError
-      put "The Dictionary cannot be read here." into tResult["text"]
-      put true into tResult["error"]
-      put "Could not look up" && quote & tTerm & quote && "(the Dictionary cannot be read)" into tResult["summary"]
-      return tResult
-   end try
-   put xtaDictionaryText(tTerm, tEntries) into tResult["text"]
-   put false into tResult["error"]
-   if the number of elements of tEntries is 0 then
-      put "Looked up" && quote & tTerm & quote && "in the Dictionary: no entry" into tResult["summary"]
-   else
-      put "Looked up" && quote & tTerm & quote && "in the Dictionary" into tResult["summary"]
-   end if
+   put xtaDictionaryLookup(tTerm) into tAnswer
+   put tAnswer["text"] into tResult["text"]
+   put (tAnswer["error"] is true) into tResult["error"]
+   put tAnswer["summary"] into tResult["summary"]
    return tResult
 end xtaToolDictionary
 
