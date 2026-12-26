@@ -34,8 +34,7 @@ local sFont, sSize, sVisible
 -- without its messages and where nobody sees it
 command openUnseen pStack
    lock messages
-   put the textFont of stack pStack into sFont[pStack]
-   put the textSize of stack pStack into sSize[pStack]
+   keepWindowFont pStack
    put the visible of stack pStack into sVisible[pStack]
    set the visible of stack pStack to false
    open stack pStack
@@ -44,11 +43,22 @@ end openUnseen
 
 command closeUnseen pStack
    lock messages
-   setWindowFont pStack, sFont[pStack], sSize[pStack]
+   giveBackWindowFont pStack
    close stack pStack
    set the visible of stack pStack to sVisible[pStack]
    unlock messages
 end closeUnseen
+
+-- (a window that its own scripts have opened already is measured between
+-- these two)
+command keepWindowFont pStack
+   put the textFont of stack pStack into sFont[pStack]
+   put the textSize of stack pStack into sSize[pStack]
+end keepWindowFont
+
+command giveBackWindowFont pStack
+   setWindowFont pStack, sFont[pStack], sSize[pStack]
+end giveBackWindowFont
 
 command setWindowFont pStack, pFont, pSize
    set the textFont of stack pStack to pFont
@@ -70,7 +80,7 @@ end fontsToMeasureIn
 -- formatted size has a margin on each side (8 points for a field, 4 for a
 -- button), and nothing is cut off while one of the two is still there
 function wordsWithoutRoom pStack, pCard
-   local tCut, tControl, tCard, tKind, tMargin, tWraps, i
+   local tCut, tControl, tCard, tKind, tMargin, tWraps, tHigh, i
    if pCard is empty then put 1 into pCard
    put the long id of card pCard of stack pStack into tCard
    repeat with i = 1 to the number of controls of tCard
@@ -81,8 +91,9 @@ function wordsWithoutRoom pStack, pCard
          if the style of tControl is not "transparent" or the text of tControl is empty then next repeat
          put 8 into tMargin
          put not the dontWrap of tControl into tWraps
-         if the formattedHeight of tControl - tMargin > the height of tControl then
-            put describeControl(tControl) && "is" && the height of tControl && "high, not" && the formattedHeight of tControl - tMargin & return after tCut
+         put highWithoutEmptyLines(tControl) into tHigh
+         if tHigh - tMargin > the height of tControl then
+            put describeControl(tControl) && "is" && the height of tControl && "high, not" && tHigh - tMargin & return after tCut
          end if
       else if tKind is "button" then
          if not the showName of tControl or the style of tControl is "menu" and the menuMode of tControl is not "option" then next repeat
@@ -117,6 +128,19 @@ function buttonsTooLow pStack, pCard
    end repeat
    return tLow
 end buttonsTooLow
+
+-- The formatted height of a field, without the empty lines that some of the
+-- IDE's labels end with
+private function highWithoutEmptyLines pField
+   local tHigh, tText
+   put the formattedHeight of pField into tHigh
+   put the text of pField into tText
+   repeat while the last char of tText is return
+      subtract the formattedHeight of line 1 of pField from tHigh
+      delete the last char of tText
+   end repeat
+   return tHigh
+end highWithoutEmptyLines
 
 private function describeControl pControl
    local tWords

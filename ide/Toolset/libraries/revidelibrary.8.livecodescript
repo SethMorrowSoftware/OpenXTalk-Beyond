@@ -11614,8 +11614,12 @@ on revIDESaveAsStandalone pTarget
    set the allowInterrupts to false
    //ideMessagesSupressSet "true" - This was in the old message library. In 8.0 messages can't be supressed. Might want to add this in ideMessageSend
    try
+      -- OXT-Beyond: somebody is here who can answer the builder's question
+      -- about a library that Android has built in
+      dispatch "revSBAskAboutInclusions" with true
       revSaveAsStandalone tStack
    finally
+      dispatch "revSBAskAboutInclusions" with false
       # Bug 5111: Standalone has been built, process should now be interruptable.
       set the allowInterrupts to true
       //ideMessagesSupressSet "false"
