@@ -204,6 +204,10 @@ local sLastCode
 local sGuide
 -- True when the user pressed Stop while a question was being answered
 local sStopAsked
+-- A question that failed while the window was closed, to show when it
+-- opens again: "prompt" (the question, to send again) and "error" (why it
+-- was not answered); see xtaShowHeld
+local sHeld
 -- The stacks the user allowed the model to read (by the long id of the main
 -- stack), until the assistant is turned off; and those they did not, for
 -- the question being answered
@@ -365,6 +369,7 @@ private command xtaShutDown
    add 1 to sShutDowns
    put false into sBusy
    put false into sStopAsked
+   put empty into sHeld
    put empty into sKeys
    put empty into sTurns
    put empty into sLastCode
@@ -535,6 +540,7 @@ private command xtaOpenWindow
    end if
    unlock screen
    focus on field "Prompt" of stack kWindow
+   xtaShowHeld
 end xtaOpenWindow
 
 on xtaWindowClosed
@@ -5518,7 +5524,9 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
          put sTurns[tCount - 1]["stackPath"] into sTurns[tCount]["stackPath"]
          put sTurns[tCount - 1]["stackName"] into sTurns[tCount]["stackName"]
          xtaShowConversation
-         if sStopAsked is true or there is not a stack kWindow then
+         -- (a window the user closed is still in memory while the question
+         -- runs, so "there is not a stack" did not see it: xtaWindowIsOpen)
+         if sStopAsked is true or not xtaWindowIsOpen() then
             exit repeat
          end if
          -- Told its tools are used up, the model has one answer more to
@@ -5542,7 +5550,10 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       xtaPhase "check", "Checking that the code compiles"
       put xtaCheckBlocks(tBlocks, tDeclared) into tCheck
       put tCheck["summary"] into sTurns[tCount]["check"]
-      if tCheck["ok"] is true or tRound >= tRounds or sStopAsked is true or tCheck["code"] is tLastCode then
+      -- (with the window closed, nobody sees the rounds: the answer waits
+      -- as it is for the window's next opening)
+      if tCheck["ok"] is true or tRound >= tRounds or sStopAsked is true or tCheck["code"] is tLastCode \
+            or not xtaWindowIsOpen() then
          exit repeat
       end if
       put tCheck["code"] into tLastCode
@@ -5593,16 +5604,26 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
          end if
          delete variable sTurns[tCount]
       end if
-      if not tAnswered and there is a stack kWindow then
-         put tPrompt into field "Prompt" of stack kWindow
-         xtaPromptChanged
+      -- (above what the user typed since; before, that was overwritten)
+      if not tAnswered then
+         xtaPromptBack tPrompt
       end if
    end if
-   if there is not a stack kWindow then
-      exit xtaSendPrompt
-   end if
-   if tAnswered and sTurns[tQuestion]["role"] is "user" then
+   if tAnswered and sTurns[tQuestion]["role"] is "user" and there is a stack kWindow then
       put tStats into sTurns[tQuestion]["stats"]
+   end if
+   if not xtaWindowIsOpen() then
+      -- The window was closed meanwhile: why the question was not answered
+      -- is kept for when it opens again (xtaShowHeld), with the question.
+      -- Before, the error came up with no window to belong to, and the
+      -- question was lost.
+      if tError is not empty then
+         if line 1 of tError contains "API key" and tCrash is empty then
+            put empty into sKeys[tProvider]
+         end if
+         put tError into sHeld["error"]
+      end if
+      exit xtaSendPrompt
    end if
    xtaShowConversation
    xtaUpdateButtons
@@ -5651,6 +5672,61 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       answer warning tError titled kTitle
    end if
 end xtaSendPrompt
+
+-- Puts a question that was not answered back into the prompt, to send
+-- again, above anything the user typed there since: the prompt can be
+-- typed in while the assistant works, and what was typed used to be
+-- overwritten. With the window closed, the question is kept for its next
+-- opening (xtaShowHeld).
+private command xtaPromptBack pPrompt
+   local tTyped
+   if there is a stack kWindow then
+      put field "Prompt" of stack kWindow into tTyped
+   end if
+   if not xtaWindowIsOpen() then
+      put pPrompt into sHeld["prompt"]
+      if word 1 to -1 of tTyped is not empty then
+         put return & return & tTyped after sHeld["prompt"]
+      end if
+      exit xtaPromptBack
+   end if
+   if word 1 to -1 of tTyped is empty then
+      put pPrompt into field "Prompt" of stack kWindow
+   else
+      put pPrompt & return & return & tTyped into field "Prompt" of stack kWindow
+   end if
+   xtaPromptChanged
+end xtaPromptBack
+
+-- Whether the assistant's window is open. A window the user closed stays
+-- in memory until the engine is idle, which it is not while a question is
+-- being answered: "there is a stack" finds it until then, closed, and what
+-- is put into it is lost with it.
+private function xtaWindowIsOpen
+   if there is not a stack kWindow then
+      return false
+   end if
+   return the mode of stack kWindow is not 0
+end xtaWindowIsOpen
+
+-- When the window opens: a question that failed while the window was
+-- closed is back in the prompt, and the window says why it was not
+-- answered, as it would have then
+private command xtaShowHeld
+   local tError
+   if there is not a stack kWindow or (sHeld["prompt"] is empty and sHeld["error"] is empty) then
+      exit xtaShowHeld
+   end if
+   if sHeld["prompt"] is not empty then
+      xtaPromptBack sHeld["prompt"]
+   end if
+   put sHeld["error"] into tError
+   put empty into sHeld
+   if tError is not empty then
+      xtaStatus "Your last question was not answered:" && line 1 of tError, "bad"
+      answer warning "Your last question was not answered while the window was closed." & return & return & tError titled kTitle
+   end if
+end xtaShowHeld
 
 -- The longest answer the next request asks for, in tokens: pRoom when an
 -- answer was cut off and more room was given, otherwise what the Settings
@@ -5761,7 +5837,7 @@ end xtaStopNote
 -- or turned the assistant off meanwhile.
 private function xtaRetryPause pReply, pTries
    local tWait, tUntil, tLeft, tWhy, tText, tShutDowns
-   if sStopAsked is true or pReply["stopped"] is true or there is not a stack kWindow then
+   if sStopAsked is true or pReply["stopped"] is true or not xtaWindowIsOpen() then
       return false
    end if
    put xtaRetryWait(pReply, pTries) into tWait
@@ -5779,7 +5855,7 @@ private function xtaRetryPause pReply, pTries
          xtaStatus tText
       end if
       wait 100 milliseconds with messages
-      if sShutDowns is not tShutDowns or sStopAsked is true or there is not a stack kWindow then
+      if sShutDowns is not tShutDowns or sStopAsked is true or not xtaWindowIsOpen() then
          return false
       end if
    end repeat

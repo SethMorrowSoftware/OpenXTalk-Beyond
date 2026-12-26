@@ -2626,3 +2626,130 @@ on TestStopWaitsWhereARequestCannotBeEnded
    TestAssert "Send is Send again", the label of button "Send" of stack kWindow is "Send" and the enabled of button "Send" of stack kWindow
    TestAssert "and the row is gone", not the visible of field "Activity" of stack kWindow
 end TestStopWaitsWhereARequestCannotBeEnded
+
+-- What the user does while a question is on its way: types pText into the
+-- prompt, or closes the window, pMilliseconds from now
+private command TestTypeIn pMilliseconds, pText
+   send "xtaTestType" && quote & pText & quote to me in pMilliseconds milliseconds
+end TestTypeIn
+
+on xtaTestType pText
+   if there is a stack kWindow then
+      put pText into field "Prompt" of stack kWindow
+   end if
+end xtaTestType
+
+private command TestCloseTheWindowIn pMilliseconds
+   send "xtaTestCloseTheWindow" to me in pMilliseconds milliseconds
+end TestCloseTheWindowIn
+
+on xtaTestCloseTheWindow
+   if there is a stack kWindow then
+      close stack kWindow
+   end if
+end xtaTestCloseTheWindow
+
+-- A window the user closed stays in memory until the engine is idle, which
+-- it is not while a test runs: removes it as the engine then does
+private command TestTheEngineIsIdle
+   if there is a stack kWindow and the mode of stack kWindow is 0 then
+      delete stack kWindow
+   end if
+end TestTheEngineIsIdle
+
+-- The prompt can be typed in while the assistant works. A question that
+-- fails goes back into it above what was typed since, which was
+-- overwritten before.
+on TestAFailedQuestionKeepsWhatWasTyped
+   local tPort
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestQueueError 1, "400 Bad Request", "invalid_request_error"
+   put 500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestTypeIn 150, "And another thing"
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic field "Prompt" of stack kWindow
+   TestAssert "asked once", sServed is 1
+   TestAssert "the question is back, above what was typed since", \
+         field "Prompt" of stack kWindow is ("Hi" & return & return & "And another thing")
+   TestAssert "and is not in the conversation", not (field "Conversation" of stack kWindow contains "And another thing")
+end TestAFailedQuestionKeepsWhatWasTyped
+
+-- A question that fails while the window is closed: when the window opens
+-- again the question is in the prompt and the window says why it was not
+-- answered. Before, both were lost.
+on TestAQuestionThatFailsWithTheWindowClosed
+   local tPort
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestQueueError 1, "400 Bad Request", "invalid_request_error"
+   put 500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestCloseTheWindowIn 150
+   put "Hi there" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked once", sServed is 1
+   TestTheEngineIsIdle
+   TestAssert "the window was closed when the request failed", there is not a stack kWindow
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestAssert "the window is open again", there is a stack kWindow
+   TestDiagnostic field "Prompt" of stack kWindow && "/" && field "Status" of stack kWindow
+   TestAssert "with the question in the prompt", field "Prompt" of stack kWindow is "Hi there"
+   TestAssert "and why it was not answered", \
+         field "Status" of stack kWindow is "Your last question was not answered: The provider answered with an error (400)."
+   TestAssert "the question is not in the conversation", not (field "Conversation" of stack kWindow contains "Hi there")
+   close stack kWindow
+   TestTheEngineIsIdle
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestAssert "it is said once", field "Prompt" of stack kWindow is empty \
+         and not (field "Status" of stack kWindow contains "was not answered")
+end TestAQuestionThatFailsWithTheWindowClosed
+
+-- With the window closed nobody sees the rounds of corrections: the answer
+-- is kept as it is, and its code is not sent back. Before, the rounds went
+-- on to the last.
+on TestFixRoundsStopWhenTheWindowIsClosed
+   local tPort, tBad, tGood
+   put "Here:" & return & TestBlock("livecodescript", "on mouseUp" & return & "   put 1 inot tX" & return & "end mouseUp") into tBad
+   put "Fixed:" & return & TestBlock("livecodescript", "on mouseUp" & return & "   beep" & return & "end mouseUp") into tGood
+   put TestStartServer("200 OK", TestAnswer(tBad)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer(tGood)
+   put 500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestCloseTheWindowIn 150
+   put "Write a mouseUp handler" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked once: the code was not sent back", sServed is 1
+   TestTheEngineIsIdle
+   TestAssert "the window was closed", there is not a stack kWindow
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "the answer is there when the window opens again", field "Conversation" of stack kWindow contains "Here:"
+   TestAssert "with what the check found", field "Conversation" of stack kWindow contains "Compile check"
+   TestAssert "and nothing waits in the prompt", field "Prompt" of stack kWindow is empty
+end TestFixRoundsStopWhenTheWindowIsClosed
+
+-- Nor does the model go on from one round of tools to the next: the
+-- results of the round it had asked for are kept, for the next question
+on TestToolsStopWhenTheWindowIsClosed
+   local tPort, tCalls
+   put "last_error" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   put 500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestCloseTheWindowIn 150
+   put "What went wrong?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked once", sServed is 1
+   TestTheEngineIsIdle
+   put TestStartServer("200 OK", TestAnswer("Nothing went wrong.")) into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   put "Go on" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic TestRequestBody()
+   TestAssert "the next question sends the tool's result", sServed is 1 and TestRequestBody() contains "tool_result" \
+         and TestRequestBody() contains "toolu_1"
+   TestAssert "and is answered", field "Conversation" of stack kWindow contains "Nothing went wrong."
+end TestToolsStopWhenTheWindowIsClosed
