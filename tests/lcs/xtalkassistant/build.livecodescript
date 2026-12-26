@@ -3108,3 +3108,66 @@ on TestAStackInTheUsersStackFilesIsAFileToAskAbout
    end repeat
    TestDeleteFolder tFolder
 end TestAStackInTheUsersStackFilesIsAFileToAskAbout
+
+-- The forms a listed name may come in, as for a stack in memory, and what
+-- a stackFiles list may hold: a stack in memory of that name comes first,
+-- a file's path may have commas, and ~ is the home folder for a stack
+-- that has no file of its own, as for the engine
+on TestAListedStackByEveryFormOfItsName
+   local tFolder, tStack, tFile, tComma, tTarget, tWay, tName, tHome
+   put specialFolderPath("temporary") & "/xtatest-forms-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestUserStack() into tStack
+   get TestStackIn("xtaTestListed", tFolder & "/app")
+   get TestStackIn("xtaTestComma", tFolder & "/app/a, b")
+   save tStack as (tFolder & "/app/" & kUserStack & ".livecode")
+   repeat for each item tName in "xtaTestListed,xtaTestComma"
+      delete stack tName
+   end repeat
+   put tFolder & "/app/xtaTestListed.livecode" into tFile
+   put tFolder & "/app/a, b/xtaTestComma.livecode" into tComma
+   set the stackFiles of tStack to return & "xtaTestListed," & tFile & return & return & "xtaTestComma," & tComma & return & "xtaTestCut,"
+   repeat for each line tWay in "xtaTestListed" & return & ("stack" && quote & "xtaTestListed" & quote) & return & (quote & "xtaTestListed" & quote)
+      put xtaTargetStack(tWay, tStack) into tTarget
+      TestAssert "a listed stack is found as" && tWay, tTarget["file"] is tFile and tTarget["stack"] is empty
+   end repeat
+   put xtaTargetStack("xtaTestComma", tStack) into tTarget
+   TestAssert "a listed file's path may have commas", tTarget["file"] is tComma
+   repeat for each item tWay in "xtaTestCut,xtaTest,xtaTestListed."
+      put xtaTargetStack(tWay, tStack) into tTarget
+      TestAssert "no stack is listed as" && tWay, tTarget["file"] is empty and tTarget["problem"] contains "There is no stack named"
+   end repeat
+   TestAssert "and nothing was loaded", "xtaTestListed" is not among the lines of the mainStacks and "xtaTestComma" is not among the lines of the mainStacks
+
+   -- A stack in memory of that name is the one meant, as for the engine
+   create invisible stack "xtaTestListed"
+   put xtaTargetStack("xtaTestListed", tStack) into tTarget
+   TestAssert "a stack in memory comes before a listed one of its name", tTarget["file"] is empty and tTarget["problem"] is empty \
+         and tTarget["stack"] is the long id of stack "xtaTestListed"
+   delete stack "xtaTestListed"
+
+   -- The user said yes: each form reaches the stack
+   xtaBuildAllowStackFile tFile
+   put xtaTargetStack("stack" && quote & "xtaTestListed" & quote, tStack) into tTarget
+   TestAssert "and after a yes its stack is the answer", tTarget["problem"] is empty and tTarget["stack"] is not empty
+   if tTarget["stack"] is not empty then
+      TestAssert "by its own name", the short name of tTarget["stack"] is "xtaTestListed"
+      delete stack "xtaTestListed"
+   end if
+
+   -- A stack with no file of its own: ~ is the home folder (Windows has
+   -- no such path)
+   if the platform is not "Win32" then
+      set the stackFiles of tStack to empty
+      create invisible stack "xtaTestUnsaved"
+      set the stackFiles of stack "xtaTestUnsaved" to "xtaTestTilde,~/xtaTestListed.livecode"
+      put $HOME into tHome
+      put tFolder & "/app" into $HOME
+      put xtaTargetStack("xtaTestTilde", tStack) into tTarget
+      put tHome into $HOME
+      TestDiagnostic tTarget["problem"]
+      TestAssert "a file in the home folder is found", tTarget["file"] is not empty and tTarget["file"] ends with "/xtaTestListed.livecode"
+      delete stack "xtaTestUnsaved"
+   end if
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAListedStackByEveryFormOfItsName

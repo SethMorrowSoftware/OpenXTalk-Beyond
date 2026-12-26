@@ -616,10 +616,11 @@ end xtbStackFileNamed
 -- finds by that name: among the main stacks in memory, each one's first
 -- entry of that name, in any case; a file that is not given whole is
 -- beside the stack that lists it, or, for a stack with no file, in the
--- current folder. The stackFiles of the IDE's own stacks are not read,
--- and nothing of the file is: it is only asked whether it is there. (The
--- engine goes on to look for a file that is not there in the current
--- folder and beyond. That is not followed.)
+-- current folder (or in the home folder, when it begins with ~). The
+-- stackFiles of the IDE's own stacks are not read, and nothing of the
+-- file is: it is only asked whether it is there. (The engine goes on to
+-- look for a file that is not there in the current folder and beyond.
+-- That is not followed.)
 private function xtbStackFileListed pName
    local tMain, tStack, tLines, tOwn, tLine, tAt, tFile, tError
    if pName is empty or return is in pName then
@@ -652,7 +653,7 @@ private function xtbStackFileListed pName
          if tOwn contains slash then
             set the itemDelimiter to slash
             put item 1 to -2 of tOwn & slash & tFile into tFile
-         else
+         else if not (tFile begins with "~") then
             put the defaultFolder & slash & tFile into tFile
          end if
       end if
@@ -678,7 +679,7 @@ private function xtbStackListedIn pMain, pName
 end xtbStackListedIn
 
 private function xtbTargetStack pName, pDefault
-   local tResult, tMain, tStack, tSub, tRule, tFile, tListed
+   local tResult, tMain, tStack, tSub, tRule, tFile, tListed, tBare
    put word 1 to -1 of pName into pName
    if pDefault is not empty then
       if there is a pDefault then
@@ -719,7 +720,9 @@ private function xtbTargetStack pName, pDefault
          -- given outright (the engine loaded it unasked, and when no name
          -- loaded a file any more, such a stack was not found). Its stack
          -- may be in memory already, under another name than the list's.
-         put xtbStackFileListed(pName) into tFile
+         -- (The name may come as stack "Name", as for one in memory.)
+         put xtbBareStackName(pName) into tBare
+         put xtbStackFileListed(tBare) into tFile
          put (tFile is not empty) into tListed
          if tListed then
             put xtbStackNamedInMemory(tFile, true) into tStack
@@ -746,7 +749,7 @@ private function xtbTargetStack pName, pDefault
             end if
          end if
          if tListed and tStack is not empty then
-            put xtbStackListedIn(tStack, pName) into tStack
+            put xtbStackListedIn(tStack, tBare) into tStack
          end if
       end if
       if tStack is empty then
