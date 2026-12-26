@@ -126,6 +126,9 @@ local sJournal
 local sWatching
 -- How many steps the last xtbUndoSteps could not undo
 local sStepsFailed
+-- The ids of the objects xtbRestoreDeleted has put back and whose
+-- behaviors are still to be given again (xtbRebindBehaviors), by stack
+local sPutBack
 -- This session's folder of checkpoints, and how many it has
 local sCheckpointFolder, sCheckpointCount
 -- True while xtaBuildPlan checks a batch whose scripts are only compiled
@@ -1347,6 +1350,7 @@ private function xtbTryOnStandIn pChange, pPlan, pRefs
             next repeat
          end if
          put pChange["properties"][tIndex]["value"] into tValue
+         if xtbIsObjectValue(tName, tValue) then next repeat
          try
             set tName of tObject to tValue
          catch tError
@@ -1667,7 +1671,7 @@ private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
                   xtbPlaceNew tObject, pChange["kind"], xStack
                end if
          end switch
-         xtbSetValues tObject, pChange
+         xtbSetValues tObject, pChange, xStack, xRefs
          if pChange["ref"] is not empty then
             put tObject into xRefs[pChange["ref"]]
          end if
@@ -1695,7 +1699,7 @@ private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
          if word 1 of pChange["object"] is not "ref" then
             xtbKeepExtras xEntry, tObject, pChange
          end if
-         xtbSetValues tObject, pChange
+         xtbSetValues tObject, pChange, xStack, xRefs
          -- (a change to its layer may have taken it out of its group)
          if xtbFind(tObject) is not empty then
             put xtbFind(tObject) into tObject
@@ -1842,12 +1846,16 @@ private command xtbPlaceNew pObject, pKind, pStack
    end if
 end xtbPlaceNew
 
--- Sets a change's properties, custom properties and script on pObject
-private command xtbSetValues pObject, pChange
+-- Sets a change's properties, custom properties and script on pObject.
+-- pStack, pRefs: the batch's stack and the objects it has made so far, by
+-- ref, for a behavior that names one (xtbBehaviorOf)
+private command xtbSetValues pObject, pChange, pStack, pRefs
    local tIndex, tName
    repeat with tIndex = 1 to the number of elements of pChange["properties"]
       put pChange["properties"][tIndex]["name"] into tName
-      if tName is "layer" and word 1 of pObject is not "card" then
+      if xtbIsObjectValue(tName, pChange["properties"][tIndex]["value"]) then
+         set the behavior of pObject to xtbBehaviorOf(pChange["properties"][tIndex]["value"], pStack, pRefs)
+      else if tName is "layer" and word 1 of pObject is not "card" then
          xtbSetLayer pObject, pChange["properties"][tIndex]["value"]
       else
          set tName of pObject to pChange["properties"][tIndex]["value"]
@@ -1864,6 +1872,33 @@ private command xtbSetValues pObject, pChange
       end if
    end if
 end xtbSetValues
+
+-- True for a behavior given as an object, {"ref": "b"} or {"id": 1010},
+-- and not as text: it names an object of the batch or of the stack, as a
+-- change names the object it is about. (A ref as plain text, "b", was
+-- set as it was and left the behavior empty.) It is not tried on a
+-- stand-in, which is in another stack.
+private function xtbIsObjectValue pName, pValue
+   return pName is "behavior" and pValue is an array
+end xtbIsObjectValue
+
+-- The long id of the object a behavior given as an object names: one made
+-- earlier in the batch (its ref), or one in the stack (its id)
+private function xtbBehaviorOf pValue, pStack, pRefs
+   if pValue["ref"] is not empty then
+      if pRefs[pValue["ref"]] is empty then
+         throw "the behavior names the ref" && quote & pValue["ref"] & quote & ", and no change before this one in the batch made an object with that ref"
+      end if
+      return pRefs[pValue["ref"]]
+   end if
+   if pValue["id"] is an integer then
+      if there is a card id pValue["id"] of pStack or there is a control id pValue["id"] of pStack then
+         return xtbObjectOf("id" && pValue["id"], pStack, pRefs)
+      end if
+      throw "the behavior names the id" && pValue["id"] & ", and the stack has no card or control with that id"
+   end if
+   throw "a behavior is the long id of an object as text, or an object with ref (one made earlier in the batch) or id (one in the stack)"
+end xtbBehaviorOf
 
 -- Sets the layer of a control, with the relayerGroupedControls ("relayer"
 -- would hang this engine): a layer among those of a group's controls puts
@@ -2539,6 +2574,7 @@ end xtbRunsIn
 private command xtbUndoSteps pSteps
    local tIndex, tError, tProblems
    put 0 into sStepsFailed
+   put empty into sPutBack
    repeat with tIndex = the number of elements of pSteps down to 1
       try
          xtbUndoStep pSteps[tIndex]
@@ -2547,8 +2583,60 @@ private command xtbUndoSteps pSteps
          put xtbErrorMessage(tError) & return after tProblems
       end try
    end repeat
+   xtbRebindBehaviors
    return tProblems
 end xtbUndoSteps
+
+-- An object whose behavior was deleted goes on naming it, but the engine
+-- has let go of it: with the behavior back under its id, "the behavior"
+-- read as before and a message to the object still found no handler,
+-- until the behavior was set again. So once the steps are undone, every
+-- object of the stacks concerned (a main stack and its substacks) whose
+-- behavior is one of the objects put back is given it again.
+private command xtbRebindBehaviors
+   local tStack, tMain, tStacks, tSub, tIn, tCard, tIndex, tObjects, tObject, tBehavior, tDone, tFrom, tError
+   repeat for each key tStack in sPutBack
+      if there is not a tStack then
+         next repeat
+      end if
+      put xtbMainStackOf(tStack) into tMain
+      if tDone[tMain] is true then
+         next repeat
+      end if
+      put true into tDone[tMain]
+      put tMain & return into tStacks
+      repeat for each line tSub in the substacks of tMain
+         put the long id of stack tSub of tMain & return after tStacks
+      end repeat
+      repeat for each line tIn in tStacks
+         put tIn & return into tObjects
+         repeat with tCard = 1 to the number of cards of tIn
+            put the long id of card tCard of tIn & return after tObjects
+            repeat with tIndex = 1 to the number of controls of card tCard of tIn
+               put the long id of control tIndex of card tCard of tIn & return after tObjects
+            end repeat
+         end repeat
+         repeat for each line tObject in tObjects
+            put the behavior of tObject into tBehavior
+            if tBehavior is empty or word 2 of tBehavior is not "id" then
+               next repeat
+            end if
+            repeat for each key tFrom in sPutBack
+               if word 3 of tBehavior is among the lines of sPutBack[tFrom] and tBehavior ends with (" of" && tFrom) then
+                  -- (set to what it is already, it is left as it is)
+                  try
+                     set the behavior of tObject to empty
+                     set the behavior of tObject to tBehavior
+                  catch tError
+                  end try
+                  exit repeat
+               end if
+            end repeat
+         end repeat
+      end repeat
+   end repeat
+   put empty into sPutBack
+end xtbRebindBehaviors
 
 private command xtbUndoStep pStep
    local tObject
@@ -2824,6 +2912,7 @@ private command xtbRestoreDeleted pRecord
          xtbRestoreTextsByCard tStack, pRecord["cards"]
       end if
    end if
+   put pRecord["id"] & return & pRecord["ids"] & return after sPutBack[tStack]
    delete tCopy
 end xtbRestoreDeleted
 

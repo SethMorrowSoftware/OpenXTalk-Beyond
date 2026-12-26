@@ -1744,3 +1744,60 @@ on TestUndoOfALayerThatTookAControlOutOfItsGroup
          and the label of control id tId of tStack is empty
    TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
 end TestUndoOfALayerThatTookAControlOutOfItsGroup
+
+-- A button is the behavior of another; a batch deletes it and undo puts
+-- it back. "the behavior" of the other read as before, but a message to
+-- it found no handler until the behavior was set again: the engine lets
+-- go of a behavior that is deleted. Undo now gives it again.
+on TestUndoOfADeletedBehaviorGivesItAgain
+   local tStack, tBehavior, tUser, tApplied, tUndone, tHandled
+   put TestUserStack() into tStack
+   create button "Behave" in card 2 of tStack
+   put it into tBehavior
+   set the script of tBehavior to "on xtaTestPing" & return & "return " & quote & "pong" & quote & return & "end xtaTestPing"
+   put the long id of button "Go" of card 1 of tStack into tUser
+   set the behavior of tUser to tBehavior
+   dispatch "xtaTestPing" to tUser
+   TestAssert "the behavior answers", it is "handled" and the result is "pong"
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of tBehavior & "}]}", tStack)) into tApplied
+   TestAssert "the behavior is deleted", tApplied["ok"] is true and there is not a button "Behave" of card 2 of tStack
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true and there is a button "Behave" of card 2 of tStack
+   dispatch "xtaTestPing" to tUser
+   put it && the result into tHandled
+   TestDiagnostic tHandled && "/" && the behavior of tUser
+   TestAssert "the behavior answers again", tHandled is "handled pong"
+end TestUndoOfADeletedBehaviorGivesItAgain
+
+-- A behavior is an object, and a batch could name it only by its long id
+-- as text: the ref of an object made earlier in the same batch was set as
+-- the text it is, and the behavior stayed empty. It can now be given as a
+-- change names an object: by ref, or by the id of one in the stack.
+on TestABehaviorIsNamedByRefOrById
+   local tStack, tPlan, tApplied, tUndone, tGo, tInner, tHandled
+   put TestUserStack() into tStack
+   put the long id of button "Go" of card 1 of tStack into tGo
+   put the id of button "Inner" of card 1 of tStack into tInner
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`B`,`ref`:`b`,`script`:`on xtaTestPing\n   return \`pong\`\nend xtaTestPing`}," & \
+         "{`action`:`create`,`kind`:`button`,`name`:`User`,`properties`:{`behavior`:{`ref`:`b`}}}," & \
+         "{`action`:`set`,`object`:" & the id of tGo & ",`properties`:{`behavior`:{`id`:" & tInner & "}}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "the batch is taken", tPlan["ok"] is true
+   put xtaBuildApply(tPlan) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true and there is a button "User" of card 1 of tStack
+   dispatch "xtaTestPing" to button "User" of card 1 of stack kUserStack
+   put it && the result into tHandled
+   TestDiagnostic tHandled && "/" && the behavior of button "User" of card 1 of stack kUserStack && "/" && the behavior of tGo
+   TestAssert "the new button has the behavior made before it", tHandled is "handled pong"
+   TestAssert "the old button has the one named by id", word 1 to 3 of the behavior of tGo is ("button id" && tInner)
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true and the behavior of tGo is empty and there is not a button "User" of card 1 of tStack
+   -- A ref that no change made fails the batch as a whole, and says why
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Lone`,`properties`:{`behavior`:{`ref`:`nope`}}}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "a ref that was not made is refused", tApplied["ok"] is false and tApplied["error"] contains "nope" \
+         and there is not a button "Lone" of card 1 of tStack
+end TestABehaviorIsNamedByRefOrById
