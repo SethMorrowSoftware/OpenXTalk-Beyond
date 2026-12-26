@@ -3651,5 +3651,144 @@ class McpBridgeWebTwoIdesTest(McpBridgeWebLaterBase):
         self.assertIn('the desktop IDE ran it', result['content'][0]['text'])
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerNamesThatFitTest(McpBridgeServerBase):
+    """Another name for a parameter (target or object for id, and so on) is
+    read as that parameter only where its value can be one. Until 0.4.0 a
+    name the tool does not have was dropped: run_code with object "this
+    card" ran on the current card, and read_stack with target "this card"
+    read the stack. Read as the proper name, such a value made OXT-Beyond
+    refuse a call it had carried out before."""
+
+    def echo(self):
+        McpBridgeServerToolsTest.echo(self)
+
+    def told(self, result):
+        return McpBridgeServerToolsTest.told(self, result)
+
+    def note(self, result):
+        """The note at the end of a result's text, or ''."""
+        return result['content'][0]['text'].partition('\n\n')[2]
+
+    def test_a_value_that_is_no_id_goes_on_as_it_came(self):
+        self.echo()
+        for tool, given, nearest in (
+                # The two calls that worked before
+                ('run_code', {'code': 'put the name of me', 'where': 'stack', 'object': 'this card'}, {'object': 'target'}),
+                ('read_stack', {'target': 'this card'}, {'target': 'id'}),
+                # 0 is no id (the engine takes card id 0 to be the current
+                # card), nor is a number below it or one with a fraction
+                ('run_code', {'code': 'put 1', 'where': 'stack', 'id': 0}, {'id': 'target'}),
+                ('run_code', {'code': 'put 1', 'where': 'stack', 'id': 'card 1'}, {'id': 'target'}),
+                ('run_code', {'code': 'put 1', 'object': 'button 1'}, {'object': 'target'}),
+                ('run_code', {'code': 'put 1', 'where': 'stack', 'id': False}, {'id': 'target'}),
+                ('read_stack', {'stack': 'S', 'object': '0'}, {'object': 'id'}),
+                ('read_script', {'stack': 'S', 'target': 'card'}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'object': 'button "Go"'}, {'object': 'id'}),
+                ('read_script', {'stack': 'S', 'target': 0}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': -5}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': 5.5}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': '5.0'}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': '0x10'}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': ''}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': True}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': [5]}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'target': {'id': 5}}, {'target': 'id'}),
+                # The engine's ids end at 4294967295: it reads a number past
+                # that as another (4294967296 as 0)
+                ('read_script', {'stack': 'S', 'target': 4294967296}, {'target': 'id'}),
+                ('read_script', {'stack': 'S', 'object': '4294967296'}, {'object': 'id'}),
+                ('edit_script', {'stack': 'S', 'target': 'the card', 'handler': 'mouseUp', 'code': 'on mouseUp\nend mouseUp'},
+                 {'target': 'id'}),
+                ('look_at_card', {'stack': 'S', 'object': 'card 2'}, {'object': 'id'}),
+                ('set_script_from_file', {'file': '/tmp/a', 'target': 'card 1'}, {'target': 'id'}),
+                ('wait_until', {'stack': 'S', 'object': 'field "Report"', 'contains': 'done'}, {'object': 'id'}),
+                # Each name is looked at by itself
+                ('read_script', {'target': 'this card', 'object': 'btn', 'handlers': 'mouseUp'}, {'target': 'id', 'object': 'id'})):
+            result = self.call(tool, given)
+            sent = dict(given)
+            if 'handlers' in sent:
+                sent['handler'] = sent.pop('handlers')
+            self.assertEqual(self.told(result), [tool, sent], given)
+            note = self.note(result)
+            self.assertTrue(note.startswith('Note: this server knows no parameter '), (given, note))
+            self.assertTrue(note.endswith('A parameter that is not known is not used.'), (given, note))
+            for name, proper in nearest.items():
+                self.assertIn('"%s"' % name, note, given)
+                self.assertIn('(the nearest is "%s")' % proper, note, given)
+
+    def test_an_id_by_another_name_is_read_as_the_id(self):
+        # What the other names are for: edit_script with target 5 changed
+        # the stack's own script until 0.4.0
+        self.echo()
+        for tool, given, sent in (
+                ('edit_script', {'target': 5, 'handler': 'mouseUp', 'code': 'on mouseUp\nend mouseUp'},
+                 {'id': 5, 'handler': 'mouseUp', 'code': 'on mouseUp\nend mouseUp'}),
+                # As digits too, which OXT-Beyond reads as the number
+                ('edit_script', {'object': '5', 'handler': 'a', 'delete': True}, {'id': '5', 'handler': 'a', 'delete': True}),
+                ('read_script', {'target': ' 1005 '}, {'id': ' 1005 '}),
+                ('read_stack', {'target': 1}, {'id': 1}),
+                ('read_stack', {'object': '007'}, {'id': '007'}),
+                ('look_at_card', {'object': 4294967295}, {'id': 4294967295}),
+                ('wait_until', {'target': '12\n', 'exists': True}, {'id': '12\n', 'exists': True}),
+                ('set_script_from_file', {'file': '/tmp/a', 'target': 1005.0}, {'file': '/tmp/a', 'id': 1005}),
+                ('run_code', {'code': 'put 1', 'where': 'stack', 'object': '1005'}, {'code': 'put 1', 'where': 'stack', 'target': '1005'}),
+                ('run_code', {'code': 'put 1', 'where': 'stack', 'id': 1005}, {'code': 'put 1', 'where': 'stack', 'target': 1005}),
+                # The word stack is the stack itself, as before
+                ('edit_script', {'target': 'Stack', 'handler': 'a', 'delete': True}, {'handler': 'a', 'delete': True}),
+                ('wait_until', {'object': ' stack ', 'exists': True}, {'exists': True})):
+            result = self.call(tool, given)
+            self.assertEqual(self.told(result), [tool, sent], given)
+            self.assertEqual(self.note(result), '', given)
+
+    def test_entry_is_read_as_request_only_when_it_is_a_calls_number(self):
+        # pending_result: entry (undo_changes' word) for request. What is
+        # no number of a call was dropped, and the oldest result given
+        self.start_server()
+        self.initialize()
+        for value in (0, -1, 1.5, 'the last one', '', True, [3]):
+            result = self.call('pending_result', {'entry': value, 'wait_seconds': 0})
+            self.assertFalse(result['isError'], value)
+            self.assertIn('No call is waiting', result['content'][0]['text'], value)
+            self.assertIn('Note: this server knows no parameter "entry" of pending_result (the nearest is "request").',
+                          result['content'][0]['text'], value)
+        result = self.call('pending_result', {'entry': 7})
+        self.assertTrue(result['isError'])
+        self.assertIn('There is no call 7 here', result['content'][0]['text'])
+        self.assertNotIn('Note:', result['content'][0]['text'])
+
+    def test_another_name_in_a_change_is_read_as_object_only_when_it_can_be_one(self):
+        # A set or a delete with no object is refused by OXT-Beyond ("give
+        # the object"), and so it was with id or target in its place. Read
+        # as the object, 0 would be the current card: the engine takes
+        # card id 0 to be that card
+        self.echo()
+        kept = [{'action': 'delete', 'id': 0},
+                {'action': 'delete', 'target': '0'},
+                {'action': 'set', 'id': 4294967296, 'script': ''},
+                {'action': 'set', 'target': '0x0', 'script': ''},
+                {'action': 'set', 'target': '-0', 'script': ''},
+                {'action': 'set', 'target': ' inf ', 'script': ''},
+                {'action': 'set', 'target': 'Infinity', 'script': ''},
+                {'action': 'set', 'id': '', 'script': ''},
+                {'action': 'set', 'id': True, 'script': ''},
+                {'action': 'set', 'id': [1005], 'script': ''},
+                {'action': 'set', 'id': {'id': 1005}, 'script': ''},
+                {'action': 'set', 'id': 5.5, 'script': ''}]
+        self.assertEqual(self.told(self.call('make_changes', {'changes': kept})), ['make_changes', {'changes': kept}])
+        read = [({'action': 'set', 'id': 1005, 'script': ''}, 1005),
+                ({'action': 'set', 'target': ' 1005 ', 'script': ''}, ' 1005 '),
+                ({'action': 'delete', 'id': '1005'}, '1005'),
+                # A word: the ref of an object the batch makes, or stack
+                ({'action': 'set', 'target': 'okButton', 'script': ''}, 'okButton'),
+                ({'action': 'set', 'id': '_b1', 'script': ''}, '_b1'),
+                ({'action': 'set', 'target': 'stack', 'script': ''}, 'stack'),
+                ({'action': 'set', 'id': 'information', 'script': ''}, 'information')]
+        for change, value in read:
+            sent = {key: change[key] for key in change if key not in ('id', 'target')}
+            sent['object'] = value
+            self.assertEqual(self.told(self.call('make_changes', {'changes': [change]})), ['make_changes', {'changes': [sent]}], change)
+
+
 if __name__ == '__main__':
     unittest.main()

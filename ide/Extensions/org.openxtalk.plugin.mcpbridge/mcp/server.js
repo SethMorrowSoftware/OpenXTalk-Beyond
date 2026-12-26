@@ -2322,16 +2322,43 @@ const ALIASES = {
 // with handlers where handler is one handler's name: a list of names, or
 // a handler's text, is not one, and the whole script is read as before
 const ONE_WORD = (value) => typeof value === 'string' && /^\s*[^\s,;"()]+\s*$/.test(value);
+// So with an id, and with the target of run_code, which is one: a whole
+// number from 1 to the engine's largest id, as a number or as digits.
+// Until 0.4.0 target "this card" or object "button 1" was dropped, and the
+// call read the stack, or ran on the current card, all the same; read as
+// the id, OXT-Beyond refuses it ("An id is a whole number"). 0 is none
+// either, nor a number past the largest: the engine takes card id 0 to be
+// the current card, and reads 4294967296 as 0. (The word stack is read
+// apart: renamed.)
+const ID_MAX = 4294967295;
+const AN_ID = (value) => (typeof value === 'number' || (typeof value === 'string' && /^\s*[0-9]+\s*$/.test(value))) &&
+  Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= ID_MAX;
 const ALIAS_WHEN = {
-  read_script: { handlers: ONE_WORD },
-  edit_script: { handlers: ONE_WORD },
+  read_stack: { target: AN_ID, object: AN_ID },
+  read_script: { target: AN_ID, object: AN_ID, handlers: ONE_WORD },
+  look_at_card: { target: AN_ID, object: AN_ID },
+  edit_script: { target: AN_ID, object: AN_ID, handlers: ONE_WORD },
   run_code: {
+    id: AN_ID,
+    object: AN_ID,
     handler: (value) => typeof value === 'string' &&
       /^[ \t]*(private[ \t]+)?(on|command|function|getprop|setprop|before|after)[ \t]+\S/im.test(value)
-  }
+  },
+  set_script_from_file: { target: AN_ID, object: AN_ID },
+  wait_until: { target: AN_ID, object: AN_ID },
+  // The number of a call, which begins at 1 too
+  pending_result: { entry: AN_ID }
 };
 // And in a change of make_changes that sets or deletes
 const CHANGE_ALIASES = { id: 'object', target: 'object' };
+// There an object is an id, or a word: the ref of an object the batch
+// makes, or stack. A set or a delete with no object is refused by
+// OXT-Beyond, and one with id 0 must stay so (read as the object, 0 is
+// the current card). A word begins with a letter, and is none of those
+// the engine reads as a number
+const AN_OBJECT = (value) => AN_ID(value) ||
+  (typeof value === 'string' && /^\s*[A-Za-z_]/.test(value) && !/^\s*(inf|infinity|nan)\s*$/i.test(value));
+const CHANGE_ALIAS_WHEN = { id: AN_OBJECT, target: AN_OBJECT };
 // The parameters each tool has
 const PARAMETERS = new Map(TOOLS.map((tool) => [tool.name, Object.keys(tool.inputSchema.properties || {})]));
 
@@ -2353,16 +2380,16 @@ function renamed(values, aliases, when) {
     if (!hasOwn(out, alias) || absent(out[alias]) || !absent(out[proper])) {
       continue;
     }
-    if (when && when[alias] && !when[alias](out[alias])) {
+    // The word stack in place of an id is the stack itself, which is what
+    // no id gives (and what such a call got before)
+    const itself = (proper === 'id' || proper === 'target') && typeof out[alias] === 'string' &&
+      out[alias].trim().toLowerCase() === 'stack';
+    if (!itself && when && when[alias] && !when[alias](out[alias])) {
       continue;
     }
     if (out === values) {
       out = Object.assign({}, values);
     }
-    // The word stack in place of an id is the stack itself, which is what
-    // no id gives (and what such a call got before)
-    const itself = (proper === 'id' || proper === 'target') && typeof out[alias] === 'string' &&
-      out[alias].trim().toLowerCase() === 'stack';
     if (!itself) {
       out[proper] = out[alias];
     }
@@ -2381,7 +2408,7 @@ function properNames(name, args) {
         return;
       }
       const action = typeof change.action === 'string' ? change.action.trim().toLowerCase() : '';
-      const proper = action === 'set' || action === 'delete' ? renamed(change, CHANGE_ALIASES) : change;
+      const proper = action === 'set' || action === 'delete' ? renamed(change, CHANGE_ALIASES, CHANGE_ALIAS_WHEN) : change;
       if (proper !== change) {
         changes = changes || out.changes.slice();
         changes[index] = proper;
