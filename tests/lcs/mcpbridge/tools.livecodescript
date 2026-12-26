@@ -3833,3 +3833,47 @@ on TestIdeContextSaysWhatTheMessageBoxShowed
    put TestCall("ide_context") into tReply
    TestAssert "turned off and on: nothing is kept", not (TestText(tReply) contains "Message Box")
 end TestIdeContextSaysWhatTheMessageBoxShowed
+
+--------------------------------------------------------------------------------
+-- The desktop extension the bridge saves: its picture goes in when the
+-- bridge has one
+
+on TestTheDesktopExtensionCarriesItsPicture
+   local tPlugin, tRoot, tArchive, tItems, tIcon, tProblem
+   TestSkipIfNot "external", "revzip"
+   TestLoadExternal "revzip"
+   -- (TestLoadExternal leaves the external with the templateStack)
+   reset the templateStack
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+   put specialFolderPath("temporary") & "/mcbtest-mcpb-" & the milliseconds into tRoot
+   TestMakeFolders tRoot
+   put "{}" into url ("binfile:" & tRoot & "/manifest.json")
+   put "// the server" into url ("binfile:" & tRoot & "/server.js")
+   -- A stand-in picture: the bytes a PNG begins with, and some more
+   put numToByte(137) & "PNG" & numToByte(13) & numToByte(10) & numToByte(26) & numToByte(10) & "stand-in" into tIcon
+   put tIcon into url ("binfile:" & tRoot & "/icon.png")
+   put tRoot & "/with.mcpb" into tArchive
+   dispatch function "mcbZipExtension" to stack tPlugin with tArchive, tRoot & "/manifest.json", tRoot & "/server.js", tRoot & "/icon.png"
+   put the result into tProblem
+   TestAssert "the extension is written", it is "handled" and tProblem is empty and there is a file tArchive
+   revZipOpenArchive tArchive, "read"
+   put revZipEnumerateItems(tArchive) into tItems
+   TestDiagnostic tItems
+   TestAssert "with the manifest, the server and the picture", the number of lines of tItems is 3 and "manifest.json" is among the lines of tItems \
+         and "server.js" is among the lines of tItems and "icon.png" is among the lines of tItems
+   put empty into tProblem
+   revZipExtractItemToVariable tArchive, "icon.png", "tProblem"
+   revZipCloseArchive tArchive
+   TestAssert "the picture byte for byte", tProblem is tIcon
+   -- A bridge with no picture makes the extension as it did
+   put tRoot & "/without.mcpb" into tArchive
+   dispatch function "mcbZipExtension" to stack tPlugin with tArchive, tRoot & "/manifest.json", tRoot & "/server.js", tRoot & "/no-such-icon.png"
+   put the result into tProblem
+   revZipOpenArchive tArchive, "read"
+   put revZipEnumerateItems(tArchive) into tItems
+   revZipCloseArchive tArchive
+   TestAssert "without a picture: the manifest and the server, as before", tProblem is empty and the number of lines of tItems is 2 \
+         and "manifest.json" is among the lines of tItems and "server.js" is among the lines of tItems
+   delete stack "org.openxtalk.plugin.mcpbridge"
+   TestRemoveTree tRoot
+end TestTheDesktopExtensionCarriesItsPicture

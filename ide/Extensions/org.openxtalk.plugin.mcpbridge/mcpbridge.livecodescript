@@ -92,6 +92,8 @@ script "org.openxtalk.plugin.mcpbridge"
 --    pFolders), mcbWriteClaudeConfig(pFile, pName, pServerPath,
 --    pBridgeFile, pNode)         (Add to Claude Desktop, apart from its
 --                                windows so that they can be tested)
+--    mcbZipExtension(pArchive, pManifest, pServer, pIcon)
+--                                (the desktop extension's file)
 
 constant kTitle = "xTalk MCP Bridge"
 constant kTools = "org.openxtalk.plugin.mcpbridge-tools"
@@ -1443,10 +1445,11 @@ private function mcbDesktopConfig
          "  " & quote & "args" & quote & ": [" & quote & tPath & quote & "]" & tEnv & return & "}"
 end mcbDesktopConfig
 
--- A Claude desktop extension (.mcpb): a zip of the manifest and the
--- server, which Claude's app installs and runs with its own Node.js
+-- A Claude desktop extension (.mcpb): a zip of the manifest, the server
+-- and the bridge's picture when it has one (mcbZipExtension), which
+-- Claude's app installs and runs with its own Node.js
 private command mcbSaveDesktopExtension
-   local tFile, tArchive, tProblem, tError, tManifest
+   local tFile, tArchive, tProblem, tManifest
    ask file "Save the Claude desktop extension as:" with (mcbHostName() & ".mcpb")
    if it is empty then
       exit mcbSaveDesktopExtension
@@ -1463,24 +1466,7 @@ private command mcbSaveDesktopExtension
       answer error "The extension could not be saved:" && tManifest["problem"] titled kTitle
       exit mcbSaveDesktopExtension
    end if
-   try
-      revZipOpenArchive tFile, "write"
-      put the result into tProblem
-      if tProblem is empty then
-         revZipAddItemWithFile tFile, "manifest.json", tManifest["file"]
-         put the result into tProblem
-      end if
-      if tProblem is empty then
-         revZipAddItemWithFile tFile, "server.js", mcbPluginFolder() & "/mcp/server.js"
-         put the result into tProblem
-      end if
-      revZipCloseArchive tFile
-      if tProblem is empty then
-         put the result into tProblem
-      end if
-   catch tError
-      put "the zip library is not available (" & line 1 of tError & ")" into tProblem
-   end try
+   put mcbZipExtension(tFile, tManifest["file"], mcbPluginFolder() & "/mcp/server.js", mcbPluginFolder() & "/mcp/icon.png") into tProblem
    if tManifest["temporary"] then
       delete file tManifest["file"]
    end if
@@ -1492,6 +1478,39 @@ private command mcbSaveDesktopExtension
    answer information "Saved" && mcbNativePath(tFile) & "." & return & return & \
          "In the Claude desktop app, choose Settings > Extensions > Advanced settings > Install Extension..., choose this file, and turn the extension on. (Opening the file itself works only where the system knows it is Claude's.)" titled kTitle
 end mcbSaveDesktopExtension
+
+-- Writes the desktop extension pArchive (a zip, as an .mcpb file is): the
+-- manifest pManifest as manifest.json, the server pServer as server.js,
+-- and the picture pIcon as icon.png when there is such a file, for the
+-- manifest that names one (a bridge without the file makes the extension
+-- as it did). Empty, or why it could not. Apart from the windows around
+-- it, so that it can be tested.
+function mcbZipExtension pArchive, pManifest, pServer, pIcon
+   local tProblem, tError
+   try
+      revZipOpenArchive pArchive, "write"
+      put the result into tProblem
+      if tProblem is empty then
+         revZipAddItemWithFile pArchive, "manifest.json", pManifest
+         put the result into tProblem
+      end if
+      if tProblem is empty then
+         revZipAddItemWithFile pArchive, "server.js", pServer
+         put the result into tProblem
+      end if
+      if tProblem is empty and pIcon is not empty and there is a file pIcon then
+         revZipAddItemWithFile pArchive, "icon.png", pIcon
+         put the result into tProblem
+      end if
+      revZipCloseArchive pArchive
+      if tProblem is empty then
+         put the result into tProblem
+      end if
+   catch tError
+      put "the zip library is not available (" & line 1 of tError & ")" into tProblem
+   end try
+   return tProblem
+end mcbZipExtension
 
 -- The manifest.json the desktop extension takes: the bridge's own
 -- (mcp/manifest.json); or, in a package for another xTalk's IDE, a copy in
@@ -1844,7 +1863,7 @@ end mcbWebDownload
 -- The web IDE's desktop extension (.mcpb): the bridge's manifest with the
 -- web server's name, --web, and this page's key and port, and the server
 private command mcbWebDownloadExtension
-   local tText, tTemp, tManifest, tArchive, tProblem, tError
+   local tText, tTemp, tManifest, tArchive, tProblem
    put textDecode(url ("binfile:" & mcbPluginFolder() & "/mcp/manifest.json"), "UTF-8") into tText
    set the caseSensitive to true
    repeat for each item tProblem in "name,display_name,args"
@@ -1869,24 +1888,7 @@ private command mcbWebDownloadExtension
    put tTemp & "/mcpbridge-web-manifest-" & the milliseconds & ".json" into tManifest
    put tTemp & "/mcpbridge-web-" & the milliseconds & ".mcpb" into tArchive
    put textEncode(tText, "UTF-8") into url ("binfile:" & tManifest)
-   try
-      revZipOpenArchive tArchive, "write"
-      put the result into tProblem
-      if tProblem is empty then
-         revZipAddItemWithFile tArchive, "manifest.json", tManifest
-         put the result into tProblem
-      end if
-      if tProblem is empty then
-         revZipAddItemWithFile tArchive, "server.js", mcbPluginFolder() & "/mcp/server.js"
-         put the result into tProblem
-      end if
-      revZipCloseArchive tArchive
-      if tProblem is empty then
-         put the result into tProblem
-      end if
-   catch tError
-      put "the zip library is not available (" & line 1 of tError & ")" into tProblem
-   end try
+   put mcbZipExtension(tArchive, tManifest, mcbPluginFolder() & "/mcp/server.js", mcbPluginFolder() & "/mcp/icon.png") into tProblem
    if there is a file tManifest then
       delete file tManifest
    end if
