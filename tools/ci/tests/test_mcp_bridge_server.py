@@ -3217,5 +3217,87 @@ class McpBridgeServerUndoTest(McpBridgeServerBase):
         self.assertIn('There is no call 99 here', self.receive()['result']['content'][0]['text'])
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerHelloTest(McpBridgeWebLaterBase):
+    """The server says which version it is when it says hello. The web
+    IDE keeps it (mcbLinkServerVersion, tested by tests/lcs/mcpbridge), and
+    its menu says when the page gives a newer server for download."""
+
+    def assert_says_its_version(self, hello, version, token):
+        self.assertEqual(hello['method'], 'hello')
+        # What it tells Claude's app it is: the manifest's version and the
+        # mark of its tools
+        self.assertEqual(hello['server'], version)
+        with open(os.path.join(PLUGIN, 'mcp', 'manifest.json'), encoding='utf-8') as f:
+            self.assertEqual(hello['server'].split('+')[0], json.load(f)['version'])
+        # Numbers first, which is what the web IDE's menu compares, and
+        # nothing but what the bridge keeps of a version (mcbLinkNoteServer)
+        self.assertRegex(hello['server'], r'^\d+\.\d+\.\d+\+[0-9a-f]{8}$')
+        self.assertRegex(hello['server'], r'^[0-9A-Za-z.+-]{1,40}$')
+        # The rest of a hello is as it was
+        self.assertEqual(sorted(hello), ['id', 'method', 'server', 'token'])
+        self.assertEqual(hello['token'], token)
+
+    def test_the_hello_says_the_servers_version(self):
+        self.start_oxt(lambda request: {'ok': True, 'isError': False, 'text': 'ran'})
+        self.start_server()
+        version = self.initialize()['result']['serverInfo']['version']
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'ran')
+        self.assertEqual([r['method'] for r in self.oxt.requests], ['hello', 'call'])
+        self.assert_says_its_version(self.oxt.requests[0], version, self.oxt.token)
+        # A call says nothing of it
+        self.assertNotIn('server', self.oxt.requests[1])
+
+    def test_web_the_hello_says_the_servers_version_to_the_page(self):
+        self.start_web(OXT_MCP_WEB_ONLY='1')
+        version = self.initialize()['result']['serverInfo']['version']
+        tab = self.page()
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'stacks')
+        self.assertEqual([r['method'] for r in tab.requests], ['hello', 'call'])
+        self.assert_says_its_version(tab.requests[0], version, None)
+        self.assertNotIn('server', tab.requests[1])
+        # A page that connects again is told again: it may have been
+        # another server's until now
+        tab.close()
+        time.sleep(0.3)
+        again = self.page()
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'stacks')
+        self.assert_says_its_version(again.requests[0], version, None)
+
+    def test_an_ide_that_reads_past_the_version_answers_as_before(self):
+        # An OXT-Beyond from before knows nothing of "server": its hello's
+        # answer is the one it gave, and the call goes on
+        seen = []
+
+        def handler(request):
+            seen.append(request)
+            return {'ok': True, 'isError': False, 'text': 'ran ' + request['tool']}
+        self.start_oxt(handler, hello={'ok': True, 'protocol': 1, 'engine': '9.6.3', 'tools': matching_tools()})
+        self.start_server()
+        self.initialize()
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'ran list_stacks')
+        self.assertEqual(len(seen), 1)
+
+    def test_the_hello_that_asks_whether_the_ide_is_back_says_it_too(self):
+        # restart_ide says hello on a connection of its own, to the
+        # OXT-Beyond that started again: the same hello
+        def handler(request):
+            def again():
+                time.sleep(0.4)
+                self.oxt.token = 'fedcba9876543210fedcba9876543210'
+                with open(self.info, 'w') as f:
+                    json.dump({'protocol': 1, 'port': self.oxt.port, 'token': self.oxt.token, 'engine': 'test'}, f)
+            threading.Thread(target=again, daemon=True).start()
+            return {'ok': True, 'isError': False, 'text': 'OXT-Beyond is quitting.'}
+        self.start_oxt(handler)
+        self.start_server(OXT_MCP_RESTART_WAIT_MS='15000')
+        version = self.initialize()['result']['serverInfo']['version']
+        self.assertIn('running again', self.call('restart_ide')['content'][0]['text'])
+        hellos = [r for r in self.oxt.requests if r.get('method') == 'hello']
+        self.assertEqual(len(hellos), 2)
+        self.assertEqual([h['server'] for h in hellos], [version, version])
+        self.assertEqual(hellos[1]['token'], 'fedcba9876543210fedcba9876543210')
+
+
 if __name__ == '__main__':
     unittest.main()

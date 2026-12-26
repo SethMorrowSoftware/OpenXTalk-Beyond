@@ -979,7 +979,7 @@ class Bridge {
   async send(request) {
     if (!this.socket) {
       await this.connect();
-      const hello = await this.exchange({ method: 'hello' }, HELLO_TIMEOUT_MS,
+      const hello = await this.exchange(helloRequest(), HELLO_TIMEOUT_MS,
         'OXT-Beyond did not answer within ' + Math.round(HELLO_TIMEOUT_MS / 1000) + ' seconds of connecting. It may be ' +
         'busy (waiting for the user to answer a question there, or running code); ask the user to look at OXT-Beyond, then try again.');
       if (!hello.ok) {
@@ -1158,7 +1158,7 @@ class Bridge {
     for (;;) {
       const now = this.running();
       if (now !== '' && now !== token) {
-        const hello = await this.aside({ method: 'hello' }, STATUS_TIMEOUT_MS).catch(() => null);
+        const hello = await this.aside(helloRequest(), STATUS_TIMEOUT_MS).catch(() => null);
         if (hello && hello.ok) {
           return true;
         }
@@ -1297,6 +1297,17 @@ function toolsDifference(ideTools, webIde) {
 // minute late). Nothing for a hello or a status.
 function untilOf(request, timeoutMs) {
   return request.method === 'call' ? { until: Date.now() + timeoutMs } : {};
+}
+
+// What this server says first on a connection: hello, and since 0.4.0
+// which version it is ("server"). The server for the web IDE is a file
+// the user downloaded once, which nothing brings up to date: the web IDE
+// keeps what it says here, and its menu says when the page gives a newer
+// one for download (mcbLinkServerVersion, mcbWebOlderServerText). An
+// OXT-Beyond from before reads past it, and a server from before says
+// none, of which that menu says nothing.
+function helloRequest() {
+  return { method: 'hello', server: SERVER_VERSION };
 }
 
 function hmac(key, text) {

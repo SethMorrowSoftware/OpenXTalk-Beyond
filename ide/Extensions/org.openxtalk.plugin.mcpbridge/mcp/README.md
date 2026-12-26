@@ -110,7 +110,10 @@ the server does exactly what it does for the desktop IDE.
 
 The server for the web IDE is a file you downloaded, and nothing
 updates it. When the web IDE has tools that file does not know, Claude
-is told so once, with what to download again (step 2 above).
+is told so once, with what to download again (step 2 above). The
+bridge's menu in the web IDE says it too, once Claude has used a tool
+there: when that file is older than the one the page gives now, the
+menu has a line that says so and a Download Desktop Extension button.
 
 ## What Claude can do
 

@@ -111,6 +111,8 @@ script "org.openxtalk.plugin.mcpbridge-tools"
 --    mcbLinkLost                         the link's connection closed or changed
 --    mcbLinkStop                         ends the link
 --    mcbLinkIsOn()                       true while the link is on
+--    mcbLinkServerVersion()              the version the link's server said
+--                                        it is, when it said one
 --    mcbCallTool(pTool, pArguments)      one tool, as an array ("text",
 --                                        "error", "image", "imageType")
 --    mcbToolNames()                      the tools, one per line
@@ -288,6 +290,10 @@ local sRequestSocket, sRequestSerial
 -- question to the user answered after the connection it came on has gone
 -- is answered only with nothing done (mcbAsk)
 local sLink, sLinkGeneration, sLinkRequest
+-- What the MCP server at the other end of the web IDE's link said of its
+-- own version when it said hello (mcbLinkNoteServer): empty before its
+-- hello, and for a server that says none
+local sLinkServer
 -- True while the user lets runs and saves go ahead without asking
 -- (mcbSetUnasked); off until set, and again when the bridge stops
 local sUnasked
@@ -466,6 +472,7 @@ function mcbLinkStart pAssistantFolder, pAsker
       put 0 into sLinkGeneration
    end if
    put empty into sLinkRequest
+   put empty into sLinkServer
    return true
 end mcbLinkStart
 
@@ -493,7 +500,30 @@ command mcbLinkLost
       put 0 into sLinkGeneration
    end if
    add 1 to sLinkGeneration
+   -- (the next connection may be another server's)
+   put empty into sLinkServer
 end mcbLinkLost
+
+-- The version the MCP server at the other end of the link said it is
+-- ("0.4.0+1a2b3c4d": server.js's SERVER_VERSION), for the web IDE's menu,
+-- which says when that server is older than the one the page gives for
+-- download (the plugin's mcbWebOlderServerText). Empty until that server
+-- has said hello, which it does with Claude's first call after the page
+-- connects, and for a server from before 0.4.0, which says none.
+function mcbLinkServerVersion
+   return sLinkServer
+end mcbLinkServerVersion
+
+-- Keeps what a hello from the link says of the server's version (pNode,
+-- its "server" as parsed JSON): a short text of what a version is written
+-- with, and nothing else, since the menu shows it to the user
+private command mcbLinkNoteServer pNode
+   local tVersion
+   put empty into sLinkServer
+   if xtaJsonType(pNode) is "string" and matchText(xtaJsonText(pNode), "^([0-9A-Za-z.+-]{1,40})$", tVersion) then
+      put tVersion into sLinkServer
+   end if
+end mcbLinkNoteServer
 
 -- One request line from the link, answered as mcbHandleLine answers one
 -- from a socket, without the token. The plugin keeps taking requests from
@@ -932,6 +962,8 @@ private function mcbAnswerLine pLine, pFromLink
    mcbEndAbandonedCall
    put xtaJsonText(xtaJsonMember(tRequest, "method")) into tMethod
    if tMethod is "hello" then
+      -- (the web IDE's server says which version it is: mcbLinkServerVersion)
+      if pFromLink is true then mcbLinkNoteServer xtaJsonMember(tRequest, "server")
       return "{" & mcbJsonString("id") & ":" & tId & "," & mcbJsonString("ok") & ":true," & \
             mcbJsonString("protocol") & ":" & kProtocol & "," & \
             mcbJsonString("engine") & ":" & mcbJsonString(the version) & "," & \

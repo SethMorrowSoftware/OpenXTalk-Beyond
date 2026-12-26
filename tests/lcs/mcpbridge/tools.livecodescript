@@ -4318,3 +4318,113 @@ on TestASilentConnectionIsClosedThoughEveryLookIsLate
       close socket tSilent
    end if
 end TestASilentConnectionIsClosedThoughEveryLookIsLate
+
+--------------------------------------------------------------------------------
+-- The web IDE's menu says when the MCP server Claude's app runs for the
+-- page is older than the one the page gives for download: that server is
+-- a file downloaded once, and nothing brings it up to date. It says its
+-- version when it says hello (server.js's "server"); one from before that
+-- says none, and nothing is said of it.
+
+-- A hello as the web IDE's page hands it on: no token. pMore is what else
+-- the line holds, as JSON members, with ` for a quote
+private function TestLinkHello pMore
+   replace "`" with quote in pMore
+   if pMore is not empty then
+      put "," before pMore
+   end if
+   return xtaJsonParse(mcbLinkHandle("{" & quote & "id" & quote & ":4," & quote & "method" & quote & ":" & quote & "hello" & quote & pMore & "}"))
+end TestLinkHello
+
+on TestTheLinkKeepsWhatTheServerSaysOfItsVersion
+   local tReply, tNot
+   TestStartLink
+   TestAssert "nothing is known before the server says hello", mcbLinkServerVersion() is empty
+   put TestLinkHello("`server`:`0.3.9+0a1b2c3d`") into tReply
+   TestAssert "a hello that says the server's version is answered as any hello is", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" \
+         and xtaJsonText(xtaJsonMember(tReply, "protocol")) is 1 and xtaJsonText(xtaJsonMember(tReply, "id")) is 4 \
+         and xtaJsonText(xtaJsonMember(tReply, "tools")) contains "make_changes"
+   TestAssert "and what the server said is kept", mcbLinkServerVersion() is "0.3.9+0a1b2c3d"
+   put TestLinkCall("list_stacks") into tReply
+   TestAssert "a call leaves it as it is", not TestIsError(tReply) and mcbLinkServerVersion() is "0.3.9+0a1b2c3d"
+   -- An older server says no version: nothing is known of it
+   put TestLinkHello(empty) into tReply
+   TestAssert "a hello without a version is answered as before", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" \
+         and xtaJsonText(xtaJsonMember(tReply, "protocol")) is 1
+   TestAssert "and the version of the server before it is not kept for it", mcbLinkServerVersion() is empty
+   -- Only what a version is written with is kept
+   repeat for each line tNot in "`server`:7" & return & "`server`:true" & return & "`server`:[`0.4.0`]" & return & "`server`:{`version`:`0.4.0`}" & return & \
+         "`server`:`0.4.0 <b>now</b>`" & return & "`server`:`0.4.0\n1.0`" & return & "`server`:``" & return & \
+         "`server`:`0.4.0+0123456789012345678901234567890123456789`"
+      get TestLinkHello("`server`:`0.4.0`")
+      put TestLinkHello(tNot) into tReply
+      if xtaJsonText(xtaJsonMember(tReply, "ok")) is not "true" or mcbLinkServerVersion() is not empty then
+         TestAssert "what is not a version is not kept:" && tNot, false
+      end if
+   end repeat
+   TestAssert "the hellos that said no version were answered, and none was kept", mcbLinkServerVersion() is empty
+   -- The connection made again may be another server's
+   get TestLinkHello("`server`:`0.4.0+89abcdef`")
+   TestAssert "kept again", mcbLinkServerVersion() is "0.4.0+89abcdef"
+   mcbLinkLost
+   TestAssert "forgotten when the page's connection closes or is made again", mcbLinkServerVersion() is empty
+   get TestLinkHello("`server`:`0.4.0+89abcdef`")
+   mcbLinkStop
+   TestAssert "and when the link ends", mcbLinkServerVersion() is empty
+   TestStartLink
+   TestAssert "a link started again knows nothing yet", mcbLinkServerVersion() is empty
+   mcbLinkStop
+   -- The desktop IDE's server says it too, and there it is not the link's
+   TestStart
+   put xtaJsonParse(mcbHandleLine("{" & quote & "id" & quote & ":5," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
+         quote & "method" & quote & ":" & quote & "hello" & quote & "," & quote & "server" & quote & ":" & quote & "0.4.0+89abcdef" & quote & "}")) into tReply
+   TestAssert "a hello over the socket with a version is answered as before", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" \
+         and xtaJsonText(xtaJsonMember(tReply, "protocol")) is 1
+   TestAssert "and is not the web IDE's server", mcbLinkServerVersion() is empty
+end TestTheLinkKeepsWhatTheServerSaysOfItsVersion
+
+on TestTheWebMenuSaysWhenTheServerIsOlder
+   local tPlugin, tText, tPair, tSaid, tOffered, tManifest
+   -- (the bridge on, for the JSON reader this test reads the manifest with)
+   TestStart
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+   dispatch function "mcbWebOlderServerText" to stack tPlugin with "0.3.9+0a1b2c3d", "0.4.0"
+   put the result into tText
+   TestDiagnostic tText
+   TestAssert "an older server is said, in one line", it is "handled" and tText is not empty and the number of lines of tText is 1
+   TestAssert "with both versions, as numbers alone", tText contains "0.3.9" and tText contains "0.4.0" and not (tText contains "0a1b2c3d")
+   TestAssert "and what to press", tText contains "Download Desktop Extension" and tText contains "in place of the old one" \
+         and tText contains "Claude Setup..." and tText contains "Download Server"
+   TestAssert "in plain words", not (tText contains "!") and not (tText contains numToCodepoint(8212))
+   -- Older by its numbers, whichever of them
+   set the itemDelimiter to space
+   repeat for each line tPair in "0.9.0 0.10.0" & return & "0.4 0.4.1" & return & "0.4.0 1.0" & return & "0.4.0+ffffffff 0.4.1" & return & "0.04.9 0.5.0"
+      dispatch function "mcbWebOlderServerText" to stack tPlugin with item 1 of tPair, item 2 of tPair
+      if the result is empty then
+         put tPair & "; " after tSaid
+      end if
+   end repeat
+   TestAssert "older by its numbers is said:" && tSaid, tSaid is empty
+   -- The same, a newer one, and what cannot be told say nothing
+   put empty into tSaid
+   repeat for each line tPair in "0.4.0 0.4.0" & return & "0.4.0+0a1b2c3d 0.4.0" & return & "0.4 0.4.0" & return & "0.5.0 0.4.9" & return & "0.10.0 0.9.0" & return & \
+         "1.0 0.99.99" & return & " 0.4.0" & return & "0.4.0 " & return & "new 0.4.0" & return & "0.4.0 next" & return & "v0.3 0.4.0"
+      dispatch function "mcbWebOlderServerText" to stack tPlugin with item 1 of tPair, item 2 of tPair
+      if the result is not empty then
+         put tPair & "; " after tSaid
+      end if
+   end repeat
+   TestAssert "nothing is said when it is not older, or not known:" && tSaid, tSaid is empty
+   -- What the page gives for download is the server.js beside it, by the
+   -- version that file calls its own, which is the manifest's
+   dispatch function "mcbWebOfferedVersion" to stack tPlugin
+   put the result into tOffered
+   TestDiagnostic "the server offered is" && tOffered
+   TestAssert "the version of the server the page gives is read from it", it is "handled" and matchText(tOffered, "^[0-9]+\.[0-9]+\.[0-9]+$")
+   put xtaJsonParse(textDecode(url ("binfile:" & TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcp/manifest.json"), "UTF-8")) into tManifest
+   TestAssert "and is the one its manifest names", tOffered is xtaJsonText(xtaJsonMember(tManifest, "version"))
+   -- The server that says the version the page gives is not older
+   dispatch function "mcbWebOlderServerText" to stack tPlugin with tOffered & "+0a1b2c3d", tOffered
+   TestAssert "the server the page gives is not older than itself", the result is empty
+   delete stack "org.openxtalk.plugin.mcpbridge"
+end TestTheWebMenuSaysWhenTheServerIsOlder

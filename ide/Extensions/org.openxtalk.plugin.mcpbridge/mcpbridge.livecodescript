@@ -94,6 +94,10 @@ script "org.openxtalk.plugin.mcpbridge"
 --                                windows so that they can be tested)
 --    mcbZipExtension(pArchive, pManifest, pServer, pIcon)
 --                                (the desktop extension's file)
+--    mcbWebOfferedVersion(), mcbWebOlderServerText(pRunning, pOffered)
+--                                (the web IDE's menu, when the server
+--                                Claude's app runs for the page is older
+--                                than the one the page gives)
 
 constant kTitle = "xTalk MCP Bridge"
 constant kTools = "org.openxtalk.plugin.mcpbridge-tools"
@@ -1594,7 +1598,7 @@ on mcbWebAutoStart
 end mcbWebAutoStart
 
 command mcbWebMenuPick
-   local tProblem, tText, tReadButton
+   local tProblem, tText, tReadButton, tOlder
    if sWebOn is not true then
       answer question "The xTalk MCP Bridge lets Claude, in the Claude desktop app or in Claude Code on this computer, work on the stacks you have open in this web IDE: read them, build cards, controls, scripts and new stacks, and try code. It uses your own Claude plan (Free, Pro, Max, Team or Enterprise): you sign in to Claude's app as usual, and this IDE needs no API key." & return & return & \
             "Connecting links this page to Claude's app on your computer, directly: nothing goes through a server of ours. Your browser may ask whether this page may reach apps on this device; allow it. Then you add the web IDE to Claude once (the next window shows how)." & return & return & \
@@ -1614,6 +1618,13 @@ command mcbWebMenuPick
    end if
    if sWebState is "connected" then
       put "The xTalk MCP Bridge is on, and Claude's app is connected to this page." into tText
+      -- The server Claude's app runs for this page is a file downloaded
+      -- once: said when it is older than the one this page gives now, with
+      -- a button that downloads that one
+      put mcbWebOlderServerText(mcbWebRunningVersion(), mcbWebOfferedVersion()) into tOlder
+      if tOlder is not empty then
+         put return & return & tOlder after tText
+      end if
    else if sWebState is "refused" then
       put "The xTalk MCP Bridge is on, but what answers on port" && mcbWebPort() && "of this computer did not prove that Claude was set up from this page, so this page takes nothing from it. Set Claude up again (Claude Setup...), and use the extension or the command it gives now: it holds this page's key." into tText
    else if sWebState is "insecure" then
@@ -1625,7 +1636,12 @@ command mcbWebMenuPick
    -- Read Only and the tools turned off, as the desktop's menu has them
    put mcbSwitchesText() after tText
    put mcbReadOnlyButton() into tReadButton
-   answer information tText with "Disconnect" or "Undo Last Change" or tReadButton or "Tools..." or "Claude Setup..." or "Close" titled kTitle
+   if tOlder is empty then
+      answer information tText with "Disconnect" or "Undo Last Change" or tReadButton or "Tools..." or "Claude Setup..." or "Close" titled kTitle
+   else
+      -- (answer takes seven buttons at most, which this is)
+      answer information tText with "Disconnect" or "Undo Last Change" or tReadButton or "Tools..." or "Claude Setup..." or "Download Desktop Extension" or "Close" titled kTitle
+   end if
    switch it
       case "Read Only"
          mcbReadOnlyOn
@@ -1650,8 +1666,88 @@ command mcbWebMenuPick
       case "Claude Setup..."
          mcbWebSetupDialog
          break
+      case "Download Desktop Extension"
+         mcbWebDownloadExtension
+         break
    end switch
 end mcbWebMenuPick
+
+-- What the MCP server Claude's app runs for this page said of its own
+-- version when it said hello (the bridge's mcbLinkServerVersion): empty
+-- until it has, and for a server from before 0.4.0, which says none
+private function mcbWebRunningVersion
+   local tVersion, tError
+   try
+      put mcbLinkServerVersion() into tVersion
+   catch tError
+      put empty into tVersion
+   end try
+   return tVersion
+end mcbWebRunningVersion
+
+-- The version of the MCP server this page gives for download: what the
+-- mcp/server.js beside this script calls its own (its SERVER_BASE_VERSION,
+-- which is the version of mcp/manifest.json too). That file is the server
+-- Download Server gives and the one in the desktop extension. Empty when
+-- it cannot be read there.
+function mcbWebOfferedVersion
+   local tText, tVersion
+   put textDecode(url ("binfile:" & mcbPluginFolder() & "/mcp/server.js"), "UTF-8") into tText
+   if matchText(tText, "SERVER_BASE_VERSION = '([0-9][0-9.]*)'", tVersion) then
+      return tVersion
+   end if
+   return empty
+end mcbWebOfferedVersion
+
+-- What the web IDE's menu says when the MCP server Claude's app runs for
+-- this page is older than the one the page gives for download, or empty
+-- when it is not, or when that cannot be told. pRunning is the version
+-- that server said it is ("0.4.0+1a2b3c4d"), pOffered the page's own
+-- (mcbWebOfferedVersion). That server is a file the user downloaded once,
+-- and nothing brings it up to date, so an update of the web IDE left
+-- Claude with the tools of the day it was downloaded. One line, since the
+-- menu says much already. Apart from the menu, so that it can be tested.
+function mcbWebOlderServerText pRunning, pOffered
+   if not mcbVersionIsOlder(pRunning, pOffered) then
+      return empty
+   end if
+   return "Claude's app runs an older copy of what you downloaded from this page (" & mcbVersionNumbers(pRunning) & "; the page now gives " & mcbVersionNumbers(pOffered) & \
+         "), and nothing updates it. Press Download Desktop Extension and install the file in Claude in place of the old one; " & \
+         "for Claude Code, Claude Setup... has Download Server."
+end mcbWebOlderServerText
+
+-- The numbers a version begins with ("0.4.0" of "0.4.0+1a2b3c4d"), or
+-- empty when it begins with none
+private function mcbVersionNumbers pVersion
+   local tNumbers
+   if matchText(pVersion, "^([0-9]+(?:\.[0-9]+)*)", tNumbers) then
+      return tNumbers
+   end if
+   return empty
+end mcbVersionNumbers
+
+-- True when the version pA is older than pB by the numbers they begin
+-- with, part by part (0.9 is older than 0.10, and 0.4 is 0.4.0); false
+-- when it is the same or newer, and when either has no numbers
+private function mcbVersionIsOlder pA, pB
+   local tA, tB, tIndex
+   put mcbVersionNumbers(pA) into tA
+   put mcbVersionNumbers(pB) into tB
+   if tA is empty or tB is empty then
+      return false
+   end if
+   set the itemDelimiter to "."
+   repeat with tIndex = 1 to max(the number of items of tA, the number of items of tB)
+      -- (a part one of them lacks counts as 0)
+      if (item tIndex of tA) + 0 < (item tIndex of tB) + 0 then
+         return true
+      end if
+      if (item tIndex of tA) + 0 > (item tIndex of tB) + 0 then
+         return false
+      end if
+   end repeat
+   return false
+end mcbVersionIsOlder
 
 -- The key this page shares with the MCP server (64 hexadecimal digits),
 -- made the first time from the browser's random numbers and kept with the
