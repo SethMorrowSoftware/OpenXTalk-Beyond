@@ -3086,8 +3086,9 @@ end revIDELightenPicture
 -- is pressed (revIcons). So could those of the Inclusions and Mac pages of
 -- the Standalone Settings (that stack's own). And the pictures of a
 -- Windows, a Mac and a Linux window (revGeneralIcons) were white in it, and
--- the two warning signs of the Error window stood on a white square.
-constant kIconsForLight = "202696,202697,200888,202662,202663,202667,202668,202669,202670,202672,202706,202707,202708,202709,202710,202711,22781,3729,210116,210117,210118"
+-- the two warning signs of the Error window stood on a white square. The
+-- rulers, in pixels, centimeters and inches, were two white strips.
+constant kIconsForLight = "202696,202697,200888,202662,202663,202667,202668,202669,202670,202672,202706,202707,202708,202709,202710,202711,22781,3729,210116,210117,210118,200705,200708,200709,200711,200712,200713"
 constant kIconStacks = "revIcons,revGeneralIcons,revStandaloneSettings"
 constant kIconsOnWhite = "202696,202697"
 constant kDarkIconOffset = 1000000
@@ -3147,12 +3148,43 @@ command revIDEIconsAppearanceChanged pDark
          delete variable sIconWindows[tWindow]
       end if
    end repeat
+   if "revRulersH" is among the lines of the openStacks then revIDEColorRulers pDark
 end revIDEIconsAppearanceChanged
+
+-- OXT-Beyond: the rulers beside a stack (View > Rulers) in the colors of
+-- the appearance: the pictures of their scales, the little that shows
+-- behind them, and the lines that mark the selected object and the end of
+-- the stack; the red one, the pointer's place, is seen on both. pDark, true
+-- or false, answers for that appearance; empty is the desktop's.
+command revIDEColorRulers pDark
+   local tRuler, tPaper, tMarks, tEnd, tMark
+   if pDark is empty then put revIDEAppearanceIsDark() into pDark
+   if pDark then
+      put "40,40,40" into tPaper
+      put "130,170,255" into tMarks
+      put "200,200,200" into tEnd
+   else
+      put "white" into tPaper
+      put "blue" into tMarks
+   end if
+   repeat for each item tRuler in "revRulersH,revRulersV"
+      revIDEIconsForAppearance the long id of card 1 of stack tRuler, pDark
+   end repeat
+   set the backgroundColor of stack "revRulersV" to tPaper
+   set the foregroundColor of graphic id 1008 of card 1 of stack "revRulersH" to tPaper
+   repeat for each item tMark in "left marker,right marker"
+      set the foregroundColor of graphic tMark of card 1 of stack "revRulersH" to tMarks
+   end repeat
+   repeat for each item tMark in "top marker,bottom marker"
+      set the foregroundColor of graphic tMark of card 1 of stack "revRulersV" to tMarks
+   end repeat
+   set the foregroundColor of graphic "end marker" of card 1 of stack "revRulersH" to tEnd
+end revIDEColorRulers
 
 -- The id of the copy of the icon pIcon for a dark window, or pIcon when
 -- there is no such picture. The copy is an image of this library, which is
 -- never saved, made when it is first asked for: black becomes nearly white
--- and white a dark grey. What has a colour stays (a Mac window's three
+-- and white a dark grey (40,40,40). What has a colour stays (a Mac window's three
 -- buttons), and so does what is dark in the picture of a Linux window, its
 -- title bar. Of a picture that is drawn on white (kIconsOnWhite) only the
 -- white around it goes.
