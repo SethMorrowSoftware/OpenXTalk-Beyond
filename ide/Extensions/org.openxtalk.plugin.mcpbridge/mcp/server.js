@@ -2314,51 +2314,65 @@ const ALIASES = {
   wait_until: { target: 'id', object: 'id' },
   pending_result: { entry: 'request' }
 };
-// A name that is another's only when its value can be that one's. In
-// run_code, handlers is the text of whole handlers: handler is read as it
-// when it holds such text. A handler's name there was dropped until 0.4.0
-// and the code run all the same, and read as handlers it would stop the
-// run: it goes on as it came, and the note says which name is near. So
-// with handlers where handler is one handler's name: a list of names, or
-// a handler's text, is not one, and the whole script is read as before
-const ONE_WORD = (value) => typeof value === 'string' && /^\s*[^\s,;"()]+\s*$/.test(value);
-// So with an id, and with the target of run_code, which is one: a whole
-// number from 1 to the engine's largest id, as a number or as digits.
-// Until 0.4.0 target "this card" or object "button 1" was dropped, and the
-// call read the stack, or ran on the current card, all the same; read as
-// the id, OXT-Beyond refuses it ("An id is a whole number"). 0 is none
-// either, nor a number past the largest: the engine takes card id 0 to be
-// the current card, and reads 4294967296 as 0. (The word stack is read
-// apart: renamed.)
+// A name that is another's only when its value can be that one's, as
+// OXT-Beyond takes it. Until 0.4.0 such a name was dropped and the call
+// carried out all the same: read as the proper name, a value that cannot
+// be one would have it refused. So it goes on as it came, and the note
+// says which name is near. Each of these is asked of the value, with the
+// call's arguments, since the others can settle it too.
+//
+// An id, and the target of run_code, which is one: a whole number from 1
+// to the engine's largest id, as a number or as digits. target "this card"
+// or object "button 1" is none ("An id is a whole number"), and neither is
+// 0, nor a number past the largest: the engine takes card id 0 to be the
+// current card, and reads 4294967296 as 0. (The word stack is read apart:
+// renamed.)
 const ID_MAX = 4294967295;
 const AN_ID = (value) => (typeof value === 'number' || (typeof value === 'string' && /^\s*[0-9]+\s*$/.test(value))) &&
   Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= ID_MAX;
+// The handler of read_script and edit_script, which is one handler's name:
+// one word that begins as a name does. A list of names, a handler's text,
+// a number, or a word for all of them or none is not one, and the whole
+// script is read as before. Nor is it one beside from_line or to_line,
+// which say what part is meant: a handler wins over them in OXT-Beyond,
+// and an edit that deletes two lines would delete the handler
+const ONE_HANDLER = (value, args) => typeof value === 'string' && /^\s*[\p{L}_][^\s,;"()]*\s*$/u.test(value) &&
+  !/^\s*(all|any|every|none|true|false)\s*$/i.test(value) && !AN_ID(args.from_line) && !AN_ID(args.to_line);
+// The handlers of run_code, which is the text of whole handlers for a run
+// in the sandbox: text with a line that begins one and, after it, the line
+// that ends it. A handler's name is not that, and on the user's stack
+// OXT-Beyond takes no handlers: read as them, either would stop the run
+const WHOLE_HANDLERS = (value, args) => {
+  if (typeof value !== 'string' || (typeof args.where === 'string' && args.where.trim().toLowerCase() === 'stack')) {
+    return false;
+  }
+  const begun = new Set();
+  return value.split(/[\r\n]+/).some((line) => {
+    const begins = /^\s*(?:private\s+)?(?:on|command|function|getprop|setprop|before|after)\s+([^\s(]+)/i.exec(line);
+    const ends = /^\s*end\s+([^\s(]+)/i.exec(line);
+    if (begins) {
+      begun.add(begins[1].toLowerCase());
+    }
+    return !!ends && begun.has(ends[1].toLowerCase());
+  });
+};
 const ALIAS_WHEN = {
   read_stack: { target: AN_ID, object: AN_ID },
-  read_script: { target: AN_ID, object: AN_ID, handlers: ONE_WORD },
+  read_script: { target: AN_ID, object: AN_ID, handlers: ONE_HANDLER },
   look_at_card: { target: AN_ID, object: AN_ID },
-  edit_script: { target: AN_ID, object: AN_ID, handlers: ONE_WORD },
-  run_code: {
-    id: AN_ID,
-    object: AN_ID,
-    handler: (value) => typeof value === 'string' &&
-      /^[ \t]*(private[ \t]+)?(on|command|function|getprop|setprop|before|after)[ \t]+\S/im.test(value)
-  },
+  edit_script: { target: AN_ID, object: AN_ID, handlers: ONE_HANDLER },
+  run_code: { id: AN_ID, object: AN_ID, handler: WHOLE_HANDLERS },
   set_script_from_file: { target: AN_ID, object: AN_ID },
   wait_until: { target: AN_ID, object: AN_ID },
   // The number of a call, which begins at 1 too
   pending_result: { entry: AN_ID }
 };
-// And in a change of make_changes that sets or deletes
+// And in a change of make_changes that sets or deletes, where an object is
+// an id, the word stack, or the ref of an object that a change before it
+// makes (properNames). OXT-Beyond refuses a set or a delete with no object,
+// and says what an object is. One with id 0 must stay refused: read as the
+// object, 0 is the current card
 const CHANGE_ALIASES = { id: 'object', target: 'object' };
-// There an object is an id, or a word: the ref of an object the batch
-// makes, or stack. A set or a delete with no object is refused by
-// OXT-Beyond, and one with id 0 must stay so (read as the object, 0 is
-// the current card). A word begins with a letter, and is none of those
-// the engine reads as a number
-const AN_OBJECT = (value) => AN_ID(value) ||
-  (typeof value === 'string' && /^\s*[A-Za-z_]/.test(value) && !/^\s*(inf|infinity|nan)\s*$/i.test(value));
-const CHANGE_ALIAS_WHEN = { id: AN_OBJECT, target: AN_OBJECT };
 // The parameters each tool has
 const PARAMETERS = new Map(TOOLS.map((tool) => [tool.name, Object.keys(tool.inputSchema.properties || {})]));
 
@@ -2384,7 +2398,7 @@ function renamed(values, aliases, when) {
     // no id gives (and what such a call got before)
     const itself = (proper === 'id' || proper === 'target') && typeof out[alias] === 'string' &&
       out[alias].trim().toLowerCase() === 'stack';
-    if (!itself && when && when[alias] && !when[alias](out[alias])) {
+    if (!itself && when && when[alias] && !when[alias](out[alias], values)) {
       continue;
     }
     if (out === values) {
@@ -2403,12 +2417,19 @@ function properNames(name, args) {
   let out = ALIASES[name] ? renamed(args, ALIASES[name], ALIAS_WHEN[name]) : args;
   if (name === 'make_changes' && Array.isArray(out.changes)) {
     let changes = null;
+    // The words that name an object where the batch has got to
+    const words = new Set(['stack']);
+    const word = (value) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+    const anObject = (value) => AN_ID(value) || words.has(word(value));
     out.changes.forEach((change, index) => {
       if (!change || typeof change !== 'object' || Array.isArray(change)) {
         return;
       }
-      const action = typeof change.action === 'string' ? change.action.trim().toLowerCase() : '';
-      const proper = action === 'set' || action === 'delete' ? renamed(change, CHANGE_ALIASES, CHANGE_ALIAS_WHEN) : change;
+      const action = word(change.action);
+      if (action === 'create' && word(change.ref) !== '') {
+        words.add(word(change.ref));
+      }
+      const proper = action === 'set' || action === 'delete' ? renamed(change, CHANGE_ALIASES, { id: anObject, target: anObject }) : change;
       if (proper !== change) {
         changes = changes || out.changes.slice();
         changes[index] = proper;

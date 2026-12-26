@@ -3779,15 +3779,102 @@ class McpBridgeServerNamesThatFitTest(McpBridgeServerBase):
         read = [({'action': 'set', 'id': 1005, 'script': ''}, 1005),
                 ({'action': 'set', 'target': ' 1005 ', 'script': ''}, ' 1005 '),
                 ({'action': 'delete', 'id': '1005'}, '1005'),
-                # A word: the ref of an object the batch makes, or stack
-                ({'action': 'set', 'target': 'okButton', 'script': ''}, 'okButton'),
-                ({'action': 'set', 'id': '_b1', 'script': ''}, '_b1'),
                 ({'action': 'set', 'target': 'stack', 'script': ''}, 'stack'),
-                ({'action': 'set', 'id': 'information', 'script': ''}, 'information')]
+                ({'action': 'set', 'id': ' Stack ', 'script': ''}, ' Stack ')]
         for change, value in read:
             sent = {key: change[key] for key in change if key not in ('id', 'target')}
             sent['object'] = value
             self.assertEqual(self.told(self.call('make_changes', {'changes': [change]})), ['make_changes', {'changes': [sent]}], change)
+
+    def test_a_word_in_a_change_is_read_as_object_when_the_batch_made_a_ref_of_it(self):
+        # Besides an id and the word stack, OXT-Beyond takes one word for
+        # an object: the ref of one that a change before it in the batch
+        # makes, in any case. A name ("Go", "this card") is refused there
+        # as object, and is told what an object is when it is left alone
+        self.echo()
+        changes = [{'action': 'set', 'target': 'okButton', 'script': ''},
+                   {'action': 'Create', 'kind': 'button', 'name': 'Go', 'ref': 'okButton'},
+                   {'action': 'create', 'kind': 'field', 'ref': ' _b1 '},
+                   # (a word the engine reads as a number is a ref all the same)
+                   {'action': 'create', 'kind': 'field', 'ref': 'inf'},
+                   {'action': 'create', 'kind': 'field', 'ref': ''},
+                   {'action': 'create', 'kind': 'field', 'ref': None},
+                   {'action': 'set', 'target': 'okButton', 'script': ''},
+                   {'action': 'set', 'id': ' OKBUTTON ', 'script': ''},
+                   {'action': 'delete', 'id': '_B1'},
+                   {'action': 'delete', 'target': 'inf'},
+                   # No ref: names, and nothing at all
+                   {'action': 'set', 'target': 'Go', 'script': ''},
+                   {'action': 'set', 'target': 'button "Go"', 'script': ''},
+                   {'action': 'delete', 'id': 'this card'},
+                   {'action': 'delete', 'target': ''},
+                   # What only a create reads makes no ref in another change
+                   {'action': 'set', 'object': 5, 'ref': 'other', 'script': ''},
+                   {'action': 'delete', 'target': 'other'}]
+        sent = [dict(change) for change in changes]
+        for index, name in ((6, 'target'), (7, 'id'), (8, 'id'), (9, 'target')):
+            sent[index]['object'] = sent[index].pop(name)
+        self.assertEqual(self.told(self.call('make_changes', {'changes': changes})), ['make_changes', {'changes': sent}])
+
+    def test_handlers_is_read_as_handler_only_where_it_names_one(self):
+        # read_script and edit_script take one handler's name, as handler.
+        # "all" or a number is no name: read as one, the script "has no
+        # handler named all", where the whole script was read before
+        self.echo()
+        for value in ('mouseUp', ' mouseUp ', '_go', 'go2', '\u00e9t\u00e9', 'allDone', 'trueName'):
+            for tool, given in (('read_script', {'id': 5}), ('edit_script', {'id': 5, 'code': 'on a\nend a'}),
+                                # An empty text, null or 0 gives no lines
+                                ('edit_script', {'id': 5, 'code': 'on a\nend a', 'from_line': '', 'to_line': None}),
+                                ('edit_script', {'id': 5, 'code': 'on a\nend a', 'from_line': 0, 'to_line': 0, 'old_text': ''})):
+                result = self.call(tool, dict(given, handlers=value))
+                self.assertEqual(self.told(result), [tool, dict(given, handler=value)], value)
+                self.assertEqual(self.note(result), '', value)
+        for value in ('all', ' ALL ', 'every', 'any', 'none', 'true', 'False', '*', '-', '5', '2go', '', 'mouseUp()', 'on mouseUp', 'this card',
+                      'mouseUp, mouseDown', True, False, 5, 0, ['mouseUp'], {'name': 'mouseUp'}):
+            for tool in ('read_script', 'edit_script'):
+                given = {'id': 5, 'handlers': value}
+                result = self.call(tool, given)
+                self.assertEqual(self.told(result), [tool, given], value)
+                self.assertIn('Note: this server knows no parameter "handlers" of ' + tool + ' (the nearest is "handler").', self.note(result), value)
+
+    def test_handlers_beside_lines_is_not_read_as_handler(self):
+        # A call that gives lines says by them which part of the script it
+        # is about, and handlers was dropped from it. Read as handler, it
+        # wins over the lines in OXT-Beyond: an edit of two lines was
+        # refused (code is not the whole handler), and with delete the
+        # handler itself was deleted, not the lines
+        self.echo()
+        lines = {'from_line': 2, 'to_line': 3, 'old_text': '  put 1\n  put 2'}
+        for tool, given in (('edit_script', dict(lines, id=5, handlers='mouseUp', delete=True)),
+                            ('edit_script', dict(lines, id=5, handlers='mouseUp', code='  put 3')),
+                            ('edit_script', {'handlers': 'mouseUp', 'from_line': '2', 'delete': True}),
+                            ('edit_script', {'handlers': 'mouseUp', 'to_line': 3, 'delete': True}),
+                            ('read_script', {'handlers': 'mouseUp', 'from_line': 10}),
+                            ('read_script', {'handlers': 'mouseUp', 'from_line': 1, 'to_line': 20})):
+            result = self.call(tool, given)
+            self.assertEqual(self.told(result), [tool, given], given)
+            self.assertIn('Note: this server knows no parameter "handlers" of ' + tool + ' (the nearest is "handler").', self.note(result), given)
+
+    def test_handler_is_read_as_handlers_only_where_that_can_run(self):
+        # run_code's handlers is the text of whole handlers, for a run in
+        # the sandbox. On the user's stack OXT-Beyond refuses it, and part
+        # of a handler does not compile: such a call ran before, the word
+        # dropped
+        self.echo()
+        text = 'on twice pX\n  put pX * 2\nend twice'
+        for value in (text, text.replace('\n', '\r\n'), text.replace('\n', '\r'), '-- helpers\n\nlocal sX\n' + text,
+                      '  Private Function f(pX)\n    return pX\n  END F -- done', 'on a\nend a\non b\nend b'):
+            for given in ({'code': 'twice 4'}, {'code': 'twice 4', 'where': 'Sandbox'}, {'code': 'twice 4', 'where': None}):
+                result = self.call('run_code', dict(given, handler=value))
+                self.assertEqual(self.told(result), ['run_code', dict(given, handlers=value)], value)
+                self.assertEqual(self.note(result), '', value)
+        kept = [{'code': 'twice 4', 'where': where, 'handler': text} for where in ('stack', ' Stack ')]
+        kept += [{'code': 'put 1', 'handler': value} for value in
+                 ('twice', 'on twice', 'before the run', 'on twice pX\n  put pX', 'on twice\nend once', 'end twice\non twice', '', '5', 5, True, [text])]
+        for given in kept:
+            result = self.call('run_code', given)
+            self.assertEqual(self.told(result), ['run_code', given])
+            self.assertIn('Note: this server knows no parameter "handler" of run_code (the nearest is "handlers").', self.note(result), given)
 
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
