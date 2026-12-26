@@ -2518,3 +2518,45 @@ on TestUndoSaysWhenTheStackIsNotThere
    TestAssert "and the change is still listed as applied", TestText(tReply) contains "(applied)"
    delete stack "mcbTestRenamedByUser"
 end TestUndoSaysWhenTheStackIsNotThere
+
+-- The undo asked for while a handler of the stack waits, for the test below
+local sLateReply
+on mcbTestUndoNow
+   put TestCall("undo_changes", "{`entry`:1}") into sLateReply
+end mcbTestUndoNow
+
+-- A change whose script could not be put back, because a handler of that
+-- script waits, is left for later while the change after it is undone.
+-- The reply says both, and does not say that the change left cannot be
+-- undone again: it is still listed as applied, and is undone afterwards.
+on TestUndoSaysWhatWasLeftForLater
+   local tReply, tStack, tButton
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestUserStack() into tStack
+   put the long id of button "Go" of card 1 of stack kUserStack into tButton
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`set`,`object`:" & the id of tButton & \
+         ",`script`:`on mcbTestWait\n   wait 600 milliseconds with messages\nend mcbTestWait`}]}") into tReply
+   TestAssert "a script is set", not TestIsError(tReply) and the script of tButton contains "mcbTestWait"
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Made`}]}") into tReply
+   TestAssert "a button is made", not TestIsError(tReply) and there is a button "Made" of card 1 of stack kUserStack
+   put empty into sLateReply
+   send "mcbTestUndoNow" to me in 100 milliseconds
+   send "mcbTestWait" to tButton
+   put sLateReply into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "undo was asked for while the handler waited", tReply is not empty
+   TestAssert "the reply says what was undone and what was left", TestIsError(tReply) \
+         and TestText(tReply) begins with "Undid 1 set of changes, but not all that was asked for:" \
+         and TestText(tReply) contains "is running" and TestText(tReply) contains "can be undone later" \
+         and not (TestText(tReply) contains "cannot be undone again")
+   TestAssert "with no empty line in it", not (TestText(tReply) contains (return & return))
+   TestAssert "the later change is undone, the first is not", there is not a button "Made" of card 1 of stack kUserStack \
+         and the script of tButton contains "mcbTestWait"
+   put TestCall("list_changes") into tReply
+   TestAssert "the first is still listed as applied", line 2 of TestText(tReply) contains "(applied)" and line 3 of TestText(tReply) contains "(undone)"
+   put TestCall("undo_changes", "{`entry`:1}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "and is undone once the handler has ended", not TestIsError(tReply) and not (the script of tButton contains "mcbTestWait")
+   delete stack kUserStack
+end TestUndoSaysWhatWasLeftForLater

@@ -3481,6 +3481,8 @@ private function mcbUndo pEntry, pAsk, pForUser
    -- applied, so it is not said to be undone, nor that it cannot be
    if tUndone["ok"] is not true and tUndone["left"] is not empty then
       put false into tResult["ok"]
+      -- (what could not be undone may end with empty lines)
+      put word 1 to -1 of tUndone["error"] into tUndone["error"]
       if tUndone["undone"] is empty then
          if pForUser then
             put "It could not be undone:" && tUndone["error"] into tResult["text"]
