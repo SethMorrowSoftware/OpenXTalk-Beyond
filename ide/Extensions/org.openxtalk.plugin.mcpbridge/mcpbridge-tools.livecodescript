@@ -277,8 +277,9 @@ local sBusyId, sBusySocket
 local sWaiting, sWaitingSince
 -- The socket of the request being answered: a question to the user is
 -- answered after the server gave up waiting (and closed it) only with
--- nothing done (mcbAsk)
-local sRequestSocket
+-- nothing done (mcbAsk). And that connection's number, since a later
+-- connection can have its name (mcbSameConnection)
+local sRequestSocket, sRequestSerial
 -- True while the web IDE's link is on (mcbLinkStart); the count of its
 -- connections closed or made again (mcbLinkLost); and that count when the
 -- request being answered came, empty while none from the link is: a
@@ -761,7 +762,7 @@ on mcbDropSilent pSocket, pSerial, pDue, pLast
 end mcbDropSilent
 
 on mcbLineRead pSocket, pData
-   local tReply, tError, tOuter
+   local tReply, tError, tOuter, tOuterSerial, tSerial
    if pSocket is not among the lines of sClients then
       exit mcbLineRead
    end if
@@ -785,15 +786,21 @@ on mcbLineRead pSocket, pData
    -- put back after, so that its question still knows when the server
    -- gave up on it (mcbAsk)
    put sRequestSocket into tOuter
+   put sRequestSerial into tOuterSerial
+   put sSerials[pSocket] into tSerial
    put pSocket into sRequestSocket
+   put tSerial into sRequestSerial
    try
       put mcbHandleLine(textDecode(pData, "UTF-8")) into tReply
    catch tError
       put mcbRefusal("null", "The bridge failed:" && line 1 of tError) into tReply
    end try
    put tOuter into sRequestSocket
-   -- The server may have been stopped while the tool ran (or asked)
-   if pSocket is not among the lines of sClients then
+   put tOuterSerial into sRequestSerial
+   -- The server may have been stopped while the tool ran (or asked), or
+   -- this connection closed and another, made since, been given its
+   -- name: the answer is for the connection that asked, and no other
+   if not mcbSameConnection(pSocket, tSerial) then
       exit mcbLineRead
    end if
    write textEncode(tReply & numToChar(10), "UTF-8") to socket pSocket
@@ -801,6 +808,14 @@ on mcbLineRead pSocket, pData
       read from socket pSocket until numToChar(10) with message "mcbLineRead"
    end if
 end mcbLineRead
+
+-- True while the connection named pSocket is still the one numbered
+-- pSerial. The engine names a connection by the port it comes from (on
+-- Windows by a number the system gives again), so one made after another
+-- has closed can have its name, and is not the one that asked
+private function mcbSameConnection pSocket, pSerial
+   return pSocket is among the lines of sClients and sSerials[pSocket] is pSerial
+end mcbSameConnection
 
 private command mcbDropClient pSocket
    local tError
@@ -1602,7 +1617,7 @@ private function mcbAsk pTitle, pDetail, pYes, pParts
    -- The user is told once this call is over: told while it went on, the
    -- notice held the bridge busy until they closed it, and every call
    -- after it was refused
-   if tAnswer is true and ((sRequestSocket is not empty and sRequestSocket is not among the lines of sClients) \
+   if tAnswer is true and ((sRequestSocket is not empty and not mcbSameConnection(sRequestSocket, sRequestSerial)) \
          or (sLinkRequest is not empty and sLinkRequest is not sLinkGeneration)) then
       try
          send "mcbTooLate" to sAsker in 0 milliseconds

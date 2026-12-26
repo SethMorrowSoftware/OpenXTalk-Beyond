@@ -4132,3 +4132,102 @@ on TestSettingsNamedAlikeButForCapitalsAreLeftToTheUser
          and xtaJsonText(xtaJsonMember(xtaJsonParse(tNew["text"]), "theme")) is 2 \
          and xtaJsonText(xtaJsonGet(xtaJsonParse(tNew["text"]), "mcpServers/oxt-beyond/command")) is "node"
 end TestSettingsNamedAlikeButForCapitalsAreLeftToTheUser
+
+-- The second connection of the test below: what it is opened from and as
+local sTwinLocal, sTwinFirst, sTwinSecond, sTwinOpened
+global gMcbTwinRan
+
+on mcbTestTwinCloses
+   close socket sTwinFirst
+end mcbTestTwinCloses
+
+-- (With a message, so that the engine goes on while it connects: the
+-- bridge is in the middle of a call here)
+on mcbTestTwinOpens
+   local tError
+   try
+      -- Windows names a connection by a number, whatever its port
+      if the platform is "Win32" then
+         open socket to sTwinSecond with message "mcbTestTwinOpened"
+      else
+         open socket from (":" & sTwinLocal) to sTwinSecond with message "mcbTestTwinOpened"
+      end if
+   catch tError
+   end try
+end mcbTestTwinOpens
+
+on mcbTestTwinOpened pSocket
+   put the milliseconds into sTwinOpened
+   read from socket pSocket until numToChar(10) with message "mcbTestLineBack"
+end mcbTestTwinOpened
+
+-- While a handler waits, the engine hands out what its sockets brought
+-- when the next message is due: these keep them coming
+on mcbTestTwinTick
+end mcbTestTwinTick
+
+-- The one socket open now that was not among pBefore and is not pOwn:
+-- the bridge's end of the connection pOwn
+private function TestBridgeEnd pBefore, pOwn
+   local tName
+   repeat for each line tName in the openSockets
+      if tName is not pOwn and tName is not among the lines of pBefore then
+         return tName
+      end if
+   end repeat
+   return empty
+end TestBridgeEnd
+
+-- The engine names a connection the bridge accepts by the port it comes
+-- from (on Windows by a number the system gives again), so a connection
+-- made after another has closed can have its name. The bridge knew a
+-- connection by its name alone: a client asked for a run and went away
+-- while the user was asked, another program connected from the same
+-- port without the token, and the user's yes ran the code nobody was
+-- waiting for and sent its result to that program.
+on TestAnAnswerGoesOnlyToTheConnectionThatAsked
+   local tBefore, tReply, tFirstEnd, tSecondEnd, tStart, tTick
+   TestStart
+   put empty into sClosed
+   put empty into gMcbTwinRan
+   put empty into sTwinOpened
+   put the openSockets into tBefore
+   put 20000 + random(20000) into sTwinLocal
+   put "127.0.0.1:" & mcbServerPort() & "|first" into sTwinFirst
+   put "127.0.0.1:" & mcbServerPort() & "|second" into sTwinSecond
+   open socket from (":" & sTwinLocal) to sTwinFirst
+   put TestAskOnSocket(sTwinFirst, TestHelloLine(1, TestToken()), 10) into tReply
+   TestAssert "connected", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" and mcbServerClients() is 1
+   put TestBridgeEnd(tBefore, sTwinFirst) into tFirstEnd
+   -- The user says yes after a second and a half. By then the client has
+   -- gone, and the other program has connected
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with "slow"
+   repeat with tTick = 1 to 24
+      send "mcbTestTwinTick" to me in (tTick * 100) milliseconds
+   end repeat
+   send "mcbTestTwinCloses" to me in 300 milliseconds
+   send "mcbTestTwinOpens" to me in 700 milliseconds
+   put empty into sLines[sTwinSecond]
+   write textEncode("{" & quote & "id" & quote & ":2," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
+         quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & "run_code" & quote & "," & \
+         quote & "arguments" & quote & ":{" & quote & "code" & quote & ":" & quote & "global gMcbTwinRan\nput true into gMcbTwinRan" & quote & "}}" & numToChar(10), "UTF-8") to socket sTwinFirst
+   put the milliseconds into tStart
+   repeat while the milliseconds - tStart < 2500
+      wait 50 milliseconds with messages
+   end repeat
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestBridgeEnd(tBefore, sTwinSecond) into tSecondEnd
+   TestDiagnostic "the bridge's ends:" && tFirstEnd && "and" && tSecondEnd & ", the second one" && sTwinOpened - tStart && "ms after the call"
+   try
+      close socket sTwinSecond
+   catch tReply
+   end try
+   if tFirstEnd is empty or tSecondEnd is not tFirstEnd then
+      TestSkip "an answer goes only to the connection that asked", "the second connection was not given the first one's name here"
+      exit TestAnAnswerGoesOnlyToTheConnectionThatAsked
+   end if
+   TestAssert "the user was asked", mcbTestAsked() contains "run code"
+   TestAssert "a yes for a client that has gone runs nothing, whoever has its name now", gMcbTwinRan is empty
+   TestAssert "the user is told so", mcbTestAsked() contains "too late"
+   TestAssert "and the other connection is sent nothing", sLines[sTwinSecond] is empty
+end TestAnAnswerGoesOnlyToTheConnectionThatAsked
