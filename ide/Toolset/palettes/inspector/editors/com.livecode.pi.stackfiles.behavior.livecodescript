@@ -1,4 +1,8 @@
 ﻿script "com.livecode.pi.stackfiles.behavior"
+-- Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+-- (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+-- Seth Morrow (2026); its Git history and CHANGELOG.md say what changed.
+
 constant kColumnHeaderHeight = 17
 constant kButtonHeight = 19
 constant kControlGap = 5

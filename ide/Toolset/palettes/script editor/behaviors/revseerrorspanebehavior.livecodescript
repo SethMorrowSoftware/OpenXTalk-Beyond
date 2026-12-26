@@ -1,4 +1,8 @@
 ﻿script "revSEErrorsPaneBehavior"
+-- Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+-- (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+-- Seth Morrow (2026); its Git history and CHANGELOG.md say what changed.
+
 # Stores the data for the nodes, an array with numeric keys that
 # determine the order nodes appear in. The value of the array items
 # is a string that is passed to the each item as parameters to the itemInit
