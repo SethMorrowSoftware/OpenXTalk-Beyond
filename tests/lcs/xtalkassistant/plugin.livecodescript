@@ -6411,3 +6411,27 @@ on TestTheConversationSaysWhatCannotBeUndone
    TestAssert "nor can what was done to a stack that was closed", TestConversationLine("Ran the code on the stack") ends with "(cannot be undone)" \
          and field "Status" of stack kWindow contains "was closed"
 end TestTheConversationSaysWhatCannotBeUndone
+
+-- What the user is asked when they changed some of what Undo takes back
+-- (the dialog itself is the IDE's): it said nothing of the later changes
+-- that go with the one they clicked
+on TestTheQuestionBeforeAnUndoSaysHowManyGo
+   local tResult, tText
+   put "button " & quote & "First" & quote into tResult["changed"]
+   put 38 into tResult["count"]
+   dispatch function "xtaUndoQuestion" to stack kMain with tResult, false
+   put the result into tText
+   TestDiagnostic tText
+   TestAssert "what the user changed, and that it goes too", tText begins with ("You have changed some of this since the assistant did it:" & return & tResult["changed"]) \
+         and tText contains "what you changed goes too."
+   TestAssert "how many sets of changes go", tText ends with "This undoes 38 sets of changes: this one, and the 37 made after it on the same stack."
+   put 1 into tResult["count"]
+   dispatch function "xtaUndoQuestion" to stack kMain with tResult, false
+   put the result into tText
+   TestAssert "one alone", tText ends with "what you changed goes too. This undoes 1 set of changes."
+   put 5 into tResult["count"]
+   dispatch function "xtaUndoQuestion" to stack kMain with tResult, true
+   put the result into tText
+   TestDiagnostic tText
+   TestAssert "Undo All: all of them, on whichever stack", tText ends with "This undoes 5 sets of changes." and tText begins with "You have changed some of it"
+end TestTheQuestionBeforeAnUndoSaysHowManyGo

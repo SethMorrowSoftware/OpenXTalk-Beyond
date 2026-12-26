@@ -5098,3 +5098,59 @@ on TestTurningTheBridgeOnKeepsTheCheckpointsOfARunningIDE
    end if
    delete folder tFolder
 end TestTurningTheBridgeOnKeepsTheCheckpointsOfARunningIDE
+
+-- Undo of a change takes every later one on its stack with it, and neither
+-- the question nor the answer said how many: Claude read "Undid 38 sets of
+-- changes" and could not tell which.
+on TestUndoSaysHowManyChangesAndWhich
+   local tStack, tReply, tName, tAsked, tDetails
+   TestStart
+   put TestUserStack() into tStack
+   create stack "mcbTestOther"
+   repeat for each item tName in "First,There,Second,Third"
+      put TestCall("make_changes", "{`stack`:`" & item (offset("There", tName) + 1) of (kUserStack & ",mcbTestOther") & "`," & \
+            "`changes`:[{`action`:`create`,`kind`:`button`,`name`:`" & tName & "`}]}") into tReply
+      TestAssert tName && "is made", not TestIsError(tReply)
+   end repeat
+   set the label of button "First" of card 1 of tStack to "The user's"
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put TestCall("undo_changes", "{`entry`:1}") into tReply
+   put mcbTestAsked() into tAsked
+   put mcbTestAskedDetails() into tDetails
+   TestDiagnostic tAsked & tDetails
+   TestAssert "the question says how many go", tAsked contains "Undo Claude's change 1 and the 2 after it?" and tDetails contains "3 changes in all"
+   TestAssert "with No nothing is undone", TestIsError(tReply) and there is a button "Third" of card 1 of tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("undo_changes", "{`entry`:1}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the answer says how many were undone, and which", not TestIsError(tReply) \
+         and TestText(tReply) begins with "Undid 3 sets of changes: numbers 4, 3 and 1." and TestText(tReply) contains "read it again before changing it"
+   set the label of button "There" of card 1 of stack "mcbTestOther" to "The user's"
+   put TestCall("undo_changes", "{`entry`:2}") into tReply
+   put char (the number of chars of tAsked + 1) to -1 of mcbTestAsked() into tAsked
+   put char (the number of chars of tDetails + 1) to -1 of mcbTestAskedDetails() into tDetails
+   TestDiagnostic line -1 of tAsked & return & tDetails & return & TestText(tReply)
+   TestAssert "one alone is asked about as one", tAsked ends with ("Undo Claude's change 2?" & return) and tDetails contains "take back its change 2 to this stack, and no other"
+   TestAssert "and answered as one", not TestIsError(tReply) and TestText(tReply) begins with "Undid 1 set of changes: number 2."
+   delete stack "mcbTestOther"
+end TestUndoSaysHowManyChangesAndWhich
+
+-- When only some of it could be undone, the answer says which was, and
+-- which was not
+on TestUndoSaysWhichWasUndoneAndWhichWasNot
+   local tStack, tFile, tReply
+   TestStart
+   put TestUserStack() into tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Before`}]}") into tReply
+   put TestRunKeepingACheckpoint(tStack, 1) into tFile
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`After`}]}") into tReply
+   TestAssert "a change, a run and a change", there is a file tFile and there is a button "After" of card 1 of tStack
+   delete file tFile
+   put TestCall("undo_changes", "{`entry`:1}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the changes are undone, the run is not", TestIsError(tReply) and the cMark of tStack is 1 \
+         and there is not a button "Before" of card 1 of tStack and there is not a button "After" of card 1 of tStack
+   TestAssert "the answer says so, by number", TestText(tReply) begins with "Undid 2 sets of changes, but" \
+         and TestText(tReply) contains "Undone: numbers 3 and 1. Not undone: number 2."
+end TestUndoSaysWhichWasUndoneAndWhichWasNot

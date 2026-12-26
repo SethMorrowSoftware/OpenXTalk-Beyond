@@ -6060,8 +6060,7 @@ private command xtaUndoEntry pEntry
    end if
    put xtaBuildUndo(pEntry, false) into tResult
    if tResult["changed"] is not empty then
-      answer question "You have changed some of this since the assistant did it:" & return & tResult["changed"] & return & return & \
-            "Undo puts it back as it was before, and what you changed goes too." with "Cancel" or "Undo Anyway" titled kTitle
+      answer question xtaUndoQuestion(tResult, false) with "Cancel" or "Undo Anyway" titled kTitle
       if it is not "Undo Anyway" then
          exit xtaUndoEntry
       end if
@@ -6069,6 +6068,33 @@ private command xtaUndoEntry pEntry
    end if
    xtaUndone tResult
 end xtaUndoEntry
+
+-- The question before Undo takes back what the user changed (pResult, the
+-- answer of xtaBuildUndo or, pAll true, of xtaBuildUndoAll): what that is,
+-- and how many sets of changes go. (Not private, for the tests: the dialog
+-- is the IDE's.)
+function xtaUndoQuestion pResult, pAll
+   local tText, tLater
+   put "You have changed some of this since the assistant did it:" into tText
+   if pAll is true then
+      put "You have changed some of it since the assistant did it:" into tText
+   end if
+   put return & pResult["changed"] & return & return & "Undo puts it back as it was before, and what you changed goes too." after tText
+   if pResult["count"] is 1 then
+      put " This undoes 1 set of changes." after tText
+   else
+      put " This undoes" && pResult["count"] && "sets of changes" after tText
+      if pAll is not true then
+         put pResult["count"] - 1 into tLater
+         if tLater is 1 then
+            put "one" into tLater
+         end if
+         put ": this one, and the" && tLater && "made after it on the same stack" after tText
+      end if
+      put "." after tText
+   end if
+   return tText
+end xtaUndoQuestion
 
 -- While a question is being answered, Undo waits: the question's tools go
 -- by what they made and read, and would build on objects that are gone.
@@ -6104,8 +6130,7 @@ private command xtaUndoAll
    end if
    put xtaBuildUndoAll(false) into tResult
    if tResult["changed"] is not empty then
-      answer question "You have changed some of it since the assistant did it:" & return & tResult["changed"] & return & return & \
-            "Undo puts it back as it was before, and what you changed goes too." with "Cancel" or "Undo Anyway" titled kTitle
+      answer question xtaUndoQuestion(tResult, true) with "Cancel" or "Undo Anyway" titled kTitle
       if it is not "Undo Anyway" then
          exit xtaUndoAll
       end if

@@ -4050,3 +4050,80 @@ on TestCheckpointsAreTheUsersAloneToRead
    delete folder tNext
    xtaBuildCleanup
 end TestCheckpointsAreTheUsersAloneToRead
+
+-- Undo of a change takes every later one on its stack with it. How many
+-- that is was said nowhere: a click after the third of fifty took 38. What
+-- Undo asks about says how many would go, and which.
+on TestUndoSaysHowManyChangesItWouldTake
+   local tStack, tOther, tApplied, tUndone, tFolder, tRan, tEntries, tLabel
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOther") into tOther
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`First`}]}", tStack)) into tApplied
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`There`}]}", tOther)) into tApplied
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Second`}]}", tStack)) into tApplied
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Third`}]}", tStack)) into tApplied
+   TestAssert "four sets of changes, three of them on one stack", tApplied["entry"] is 4
+   set the label of button "First" of card 1 of tStack to "The user's"
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "undo asks about what the user changed", tUndone["ok"] is false and tUndone["changed"] contains "First" and tUndone["undone"] is empty
+   TestDiagnostic tUndone["count"] && "/" && tUndone["entries"]
+   TestAssert "and says that three would go, and which", tUndone["count"] is 3 and tUndone["entries"] is ("4" & return & "3" & return & "1" & return)
+   put xtaBuildUndoAll(false) into tUndone
+   TestAssert "Undo All says that four would", tUndone["changed"] is not empty and tUndone["count"] is 4 \
+         and tUndone["entries"] is ("4" & return & "3" & return & "2" & return & "1" & return)
+   put xtaBuildUndo(1, true) into tUndone
+   TestAssert "those three are what is undone then", tUndone["ok"] is true and tUndone["count"] is 3 \
+         and tUndone["undone"] is ("4" & return & "3" & return & "1" & return) and there is a button "There" of card 1 of stack "xtaTestOther"
+   delete stack "xtaTestOther"
+
+   -- A run that cannot be undone is not one that would go, unless an
+   -- earlier one takes the stack back past it: then it is, also when it
+   -- was given up before
+   put the long id of stack kUserStack into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   delete file tRan["file"]
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Last`}]}", tStack)) into tApplied
+   set the label of button "Last" of card 1 of tStack to "The user's"
+   put xtaBuildUndoAll(false) into tUndone
+   TestDiagnostic tUndone["count"] && "/" && tUndone["entries"]
+   TestAssert "a run whose copy is gone does not count", tRan["entry"] is 5 and tApplied["entry"] is 6 and tUndone["changed"] is not empty \
+         and tUndone["count"] is 1 and tUndone["entries"] is ("6" & return)
+   put xtaBuildUndoAll(true) into tUndone
+   put TestRunWithCheckpoint(tStack, 2, tFolder) into tRan
+   put TestRunWithCheckpoint(tStack, 3, tFolder) into tRan
+   delete file tRan["file"]
+   put xtaBuildUndo(8, false) into tUndone
+   put xtaBuildEntries() into tEntries
+   TestAssert "a run is given up", tRan["entry"] is 8 and tEntries[8]["state"] is "lost" and tEntries[7]["state"] is "applied"
+   create button "By the user" in card 1 of tStack
+   put xtaBuildUndo(7, false) into tUndone
+   TestDiagnostic tUndone["count"] && "/" && tUndone["entries"] && "/" && tUndone["changed"]
+   TestAssert "one that the run before it takes with it counts", tUndone["changed"] is not empty and tUndone["count"] is 2 \
+         and tUndone["entries"] is ("8" & return & "7" & return)
+   put xtaBuildUndo(7, true) into tUndone
+   TestAssert "and is undone with it", tUndone["ok"] is true and tUndone["count"] is 2 and tUndone["undone"] is ("8" & return & "7" & return)
+end TestUndoSaysHowManyChangesItWouldTake
+
+-- A number that no change has was answered "That was undone already."
+on TestUndoOfANumberNoChangeHas
+   local tStack, tApplied, tUndone, tNumber
+   put TestUserStack() into tStack
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "with nothing done yet", tUndone["ok"] is false and tUndone["error"] contains "There is no change with that number"
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Made`}]}", tStack)) into tApplied
+   TestAssert "a change, with its number", tApplied["entry"] is 1
+   repeat for each item tNumber in "2,77,0,-1,1.5,x"
+      put xtaBuildUndo(tNumber, false) into tUndone
+      TestAssert "the number " & tNumber & " is no change, and not one undone already", tUndone["ok"] is false and tUndone["undone"] is empty \
+            and tUndone["error"] contains "There is no change with that number" and not (tUndone["error"] contains "already")
+   end repeat
+   put xtaBuildUndo(empty, false) into tUndone
+   TestAssert "nor is no number at all", tUndone["ok"] is false and tUndone["error"] contains "There is no change with that number"
+   TestAssert "nothing was undone by any of them", there is a button "Made" of card 1 of tStack
+   put xtaBuildUndo("1.0", false) into tUndone
+   TestAssert "the number 1.0 is 1", tUndone["ok"] is true and there is not a button "Made" of card 1 of tStack
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "which was undone already now", tUndone["ok"] is false and tUndone["error"] contains "undone already"
+end TestUndoOfANumberNoChangeHas

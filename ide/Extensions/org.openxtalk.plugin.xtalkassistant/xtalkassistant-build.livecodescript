@@ -2981,8 +2981,10 @@ end xtbRenamedRef
 -- Undoes the entry pEntry, and every later one on the same stack first,
 -- newest first. Unless pForce, nothing is undone when the user changed
 -- what they made since: then "changed" lists what, for the plugin to ask
--- about. Returns "ok", "undone" (the entries, one per line), "summary"
--- (for the user), "changed", or "error". "left" is the part of "error"
+-- about, and "entries" the entries that would be undone, newest first.
+-- Returns "ok", "undone" (the entries, one per line), "count" (how many
+-- they are, or would be), "summary" (for the user), "changed", or "error".
+-- "left" is the part of "error"
 -- that is about entries not undone, which stay applied and can be undone
 -- later (their stack is not open now, or a script that undoing would
 -- replace is running), one reason per line. "lost" has the runs that
@@ -2991,17 +2993,27 @@ end xtbRenamedRef
 -- undone: what came after it would only go to make way for it.
 function xtaBuildUndo pEntry, pForce
    local tResult, tList, tIndex, tMain
-   if pEntry is an integer and sJournal[pEntry]["state"] is "closed" then
+   if pEntry is an integer then
+      -- (1.0 is the entry 1)
+      add 0 to pEntry
+   end if
+   -- A number that no entry has was once "undone already"
+   if pEntry is not an integer or sJournal[pEntry]["state"] is empty then
+      put false into tResult["ok"]
+      put "There is no change with that number." into tResult["error"]
+      return tResult
+   end if
+   if sJournal[pEntry]["state"] is "closed" then
       put false into tResult["ok"]
       put "The stack it changed was closed since, so it cannot be undone any more." into tResult["error"]
       return tResult
    end if
-   if pEntry is an integer and sJournal[pEntry]["state"] is "lost" then
+   if sJournal[pEntry]["state"] is "lost" then
       put false into tResult["ok"]
       put "The copy of the stack that was saved before that run is gone, so the run cannot be undone any more." into tResult["error"]
       return tResult
    end if
-   if pEntry is not an integer or sJournal[pEntry]["state"] is not "applied" then
+   if sJournal[pEntry]["state"] is not "applied" then
       put false into tResult["ok"]
       put "That was undone already." into tResult["error"]
       return tResult
@@ -3083,6 +3095,8 @@ private function xtbUndoEntries pList, pForce
       if tChanged is not empty then
          delete the last char of tChanged
          put tChanged into tResult["changed"]
+         put xtbWithGivenUpRuns(tChecked) into tResult["entries"]
+         put the number of lines of tResult["entries"] into tResult["count"]
          return tResult
       end if
    end if
@@ -3203,6 +3217,7 @@ private function xtbUndoEntries pList, pForce
       end if
    end repeat
    put pList into tResult["undone"]
+   put tCount into tResult["count"]
    if tCount is 1 then
       put "Undid 1 set of changes" into tResult["summary"]
    else if tCount > 0 then
@@ -3229,6 +3244,25 @@ private function xtbWithoutLostRuns pList
    end repeat
    return tList
 end xtbWithoutLostRuns
+
+-- pList (entries that can be undone, newest first) with the runs given up
+-- before ("lost") that are undone with them after all: those that an entry
+-- of the list takes the stack back past
+private function xtbWithGivenUpRuns pList
+   local tIndex, tMain, tFrom, tList
+   repeat for each line tIndex in pList
+      if xtbTakesStackBack(tIndex) then
+         put tIndex into tFrom[sJournal[tIndex]["main"]]
+      end if
+   end repeat
+   repeat with tIndex = the number of elements of sJournal down to 1
+      put sJournal[tIndex]["main"] into tMain
+      if tIndex is among the lines of pList or (sJournal[tIndex]["state"] is "lost" and tFrom[tMain] is not empty and tFrom[tMain] < tIndex) then
+         put tIndex & return after tList
+      end if
+   end repeat
+   return tList
+end xtbWithGivenUpRuns
 
 -- True when undoing the entry pIndex takes its whole stack back to before
 -- it, with all that came after it there: a run that has its checkpoint,

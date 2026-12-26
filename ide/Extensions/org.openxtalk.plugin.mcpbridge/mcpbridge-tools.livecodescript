@@ -4239,7 +4239,7 @@ end mcbUndoLast
 
 -- pForUser: the text is for the user (the plugin's menu), not the model
 private function mcbUndo pEntry, pAsk, pForUser
-   local tEntries, tIndex, tUndone, tResult
+   local tEntries, tIndex, tUndone, tResult, tTitle, tWhat, tLater
    put xtaBuildEntries() into tEntries
    if pEntry is empty then
       repeat with tIndex = the number of elements of tEntries down to 1
@@ -4268,12 +4268,24 @@ private function mcbUndo pEntry, pAsk, pForUser
    end if
    put xtaBuildUndo(pEntry, false) into tUndone
    if tUndone["ok"] is not true and tUndone["changed"] is not empty then
-      -- (the question says which change, that the later ones go with it,
-      -- what else would be lost, and what each button does: "this was
-      -- changed" with Cancel and Undo left the user to guess)
-      if not pAsk or not mcbAsk("Undo Claude's change " & pEntry & " and those after it?", \
-            "Claude asks to take back its change " & pEntry & " to this stack, and every change after it there, " & \
-            "so that the stack is as it was before them." & return & return & \
+      -- (the question says which change, that the later ones go with it and
+      -- how many that is, what else would be lost, and what each button
+      -- does: "this was changed" with Cancel and Undo left the user to
+      -- guess)
+      if tUndone["count"] > 1 then
+         put tUndone["count"] - 1 into tLater
+         if tLater is 1 then
+            put "one" into tLater
+         end if
+         put "Undo Claude's change " & pEntry & " and the" && tLater && "after it?" into tTitle
+         put "Claude asks to take back its change " & pEntry & " to this stack, and every change after it there: " & \
+               tUndone["count"] & " changes in all, so that the stack is as it was before them." into tWhat
+      else
+         put "Undo Claude's change " & pEntry & "?" into tTitle
+         put "Claude asks to take back its change " & pEntry & " to this stack, and no other, " & \
+               "so that the stack is as it was before it." into tWhat
+      end if
+      if not pAsk or not mcbAsk(tTitle, tWhat & return & return & \
             "Something there was changed since then, and undoing takes that back too:" & return & tUndone["changed"] & return & return & \
             "Undo: put it all back as it was before change " & pEntry & "." & return & \
             "Cancel: keep the stack as it is now. Nothing is undone.", "Undo") then
@@ -4306,7 +4318,7 @@ private function mcbUndo pEntry, pAsk, pForUser
          put tUndone["summary"] & ", but not all of it:" & return & tUndone["error"] into tResult["text"]
       else
          put tUndone["summary"] & ", but not all that was asked for:" && tUndone["error"] & return & \
-               "Read the stack again. What was not undone is still listed (list_changes), and can be undone later." into tResult["text"]
+               mcbUndoneNumbers(tUndone) && "Read the stack again. What was not undone is still listed (list_changes), and can be undone later." into tResult["text"]
       end if
       return tResult
    end if
@@ -4314,11 +4326,13 @@ private function mcbUndo pEntry, pAsk, pForUser
    -- (a second try is refused), so this is not "Nothing was undone"
    if tUndone["ok"] is not true and tUndone["undone"] is not empty then
       put false into tResult["ok"]
+      -- (as above, what it was may end with an empty line)
+      put word 1 to -1 of tUndone["error"] into tUndone["error"]
       if pForUser then
          put tUndone["summary"] & ", but some of it could not be put back:" & return & tUndone["error"] into tResult["text"]
       else
-         put tUndone["summary"] & ", but some of it could not be put back:" && tUndone["error"] & \
-               " Read the stack again: it may be only partly as it was before. The change cannot be undone again." into tResult["text"]
+         put tUndone["summary"] & ", but some of it could not be put back:" && tUndone["error"] & return & \
+               mcbUndoneNumbers(tUndone) && "Read the stack again: it may be only partly as it was before. The change cannot be undone again." into tResult["text"]
       end if
       return tResult
    end if
@@ -4335,10 +4349,36 @@ private function mcbUndo pEntry, pAsk, pForUser
    if pForUser then
       put tUndone["summary"] & ": the stack is as it was before Claude changed it." into tResult["text"]
    else
-      put tUndone["summary"] & ". The stack is as it was before: read it again before changing it." into tResult["text"]
+      put tUndone["summary"] & ":" && mcbChangeNumbers(tUndone["undone"]) & \
+            ". The stack is as it was before: read it again before changing it." into tResult["text"]
    end if
    return tResult
 end mcbUndo
+
+-- Which changes were undone, and which could not be though others were, by
+-- their numbers, for Claude (pUndone, xtaBuildUndo's)
+private function mcbUndoneNumbers pUndone
+   local tText
+   put "Undone:" && mcbChangeNumbers(pUndone["undone"]) & "." into tText
+   if pUndone["lost"] is not empty then
+      put " Not undone:" && mcbChangeNumbers(pUndone["lost"]) & "." after tText
+   end if
+   return tText
+end mcbUndoneNumbers
+
+-- The numbers of changes (one per line) in a sentence: "number 3",
+-- "numbers 5, 4 and 3"
+private function mcbChangeNumbers pNumbers
+   local tIndex, tCount, tText
+   put the number of lines of pNumbers into tCount
+   if tCount is 1 then
+      return "number" && line 1 of pNumbers
+   end if
+   repeat with tIndex = 1 to tCount - 2
+      put line tIndex of pNumbers & ", " after tText
+   end repeat
+   return "numbers" && tText & line tCount - 1 of pNumbers && "and" && line tCount of pNumbers
+end mcbChangeNumbers
 
 --------------------------------------------------------------------------------
 -- A script from a file, waiting, quiet, and a restart
