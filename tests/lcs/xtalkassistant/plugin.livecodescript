@@ -119,6 +119,11 @@ on TestTeardown
    if there is a folder sPrefsFolder then
       delete folder sPrefsFolder
    end if
+   -- The checkpoints of a test's runs, copies of its stack in the
+   -- temporary folder, which go when the assistant is turned off
+   if there is a stack (kMain & "-build") then
+      dispatch "xtaBuildCleanup" to stack (kMain & "-build")
+   end if
 end TestTeardown
 
 private function TestIsEnabled

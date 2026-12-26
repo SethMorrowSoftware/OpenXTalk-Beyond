@@ -3461,3 +3461,12 @@ on TestTheRefusalOfAStackInTheIDEsFoldersSaysWhy
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestTheRefusalOfAStackInTheIDEsFoldersSaysWhy
+
+-- What a test's runs left in the temporary folder goes with it: the
+-- library's checkpoints, copies of the test's stack in a folder of their
+-- own, which it deletes when the assistant is turned off
+on TestTeardown
+   if there is a stack kBuild then
+      dispatch "xtaBuildCleanup" to stack kBuild
+   end if
+end TestTeardown
