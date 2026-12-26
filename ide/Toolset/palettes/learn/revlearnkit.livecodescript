@@ -1684,7 +1684,10 @@ end mouseRelease
 --    dark      for the sidebar and the dark panels
 --    chip      a small tinted box, for a line of code
 --    light     white on a coloured panel
-function lkButton pName, pLeft, pTop, pHeight, pLabel, pIcon, pStyle, pAccent, pGroup, pAction, pMinWidth, pPage
+-- It is as wide as its label asks for, and at least pMinWidth. With a
+-- pMaxWidth it is no wider than that, for two buttons side by side in a
+-- side bar: the room at its ends goes first, down to 8 points each.
+function lkButton pName, pLeft, pTop, pHeight, pLabel, pIcon, pStyle, pAccent, pGroup, pAction, pMinWidth, pPage, pMaxWidth
    local tSize, tLabelWidth, tWidth, tIconSize, tGap, tX, tMid, tObj, tLook, tInk, tIconInk, tLabel, tPad, tTop
    put 14 into tSize
    put 16 into tIconSize
@@ -1708,6 +1711,9 @@ function lkButton pName, pLeft, pTop, pHeight, pLabel, pIcon, pStyle, pAccent, p
       put 8 into tGap
    end if
    put max(pMinWidth, tLabelWidth + tIconSize + tGap + 2 * tPad) into tWidth
+   if pMaxWidth is a number then
+      put min(tWidth, max(pMaxWidth, tLabelWidth + tIconSize + tGap + 16)) into tWidth
+   end if
    set the rect of group pName to pLeft, pTop, pLeft + tWidth, pTop + pHeight
    set the rect of graphic (pName & "_bg") to pLeft, pTop, pLeft + tWidth, pTop + pHeight
    put pLeft + (tWidth - tLabelWidth - tIconSize - tGap) div 2 into tX

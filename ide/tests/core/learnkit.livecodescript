@@ -1,4 +1,4 @@
-script "CoreNotices"
+script "CoreLearnKit"
 /*
 Copyright (C) 2026 OXT-Beyond contributors.
 
@@ -16,16 +16,21 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 
--- OXT-Beyond: the notices of the Academy, Learn and xTalk Chat, a pill at
--- the foot of the window with a word on what just happened. Their words
--- stood five points above the middle of the pill, beside a tick that was in
--- the middle; and the pill had the colour of a code panel and, in the dark
--- appearance, that of the page.
--- The three windows ask Learn's kit for both (lkToastBox, lkToastLine).
+-- OXT-Beyond: parts of Learn's kit, which draws Home's places, the
+-- Academy, Components, xTalk Chat and other newer windows.
+--
+-- A notice is a pill at the foot of the window with a word on what just
+-- happened (lkToastBox, lkToastLine). Its words stood five points above its
+-- middle, beside a tick that was in the middle; and it had the colour of a
+-- code panel and, in the dark appearance, that of the page.
+--
+-- Two buttons side by side in a side bar are each half as wide as the bar
+-- (lkButton's pMaxWidth). In Components "Extensions" was wider than its
+-- half, and ended at the bar's edge.
 
 constant kKit = "revLearnKit"
-constant kStack = "TestNoticesStack"
-constant kPictures = "TestNoticesPictures"
+constant kStack = "TestLearnKitStack"
+constant kPictures = "TestLearnKitPictures"
 
 local sLoaded, sWords
 
@@ -48,9 +53,9 @@ on TestTeardown
 end TestTeardown
 
 -- What the kit's function pName answers, as it does in a window of its own
-private function __Kit pName, p1, p2, p3
+private function __Kit pName, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13
    set the defaultStack to kStack
-   dispatch function pName to stack kStack with p1, p2, p3
+   dispatch function pName to stack kStack with p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13
    return the result
 end __Kit
 
@@ -133,3 +138,40 @@ on TestTheLightPillIsAsItWas
    __Make false
    TestAssert "the sidebar's dark colour", the backgroundColor of graphic "toast_bg" of stack kStack is __Kit("lkColor", "side")
 end TestTheLightPillIsAsItWas
+
+-- The width of a button named "try" of the kit, and the room between its
+-- ends and what is in it: "width,before,behind"
+private function __Button pLabel, pIcon, pMinWidth, pMaxWidth
+   local tLabel, tRight
+   set the defaultStack to kStack
+   if there is a group "try" of stack kStack then delete group "try" of stack kStack
+   get __Kit("lkButton", "try", 14, 80, 30, pLabel, pIcon, "dark", "124,58,237", empty, "nothing", pMinWidth, empty, pMaxWidth)
+   put the long id of field "try_label" of stack kStack into tLabel
+   put the left of tLabel + the formattedWidth of tLabel into tRight
+   return the width of group "try" of stack kStack & comma & \
+         (the left of image "try_icon" of stack kStack - the left of group "try" of stack kStack) & comma & \
+         (the right of group "try" of stack kStack - tRight)
+end __Button
+
+on TestAButtonOfHalfTheSideBar
+   local tLabel, tFree, tHalf
+   repeat for each item tLabel in "Runtimes,Extensions,Select All,Clear"
+      put __Button(tLabel, "puzzle", 114) into tFree
+      put __Button(tLabel, "puzzle", 114, 114) into tHalf
+      TestDiagnostic tLabel & ":" && tFree && "and as half the side bar" && tHalf
+      TestAssert "it is half the side bar wide:" && tLabel, item 1 of tHalf is 114
+      TestAssert "its picture and its words have their room:" && tLabel, item 2 of tHalf >= 8 and item 3 of tHalf >= 8
+      TestAssert "in its middle:" && tLabel, abs(item 2 of tHalf - item 3 of tHalf) <= 2
+   end repeat
+   -- (a longer word is whole, wider than its half)
+   put __Button("Extensions and more", "puzzle", 114, 114) into tHalf
+   TestAssert "no word is cut", item 2 of tHalf >= 7 and item 3 of tHalf >= 7
+end TestAButtonOfHalfTheSideBar
+
+on TestAButtonIsAsWideAsItWas
+   local tWidth
+   put __Button("Extensions", "puzzle", 0) into tWidth
+   TestAssert "sixteen points at both ends", item 2 of tWidth is 16 and abs(item 3 of tWidth - 16) <= 1
+   put __Button("Clear", "x", 200) into tWidth
+   TestAssert "and at least as wide as it is told", item 1 of tWidth is 200
+end TestAButtonIsAsWideAsItWas

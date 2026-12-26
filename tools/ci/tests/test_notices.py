@@ -6,7 +6,7 @@ three: the words stood five points above the middle, and on the dark page the
 pill had the page's own colour. The look and the place are Learn's kit's now
 (lkToastBox, lkToastLine), and every notice asks it.
 
-What the two answer, ide/tests/core/notices.livecodescript measures.
+What the two answer, ide/tests/core/learnkit.livecodescript measures.
 """
 
 import os
