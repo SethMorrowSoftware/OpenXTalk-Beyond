@@ -130,6 +130,9 @@ constant kKoboldCppBaseUrl = "http://localhost:5001/v1"
 -- answer came back empty. 16000 is what Anthropic advises for a request
 -- that is not streamed.
 constant kDefaultMaxTokens = 16000
+-- How hard a model of Claude's works at an answer, from least to most
+-- (Anthropic's "effort"), as the Settings offer it
+constant kEffortLevels = "low,medium,high,xhigh,max"
 -- How long a request may go without data. A (non-streamed) answer arrives
 -- whole when the model is done, which for kDefaultMaxTokens can take three
 -- minutes or more, and libURL gives up after the engine's
@@ -738,7 +741,9 @@ local sPrefixKey
 -- (the guide has its own mark, above, as the notes after it change more
 -- often than it does); "mode" is whatever else the caller's turns depend
 -- on, for xtaPrefixKey. The options may also come with the
--- conversation, as its "options".
+-- conversation, as its "options". "effort" (one of xtaEffortNames) is how
+-- hard a model of Claude's is to work at the answer, when the user chose
+-- that; without it the model works as hard as it does by itself.
 function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, pTokensName, pOptions
    local tMessages, tIndex, tRole, tMax, tBody, tParts, tBlocks, tWithTools, tResults
    local tKey, tKeepFrom, tAsCame
@@ -835,6 +840,9 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
       if pOptions["cache"] is true then
          put comma & xtaJsonPair("cache_control", "{" & xtaJsonPair("type", xtaJsonString("ephemeral")) & "}") after tBody
       end if
+      if pOptions["effort"] is among the items of kEffortLevels then
+         put comma & xtaJsonPair("output_config", "{" & xtaJsonPair("effort", xtaJsonString(pOptions["effort"])) & "}") after tBody
+      end if
    end if
    -- OpenAI needs no limit; one the user set goes as pTokensName
    if pProvider is "openai" and pMaxTokens is an integer and pMaxTokens > 0 then
@@ -883,6 +891,11 @@ end xtaPrefixKey
 --               back empty)
 --    cache      true for Anthropic: the conversation so far is kept in
 --               its cache, and read from it by the next request
+--    effort     the effort the user chose (pSettings' "effort"), for a
+--               model of Claude's that takes that much (xtaEffortLevels,
+--               with pSettings' "modelInfo", what the provider's list
+--               said of the model). This one the user asked for, so it
+--               goes to a server of the user's own too.
 function xtaRequestOptions pSettings
    local tOptions
    if pSettings["provider"] is "anthropic" and pSettings["baseUrl"] is empty then
@@ -891,8 +904,44 @@ function xtaRequestOptions pSettings
       end if
       put true into tOptions["cache"]
    end if
+   if pSettings["provider"] is "anthropic" and pSettings["effort"] is among the items of kEffortLevels then
+      if pSettings["effort"] is among the items of xtaEffortLevels(pSettings["model"], pSettings["modelInfo"]) then
+         put pSettings["effort"] into tOptions["effort"]
+      end if
+   end if
    return tOptions
 end xtaRequestOptions
+
+-- The efforts there are, from least to most, by items
+function xtaEffortNames
+   return kEffortLevels
+end xtaEffortNames
+
+-- The efforts the model pModel of Claude's takes, by items (empty: none,
+-- and it is sent none): what the provider's list said of it (pInfo, as
+-- xtaParseModels gives it) when it said, otherwise by the model's name.
+-- Opus 4.6 and Sonnet 4.6 take all but "xhigh"; Opus 4.7 and 4.8 and
+-- every model from 5 take them all; the others none.
+function xtaEffortLevels pModel, pInfo
+   local tFamily, tMajor, tMinor
+   if pInfo["effortKnown"] is true then
+      return pInfo["effort"]
+   end if
+   if not matchText(toLower(word 1 to -1 of pModel), "^claude-(opus|sonnet|haiku|fable|mythos)-([0-9]+)(-[0-9]$|-[0-9]-)?", tFamily, tMajor, tMinor) then
+      return empty
+   end if
+   if tMajor >= 5 then
+      return kEffortLevels
+   end if
+   replace "-" with empty in tMinor
+   if tMajor is 4 and tFamily is "opus" and (tMinor is 7 or tMinor is 8) then
+      return kEffortLevels
+   end if
+   if tMajor is 4 and tMinor is 6 and (tFamily is "opus" or tFamily is "sonnet") then
+      return "low,medium,high,max"
+   end if
+   return empty
+end xtaEffortLevels
 
 -- True for a model of Claude's that thinks before it answers without
 -- being asked to, by its name: Opus and Sonnet from 5, Haiku from 5.5,
@@ -1627,7 +1676,8 @@ end xtaFirstLine
 -- The model names in an answer to xtaModelsUrl: an array with "models",
 -- one per line in the provider's order, and "default", the one to use when
 -- the user has chosen none (xtaDefaultModel); or with "error" when there
--- are none.
+-- are none. And "info", by name, what the list says of each model
+-- (xtaModelInfo).
 function xtaParseModels pProvider, pStatus, pBody
    local tDoc, tError, tData, tIndex, tIds, tId, tCreated, tResult
    try
@@ -1652,6 +1702,7 @@ function xtaParseModels pProvider, pStatus, pBody
       put tId after tIds
       -- OpenAI's list gives when each model was made, in seconds
       put xtaJsonText(xtaJsonGet(tData, tIndex & "/created")) into tCreated[tId]
+      put xtaModelInfo(xtaJsonItem(tData, tIndex)) into tResult["info"][tId]
    end repeat
    if tIds is empty then
       put "The provider listed no models." into tResult["error"]
@@ -1661,6 +1712,38 @@ function xtaParseModels pProvider, pStatus, pBody
    put xtaDefaultModel(pProvider, tIds, tCreated) into tResult["default"]
    return tResult
 end xtaParseModels
+
+-- What a provider's list says of one model (pEntry, its entry), as far
+-- as it says: "created" (when it was made: Anthropic's date, OpenAI's
+-- seconds), "name" (the name to show), "maxInput" (how many tokens a
+-- request to it can hold) and "maxOutput" (the longest answer), and for
+-- Anthropic's models what they take: "effortKnown" true when the list
+-- says, with "effort", the efforts it takes by items; and "adaptive",
+-- whether it thinks as much as a question needs.
+private function xtaModelInfo pEntry
+   local tInfo, tLevel, tEffort
+   put xtaJsonText(xtaJsonMember(pEntry, "created_at")) into tInfo["created"]
+   if tInfo["created"] is empty then
+      put xtaJsonText(xtaJsonMember(pEntry, "created")) into tInfo["created"]
+   end if
+   put xtaJsonText(xtaJsonMember(pEntry, "display_name")) into tInfo["name"]
+   put xtaJsonText(xtaJsonMember(pEntry, "max_input_tokens")) into tInfo["maxInput"]
+   put xtaJsonText(xtaJsonMember(pEntry, "max_tokens")) into tInfo["maxOutput"]
+   if xtaJsonType(xtaJsonGet(pEntry, "capabilities/effort")) is "object" then
+      put true into tInfo["effortKnown"]
+      repeat for each item tLevel in kEffortLevels
+         if xtaJsonText(xtaJsonGet(pEntry, "capabilities/effort/" & tLevel & "/supported")) is "true" then
+            put tLevel & comma after tEffort
+         end if
+      end repeat
+      delete the last char of tEffort
+      put tEffort into tInfo["effort"]
+   end if
+   if xtaJsonType(xtaJsonGet(pEntry, "capabilities/thinking")) is "object" then
+      put (xtaJsonText(xtaJsonGet(pEntry, "capabilities/thinking/types/adaptive/supported")) is "true") into tInfo["adaptive"]
+   end if
+   return tInfo
+end xtaModelInfo
 
 -- The model to use when the user has chosen none, from the provider's list
 -- (pIds, one per line in the provider's order; pCreated, when the provider
@@ -1716,7 +1799,7 @@ function xtaDefaultModel pProvider, pIds, pCreated
    return line 1 of pIds
 end xtaDefaultModel
 
--- The provider's current recommendations (October 2026), one per line, the
+-- The provider's current recommendations (December 2026), one per line, the
 -- one to begin with first: Anthropic's Sonnet for its balance of speed,
 -- cost and code, then Opus, Haiku and Fable; OpenAI's balanced model, then
 -- its flagship and its smallest. The model menu offers them before the
@@ -1724,8 +1807,8 @@ end xtaDefaultModel
 function xtaSuggestedModels pProvider
    switch pProvider
       case "anthropic"
-         return "claude-sonnet-5-5" & return & "claude-opus-5-5" & return & \
-               "claude-haiku-5-5" & return & "claude-fable-5-1"
+         return "claude-sonnet-5-6" & return & "claude-opus-5-6" & return & \
+               "claude-haiku-5-5" & return & "claude-fable-5-2"
       case "openai"
          return "gpt-6.1-sol" & return & "gpt-6-astra" & return & "gpt-6-luna"
    end switch
@@ -1736,10 +1819,45 @@ end xtaSuggestedModels
 -- (all of them before its list has come, when pIds is empty), then the
 -- rest of its list in alphabetical order. For a local server (none of the
 -- suggestions listed) that is its list, sorted.
-function xtaModelMenu pProvider, pIds
-   local tMenu, tId, tRest
+-- Anthropic's list is ordered by what it says itself, so that the menu is
+-- right when the suggestions here have grown old: Claude's models family
+-- by family (Sonnet, Opus, Haiku, Fable, Mythos: the order of the
+-- suggestions), the newest of a family first, by when the list says each
+-- was made (pInfo, as xtaParseModels gives it) and else in the list's
+-- order, which is newest first; then what else it lists, sorted.
+function xtaModelMenu pProvider, pIds, pInfo
+   local tMenu, tId, tRest, tRows, tRank, tRow
    if pIds is empty then
       return xtaSuggestedModels(pProvider)
+   end if
+   if pProvider is "anthropic" then
+      repeat for each line tId in pIds
+         put xtaClaudeFamily(tId) into tRank
+         if tRank > 0 then
+            put tRank & tab & pInfo[tId]["created"] & tab & tId & return after tRows
+         end if
+      end repeat
+   end if
+   if tRows is not empty then
+      delete the last char of tRows
+      set the itemDelimiter to tab
+      -- (a sort keeps the order of lines that are equal to it)
+      sort lines of tRows descending by item 2 of each
+      sort lines of tRows ascending numeric by item 1 of each
+      repeat for each line tRow in tRows
+         if item 3 of tRow is not among the lines of tMenu then
+            put item 3 of tRow & return after tMenu
+         end if
+      end repeat
+      repeat for each line tId in pIds
+         if tId is not empty and tId is not among the lines of tMenu and tId is not among the lines of tRest then
+            put tId & return after tRest
+         end if
+      end repeat
+      sort lines of tRest
+      put tRest after tMenu
+      delete the last char of tMenu
+      return tMenu
    end if
    repeat for each line tId in xtaSuggestedModels(pProvider)
       if tId is among the lines of pIds then
@@ -1756,6 +1874,24 @@ function xtaModelMenu pProvider, pIds
    delete the last char of tMenu
    return tMenu
 end xtaModelMenu
+
+-- Which of Claude's families a model is of, by its name, as a number in
+-- the order of the suggestions (Sonnet 1, Opus 2, Haiku 3, Fable 4, Mythos
+-- 5); 0 for a model that is of none
+private function xtaClaudeFamily pId
+   local tFamily, tRank
+   if not (pId contains "claude") then
+      return 0
+   end if
+   put 0 into tRank
+   repeat for each item tFamily in "sonnet,opus,haiku,fable,mythos"
+      add 1 to tRank
+      if pId contains tFamily then
+         return tRank
+      end if
+   end repeat
+   return 0
+end xtaClaudeFamily
 
 --------------------------------------------------------------------------------
 -- HTTP

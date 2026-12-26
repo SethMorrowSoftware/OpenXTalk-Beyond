@@ -104,6 +104,9 @@ constant kPrefTimeout = "cXTalkAssistant,timeout"
 constant kPrefContextLength = "cXTalkAssistant,contextLength"
 constant kPrefBuild = "cXTalkAssistant,build"
 constant kPrefPictures = "cXTalkAssistant,pictures"
+-- How hard Claude's models work at an answer (one of xtaEffortNames);
+-- empty, as it is until the user chooses, leaves it to the model
+constant kPrefEffort = "cXTalkAssistant,effort"
 -- The most of the open script that is sent with a question, in characters
 constant kMaxScriptChars = 60000
 -- How many times, by default and at most, code that does not compile goes
@@ -230,7 +233,9 @@ local sReadAllowed, sReadRefused
 -- then asked without them until the assistant is turned off
 local sNoTools
 -- The model menu each provider's list gave, by provider, until the
--- assistant is turned off (empty: the suggested models are offered)
+-- assistant is turned off (empty: the suggested models are offered); and,
+-- under the provider with ",info" after it, what the list said of each
+-- model, by name (xtaParseModels' "info")
 local sModelMenus
 -- While the Settings dialog is open: what was typed for a provider before
 -- the dialog was switched to another (by provider: "key", "baseUrl",
@@ -2622,8 +2627,50 @@ private function xtaSettings
    put revIDEGetPreference(kPrefMaxTokens) into tSettings["maxTokens"]
    put revIDEGetPreference(kPrefTimeout) into tSettings["timeout"]
    put revIDEGetPreference(kPrefContextLength) into tSettings["contextLength"]
+   put xtaEffort() into tSettings["effort"]
+   put sModelMenus[tProvider & ",info"][tSettings["model"]] into tSettings["modelInfo"]
    return tSettings
 end xtaSettings
+
+-- The effort the user chose for Claude's models in the Settings (one of
+-- xtaEffortNames), or empty: the model then works as hard as it does by
+-- itself, as it did before there was the setting
+private function xtaEffort
+   local tEffort
+   put revIDEGetPreference(kPrefEffort) into tEffort
+   if tEffort is not empty and tEffort is among the items of xtaEffortNames() then
+      return tEffort
+   end if
+   return empty
+end xtaEffort
+
+-- The Effort menu of the Settings: the model's own first, then the
+-- efforts from least to most, in words
+private function xtaEffortItems
+   return "The model's default" & return & "Low" & return & "Medium" & return & "High" & return & "Extra high" & return & "Max"
+end xtaEffortItems
+
+-- The line of the Effort menu for the effort pEffort, and the effort of
+-- its line pLabel (empty for the model's own)
+private function xtaEffortLabel pEffort
+   local tAt
+   set the wholeMatches to true
+   put itemOffset(pEffort, xtaEffortNames()) into tAt
+   if pEffort is empty or tAt is 0 then
+      return line 1 of xtaEffortItems()
+   end if
+   return line tAt + 1 of xtaEffortItems()
+end xtaEffortLabel
+
+private function xtaEffortOfLabel pLabel
+   local tAt
+   set the wholeMatches to true
+   put lineOffset(pLabel, xtaEffortItems()) into tAt
+   if pLabel is empty or tAt < 2 then
+      return empty
+   end if
+   return item tAt - 1 of xtaEffortNames()
+end xtaEffortOfLabel
 
 on xtaSetProviderByName pName
    local tProvider
@@ -2898,6 +2945,15 @@ private command xtaBuildSettings
 
    -- The dialog is no taller than 640, the suite's limit (a 720p screen)
    add 26 to tTop
+   -- How hard Claude's models work at an answer: beside the buttons, as
+   -- the dialog has no room for a row more
+   xtaSettingsLabel "Effort", tTop
+   create button "Effort"
+   set the style of button "Effort" to "menu"
+   set the menuMode of button "Effort" to "option"
+   set the text of button "Effort" to xtaEffortItems()
+   set the rect of button "Effort" to tLeft, tTop, tLeft + 180, tTop + 24
+   set the tooltip of button "Effort" to "How hard Claude's models work at an answer: more effort thinks longer and costs more. Other models are not asked for any."
    create button "Cancel"
    set the rect of button "Cancel" to tRight - 196, tTop, tRight - 106, tTop + 24
    create button "Save"
@@ -2998,6 +3054,7 @@ private command xtaFillSettings pProvider, pAll
       set the hilite of button "Pictures" of stack kSettingsWindow to (revIDEGetPreference(kPrefPictures) is not false)
       set the hilite of button "Build" of stack kSettingsWindow to (revIDEGetPreference(kPrefBuild) is not false)
       set the hilite of button "Short Guide" of stack kSettingsWindow to (revIDEGetPreference(kPrefShortGuide) is true)
+      set the label of button "Effort" of stack kSettingsWindow to xtaEffortLabel(xtaEffort())
    end if
    unlock messages
    xtaSettingsSwitches
@@ -3278,8 +3335,9 @@ on xtaSettingsGetModels
       xtaSettingsResult "That did not work:" && tResult["error"], "bad"
       exit xtaSettingsGetModels
    end if
-   put xtaModelMenu(tProvider, tResult["models"]) into tMenu
+   put xtaModelMenu(tProvider, tResult["models"], tResult["info"]) into tMenu
    put tMenu into sDrafts[tProvider]["menu"]
+   put tResult["info"] into sDrafts[tProvider]["info"]
    put the number of lines of tResult["models"] into tCount
    lock messages
    set the text of button "Model" of stack kSettingsWindow to tMenu
@@ -3293,6 +3351,22 @@ on xtaSettingsGetModels
       xtaSettingsResult xtaProviderName(tProvider) && "listed" && tCount && "models, so it takes the key. Choose one, then Save.", "ok"
    end if
 end xtaSettingsGetModels
+
+-- The Effort menu of the dialog: at the two highest a model thinks long,
+-- and its thinking counts toward the longest answer, so the dialog says
+-- to give it room when it has little
+on xtaSettingsEffort pItem
+   local tRoom
+   if there is not a stack kSettingsWindow then
+      exit xtaSettingsEffort
+   end if
+   put word 1 to -1 of field "Max Tokens" of stack kSettingsWindow into tRoom
+   if xtaEffortOfLabel(pItem) is among the items of "xhigh,max" and not (tRoom is an integer and tRoom >= 64000) then
+      xtaSettingsResult "At this effort a model thinks long, and its thinking counts toward the longest answer: give that 64000 tokens or more.", "warn"
+   else
+      xtaSettingsResult empty
+   end if
+end xtaSettingsEffort
 
 -- What the dialog holds, checked: "drafts" (by provider: "key", "baseUrl"
 -- and "model", trimmed, a base URL that is the provider's own as empty),
@@ -3370,6 +3444,7 @@ on xtaSettingsSave
       if tKey is not empty and tKey is not sKeys[tOther] then
          put tKey into sKeys[tOther]
          put empty into sModelMenus[tOther]
+         put empty into sModelMenus[tOther & ",info"]
          if tOther is tProvider then
             put true into sSettingsFetch
          end if
@@ -3377,18 +3452,21 @@ on xtaSettingsSave
          -- Another service was chosen from Services: its key is not this one's
          put empty into sKeys[tOther]
          put empty into sModelMenus[tOther]
+         put empty into sModelMenus[tOther & ",info"]
       end if
       put tChecked["drafts"][tOther]["baseUrl"] into tUrl
       if tUrl is not xtaBaseUrl(tOther) then
          revIDESetPreference kPrefBaseUrl & tOther, tUrl
          -- The list was another server's
          put empty into sModelMenus[tOther]
+         put empty into sModelMenus[tOther & ",info"]
          if tOther is tProvider then
             put true into sSettingsFetch
          end if
       end if
       if sDrafts[tOther]["menu"] is not empty then
          put sDrafts[tOther]["menu"] into sModelMenus[tOther]
+         put sDrafts[tOther]["info"] into sModelMenus[tOther & ",info"]
       end if
       if tChecked["drafts"][tOther]["model"] is not xtaModel(tOther) then
          revIDESetPreference kPrefModel & tOther, tChecked["drafts"][tOther]["model"]
@@ -3413,6 +3491,11 @@ on xtaSettingsSave
    revIDESetPreference kPrefPictures, the hilite of button "Pictures" of stack kSettingsWindow
    revIDESetPreference kPrefBuild, the hilite of button "Build" of stack kSettingsWindow
    revIDESetPreference kPrefShortGuide, the hilite of button "Short Guide" of stack kSettingsWindow
+   -- (kept only once the user has chosen one, so that it stays unset for
+   -- who never opens the menu)
+   if xtaEffortOfLabel(the label of button "Effort" of stack kSettingsWindow) is not xtaEffort() then
+      revIDESetPreference kPrefEffort, xtaEffortOfLabel(the label of button "Effort" of stack kSettingsWindow)
+   end if
    put empty into tChecked
    put true into sSettingsSaved
    close stack kSettingsWindow
@@ -3474,8 +3557,9 @@ private function xtaLoadModels
    if xtaModel(tProvider) is empty then
       revIDESetPreference kPrefModel & tProvider, tResult["default"]
    end if
-   put xtaModelMenu(tProvider, tResult["models"]) into tModels
+   put xtaModelMenu(tProvider, tResult["models"], tResult["info"]) into tModels
    put tModels into sModelMenus[tProvider]
+   put tResult["info"] into sModelMenus[tProvider & ",info"]
    lock messages
    set the text of button "Model" of stack kWindow to tModels
    set the label of button "Model" of stack kWindow to xtaModel(tProvider)

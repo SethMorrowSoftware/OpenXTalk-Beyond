@@ -687,11 +687,14 @@ end TestDefaultModel
 -- has come, then those it lists first and the rest in order
 on TestModelMenu
    TestAssert "Anthropic's, before its list", xtaModelMenu("anthropic", empty) is \
-         ("claude-sonnet-5-5" & return & "claude-opus-5-5" & return & "claude-haiku-5-5" & return & "claude-fable-5-1")
+         ("claude-sonnet-5-6" & return & "claude-opus-5-6" & return & "claude-haiku-5-5" & return & "claude-fable-5-2")
    TestAssert "OpenAI's", xtaModelMenu("openai", empty) is ("gpt-6.1-sol" & return & "gpt-6-astra" & return & "gpt-6-luna")
-   TestAssert "the listed suggestions first, then the rest sorted", \
-         xtaModelMenu("anthropic", "claude-opus-5" & return & "claude-opus-5-5" & return & "claude-haiku-4-5" & return & "claude-sonnet-5-5") is \
-         ("claude-sonnet-5-5" & return & "claude-opus-5-5" & return & "claude-haiku-4-5" & return & "claude-opus-5")
+   -- (Anthropic's list is no longer ordered by the suggestions, which
+   -- grow old, but by its own: family by family, in the list's order,
+   -- which is newest first; TestModelMenuFromTheList has the rest)
+   TestAssert "Anthropic's list by family, each in the list's order, then the rest sorted", \
+         xtaModelMenu("anthropic", "claude-opus-5-5" & return & "claude-opus-5" & return & "zeta" & return & "claude-haiku-4-5" & return & "claude-sonnet-5-5" & return & "alpha") is \
+         ("claude-sonnet-5-5" & return & "claude-opus-5-5" & return & "claude-opus-5" & return & "claude-haiku-4-5" & return & "alpha" & return & "zeta")
    TestAssert "a local server's list, sorted", xtaModelMenu("openai", "qwen2.5-coder:7b" & return & "llama3.2:latest") is \
          ("llama3.2:latest" & return & "qwen2.5-coder:7b")
    TestAssert "Anthropic's default model is listed first", line 1 of xtaSuggestedModels("anthropic") is \
@@ -2525,3 +2528,137 @@ on TestRequestBodyCachesTheConversation
    put TestOptionsFor("openai", empty, "gpt-6-luna") into tOptions
    TestAssert "nor OpenAI", tOptions["cache"] is not true
 end TestRequestBodyCachesTheConversation
+
+--------------------------------------------------------------------------------
+-- Claude's models: what the provider's list says of them, the menu made
+-- from it, and how hard they are asked to work
+
+-- An entry of Anthropic's list: pEfforts are the efforts it takes, by
+-- items ("-" when the list does not say)
+private function TestClaudeEntry pId, pCreated, pEfforts
+   local tEntry, tLevel
+   put "{" & TestQ("type") & ":" & TestQ("model") & "," & TestQ("id") & ":" & TestQ(pId) & "," & TestQ("display_name") & ":" & TestQ("Claude " & pId) & "," & \
+         TestQ("created_at") & ":" & TestQ(pCreated) & "," & TestQ("max_input_tokens") & ":1000000," & TestQ("max_tokens") & ":128000" into tEntry
+   if pEfforts is not "-" then
+      put "," & TestQ("capabilities") & ":{" & TestQ("image_input") & ":{" & TestQ("supported") & ":true}," & \
+            TestQ("thinking") & ":{" & TestQ("supported") & ":true," & TestQ("types") & ":{" & TestQ("enabled") & ":{" & TestQ("supported") & ":false}," & \
+            TestQ("adaptive") & ":{" & TestQ("supported") & ":true}}}," & TestQ("effort") & ":{" & TestQ("supported") & ":" & (pEfforts is not empty) after tEntry
+      repeat for each item tLevel in "low,medium,high,xhigh,max"
+         put "," & TestQ(tLevel) & ":{" & TestQ("supported") & ":" & (tLevel is among the items of pEfforts) & "}" after tEntry
+      end repeat
+      put "}}" after tEntry
+   end if
+   return tEntry & "}"
+end TestClaudeEntry
+
+on TestParseModelsReadsWhatTheListSays
+   local tBody, tResult, tInfo
+   put "{" & TestQ("data") & ":[" & TestClaudeEntry("claude-fable-5-2", "2026-11-24T00:00:00Z", "low,medium,high,xhigh,max") & "," & \
+         TestClaudeEntry("claude-sonnet-4-6", "2026-02-17T00:00:00Z", "low,medium,high,max") & "," & \
+         TestClaudeEntry("claude-haiku-4-5", "2025-10-15T00:00:00Z", empty) & "," & \
+         TestClaudeEntry("claude-old", "2024-01-01T00:00:00Z", "-") & "]," & TestQ("has_more") & ":false}" into tBody
+   put xtaParseModels("anthropic", 200, tBody) into tResult
+   TestAssert "the models, and the default, as before", the number of lines of tResult["models"] is 4 and tResult["default"] is "claude-sonnet-4-6"
+   put tResult["info"]["claude-fable-5-2"] into tInfo
+   TestAssert "when it was made, and its name", tInfo["created"] is "2026-11-24T00:00:00Z" and tInfo["name"] is "Claude claude-fable-5-2"
+   TestAssert "how much it can hold, and its longest answer", tInfo["maxInput"] is 1000000 and tInfo["maxOutput"] is 128000
+   TestAssert "the efforts it takes", tInfo["effortKnown"] is true and tInfo["effort"] is "low,medium,high,xhigh,max"
+   TestAssert "that it thinks as much as a question needs", tInfo["adaptive"] is true
+   TestAssert "a model that takes all but one", tResult["info"]["claude-sonnet-4-6"]["effort"] is "low,medium,high,max"
+   TestAssert "a model that takes none", tResult["info"]["claude-haiku-4-5"]["effortKnown"] is true and tResult["info"]["claude-haiku-4-5"]["effort"] is empty
+   TestAssert "a list that does not say", tResult["info"]["claude-old"]["effortKnown"] is not true and tResult["info"]["claude-old"]["adaptive"] is empty
+   put "{" & TestQ("data") & ":[" & TestModelEntry("gpt-5.1", 1762000000) & "]}" into tBody
+   put xtaParseModels("openai", 200, tBody) into tResult
+   TestAssert "OpenAI's list says when, and no more", tResult["info"]["gpt-5.1"]["created"] is 1762000000 \
+         and tResult["info"]["gpt-5.1"]["maxInput"] is empty and tResult["info"]["gpt-5.1"]["effortKnown"] is not true
+end TestParseModelsReadsWhatTheListSays
+
+on TestModelMenuFromTheList
+   local tBody, tResult, tIds
+   -- In no order, to see that the dates order it
+   put "{" & TestQ("data") & ":[" & TestClaudeEntry("claude-opus-5-5", "2026-09-20T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("claude-sonnet-5-5", "2026-09-27T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("claude-fable-5-2", "2026-11-24T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("claude-sonnet-5-6", "2026-12-01T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("some-other-model", "2026-12-20T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("claude-haiku-5-5", "2026-10-13T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("claude-mythos-5-2", "2026-11-24T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("claude-opus-5-6", "2026-12-01T00:00:00Z", "-") & "," & \
+         TestClaudeEntry("claude-opus-4-8", "2026-05-01T00:00:00Z", "-") & "]}" into tBody
+   put xtaParseModels("anthropic", 200, tBody) into tResult
+   put xtaModelMenu("anthropic", tResult["models"], tResult["info"]) into tIds
+   TestDiagnostic tIds
+   TestAssert "family by family, the newest of each first, then what is not Claude's", tIds is \
+         ("claude-sonnet-5-6" & return & "claude-sonnet-5-5" & return & "claude-opus-5-6" & return & "claude-opus-5-5" & return & "claude-opus-4-8" & return & \
+         "claude-haiku-5-5" & return & "claude-fable-5-2" & return & "claude-mythos-5-2" & return & "some-other-model")
+   TestAssert "a menu made from a menu is the same", xtaModelMenu("anthropic", tIds) is tIds
+   TestAssert "a model the suggestions do not know yet is where its family is", \
+         line 1 of xtaModelMenu("anthropic", "claude-opus-9" & return & "claude-sonnet-9" & return & "claude-sonnet-5-6") is "claude-sonnet-9"
+   TestAssert "the newest Sonnet of the list is still the one to begin with", tResult["default"] is "claude-sonnet-5-5" \
+         and xtaDefaultModel("anthropic", tIds, empty) is "claude-sonnet-5-6"
+   TestAssert "OpenAI's list is ordered as it was", xtaModelMenu("openai", "gpt-9" & return & "gpt-6-luna" & return & "gpt-6.1-sol" & return & "abc") is \
+         ("gpt-6.1-sol" & return & "gpt-6-luna" & return & "abc" & return & "gpt-9")
+end TestModelMenuFromTheList
+
+private function TestEffortOptions pBaseUrl, pModel, pEffort, pInfo
+   local tSettings
+   put "anthropic" into tSettings["provider"]
+   put pBaseUrl into tSettings["baseUrl"]
+   put pModel into tSettings["model"]
+   put pEffort into tSettings["effort"]
+   put pInfo into tSettings["modelInfo"]
+   return xtaRequestOptions(tSettings)
+end TestEffortOptions
+
+on TestEffort
+   local tOptions, tInfo, tBody, tDoc, tSettings
+   TestAssert "the efforts, from least to most", xtaEffortNames() is "low,medium,high,xhigh,max"
+   TestAssert "by name: the models from 5 take them all", xtaEffortLevels("claude-sonnet-5-6", empty) is "low,medium,high,xhigh,max" \
+         and xtaEffortLevels("claude-haiku-5-5", empty) is "low,medium,high,xhigh,max" and xtaEffortLevels("claude-fable-5-2", empty) is "low,medium,high,xhigh,max" \
+         and xtaEffortLevels("claude-opus-5", empty) is "low,medium,high,xhigh,max" and xtaEffortLevels("claude-opus-4-8", empty) is "low,medium,high,xhigh,max" \
+         and xtaEffortLevels("claude-opus-4-7-20260416", empty) is "low,medium,high,xhigh,max"
+   TestAssert "Opus and Sonnet 4.6 all but one", xtaEffortLevels("claude-sonnet-4-6", empty) is "low,medium,high,max" \
+         and xtaEffortLevels("claude-opus-4-6", empty) is "low,medium,high,max"
+   TestAssert "older ones, and models that are not Claude's, none", xtaEffortLevels("claude-haiku-4-5", empty) is empty \
+         and xtaEffortLevels("claude-opus-4-5", empty) is empty and xtaEffortLevels("claude-sonnet-4-20250514", empty) is empty \
+         and xtaEffortLevels("claude-3-5-sonnet-20241022", empty) is empty and xtaEffortLevels("test-model", empty) is empty
+   put true into tInfo["effortKnown"]
+   put "low,medium" into tInfo["effort"]
+   TestAssert "what the list says of the model comes first", xtaEffortLevels("claude-sonnet-5-6", tInfo) is "low,medium"
+
+   put TestEffortOptions(empty, "claude-sonnet-5-6", "xhigh", empty) into tOptions
+   TestAssert "the effort the user chose is asked for", tOptions["effort"] is "xhigh"
+   put TestEffortOptions(empty, "claude-sonnet-5-6", empty, empty) into tOptions
+   TestAssert "none chosen: none asked for", tOptions["effort"] is empty
+   put TestEffortOptions(empty, "claude-sonnet-4-6", "xhigh", empty) into tOptions
+   TestAssert "an effort the model does not take is not asked for", tOptions["effort"] is empty
+   put TestEffortOptions(empty, "claude-sonnet-5-6", "high", tInfo) into tOptions
+   TestAssert "nor one the list says it does not take", tOptions["effort"] is empty
+   put TestEffortOptions(empty, "claude-haiku-4-5", "low", empty) into tOptions
+   TestAssert "nor any of a model that takes none", tOptions["effort"] is empty
+   put TestEffortOptions(empty, "claude-sonnet-5-6", "extreme", empty) into tOptions
+   TestAssert "nor a word that is no effort", tOptions["effort"] is empty
+   put TestEffortOptions("http://localhost:4000", "claude-opus-5-6", "low", empty) into tOptions
+   TestAssert "the user asked for it: through a server of the user's own too", tOptions["effort"] is "low" and tOptions["thinking"] is empty
+   put "openai" into tSettings["provider"]
+   put "gpt-6-luna" into tSettings["model"]
+   put "high" into tSettings["effort"]
+   put xtaRequestOptions(tSettings) into tOptions
+   TestAssert "OpenAI's models are not asked", tOptions["effort"] is empty
+
+   put empty into tOptions
+   put "max" into tOptions["effort"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", TestTurns(), empty, empty, empty, tOptions) into tBody
+   TestDiagnostic tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "the request carries it", xtaJsonText(xtaJsonGet(tDoc, "output_config/effort")) is "max" \
+         and xtaJsonCount(xtaJsonMember(tDoc, "output_config")) is 1
+   put xtaRequestBody("anthropic", "m", "Be brief.", TestTurns(), empty) into tBody
+   TestAssert "and nothing when none is chosen", not (tBody contains "output_config") and not (tBody contains "effort")
+   put "loud" into tOptions["effort"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", TestTurns(), empty, empty, empty, tOptions) into tBody
+   TestAssert "nor a word that is no effort", not (tBody contains "output_config")
+   put "max" into tOptions["effort"]
+   put xtaRequestBody("openai", "m", "Be brief.", TestTurns(), empty, empty, empty, tOptions) into tBody
+   TestAssert "OpenAI's request has none", not (tBody contains "effort")
+end TestEffort

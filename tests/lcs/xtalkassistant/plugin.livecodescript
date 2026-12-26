@@ -596,13 +596,15 @@ on TestModelsChoosesAModel
    local tPort, tPrefs
    TestOpenTheWindow "http://127.0.0.1:1"
    TestAssert "the suggested models before the list", the text of button "Model" of stack kWindow is \
-         ("claude-sonnet-5-5" & return & "claude-opus-5-5" & return & "claude-haiku-5-5" & return & "claude-fable-5-1")
+         ("claude-sonnet-5-6" & return & "claude-opus-5-6" & return & "claude-haiku-5-5" & return & "claude-fable-5-2")
    put TestStartServer("200 OK", TestModelList()) into tPort
    TestOpenTheWindowWithoutAModel "http://127.0.0.1:" & tPort
    TestDiagnostic sRequest
    TestAssert "asked for the models", sServed is 1 and sRequest begins with "GET /v1/models"
-   TestAssert "the menu lists them, sorted", the text of button "Model" of stack kWindow is \
-         ("claude-haiku-9" & return & "claude-opus-9" & return & "claude-sonnet-9")
+   -- (by family, Sonnet first, as the suggestions are ordered: up to 0.2.9
+   -- models the suggestions did not name came in alphabetical order)
+   TestAssert "the menu lists them, by family", the text of button "Model" of stack kWindow is \
+         ("claude-sonnet-9" & return & "claude-opus-9" & return & "claude-haiku-9")
    TestAssert "the newest Sonnet is chosen", the label of button "Model" of stack kWindow is "claude-sonnet-9"
    put xtaTestPrefs() into tPrefs
    TestAssert "and kept", tPrefs["cXTalkAssistant,model,anthropic"] is "claude-sonnet-9"
@@ -623,7 +625,7 @@ on TestModelsChoosesAModel
    dispatch "xtaSetProviderByName" to stack kMain with "Anthropic"
    TestAssert "back to Anthropic, with its model", the label of button "Model" of stack kWindow is "claude-opus-9"
    TestAssert "and its list", the text of button "Model" of stack kWindow is \
-         ("claude-haiku-9" & return & "claude-opus-9" & return & "claude-sonnet-9")
+         ("claude-sonnet-9" & return & "claude-opus-9" & return & "claude-haiku-9")
 end TestModelsChoosesAModel
 
 -- Send with no model chosen asks for the models first and uses the one the
@@ -736,7 +738,7 @@ on TestSettingsKeepEverything
    send "mouseUp 1" to button "Get Models" of stack kSettings
    TestDiagnostic field "Result" of stack kSettings
    TestAssert "Get Models fills the menu", the text of button "Model" of stack kSettings is \
-         ("claude-haiku-9" & return & "claude-opus-9" & return & "claude-sonnet-9")
+         ("claude-sonnet-9" & return & "claude-opus-9" & return & "claude-haiku-9")
    TestAssert "and says the key works", field "Result" of stack kSettings contains "listed 3 models"
    TestAssert "with the key typed", TestRequestHeader("x-api-key") is "sk-ant-typed-1234"
    set the label of button "Model" of stack kSettings to "claude-opus-9"
@@ -755,7 +757,7 @@ on TestSettingsKeepEverything
       TestAssert "the key is not a preference:" && tKey, not (tPrefs[tKey] contains "sk-ant-typed")
    end repeat
    TestAssert "the window shows the model", the label of button "Model" of stack kWindow is "claude-opus-9"
-   TestAssert "and the list", the text of button "Model" of stack kWindow is ("claude-haiku-9" & return & "claude-opus-9" & return & "claude-sonnet-9")
+   TestAssert "and the list", the text of button "Model" of stack kWindow is ("claude-sonnet-9" & return & "claude-opus-9" & return & "claude-haiku-9")
    TestAssert "and the box", not the hilite of button "Include" of stack kWindow
    put "Say hello" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
@@ -820,7 +822,7 @@ on TestSettingsForAKey
    dispatch "xtaSettingsPrepare" to stack kMain with "Key"
    TestAssert "it asks for the key", field "Key Note" of stack kSettings begins with "Paste your Anthropic API key here."
    TestAssert "with the caret to go in its field", the cFocus of stack kSettings is "Key"
-   TestAssert "the suggested models", line 2 of the text of button "Model" of stack kSettings is "claude-opus-5-5"
+   TestAssert "the suggested models", line 2 of the text of button "Model" of stack kSettings is "claude-opus-5-6"
    put "sk-ant-pasted-5678" into field "Key" of stack kSettings
    put "http://127.0.0.1:" & tPort into field "Base URL" of stack kSettings
    -- The other provider: its own fields, and back
@@ -3186,3 +3188,56 @@ on TestTheCacheIsCounted
    TestAssert "a server of the user's own gets the request it always got", xtaJsonType(xtaJsonMember(tDoc, "cache_control")) is "missing" \
          and xtaJsonText(xtaJsonGet(tDoc, "system/1/cache_control/type")) is "ephemeral"
 end TestTheCacheIsCounted
+
+-- The Effort menu of the Settings: nothing is asked of the model until the
+-- user chooses an effort, and then only of a model of Claude's that takes it
+on TestEffortSetting
+   local tPort, tPrefs, tDoc
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   revIDESetPreference "cXTalkAssistant,model,anthropic", "claude-sonnet-5-6"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "the menu is there, with the model's own effort chosen", there is a button "Effort" of stack kSettings \
+         and the label of button "Effort" of stack kSettings is "The model's default" \
+         and the text of button "Effort" of stack kSettings is ("The model's default" & return & "Low" & return & "Medium" & return & "High" & return & "Extra high" & return & "Max")
+   TestDiagnostic the rect of button "Effort" of stack kSettings && "/" && the rect of button "Cancel" of stack kSettings && "/" && the height of stack kSettings
+   TestAssert "below the settings there were, beside the buttons", \
+         item 2 of the rect of button "Effort" of stack kSettings >= item 4 of the rect of button "Short Guide" of stack kSettings \
+         and item 3 of the rect of button "Effort" of stack kSettings < item 1 of the rect of button "Cancel" of stack kSettings
+   TestAssert "and the dialog still fits a 720p screen", the height of stack kSettings <= 640
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   put xtaTestPrefs() into tPrefs
+   TestAssert "saved as it was, no effort is kept", "cXTalkAssistant,effort" is not among the keys of tPrefs
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "and none is asked for", not (TestRequestBody() contains "output_config") and not (TestRequestBody() contains "effort")
+
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   set the label of button "Effort" of stack kSettings to "Extra high"
+   dispatch "menuPick" to button "Effort" of stack kSettings with "Extra high"
+   TestDiagnostic field "Result" of stack kSettings
+   TestAssert "much effort with little room for the answer: the dialog says to give it more", field "Result" of stack kSettings contains "64000 tokens"
+   set the label of button "Effort" of stack kSettings to "High"
+   dispatch "menuPick" to button "Effort" of stack kSettings with "High"
+   TestAssert "and nothing at a lower one", field "Result" of stack kSettings is empty
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   put xtaTestPrefs() into tPrefs
+   TestAssert "the effort is kept", tPrefs["cXTalkAssistant,effort"] is "high"
+   put "Hi again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestRequestBody()) into tDoc
+   TestAssert "and asked of a model of Claude's that takes it", xtaJsonText(xtaJsonGet(tDoc, "output_config/effort")) is "high"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "the dialog shows it", the label of button "Effort" of stack kSettings is "High"
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+
+   -- (as the user chooses another model in the window's menu)
+   set the label of button "Model" of stack kWindow to "test-model"
+   put "And again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "a model that is not known to take it is not asked", not (TestRequestBody() contains "output_config")
+   revIDESetPreference "cXTalkAssistant,effort", empty
+end TestEffortSetting
