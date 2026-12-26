@@ -27,6 +27,10 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- Two buttons side by side in a side bar are each half as wide as the bar
 -- (lkButton's pMaxWidth). In Components "Extensions" was wider than its
 -- half, and ended at the bar's edge.
+--
+-- A window that opens in the middle of the screen has its title bar below
+-- a Mac's menu bar (lkMiddleTop). Share Stack's was behind it on a screen
+-- 768 points high, and half of Release Notes' and Community Stacks'.
 
 constant kKit = "revLearnKit"
 constant kStack = "TestLearnKitStack"
@@ -175,3 +179,29 @@ on TestAButtonIsAsWideAsItWas
    put __Button("Clear", "x", 200) into tWidth
    TestAssert "and at least as wide as it is told", item 1 of tWidth is 200
 end TestAButtonIsAsWideAsItWas
+
+-- The title bar of a window in the middle of the screen: 31 points above
+-- the top that lkMiddleTop gives it, and all of it in the part of the
+-- screen that is for windows
+on TestAWindowsTitleBarIsNotBehindTheMenuBar
+   local tMac, tMacWork, tHeight, tTop
+   put "0,0,1024,768" into tMac
+   put "0,24,1024,698" into tMacWork
+   -- Share Stack, Release Notes and Community Stacks, Components, About
+   repeat for each item tHeight in "666,640,600,500"
+      put __Kit("lkMiddleTop", tHeight, 20, tMac, tMacWork) into tTop
+      TestDiagnostic "a window" && tHeight && "high on a Mac's screen of 768:" && tTop
+      TestAssert "its title bar is below the menu bar:" && tHeight, tTop - 31 >= item 2 of tMacWork
+      TestAssert "and it is on the screen:" && tHeight, tTop + tHeight <= item 4 of tMac
+   end repeat
+   -- (the foot of Share Stack, its last 20 points, has nothing in it: the
+   -- buttons above it are clear of the Dock)
+   TestAssert "Share Stack's buttons are above the Dock", __Kit("lkMiddleTop", 666, 30, tMac, tMacWork) + 666 - 20 <= 704
+   -- where there is room, a window is where it was: a little above the
+   -- middle; and on a screen with nothing at its top the title bar is at
+   -- its edge at the highest, as before
+   TestAssert "in the middle of a larger screen", __Kit("lkMiddleTop", 640, 20, "0,0,1920,1080", "0,0,1920,1040") is 540 - 20 - 320
+   TestAssert "and of a Mac's", __Kit("lkMiddleTop", 666, 30, "0,0,1440,900", "0,25,1440,830") is 450 - 30 - 333
+   TestAssert "at the top of a low screen", __Kit("lkMiddleTop", 700, 20, "0,0,1024,768", "0,0,1024,728") is 31
+   TestAssert "on the second screen of two", __Kit("lkMiddleTop", 700, 20, "0,-768,1024,0", "0,-744,1024,0") is -713
+end TestAWindowsTitleBarIsNotBehindTheMenuBar

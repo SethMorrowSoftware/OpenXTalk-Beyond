@@ -831,6 +831,20 @@ function lkToastLine pLeft, pTop, pWidth
    return lkR(pLeft + 42, pTop + 16 - kTextInset, pLeft + pWidth - 10, pTop + 34)
 end lkToastLine
 
+-- The top of a window pHeight points high that opens in the middle of the
+-- screen, pUp points above it: at the least 31 points, a title bar, below
+-- the top of what the screen leaves for windows. That begins below a Mac's
+-- menu bar, behind which the title bar of a high window was on a screen of
+-- 768 points. (pScreen and pWorking are for the tests: the screen's rect
+-- and its working rect, when they are not those of this computer's.)
+function lkMiddleTop pHeight, pUp, pScreen, pWorking
+   if pScreen is empty then
+      put the screenRect into pScreen
+      put the working screenRect into pWorking
+   end if
+   return max(item 2 of pWorking + 31, (item 2 of pScreen + item 4 of pScreen) div 2 - pUp - pHeight div 2)
+end lkMiddleTop
+
 -- The colour of the text selected in the field pObj: pRGB. On Linux and
 -- Windows the engine draws a field's selected text in the field's
 -- background colour (engine/src/block.cpp, setcolorforselectedtext); a
