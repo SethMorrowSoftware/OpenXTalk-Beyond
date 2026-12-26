@@ -598,9 +598,9 @@ private command leBuildSide
    put lkBox("searchBg", lkR(14, 204 + tY, kSide - 14, 238 + tY), lkColor("side2"), 17, empty) into tObj
    lkBorder tObj, lkColor("sideLine")
    get lkIcon("searchIcon", "search", lkColor("sideMuted"), lkR(27, 213 + tY, 43, 229 + tY), empty)
-   get lkLabel("searchHint", lkR(52, 212 + tY, kSide - 44, 230 + tY), "Search", 13, lkColor("sideMuted"), empty)
+   get lkLabel("searchHint", lkSearchLine(the rect of tObj), "Search", 13, lkColor("sideMuted"), empty)
    set the dontWrap of field "searchHint" to true
-   put lkInput("search", lkR(52, 212 + tY, kSide - 44, 230 + tY), empty, 13, empty) into tObj
+   put lkInput("search", lkSearchLine(the rect of tObj), empty, 13, empty) into tObj
    set the textColor of tObj to "255,255,255"
    set the hiliteColor of tObj to lkColor("sideLine")
    get lkGroup("searchClear", lkR(kSide - 42, 209 + tY, kSide - 18, 233 + tY), empty)

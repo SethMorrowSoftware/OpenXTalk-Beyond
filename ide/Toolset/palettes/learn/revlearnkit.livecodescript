@@ -798,6 +798,16 @@ function lkInput pName, pRect, pText, pSize, pGroup
    return tObj
 end lkInput
 
+-- Where the words of a search box go, in its box pBox: to the right of its
+-- magnifying glass, and in the middle from top to bottom. (A field's line
+-- begins higher than its margins say (MCField, TEXT_Y_OFFSET), so in a rect
+-- that is in the middle of the box the words were five points too high.)
+function lkSearchLine pBox
+   local tMiddle
+   put (item 2 of pBox + item 4 of pBox) div 2 into tMiddle
+   return lkR(item 1 of pBox + 38, tMiddle - 4, item 3 of pBox - 30, tMiddle + 14)
+end lkSearchLine
+
 -- The colour of the text selected in the field pObj: pRGB. On Linux and
 -- Windows the engine draws a field's selected text in the field's
 -- background colour (engine/src/block.cpp, setcolorforselectedtext); a
