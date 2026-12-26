@@ -2112,6 +2112,14 @@ on TestAStackWithNoWindowIsLoadedNotOpen
    put TestCall("ide_context") into tReply
    TestAssert "with one open, ide_context does not list the loaded ones", TestText(tReply) contains ("working on the stack" && quote & kUserStack & quote) \
          and not (TestText(tReply) contains "Loaded, with no window")
+   -- The stack with no window, made the topStack again, is in front of
+   -- nothing: the stack in a window is the one worked on, and in front
+   go stack "mcbTestHidden"
+   TestDiagnostic "the topStack is" && the short name of the topStack && "and its visible is" && the visible of the topStack
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a stack with no window is not said to be in front", TestText(tReply) contains ("working on the stack" && quote & kUserStack & quote) \
+         and not (TestText(tReply) contains ("In front: the stack" && quote & "mcbTestHidden" & quote))
 end TestAStackWithNoWindowIsLoadedNotOpen
 
 -- A stack file on the disk, saved from a stack named pName whose script

@@ -1658,7 +1658,8 @@ private function mcbToolContext
       put the topStack into tTop
       if tTop is not empty and there is a tTop then
          put the long id of tTop into tTop
-         if not mcbIsIDEStack(tTop) then
+         -- (a stack with no window on the screen is in front of nothing)
+         if not mcbIsIDEStack(tTop) and the visible of tTop is true then
             put return & "In front:" && mcbObjectLabel(tTop) & ", on" && mcbObjectLabel(the long id of this card of tTop) & "." after tText
          end if
       end if
