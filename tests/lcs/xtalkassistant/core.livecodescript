@@ -2301,3 +2301,15 @@ on TestARedirectDoesNotCarryTheKey
    TestAssert "the user's headers are there afterwards", the httpHeaders is "X-Before: 1"
    set the httpHeaders to empty
 end TestARedirectDoesNotCarryTheKey
+
+-- A "too many requests" that names the billing page as the place to raise
+-- the limit is still one to wait for: it was taken for an account out of
+-- credit, and not asked again
+on TestARateLimitThatNamesTheBillingPage
+   local tPort
+   put TestLoopServer() into tPort
+   TestAssert "it is asked again", TestLoopRetry("429 Too Many Requests", empty, \
+         TestLoopError("rate_limit_exceeded", "Rate limit reached. You can raise it at https://example.com/account/billing.")) is "true,,false"
+   TestAssert "an account whose billing is not active is not", TestLoopRetry("429 Too Many Requests", empty, \
+         TestLoopError("billing_not_active", "Your account is not active, please check your billing details.")) is "false,,false"
+end TestARateLimitThatNamesTheBillingPage

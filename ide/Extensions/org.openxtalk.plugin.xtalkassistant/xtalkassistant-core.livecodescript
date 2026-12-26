@@ -1933,7 +1933,9 @@ private function xtaRetryable pStatus, pHeaders, pBody
    if pStatus is not among the items of "429,500,502,503,504,529" then
       return false
    end if
-   if pStatus is 429 and (pBody contains "insufficient_quota" or pBody contains "spend_limit" or pBody contains "billing") then
+   -- (by the provider's names for it, "billing_not_active" and the like:
+   -- the words of a plain "too many requests" may name the billing page)
+   if pStatus is 429 and (pBody contains "insufficient_quota" or pBody contains "spend_limit" or pBody contains "billing_") then
       return false
    end if
    return true
