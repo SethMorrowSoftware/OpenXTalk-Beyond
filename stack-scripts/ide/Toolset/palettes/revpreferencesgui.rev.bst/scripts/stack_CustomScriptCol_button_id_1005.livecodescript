@@ -103,8 +103,14 @@ on getSEBkgndCol
    put pBkgndCol into field "bkgndValue"
    set the backgroundColor of graphic "bkgndSwatch" to pBkgndCol
    set the backgroundColor of field "scriptPreview" to pBkgndCol
-   -- OXT-Beyond: the names are on the editor's background too, and the
-   -- chosen one on a colour near it, where its own can be read
+   -- OXT-Beyond: the names are on the editor's background too, if they
+   -- can be read there, and the chosen one is on a colour near it
+   local tLine, tNameCols
+   repeat with tLine = 1 to the number of lines of field "iHateArrays"
+      put the textColor of line tLine of field "iHateArrays" & return after tNameCols
+   end repeat
+   dispatch function "revSENamesBackground" to stack "revseutilities" with pBkgndCol, tNameCols
+   put the result into pBkgndCol
    set the backgroundColor of field "iHateArrays" to pBkgndCol
    dispatch function "revSEChosenNameColor" to stack "revseutilities" with pBkgndCol
    set the hiliteColor of field "iHateArrays" to the result

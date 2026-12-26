@@ -912,11 +912,68 @@ function revSECustomSchemeStart pForDark
 end revSECustomSchemeStart
 
 -- OXT-Beyond: that window lists the names of the scheme's parts, each in
--- its own colour, and a blue one was lost on the desktop's blue when it was
+-- its own colour. A file of colours is for one kind of background: the ones
+-- that it starts with on a light editor were lost on a dark one when the
+-- desktop was dark the next time, and the other way round.
+
+# Parameters
+#   pBackground : the editor,backgroundcolor preference
+#   pColors : the names' colours, one to a line
+# Returns
+#   The colour for the names to be on: the editor's background, unless
+#   fewer than half of them can be read on it, and then white or near
+#   black. A background given by name is kept.
+function revSENamesBackground pBackground, pColors
+   local tDark, tBehind, tColor, tCount, tRead
+   put seBackgroundIsDark(pBackground) into tDark
+   if not tDark and not seBackgroundIsLight(pBackground) then return pBackground
+   put pBackground into tBehind
+   if the number of items of tBehind is not 3 then
+      put "255,255,255" into tBehind
+      if tDark then put "30,30,30" into tBehind
+   end if
+   put 0 into tCount
+   put 0 into tRead
+   repeat for each line tColor in pColors
+      if the number of items of tColor is not 3 or tColor is not a color then next repeat
+      add 1 to tCount
+      if seContrast(tColor, tBehind) >= 3 then add 1 to tRead
+   end repeat
+   if tRead * 2 >= tCount then return pBackground
+   if tDark then return "255,255,255"
+   return "30,30,30"
+end revSENamesBackground
+
+# Returns
+#   The contrast of two colours as the WCAG measures it, from 1 (the same)
+#   to 21 (black and white). Large or bold words can be read from 3 on.
+private function seContrast pColor, pOther
+   local tOne, tOther
+   put seLuminance(pColor) into tOne
+   put seLuminance(pOther) into tOther
+   return (max(tOne, tOther) + 0.05) / (min(tOne, tOther) + 0.05)
+end seContrast
+
+private function seLuminance pColor
+   local tChannel, tValue, tSum
+   put 0 into tSum
+   repeat with tChannel = 1 to 3
+      put item tChannel of pColor / 255 into tValue
+      if tValue <= 0.03928 then
+         put tValue / 12.92 into tValue
+      else
+         put ((tValue + 0.055) / 1.055) ^ 2.4 into tValue
+      end if
+      add tValue * item tChannel of "0.2126,0.7152,0.0722" to tSum
+   end repeat
+   return tSum
+end seLuminance
+
+-- OXT-Beyond: and a blue one was lost on the desktop's blue when it was
 -- chosen.
 
 # Parameters
-#   pBackground : the editor,backgroundcolor preference, which the list has too
+#   pBackground : the colour that the names are on (revSENamesBackground)
 # Returns
 #   A colour for the chosen row that is near the background, so that each
 #   colour can be read on it nearly as well as beside it; empty, the

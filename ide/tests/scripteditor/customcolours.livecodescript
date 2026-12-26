@@ -212,3 +212,56 @@ on TestColoursThatAreThereAlready
    TestAssert "the colours that are there are loaded", __Loaded() is tColours
    TestAssert "and are left as they are", URL ("file:" & tFile) is tColours
 end TestColoursThatAreThereAlready
+
+-- The window's list of names, each in its own colour, on a background that
+-- it can be read on. A file of colours is for one kind of background: a
+-- person who opened the window on a light desktop has it still when the
+-- desktop is dark, and the names were dark words on near black.
+on TestTheNamesCanBeRead
+   local tField, tStarts, tFor, tBackground, tColour, tLine, tRead, tShown
+   set the defaultStack to "CustomScriptCol"
+   put the long id of field "iHateArrays" of sPopup into tField
+   put text of field "defaultCustom" of sPopup into tStarts["dark"]
+   revIDESetPreference "cScriptEditor,editor,backgroundcolor", "255,255,255"
+   dispatch function "revSECustomSchemeStart" to stack "revSEUtilities" with empty
+   put the result into tStarts["light"]
+   repeat for each item tFor in "light,dark"
+      filter lines of tStarts[tFor] without empty
+      TestAssert "colours for a" && tFor && "editor", the number of lines of tStarts[tFor] is 31
+      repeat with tLine = 1 to the number of lines of tStarts[tFor]
+         set the textColor of line tLine of tField to the last word of line tLine of tStarts[tFor]
+      end repeat
+      repeat for each line tBackground in "255,255,255" & return & "30,30,30"
+         revIDESetPreference "cScriptEditor,editor,backgroundcolor", tBackground
+         dispatch "getSEBkgndCol" to button "update" of sPopup
+         put the backgroundColor of tField into tShown
+         put 0 into tRead
+         repeat for each line tLine in tStarts[tFor]
+            put the last word of tLine into tColour
+            if __Contrast(tColour, tShown) >= 3 then add 1 to tRead
+         end repeat
+         TestDiagnostic "colours for a" && tFor && "editor on" && tBackground & ": the names are on" && \
+               tShown & "," && tRead && "of" && the number of lines of tStarts[tFor] && "can be read, the chosen row is" && \
+               the hiliteColor of tField
+         TestAssert "the names of a" && tFor && "scheme on" && tBackground && "can be read", tRead >= 29
+         TestAssert "the sample has the editor's background", \
+               the backgroundColor of field "scriptPreview" of sPopup is tBackground
+         if (tFor is "light") is (tBackground is "255,255,255") then
+            TestAssert "and so have the names that are made for it", tShown is tBackground
+         end if
+         TestAssert "the chosen row is near the names' background", \
+               __Contrast(the hiliteColor of tField, tShown) < 1.6
+      end repeat
+   end repeat
+
+   -- a person's own colours stay on the editor's background while half of
+   -- them can be read there
+   revIDESetPreference "cScriptEditor,editor,backgroundcolor", "30,30,30"
+   repeat with tLine = 1 to 31
+      put "0,0,90" into tColour
+      if tLine <= 16 then put "240,240,240" into tColour
+      set the textColor of line tLine of tField to tColour
+   end repeat
+   dispatch "getSEBkgndCol" to button "update" of sPopup
+   TestAssert "half of them can be read: the editor's background", the backgroundColor of tField is "30,30,30"
+end TestTheNamesCanBeRead
