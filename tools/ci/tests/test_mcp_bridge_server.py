@@ -271,10 +271,21 @@ class FakeTab:
     """The web IDE's page: a WebSocket client that proves it holds key,
     then answers each request with handler(request), as the page and the
     IDE's script do together. server_ok is whether the server's proof was
-    right, accepted whether the server then took this tab as the page."""
+    right, accepted whether the server then took this tab as the page.
 
-    def __init__(self, port, handler, origin='http://localhost:8000', tools=None, key=WEB_KEY):
+    A request for the IDE's status is not handler's and is kept in
+    statuses, not in requests. With no status given, it is answered when
+    its turn comes (after the call that goes on), that nothing runs: the
+    web IDE while its engine runs code that lets nothing else in. With
+    status, a function, it is answered at once with what that gives (not
+    at all for None), beside a call that goes on: the web IDE while a tool
+    of its asks the user, or waits."""
+
+    def __init__(self, port, handler, origin='http://localhost:8000', tools=None, key=WEB_KEY, status=None):
         self.handler = handler
+        self.on_status = status
+        self.statuses = []
+        self.sending = threading.Lock()
         self.tools = matching_tools() if tools is None else tools
         self.requests = []
         self.status = None
@@ -345,9 +356,19 @@ class FakeTab:
                 if opcode == 0x8:
                     break
                 request = json.loads(data.decode('utf-8'))
+                if request.get('method') == 'status':
+                    self.statuses.append(request)
+                    reply = self.on_status(request) if self.on_status else {'ok': True, 'busy': False, 'asking': False, 'text': ''}
+                    if reply is not None:
+                        self.send(json.dumps(dict(reply, id=request.get('id'))))
+                    continue
                 self.requests.append(request)
                 if request.get('method') == 'hello':
                     reply = {'ok': True, 'protocol': 1, 'tools': self.tools}
+                elif self.on_status:
+                    # The call goes on while the next request is read
+                    threading.Thread(target=self.answer, args=(request,), daemon=True).start()
+                    continue
                 else:
                     reply = self.handler(request)
                 if reply is None:
@@ -357,6 +378,16 @@ class FakeTab:
             pass
         self.closed = True
         self.close()
+
+    def answer(self, request):
+        reply = self.handler(request)
+        try:
+            if reply is None:
+                self.close()
+            else:
+                self.send(json.dumps(dict(reply, id=request.get('id'))))
+        except OSError:
+            pass
 
     def send(self, text):
         data = text.encode('utf-8')
@@ -370,7 +401,8 @@ class FakeTab:
         else:
             head.append(0x80 | 127)
             head += len(data).to_bytes(8, 'big')
-        self.sock.sendall(bytes(head) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+        with self.sending:
+            self.sock.sendall(bytes(head) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
 
     def close(self):
         try:
@@ -1434,14 +1466,19 @@ class McpBridgeWebServerTest(McpBridgeServerBase):
         self.assertIn('on the desktop', result['content'][0]['text'])
 
     def test_web_a_call_is_never_answered_early(self):
-        # The tab has one connection: no status to ask, no call past the queue
+        # Until 0.4.0 no call of the web IDE's was answered before it was
+        # done (the tab has one connection: no status to ask), and this ran
+        # with OXT_MCP_ANSWER_WAIT_MS at 100. Now one is, as the desktop
+        # IDE's are (McpBridgeWebEarlyAnswerTest), and what is left of
+        # "never" is the setting that turns early answers off.
         def handler(request):
             time.sleep(0.6)
             return {'ok': True, 'isError': False, 'text': request['tool']}
-        self.start_web(OXT_MCP_ANSWER_WAIT_MS='100')
+        self.start_web(OXT_MCP_ANSWER_WAIT_MS='0')
         self.initialize()
-        self.tab(handler)
+        tab = self.tab(handler)
         self.assertEqual(self.call('run_code', {'code': 'put 1'})['content'][0]['text'], 'run_code')
+        self.assertEqual(tab.statuses, [])
 
     def test_web_a_server_loaded_by_another_script_still_serves(self):
         self.start_web(loaded=True)
@@ -2664,6 +2701,184 @@ class McpBridgeServerPromptsTest(McpBridgeServerBase):
         reply = self.receive()
         self.assertEqual(reply.get('id'), sent)
         self.assertIn('Look this stack over', [p['title'] for p in reply['result']['prompts']])
+
+
+class McpBridgeWebLaterBase(McpBridgeServerBase):
+    """What the tests of the web IDE's server added since 0.4.0 share."""
+
+    def setUp(self):
+        super().setUp()
+        self.port = free_port()
+        self.tabs = []
+
+    def tearDown(self):
+        for tab in self.tabs:
+            tab.close()
+        super().tearDown()
+
+    def start_web(self, **settings):
+        settings.setdefault('OXT_MCP_WEB_KEY', WEB_KEY)
+        self.start_server(args=['--web'], OXT_MCP_WEB_PORT=str(self.port), **settings)
+        self.initialize()
+
+    def page(self, text='stacks', **kwargs):
+        tab = FakeTab(self.port, lambda request: {'ok': True, 'isError': False, 'text': text}, **kwargs)
+        self.tabs.append(tab)
+        self.assertTrue(tab.server_ok)
+        return tab
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeWebEarlyAnswerTest(McpBridgeWebLaterBase):
+    """A call of the web IDE's that takes long is answered before it is
+    done, and kept for pending_result, as the desktop IDE's is."""
+
+    ASKING = 'OXT-Beyond is waiting for the user to answer its question "Claude asks to run code."'
+
+    def held_tab(self, **kwargs):
+        """A page whose run_code waits until the event returned with it is
+        set, three seconds at most."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def handler(request):
+            if request['tool'] == 'run_code':
+                release.wait(3)
+            return {'ok': True, 'isError': False, 'text': 'ran ' + request['tool']}
+        tab = FakeTab(self.port, handler, **kwargs)
+        self.tabs.append(tab)
+        return tab, release
+
+    def calls(self, tab):
+        return [r.get('tool') for r in tab.requests if r.get('method') == 'call']
+
+    def test_web_a_call_the_user_is_asked_about_is_answered_early(self):
+        # The web IDE answers a status beside the call while it asks the user
+        self.start_web(OXT_MCP_ANSWER_WAIT_MS='300')
+        tab, release = self.held_tab(status=lambda request: {'ok': True, 'busy': True, 'asking': True, 'text': self.ASKING})
+        started = time.time()
+        result = self.call('run_code', {'code': 'put 1'})
+        self.assertLess(time.time() - started, 2.5)
+        self.assertFalse(release.is_set())
+        self.assertFalse(result['isError'])
+        text = result['content'][0]['text']
+        for words in ('Not done yet', 'is asking the user before it carries out run_code', 'pending_result with request 1',
+                      'Do not send this call again', self.ASKING):
+            self.assertIn(words, text)
+        # It is asked on the tab's own connection, with an id that is not the call's
+        self.assertEqual([s['method'] for s in tab.statuses], ['status'])
+        self.assertNotEqual(tab.statuses[0]['id'], tab.requests[-1]['id'])
+        # Still asked: pending_result says so, and what the web IDE waits for
+        waiting = self.call('pending_result', {'request': 1, 'wait_seconds': 0})['content'][0]['text']
+        self.assertIn('Call 1 (run_code) is not done yet', waiting)
+        self.assertIn(self.ASKING, waiting)
+        # The user answers: what came of it is there, and it ran once
+        release.set()
+        done = self.call('pending_result', {'request': 1})['content'][0]['text']
+        self.assertIn('Call 1 (run_code) is done', done)
+        self.assertIn('ran run_code', done)
+        self.assertEqual(self.calls(tab), ['run_code'])
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'ran list_stacks')
+
+    def test_web_a_long_run_is_answered_early(self):
+        # The engine runs code that lets nothing else in: no status comes
+        # in time (this page answers one only after the call), and the call
+        # is said to be still running
+        self.start_web(OXT_MCP_ANSWER_WAIT_MS='300', OXT_MCP_STATUS_TIMEOUT_MS='300')
+        tab, release = self.held_tab()
+        started = time.time()
+        result = self.call('run_code', {'code': 'repeat forever'})
+        self.assertLess(time.time() - started, 2.5)
+        self.assertFalse(release.is_set())
+        text = result['content'][0]['text']
+        for words in ('Not done yet', 'is still carrying out run_code', 'pending_result with request 1'):
+            self.assertIn(words, text)
+        release.set()
+        self.assertIn('ran run_code', self.call('pending_result', {'request': 1})['content'][0]['text'])
+        self.assertEqual(self.calls(tab), ['run_code'])
+
+    def test_web_a_call_refused_as_busy_says_what_the_web_ide_waits_for(self):
+        self.start_web(OXT_MCP_ANSWER_WAIT_MS='300', OXT_MCP_BUSY_WAIT_MS='300')
+        tab, release = self.held_tab(status=lambda request: {'ok': True, 'busy': True, 'asking': True, 'text': self.ASKING})
+        self.assertIn('Not done yet', self.call('run_code', {'code': 'put 1'})['content'][0]['text'])
+        result = self.call('list_stacks')
+        self.assertTrue(result['isError'])
+        text = result['content'][0]['text']
+        for words in ('still busy with an earlier request', 'call 1 (run_code)', self.ASKING):
+            self.assertIn(words, text)
+        # ... and was not sent
+        self.assertEqual(self.calls(tab), ['run_code'])
+
+    def test_web_a_call_passed_on_by_a_second_server_is_answered_early(self):
+        # The server that found the port taken cannot ask the page what it
+        # waits for: it says that the web IDE has not answered, and keeps
+        # the result all the same
+        self.start_web()
+        tab, release = self.held_tab()
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'ran list_stacks')
+        first = self.proc
+        self.addCleanup(stop, first)
+        time.sleep(0.3)
+        self.start_web(OXT_MCP_ANSWER_WAIT_MS='300')
+        started = time.time()
+        result = self.call('run_code', {'code': 'put 1'})
+        self.assertLess(time.time() - started, 2.5)
+        self.assertFalse(release.is_set())
+        text = result['content'][0]['text']
+        for words in ('Not done yet: the web IDE has not answered run_code', 'It may be asking the user',
+                      'pending_result with request 1', 'Do not send this call again'):
+            self.assertIn(words, text)
+        release.set()
+        self.assertIn('ran run_code', self.call('pending_result', {'request': 1})['content'][0]['text'])
+        self.assertEqual(self.calls(tab), ['list_stacks', 'run_code'])
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeWebOlderServerTest(McpBridgeWebLaterBase):
+    """The server for the web IDE is a file downloaded once: when the web
+    IDE has tools it lacks, Claude is told what the user should download."""
+
+    def test_web_a_server_older_than_the_web_ide_says_what_to_download(self):
+        self.start_web()
+        newer = matching_tools() + ',paint_card,play_sound'
+        tab = self.page(tools=newer)
+        result = self.call('list_stacks')
+        self.assertFalse(result['isError'])
+        text = result['content'][0]['text']
+        self.assertTrue(text.startswith('stacks\n\nNote: this MCP server is older than the web IDE it is connected to'), text)
+        for words in ('the web IDE also has paint_card and play_sound, which this server does not offer',
+                      'does not update itself', 'download it again in the web IDE',
+                      'Development > Plugins > xTalk MCP Bridge > Claude Setup', 'Download Desktop Extension',
+                      'Download Server', 'in place of this one'):
+            self.assertIn(words, text)
+        self.assertNotIn('will fail', text)
+        # Once: not with the next call, nor when the page connects again
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'stacks')
+        tab.close()
+        time.sleep(0.3)
+        self.page(tools=newer)
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'stacks')
+
+    def test_web_tools_the_web_ide_lacks_are_said_as_before(self):
+        # A web IDE older than this server: the note is the one there was
+        self.start_web()
+        older = ','.join(name for name in matching_tools().split(',') if name != 'restart_ide')
+        self.page(tools=older)
+        text = self.call('list_stacks')['content'][0]['text']
+        self.assertIn('Note: this MCP server and OXT-Beyond are different versions (restart_ide will fail: '
+                      'OXT-Beyond does not have them). Tell the user to set Claude up again from OXT-Beyond', text)
+        self.assertNotIn('older than the web IDE', text)
+
+    def test_web_a_newer_desktop_ide_is_said_as_before(self):
+        # The web IDE's server answering for the desktop IDE, which has a
+        # tool more: that is no web IDE, and no download from one
+        self.start_oxt(lambda request: {'ok': True, 'isError': False, 'text': 'ran'}, tools=matching_tools() + ',paint_card')
+        self.start_web()
+        text = self.call('list_stacks')['content'][0]['text']
+        self.assertIn('Note: this MCP server and OXT-Beyond are different versions (OXT-Beyond also has paint_card, '
+                      'which this server does not offer). Tell the user to set Claude up again from OXT-Beyond: '
+                      'Development > Plugins > xTalk MCP Bridge > Claude Setup.', text)
+        self.assertNotIn('older than the web IDE', text)
 
 
 if __name__ == '__main__':

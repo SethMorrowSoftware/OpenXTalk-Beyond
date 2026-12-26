@@ -860,6 +860,9 @@ class Bridge {
     this.idPrefix = crypto.randomBytes(6).toString('hex') + '-';
     this.queue = Promise.resolve();
     this.waiting = 0;      // calls queued or running
+    // Requests asked beside the call, on the same connection, by id (the
+    // web IDE's tab has no other: WebBridge.aside)
+    this.asides = new Map();
     this.toolsNote = '';   // said once after connecting, when the tools differ
     this.notRunning = NOT_RUNNING;   // what a call is told when nothing answers
   }
@@ -948,6 +951,8 @@ class Bridge {
         this.pending = null;
         clearTimeout(pending.timer);
         pending.resolve(reply);
+      } else if (this.asides.has(reply.id)) {
+        this.asides.get(reply.id)(reply);
       }
     }
   }
@@ -983,9 +988,15 @@ class Bridge {
         this.close();
         throw new BridgeError('OXT-Beyond speaks bridge protocol ' + hello.protocol + ', and this MCP server ' + BRIDGE_PROTOCOL + '.');
       }
-      this.toolsNote = toolsDifference(hello.tools);
+      this.toolsNote = this.differenceNote(hello.tools);
     }
     return this.exchange(request, CALL_TIMEOUT_MS);
+  }
+
+  // What Claude is told of the tools the IDE's hello names, when they are
+  // not this server's
+  differenceNote(ideTools) {
+    return toolsDifference(ideTools, false);
   }
 
   exchange(request, timeoutMs, timeoutText) {
@@ -1228,7 +1239,10 @@ class Bridge {
 // What differs between the tools OXT-Beyond has (its answer to hello: a
 // comma list) and those listed here: the .mcpb holds a copy of this file
 // taken when it was saved, and OXT-Beyond may have been updated since
-function toolsDifference(ideTools) {
+// What the note begins with when this server is the older of the two
+const OLDER_THAN_WEB_IDE = 'Note: this MCP server is older than the web IDE it is connected to';
+
+function toolsDifference(ideTools, webIde) {
   if (typeof ideTools !== 'string' || ideTools === '') {
     return '';
   }
@@ -1239,6 +1253,17 @@ function toolsDifference(ideTools) {
     return '';
   }
   log('tools differ: OXT-Beyond has ' + [...ide].join(',') + '; this server ' + [...TOOL_NAMES].join(','));
+  // The server for the web IDE is a file the user downloaded once, which
+  // nothing brings up to date (the desktop IDE's is loaded again when it
+  // changes): where the web IDE has tools it lacks, it is the older one,
+  // and Claude is told what the user should download, and where
+  if (webIde && missingHere.length) {
+    return OLDER_THAN_WEB_IDE + ': the web IDE also has ' + listed(missingHere) + ', which this server does not offer' +
+      (missingThere.length ? ' (and ' + missingThere.join(', ') + ' will fail: the web IDE does not have them)' : '') +
+      '. This server is a file that does not update itself. Tell the user to download it again in the web IDE ' +
+      '(Development > Plugins > xTalk MCP Bridge > Claude Setup: Download Desktop Extension for the Claude desktop app, or ' +
+      'Download Server for Claude Code), and to install it in Claude in place of this one.';
+  }
   let note = 'Note: this MCP server and OXT-Beyond are different versions';
   if (missingHere.length) {
     note += ' (OXT-Beyond also has ' + missingHere.join(', ') + ', which this server does not offer)';
@@ -1824,16 +1849,56 @@ class WebBridge extends Bridge {
     return result.reply;
   }
 
-  // The tab answers one request at a time, on the one connection: there is
-  // no second one to ask on
-  status() {
-    return Promise.resolve('');
+  // One request beside the call that waits for its answer, on the tab's
+  // one connection (there is no second one to ask on): the web IDE takes
+  // a second request while a tool of its asks the user or waits (its
+  // mcbWebPoll), and answers a status at once. An engine running code that
+  // lets nothing else in answers only after that code, to nobody: this
+  // waits timeoutMs and no longer. Until 0.4.0 nothing was asked there,
+  // and a call of the web IDE's was never answered before it was done.
+  aside(request, timeoutMs) {
+    if (this.link.taken || !this.socket) {
+      return Promise.reject(new Error('no tab here'));
+    }
+    return new Promise((resolve, reject) => {
+      const id = this.idPrefix + 'a' + this.nextId++;
+      const timer = setTimeout(() => {
+        this.asides.delete(id);
+        reject(new Error('timeout'));
+      }, timeoutMs);
+      this.asides.set(id, (reply) => {
+        this.asides.delete(id);
+        clearTimeout(timer);
+        resolve(reply);
+      });
+      this.socket.write(JSON.stringify(Object.assign({ id, token: this.token }, untilOf(request, timeoutMs), request)) + '\n');
+    });
   }
 
+  // That this server is older than the web IDE is said once while it
+  // runs, not each time the page connects again
+  differenceNote(ideTools) {
+    const note = toolsDifference(ideTools, true);
+    if (note.startsWith(OLDER_THAN_WEB_IDE)) {
+      if (note === this.saidOlder) {
+        return '';
+      }
+      this.saidOlder = note;
+    }
+    return note;
+  }
+
+  // While another server holds the port, the tab is that server's: what
+  // the web IDE waits for cannot be asked from here (unasked)
   statusInfo() {
-    return Promise.resolve({ text: '', asking: false });
+    if (this.link.taken) {
+      return Promise.resolve({ text: '', asking: false, answered: false, busy: false, unasked: true });
+    }
+    return super.statusInfo();
   }
 
+  // No call goes past the one that waits: stop_paused_script and
+  // answer_dialog wait their turn with the web IDE, as before
   canCallAside() {
     return false;
   }
@@ -1953,10 +2018,6 @@ class DualBridge {
     return this.of(ticket).statusInfo();
   }
 
-  canCallAside(ticket) {
-    return this.of(ticket).canCallAside();
-  }
-
   running() {
     return this.last.running();
   }
@@ -2068,6 +2129,15 @@ function runningText(number, tool, seconds, status) {
   return 'Not done yet: OXT-Beyond is still carrying out ' + tool + ' (' + seconds + ' seconds so far). It goes on there, and ' +
     'other calls wait until it is done. Call pending_result with request ' + number + ' to wait for what comes of it (again, ' +
     'while it says not done). Do not send this call again: it would run twice.' + (status ? '\n\n' + status : '');
+}
+
+// What a call passed to the web IDE by another MCP server is answered
+// when it takes long: what the web IDE waits for cannot be asked from here
+function unaskedText(number, tool, seconds) {
+  return 'Not done yet: the web IDE has not answered ' + tool + ' (' + seconds + ' seconds so far). It may be asking the user ' +
+    'before it carries it out (ask them to look at the web IDE), or still be carrying it out. The call goes on there, and ' +
+    'other calls wait until it is done. Call pending_result with request ' + number + ' to wait for what comes of it (again, ' +
+    'while it says not done). Do not send this call again: it would ask, and run, twice.';
 }
 
 // What a call is answered when OXT-Beyond says it is done with it and no
@@ -2387,11 +2457,10 @@ async function callTool(params, state) {
       }
       // Only a call that has gone to OXT-Beyond waits for the user's answer
       // to its question, or for a long run; one waiting its turn here is
-      // told it is busy. And only where what it waits for can be asked on
-      // a connection of its own, which is looked at here, not when the
-      // call was made: which IDE carries it is known only once it has gone
-      // (DualBridge.use)
-      if (!state.started || !bridge.canCallAside(state)) {
+      // told it is busy. What it waits for is asked of the IDE that
+      // carries it, known only once it has gone (DualBridge.use): the
+      // desktop IDE on a connection of its own, the web IDE on its tab's.
+      if (!state.started) {
         timer = setTimeout(look, ANSWER_RECHECK_MS);
         return;
       }
@@ -2403,6 +2472,11 @@ async function callTool(params, state) {
           done = true;
           state.deferred = true;
           resolve(textResult(deferredText(pending.add(name, work, state), name, info.text), false));
+        } else if (info.unasked) {
+          // Passed to the web IDE by another server: asking or running
+          done = true;
+          state.deferred = true;
+          resolve(textResult(unaskedText(pending.add(name, work, state), name, Math.round((Date.now() - began) / 1000)), false));
         } else if (info.busy || !info.answered) {
           // A tool runs there, or its engine lets nothing else in (code
           // that does not wait): the call takes long
