@@ -4057,6 +4057,12 @@ on TestAFileIsKnownByWhereItReallyIs
       get shell("rmdir" && quote & tFolder & "/home/gone" & quote)
       TestAssert "with the current folder gone, a file of the IDE's is known by its path", xtaBuildIsIDEFile(tFile) is true
       TestAssert "and one of the user's is not the IDE's", xtaBuildIsIDEFile(tMine) is false
+      -- A stack with no file lists its files from the current folder
+      create invisible stack "xtaTestUnsaved"
+      set the stackFiles of stack "xtaTestUnsaved" to "xtaTestListed,xtaTestListed.livecode"
+      put xtaTargetStack("xtaTestListed", tStack) into tTarget
+      TestAssert "and a file listed from the current folder is no stack", tTarget["file"] is empty and tTarget["problem"] contains "There is no stack named"
+      delete stack "xtaTestUnsaved"
    end if
    set the defaultFolder to tBefore
 

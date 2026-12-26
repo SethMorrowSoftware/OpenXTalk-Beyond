@@ -699,7 +699,12 @@ private function xtbStackFileListed pName
             set the itemDelimiter to slash
             put item 1 to -2 of tOwn & slash & tFile into tFile
          else if not (tFile begins with "~") then
-            put the defaultFolder & slash & tFile into tFile
+            try
+               put the defaultFolder & slash & tFile into tFile
+            catch tError
+               -- (the current folder is gone, and what was in it)
+               next repeat
+            end try
          end if
       end if
       if there is a file tFile then
