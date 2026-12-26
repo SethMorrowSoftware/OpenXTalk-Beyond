@@ -1803,8 +1803,9 @@ end mcbToolGuide
 -- everywhere, and the last line names the IDE, its engine and the
 -- platform, once. The assistant's core library does the same to what it
 -- reads (xtaReadGuide); this does it again, to the same result, because
--- the core in use may be an older one that does not.
-private function mcbGuideForHost pText
+-- the core in use may be an older one that does not. It is not private so
+-- that a test can give it a text the core has not read.
+function mcbGuideForHost pText
    local tFrom, tTo, tKeep, tSkipping, tLine, tOut, tHostLine
    put mcbHostLine() into tHostLine
    put offset(kGuideBeyondFrom, pText) into tFrom
@@ -1833,7 +1834,11 @@ private function mcbGuideForHost pText
       end if
       put tLine & return after tOut
    end repeat
-   return word 1 to -1 of tOut & return & return & tHostLine
+   put word 1 to -1 of tOut into tOut
+   if tOut is empty then
+      return tHostLine
+   end if
+   return tOut & return & return & tHostLine
 end mcbGuideForHost
 
 -- The sentence that names the IDE, its engine's version and the platform:

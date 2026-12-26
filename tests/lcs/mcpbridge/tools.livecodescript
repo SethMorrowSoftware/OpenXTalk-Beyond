@@ -3964,11 +3964,12 @@ private function TestGuideCount pPart, pText
 end TestGuideCount
 
 on TestTheGuideNamesTheIDE
-   local tText, tLine, tOther, tDefault
+   local tText, tLine, tOther, tDefault, tRaw, tOtherRaw
    TestStart
    put TestText(TestCall("xtalk_guide")) into tText
    put "This IDE is OXT-Beyond, with engine " & the version & ", on " & TestGuidePlatform() & "." into tLine
-   TestAssert "the last line names the IDE, its engine's version and the platform", line -1 of tText is tLine and line -2 of tText is empty
+   TestAssert "the last line names the IDE, its engine's version and the platform", line -1 of tText is tLine and line -2 of tText is empty \
+         and line -3 of tText is not empty
    TestAssert "once", TestGuideCount(return & "This IDE is OXT-Beyond, with engine", tText) is 1
    TestAssert "the same for every call", TestText(TestCall("xtalk_guide")) is tText
    TestAssert "the guide says where to find it, and no longer that it is in OXT-Beyond", \
@@ -3986,7 +3987,20 @@ on TestTheGuideNamesTheIDE
    set the _ideoverride of stack "org.openxtalk.plugin.mcpbridge-compat" to true
    set the defaultStack to tDefault
    put TestText(TestCall("xtalk_guide")) into tOther
+   put "a" & return & return & "<!-- OXT-Beyond only: from here -->" & return & "b" & return & return & \
+         "<!-- OXT-Beyond only: to here -->" & return & "c" into tRaw
+   put mcbGuideForHost(tRaw) into tOtherRaw
    delete stack "org.openxtalk.plugin.mcpbridge-compat"
+   -- The assistant's core has done this to what it read, before the
+   -- bridge sees it. An older core in use has not: the bridge does it to
+   -- a text as the files have it, to the same result
+   TestAssert "the bridge itself leaves out what is OXT-Beyond's alone in another IDE", \
+         tOtherRaw is ("a" & return & return & "c" & return & return & "This IDE is LiveCode, with engine " & the version & ", on " & TestGuidePlatform() & ".")
+   TestAssert "and keeps it in OXT-Beyond, without the marker lines", \
+         mcbGuideForHost(tRaw) is ("a" & return & return & "b" & return & return & "c" & return & return & tLine)
+   TestAssert "a text the core has ended with the line gets it once", mcbGuideForHost("a" & return & return & tLine) is ("a" & return & return & tLine)
+   TestAssert "wherever the core's line is, the line ends the text", \
+         mcbGuideForHost("a" & return & return & tLine & return & return & "b") is ("a" & return & return & "b" & return & return & tLine)
    TestAssert "there the last line names that IDE", \
          line -1 of tOther is ("This IDE is LiveCode, with engine " & the version & ", on " & TestGuidePlatform() & ".")
    TestAssert "once", TestGuideCount(return & "This IDE is LiveCode, with engine", tOther) is 1 \
