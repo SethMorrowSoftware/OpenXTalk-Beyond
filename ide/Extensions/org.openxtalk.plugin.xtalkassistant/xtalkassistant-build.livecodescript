@@ -5506,9 +5506,9 @@ private command xtbRunBegin pKey
    put xtbSandboxWatch(tRun) into sRuns[pKey]["watch"]
 
    lock messages
+   xtbPutsBegin
    put msg into sRuns[pKey]["msg"]
    put empty into msg
-   xtbPutsBegin
    if tWhere is "sandbox" then
       xtbMakeSandbox tRun["handlers"], tRun["code"]
       put the result into sRuns[pKey]["handlersLines"]
@@ -5566,7 +5566,11 @@ function xtaRunCode pRun
    if tDone["failed"] is true then
       -- (nothing ran)
       get xtbGuardEnd()
-      get xtbPutsEnd(empty)
+      if "msg" is among the keys of tDone then
+         put tDone["msg"] into msg
+      end if
+      xtbPutsEnd
+      unlock messages
       if tDone["checkpoint"] is not empty and there is a file tDone["checkpoint"] then
          delete file tDone["checkpoint"]
       end if
@@ -5593,13 +5597,14 @@ function xtaRunCode pRun
    end if
    put msg into tOutput
    lock messages
-   put xtbPutsEnd(tOutput) into tPuts
+   put xtbPutsTaken(tOutput) into tPuts
    put tPuts["text"] into tOutput
    put tPuts["count"] into tResult["puts"]
    if tWhere is "sandbox" or tPuts["any"] is not true then
       -- The Message Box holds what it held before
       put tDone["msg"] into msg
    end if
+   xtbPutsEnd
    if tWhere is "sandbox" and there is a stack kSandboxStack then
       delete stack kSandboxStack
    end if
@@ -6176,34 +6181,41 @@ private command xtbMakeSandbox pHandlers, pCode
    return tLines
 end xtbMakeSandbox
 
--- What this script itself puts into the Message Box is for no one to show:
--- a run empties it before it begins, and what it held is put back when the
--- run was in the sandbox or put nothing. The engine tells of these puts
--- while the messages are locked too, and the IDE opened its Message Box at
--- each, empty, over the user's work. What the code of a run on a stack
--- puts, and every other script, comes with another target, and goes on.
-on msgChanged
-   if the long id of the target is the long id of me then
-      exit msgChanged
-   end if
-   pass msgChanged
-end msgChanged
-
 -- Begins keeping what code puts into the Message Box: each put changes
 -- the box and sends msgChanged, which a script before every other one
 -- takes first, keeps, and passes on. When this cannot be set up, the run
 -- gives what the box holds at its end, the last put, as it did before.
+--
+-- The IDE has a script in front too, which opens its Message Box at each
+-- msgChanged that reaches it. Two kinds do not go on to it. What the
+-- sandbox puts, as the box is given back what it held. And what this
+-- script itself puts: it empties the box before a run, and gives it back
+-- what it held when the run was in the sandbox or put nothing. The IDE
+-- opened its Message Box at each, empty, over the user's work. (It is told
+-- of the giving back when it has shown something since: what a handler of
+-- the user's put that the sandbox called, or one that ran meanwhile.)
 private command xtbPutsBegin
    local tError
    try
       xtbMakeClosedStack kPutsStack
-      set the script of stack kPutsStack to "local sPuts, sCount, sChars" & return & \
+      set the xtaBuilder of stack kPutsStack to the long id of me
+      set the script of stack kPutsStack to "local sPuts, sCount, sChars, sShown" & return & \
             "on msgChanged" & return & \
+            "if the long id of the target is the xtaBuilder of me then" & return & \
+            "if sShown is true then" & return & \
+            "pass msgChanged" & return & \
+            "end if" & return & \
+            "exit msgChanged" & return & \
+            "end if" & return & \
             "add 1 to sCount" & return & \
             "if sChars < " & (kMaxOutputChars * 4) & " then" & return & \
             "put msg into sPuts[sCount]" & return & \
             "add the number of chars of msg to sChars" & return & \
             "end if" & return & \
+            "if the long id of the target contains" && quote & kSandboxStack & quote && "then" & return & \
+            "exit msgChanged" & return & \
+            "end if" & return & \
+            "put true into sShown" & return & \
             "pass msgChanged" & return & \
             "end msgChanged" & return & \
             "function xtaPutsTaken" & return & \
@@ -6215,13 +6227,25 @@ private command xtbPutsBegin
    end try
 end xtbPutsBegin
 
--- Ends what xtbPutsBegin began. Returns an array: "count" (how many times
--- the code put into the Message Box), "any" (true when it put anything,
--- an empty text too) and "text" (what it put, in order, one put after the
--- other). pLast is what the box holds at the end, the last put: it is the
--- text when there was one put or none was seen, as before, and it is kept
--- when the puts are too many to give whole.
-private function xtbPutsEnd pLast
+-- Ends what xtbPutsBegin began
+private command xtbPutsEnd
+   local tError
+   try
+      if there is a stack kPutsStack then
+         remove the script of stack kPutsStack from front
+         xtbDeleteOwnStack kPutsStack
+      end if
+   catch tError
+   end try
+end xtbPutsEnd
+
+-- What was put into the Message Box since xtbPutsBegin. Returns an array:
+-- "count" (how many times the code put into it), "any" (true when it put
+-- anything, an empty text too) and "text" (what it put, in order, one put
+-- after the other). pLast is what the box holds at the end, the last put:
+-- it is the text when there was one put or none was seen, as before, and
+-- it is kept when the puts are too many to give whole.
+private function xtbPutsTaken pLast
    local tPuts, tTaken, tError, tCount, tKept, tIndex, tText, tRoom
    put (pLast is not empty) into tPuts["any"]
    put pLast into tPuts["text"]
@@ -6232,10 +6256,8 @@ private function xtbPutsEnd pLast
    end if
    try
       if there is a stack kPutsStack then
-         remove the script of stack kPutsStack from front
          dispatch function "xtaPutsTaken" to stack kPutsStack
          put the result into tTaken
-         xtbDeleteOwnStack kPutsStack
       end if
    catch tError
    end try
@@ -6268,7 +6290,7 @@ private function xtbPutsEnd pLast
    put tText into tPuts["text"]
    put tCount into tPuts["count"]
    return tPuts
-end xtbPutsEnd
+end xtbPutsTaken
 
 -- What the guard (kGuardStack) looks at: "main" (the long id of the run's
 -- main stack), "target", "depth" (how many handlers were running when the

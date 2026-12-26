@@ -2444,18 +2444,20 @@ private function TestHears pMessage
          "pass" && pMessage & return & "end" && pMessage & return
 end TestHears
 
--- The IDE opens its Message Box at each msgChanged that reaches it. A run
--- empties the box before it begins, and puts back what it held: the IDE is
--- not told of that, and opened an empty Message Box at each run. What the
--- code of a run on a stack puts it is told of, as before
+-- The IDE opens its Message Box at each msgChanged, which a script of its
+-- own takes before every other. A run empties the box before it begins, and
+-- puts back what it held: the IDE is not told of that, and opened an empty
+-- Message Box at each run. What the code of a run on a stack puts it is
+-- told of, as before
 on TestARunDoesNotOpenTheMessageBox
-   local tStack, tHeard, tRan
+   local tStack, tHeard, tRan, tError
    put TestUserStack() into tStack
-   -- (a stand-in for the IDE's back script, after the libraries)
+   -- (a stand-in for the IDE's script, which is in front: it hears of a
+   -- change before the object that made it)
    create invisible stack "xtaTestHears"
    set the script of stack "xtaTestHears" to "local sHeard" & return & "on msgChanged" & return & "   put word 1 to 2 of the name of the target & " & quote & ": " & quote & " & msg & return after sHeard" & return & \
-         "end msgChanged" & return & "function heard" & return & "   get sHeard" & return & "   put empty into sHeard" & return & "   return it" & return & "end heard"
-   insert the script of stack "xtaTestHears" into back
+         "pass msgChanged" & return & "end msgChanged" & return & "function heard" & return & "   get sHeard" & return & "   put empty into sHeard" & return & "   return it" & return & "end heard"
+   insert the script of stack "xtaTestHears" into front
    put "the user's own" into msg
    put value("heard()", stack "xtaTestHears") into tHeard
    TestAssert "the stand-in hears of a put", tHeard contains "the user's own"
@@ -2481,7 +2483,44 @@ on TestARunDoesNotOpenTheMessageBox
    put xtaRunCode(TestRunPlan("{`code`:`put empty into msg`,`where`:`stack`}", tStack)) into tRan
    put value("heard()", stack "xtaTestHears") into tHeard
    TestAssert "a run that empties the box leaves it empty, as the IDE shows it", tRan["ok"] is true and the number of lines of tHeard is 1 and msg is empty
-   remove the script of stack "xtaTestHears" from back
+
+   -- Code that leaves every handler that is running does not come back to
+   -- the run, which is ended after it
+   put "the user's own" into msg
+   get value("heard()", stack "xtaTestHears")
+   put xtaRunCode(TestRunPlan("{`code`:`put 1\nput 2\nexit to top`}", empty)) into tRan
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestAssert "nor does one in the sandbox that leaves with exit to top" & TestWhy(tHeard), tRan["left"] is true \
+         and tRan["output"] is ("1" & return & "2") and tHeard is empty and msg is "the user's own"
+   put xtaRunCode(TestRunPlan("{`code`:`set the cLeft of this stack to true\nexit to top`,`where`:`stack`}", tStack)) into tRan
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestAssert "nor one on a stack" & TestWhy(tHeard), tRan["left"] is true and the cLeft of tStack is true and tHeard is empty and msg is "the user's own"
+
+   -- What a script of the user's puts while a run in the sandbox goes on
+   -- the IDE shows, as before; so it is told what the box holds after it
+   TestSetScript tStack, "on putsToo" & return & "put `from the stack`" & return & "end putsToo"
+   put xtaRunCode(TestRunPlan("{`code`:`put 1\nsend \`putsToo\` to stack \`" & kUserStack & "\`\nput 2`}", tStack)) into tRan
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestAssert "what a handler of the user's puts goes on to the IDE" & TestWhy(tHeard), \
+         the number of lines of tHeard is 2 and line 1 of tHeard ends with ": from the stack"
+   TestAssert "and then what the box holds again", line 2 of tHeard ends with ": the user's own" and msg is "the user's own"
+   TestAssert "and is the run's too, in its place" & TestWhy(tRan["output"]), tRan["output"] is ("1" & return & "from the stack" & return & "2")
+
+   -- A run that could not begin leaves the box as it was
+   create invisible stack "revXTalkAssistantSandbox"
+   set the cantDelete of stack "revXTalkAssistantSandbox" to true
+   put empty into tError
+   try
+      get xtaRunCode(TestRunPlan("{`code`:`put 1`}", empty))
+   catch tError
+   end try
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestAssert "nor does one that could not begin" & TestWhy(tHeard), tError is not empty and tHeard is empty and msg is "the user's own"
+   TestAssert "which leaves no messages locked", the lockMessages is false
+   set the cantDelete of stack "revXTalkAssistantSandbox" to false
+   delete stack "revXTalkAssistantSandbox"
+   TestAssert "no script is left in front but the stand-in", the frontScripts is the long id of stack "xtaTestHears"
+   remove the script of stack "xtaTestHears" from front
    delete stack "xtaTestHears"
 end TestARunDoesNotOpenTheMessageBox
 
@@ -5169,6 +5208,21 @@ on TestAGuardLeftBehindIsNoScriptInFront
    remove the script of stack "revXTalkAssistantGuard" from front
    delete stack "revXTalkAssistantGuard"
 end TestAGuardLeftBehindIsNoScriptInFront
+
+-- A script that does not compile does not go in front: the run it was to
+-- hold to its stack does not go ahead
+on TestARunWhoseGuardDoesNotCompileDoesNotRun
+   local tStack, tPlan, tRan
+   put TestUserStack() into tStack
+   put TestRunPlan("{`code`:`set the cRan of this stack to true`,`where`:`stack`}", tStack) into tPlan
+   put true into tPlan["unasked"]
+   -- (go is a command: no handler can have its name)
+   put "go" into tPlan["guard"]["M go"]["name"]
+   put xtaRunCode(tPlan) into tRan
+   TestAssert "nothing ran" & TestWhy(tRan["text"]), the cRan of tStack is empty and tRan["ok"] is false
+   TestAssert "and it says why", tRan["text"] contains "could not be put in place, so nothing ran"
+   TestAssert "no script is left in front", the frontScripts is empty
+end TestARunWhoseGuardDoesNotCompileDoesNotRun
 
 -- A property is a call too when a library in use has a getProp or setProp
 -- handler for it: that handler runs, and the code says no more than "the
