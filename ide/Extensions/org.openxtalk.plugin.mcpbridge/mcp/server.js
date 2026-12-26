@@ -2152,20 +2152,57 @@ async function pendingResult(args, state) {
   return { content, isError: !!entry.result.isError };
 }
 
-function respond(id, result) {
-  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
+// One message to the client, as a line
+function writeMessage(message) {
+  process.stdout.write(JSON.stringify(message) + '\n');
 }
 
-function respondError(id, code, message) {
-  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n');
+// An answer goes to the client as a line of its own, or to out when it is
+// one of a batch's (handleBatch)
+function respond(id, result, out) {
+  (out || writeMessage)({ jsonrpc: '2.0', id, result });
 }
 
-async function handle(message) {
+function respondError(id, code, message, out) {
+  (out || writeMessage)({ jsonrpc: '2.0', id, error: { code, message } });
+}
+
+// The MCP version agreed with the client at initialize, kept with what
+// outlives a reload; '' before initialize, and after a reload from a
+// server.js that did not keep it (0.3.0 and before), where this server
+// answers as it did then
+let agreedVersion = '';
+
+function mcpVersion() {
+  const host = globalThis[HOST_KEY];
+  return host && typeof host.protocol === 'string' ? host.protocol : agreedVersion;
+}
+
+// Several messages in one line, which MCP 2025-03-26 alone has (the
+// versions after it took batches out again): each is handled as a line of
+// its own is, and the answers go back as one batch once all are there.
+// Notifications get none, so a batch of them gets no line at all.
+async function handleBatch(messages) {
+  const answers = [];
+  const out = (answer) => answers.push(answer);
+  await Promise.all(messages.map((message) => handle(message, out).catch((e) => log('error: ' + e.stack))));
+  if (answers.length > 0) {
+    writeMessage(answers);
+  }
+}
+
+async function handle(message, out) {
   if (!message || typeof message !== 'object' || Array.isArray(message)) {
-    respondError(null, -32600, 'Invalid request');
+    respondError(null, -32600, 'Invalid request', out);
     return;
   }
   const { id, method, params } = message;
+  // An answer of the client's (to a request this server never made): it
+  // gets none. Until 0.4.0 it was answered "Method not found: undefined",
+  // an error for a request the client did not make.
+  if (method === undefined && (message.result !== undefined || message.error !== undefined)) {
+    return;
+  }
   const isRequest = id !== undefined && id !== null;
   if (!isRequest) {
     // A cancelled call is not sent if it has not been yet, and gets no
@@ -2199,27 +2236,37 @@ async function handle(message) {
   switch (method) {
     case 'initialize': {
       const asked = params && params.protocolVersion;
+      agreedVersion = MCP_VERSIONS.includes(asked) ? asked : MCP_VERSIONS[0];
       if (globalThis[HOST_KEY]) {
         globalThis[HOST_KEY].initialized = true;
+        globalThis[HOST_KEY].protocol = agreedVersion;
       }
       respond(id, {
-        protocolVersion: MCP_VERSIONS.includes(asked) ? asked : MCP_VERSIONS[0],
+        protocolVersion: agreedVersion,
         // The tools change when this file is loaded again after an
         // update of OXT-Beyond (reloaded); never for the web IDE's server
         capabilities: { tools: { listChanged: !WEB } },
         serverInfo: WEB ? { name: 'oxt-beyond-web', title: 'OXT-Beyond (web IDE)', version: SERVER_VERSION }
           : { name: 'oxt-beyond', title: 'OXT-Beyond', version: SERVER_VERSION },
         instructions: INSTRUCTIONS
-      });
+      }, out);
       return;
     }
     case 'ping':
-      respond(id, {});
+      respond(id, {}, out);
       return;
     case 'tools/list':
-      respond(id, { tools: TOOLS });
+      respond(id, { tools: TOOLS }, out);
       return;
     case 'tools/call': {
+      // From MCP 2025-06-18 on, a call that names no tool of this server
+      // is an error of the protocol (-32602). For a client of an older
+      // version it stays the tool error it was (callTool).
+      if (mcpVersion() >= '2025-06-18' && !(params && typeof params.name === 'string' && TOOL_NAMES.has(params.name))) {
+        respondError(id, -32602, params && typeof params.name === 'string' ? 'Unknown tool: ' + params.name
+          : 'Invalid params: tools/call needs the name of a tool', out);
+        return;
+      }
       const state = { cancelled: false };
       inFlight.set(id, state);
       // A client that asked for progress (a progressToken) is told, while
@@ -2252,14 +2299,14 @@ async function handle(message) {
         return;
       }
       if (failure) {
-        respondError(id, -32603, 'Internal error: ' + failure.message);
+        respondError(id, -32603, 'Internal error: ' + failure.message, out);
       } else {
-        respond(id, result);
+        respond(id, result, out);
       }
       return;
     }
     default:
-      respondError(id, -32601, 'Method not found: ' + method);
+      respondError(id, -32601, 'Method not found: ' + method, out);
   }
 }
 
@@ -2276,6 +2323,13 @@ function handleLine(line) {
     message = JSON.parse(line);
   } catch (e) {
     respondError(null, -32700, 'Parse error');
+    return;
+  }
+  // A batch, for a client of the one MCP version that has them (which
+  // says a server must take them); for any other it is the invalid
+  // request it was, as an empty one always is
+  if (Array.isArray(message) && message.length > 0 && mcpVersion() === '2025-03-26') {
+    handleBatch(message).catch((e) => log('error: ' + e.stack));
     return;
   }
   handle(message).catch((e) => log('error: ' + e.stack));

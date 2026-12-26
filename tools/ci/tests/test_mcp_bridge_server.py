@@ -796,8 +796,11 @@ class McpBridgeServerTest(McpBridgeServerBase):
         self.assertIn('xTalk MCP Bridge', result['content'][0]['text'])
 
     def test_a_tool_there_is_not(self):
+        # For a client of an MCP version before 2025-06-18; from that one
+        # on it is an error of the protocol (see
+        # test_a_tool_there_is_not_is_a_protocol_error_from_2025_06_18)
         self.start_server()
-        self.initialize()
+        self.initialize('2025-03-26')
         result = self.call('format_disk')
         self.assertTrue(result['isError'])
 
@@ -2005,6 +2008,101 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
         time.sleep(0.3)
         ping = self.send('ping')
         self.assertEqual(self.receive().get('id'), ping)
+
+    def raw(self, text):
+        """Writes a line to the server as it is."""
+        self.proc.stdin.write(text.encode('utf-8') + b'\n')
+        self.proc.stdin.flush()
+
+    def test_an_answer_from_the_client_gets_no_answer(self):
+        # A JSON-RPC response (to a request this server never made) was
+        # answered with the error "Method not found: undefined"
+        self.start_server()
+        self.initialize()
+        self.raw('{"jsonrpc":"2.0","id":99,"result":{}}')
+        self.raw('{"jsonrpc":"2.0","id":98,"error":{"code":-32000,"message":"no"}}')
+        self.raw('{"jsonrpc":"2.0","id":null,"result":{}}')
+        ping = self.send('ping')
+        self.assertEqual(self.receive(), {'jsonrpc': '2.0', 'id': ping, 'result': {}})
+        # A request with no method is still told so
+        self.raw('{"jsonrpc":"2.0","id":97}')
+        self.assertEqual(self.receive()['error']['code'], -32601)
+
+    def test_a_batch_is_answered_for_the_version_that_has_batches(self):
+        # MCP 2025-03-26, which this server offers, says a server must take
+        # JSON-RPC batches; every one was answered "Invalid request"
+        self.start_oxt(lambda request: {'ok': True, 'isError': False, 'text': 'ran ' + request['tool']})
+        self.start_server()
+        self.initialize('2025-03-26')
+        self.raw(json.dumps([{'jsonrpc': '2.0', 'id': 'a', 'method': 'ping'},
+                             {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+                             {'jsonrpc': '2.0', 'id': 'b', 'method': 'tools/call', 'params': {'name': 'list_stacks', 'arguments': {}}},
+                             {'jsonrpc': '2.0', 'id': 'c', 'method': 'nothing/here'},
+                             7]))
+        answers = self.receive()
+        self.assertIsInstance(answers, list)
+        by_id = {answer['id']: answer for answer in answers}
+        self.assertEqual(sorted(by_id, key=str), [None, 'a', 'b', 'c'])
+        self.assertEqual(by_id['a']['result'], {})
+        self.assertEqual(by_id['b']['result']['content'][0]['text'], 'ran list_stacks')
+        self.assertEqual(by_id['c']['error']['code'], -32601)
+        self.assertEqual(by_id[None]['error']['code'], -32600)
+        # Notifications and the client's own answers alone get no line
+        self.raw(json.dumps([{'jsonrpc': '2.0', 'method': 'notifications/initialized'}, {'jsonrpc': '2.0', 'id': 5, 'result': {}}]))
+        # An empty batch is no request at all
+        self.raw('[]')
+        reply = self.receive()
+        self.assertEqual((reply['id'], reply['error']['code']), (None, -32600))
+        self.assertEqual(self.request('ping')['result'], {})
+
+    def test_a_batch_is_refused_for_every_other_version(self):
+        # Before a version is agreed, and for the versions that have no
+        # batches (2025-06-18 took them out again), as before
+        batch = json.dumps([{'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}, {'jsonrpc': '2.0', 'id': 2, 'method': 'ping'}])
+        self.start_server()
+        self.raw(batch)
+        self.assertEqual(self.receive(), {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32600, 'message': 'Invalid request'}})
+        for version in ('2025-11-25', '2025-06-18', '2024-11-05'):
+            self.initialize(version)
+            self.raw(batch)
+            self.assertEqual(self.receive(), {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32600, 'message': 'Invalid request'}}, version)
+
+    def test_a_tool_there_is_not_is_a_protocol_error_from_2025_06_18(self):
+        # MCP: an unknown tool is error -32602. This server gave a tool
+        # error, which it still gives a client of an older version.
+        self.start_server()
+        for version in ('2025-06-18', '2025-11-25', '1999-01-01'):
+            self.initialize(version)
+            reply = self.request('tools/call', {'name': 'format_disk', 'arguments': {}})
+            self.assertNotIn('result', reply, version)
+            self.assertEqual(reply['error']['code'], -32602, version)
+            self.assertIn('format_disk', reply['error']['message'], version)
+            # No params, or no name in them
+            for params in (None, {}, {'name': {'x': 1}}, {'arguments': {}}):
+                reply = self.request('tools/call', params)
+                self.assertEqual(reply.get('error', {}).get('code'), -32602, (version, params))
+        for version in ('2025-03-26', '2024-11-05'):
+            self.initialize(version)
+            result = self.call('format_disk')
+            self.assertTrue(result['isError'], version)
+            self.assertEqual(result['content'][0]['text'], 'There is no tool named "format_disk".', version)
+            reply = self.request('tools/call')
+            self.assertEqual(reply['result']['content'][0]['text'], 'There is no tool named "undefined".', version)
+            self.assertTrue(reply['result']['isError'], version)
+
+    def test_the_version_agreed_is_kept_through_a_reload(self):
+        # The file serving is loaded again (OXT-Beyond was updated): the
+        # client is still one of 2025-03-26, whose batches are answered
+        installed = self.server_copy('installed')
+        self.point_to(installed)
+        self.start_server(OXT_MCP_RELOAD_CHECK_MS='0')
+        self.initialize('2025-03-26')
+        self.server_copy('installed', lambda text: text.replace("title: 'Restart OXT-Beyond'", "title: 'Start it again'"))
+        sent = self.send('tools/list')
+        self.assertEqual(self.receive().get('method'), 'notifications/tools/list_changed')
+        self.assertEqual(self.receive().get('id'), sent)
+        self.raw(json.dumps([{'jsonrpc': '2.0', 'id': 'a', 'method': 'ping'}]))
+        self.assertEqual(self.receive(), [{'jsonrpc': '2.0', 'id': 'a', 'result': {}}])
 
 
 if __name__ == '__main__':
