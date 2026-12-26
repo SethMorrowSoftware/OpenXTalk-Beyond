@@ -247,8 +247,11 @@ static bool configureSerialPort(int sRefNum)
     cfsetispeed(&theTermios,  B9600);
     cfsetospeed(&theTermios,  B9600);
 
+    // OXT-Beyond: no setting has a character that the system's encoding does
+    // not have. The engine ended.
     MCAutoStringRefAsSysString t_serial_settings;
-    /* UNCHECKED */ t_serial_settings.Lock(MCserialcontrolsettings);
+    if (!t_serial_settings.Lock(MCserialcontrolsettings))
+        return false;
     char *controlptr = strclone(*t_serial_settings);
     char *str = controlptr;
     char *each = NULL;
@@ -1406,28 +1409,32 @@ public:
         sprintf(dptr, "%s=%s", p_name, p_value);
         putenv(dptr);
 #else
+        // OXT-Beyond: with a character that the system's encoding does not
+        // have (a Chinese one, where that is ISO-8859-1) nothing is set, and
+        // GetEnv below has no such variable. The engine ended.
         MCAutoStringRefAsSysString t_name, t_value;
-        /* UNCHECKED */ t_name.Lock(p_name);
+        if (!t_name.Lock(p_name))
+            return;
         if (p_value == nil)
             unsetenv(*t_name);
-        else
-        {
-            /* UNCHECKED */ t_value.Lock(p_value);
+        else if (t_value.Lock(p_value))
             setenv(*t_name, *t_value, True);
-        }
 #endif
     }
 
     virtual bool GetEnv(MCStringRef p_name, MCStringRef& r_value)
     {
         MCAutoStringRefAsSysString t_name;
-        /* UNCHECKED */ t_name.Lock(p_name);
+        if (!t_name.Lock(p_name))
+            return false;
 
         char *t_env_value = getenv(*t_name);
         // We need to know whethere we actually got an environment variable
         // or if it defaulted to an empty stringref because the env variable
         // was unset
-        return t_env_value != nil && MCStringCreateWithSysString(t_env_value, r_value);
+        // OXT-Beyond: a value that is no text in the system's encoding was as
+        // none, and $_GET empty for a page whose address had such bytes
+        return t_env_value != nil && MCStringCreateWithSysStringLossy(t_env_value, r_value);
     }
 
     virtual Boolean CreateFolder(MCStringRef p_path)
@@ -1910,11 +1917,11 @@ public:
 
     virtual bool ListFolderEntries(MCStringRef p_folder, MCSystemListFolderEntriesCallback p_callback, void *x_context)
     {
+		// OXT-Beyond: a folder whose name the system's encoding does not have
+		// is not there, as for "there is a folder". The engine ended.
 		MCAutoStringRefAsSysString t_path;
-		if (p_folder == nil)
-			/* UNCHECKED */ t_path . Lock(MCSTR("."));
-		else
-			/* UNCHECKED */ t_path . Lock(p_folder);
+		if (!t_path . Lock(p_folder != nil ? p_folder : MCSTR(".")))
+			return false;
 
         DIR *dirptr;
 
@@ -1956,7 +1963,7 @@ public:
             struct stat buf;
             stat(t_entry_path, &buf);
 
-            t_success = MCStringCreateWithSysString(direntp -> d_name, &t_unicode_name);
+            t_success = MCStringCreateWithSysStringLossy(direntp -> d_name, &t_unicode_name);
             
             if (t_success)
             {
@@ -2026,10 +2033,11 @@ public:
                 if (!MCStringCopySubstring(p_path, MCRangeMakeMinMax(1, t_user_end), &t_username))
                     return false;
 
+                // OXT-Beyond: no user has a name with a character that the
+                // system's encoding does not have. The engine ended.
                 MCAutoStringRefAsSysString t_username_sys;
-                /* UNCHECKED */ t_username_sys.Lock(*t_username);
-
-                t_password = getpwnam(*t_username_sys);
+                if (t_username_sys.Lock(*t_username))
+                    t_password = getpwnam(*t_username_sys);
             }
 
             if (*t_pw_dir == nil && t_password != NULL)
@@ -2102,6 +2110,13 @@ public:
 
     virtual bool Shell(MCStringRef p_filename, MCDataRef& r_data, int& r_retcode)
     {
+        // OXT-Beyond: a command with a character that the system's encoding
+        // does not have (a Chinese one, where that is ISO-8859-1) is an error.
+        // The engine ended.
+        MCAutoStringRefAsSysString t_filename_sys;
+        if (!t_filename_sys.Lock(p_filename))
+            return false;
+
         IO_cleanprocesses();
         int tochild[2];
         int toparent[2];
@@ -2154,9 +2169,6 @@ public:
                 }
                 CheckProcesses();
                 close(tochild[0]);
-
-                MCAutoStringRefAsSysString t_filename_sys;
-                /* UNCHECKED */ t_filename_sys.Lock(p_filename);
 
                 write(tochild[1], *t_filename_sys, strlen(*t_filename_sys));
                 write(tochild[1], "\n", 1);
@@ -2482,7 +2494,12 @@ public:
                     // SN-2014-08-22: [[ Bug 12903 ]] t_doc_sys was only defined in the
                     //  bock it locks the document string.
                     MCAutoStringRefAsSysString t_doc_sys;
-                    /* UNCHECKED */ t_name_sys.Lock(MCNameGetString(p_name));
+                    // OXT-Beyond: with a character that the system's encoding
+                    // does not have, this is a program that is not there (see
+                    // execvp below). The child crashed, and as an engine that
+                    // crashes does, it ended the other open processes.
+                    if (!t_name_sys.Lock(MCNameGetString(p_name)))
+                        _exit(-1);
 
                     char **argv = NULL;
                     char *t_name_copy = strclone(*t_name_sys);
