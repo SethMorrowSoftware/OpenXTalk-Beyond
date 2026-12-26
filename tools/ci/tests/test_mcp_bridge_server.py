@@ -3610,5 +3610,46 @@ class McpBridgeWebRelayCutOffTest(McpBridgeWebLaterBase):
         self.assertNotIn('still busy', result['content'][0]['text'])
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeWebTwoIdesTest(McpBridgeWebLaterBase):
+    """The second server Claude's desktop app starts for the web IDE, with
+    a call at each of the two IDEs at once."""
+
+    def test_web_a_call_is_asked_about_at_the_ide_that_has_it(self):
+        # The desktop IDE has a run that waits for the user's answer. A
+        # page then connects and the next call goes to the web IDE. What
+        # the run waits for is still the desktop IDE's to say: asked of
+        # the IDE used last, pending_result had no word of the question.
+        asking = 'OXT-Beyond is waiting for the user to answer its question "Claude asks to run code."'
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def desktop(request):
+            if request['tool'] == 'run_code':
+                release.wait(20)
+            return {'ok': True, 'isError': False, 'text': 'the desktop IDE ran it'}
+        self.start_oxt(desktop, status=asking, asking=True)
+        self.start_web()
+        first = self.proc
+        self.addCleanup(stop, first)
+        time.sleep(0.3)
+        # The second server finds the port taken, and no page there yet
+        self.start_web(OXT_MCP_ANSWER_WAIT_MS='300')
+        result = self.call('run_code', {'code': 'put 1'})
+        self.assertIn('pending_result with request 1', result['content'][0]['text'])
+        self.assertIn('Claude asks to run code.', result['content'][0]['text'])
+        self.page('stacks of the web IDE')
+        self.assertIn('stacks of the web IDE', self.call('list_stacks')['content'][0]['text'])
+        self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], ['run_code'])
+        result = self.call('pending_result', {'request': 1, 'wait_seconds': 0})
+        self.assertFalse(release.is_set())
+        self.assertIn('is not done yet', result['content'][0]['text'])
+        self.assertIn('waiting for the user', result['content'][0]['text'])
+        release.set()
+        result = self.call('pending_result', {'request': 1, 'wait_seconds': 10})
+        self.assertIn('Call 1 (run_code) is done', result['content'][0]['text'])
+        self.assertIn('the desktop IDE ran it', result['content'][0]['text'])
+
+
 if __name__ == '__main__':
     unittest.main()
