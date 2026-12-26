@@ -21,9 +21,10 @@ script "TestXTalkAssistantPlugin"
 -- says yes; that an answer cut off at its length limit is asked for again
 -- with more room, and one that cannot be, or that the provider stopped on
 -- safety grounds, says why it ends there and has none of its calls carried
--- out. The other dialogs (turning it on, errors,
--- the Memory window, Undo All's question), the Settings dialog's modal
--- loop and the Script Editor are not reached here: they need the IDE.
+-- out. What the "answer" dialogs say (turning it on, errors) is read from
+-- a stand-in for the IDE's (TestCatchDialogs). The Memory window, Undo
+-- All's question, the Settings dialog's modal loop and the Script Editor
+-- are not reached here.
 -- The window's bar is answered as the user would, by clicking its
 -- buttons (TestAnswerAsks).
 

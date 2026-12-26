@@ -2033,8 +2033,9 @@ end xtaDocCheck
 
 -- Why an answer ends where it does, when it was cut off or stopped or
 -- has no words (its "cut": xtaCutNote, xtaRefusalNote, xtaStopNote,
--- xtaEndNote), in amber. Under the note of the conversation's last turn (pTurn), when the
--- task can be gone on with (its "goOn"), "Go on" is a link (xtaGoOn).
+-- xtaEndNote), in amber. Under the note of the conversation's last turn
+-- (pTurn), when the task can be gone on with (its "goOn"), "Go on" is a
+-- link (xtaGoOn).
 private command xtaDocCut @xDoc, pCut, pTurn
    local tRun, tPara, tLink
    if pCut is empty then
