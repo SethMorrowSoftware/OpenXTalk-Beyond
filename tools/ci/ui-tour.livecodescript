@@ -87,7 +87,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,menu-long,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,search-wide,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,menu-long,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,search-wide,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,rotate-by,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 constant kMenuButtons = "OXT Tour Menu Buttons"
@@ -13308,6 +13308,97 @@ on tour_ask
    send "tourShotDialog" && quote & "26-ask" & quote to me in 1500 milliseconds
    ask question "A question from the screenshot tour:" with "An answer"
 end tour_ask
+
+-- Object > Rotate Image (or Rotate Graphic) > By... asks for the angle in
+-- a dialog of its own, revRotate. The engine puts a dialog over the middle
+-- of the window it is asked from, the menu bar at the top of the screen,
+-- and the IDE moves its windows whole onto the screen as they open
+-- (revIDEEnsureOnscreen, from the back script's preOpenStack). Up to
+-- 0.2.10 this one kept that message to itself and stayed where it was: on
+-- Windows with half of its title bar above the screen, in the web IDE with
+-- the field for the degrees above the page. And Cancel turned an image by
+-- the angle of the time before, which the dialog forgot for graphics only.
+-- Here OK with 90 degrees makes a wide picture a tall one, and Cancel then
+-- leaves it so. The dialog is looked at and answered from a timer
+-- (tourRotateAnswer), which runs in the dialog's own wait. (The web IDE's
+-- tour has the same step.)
+constant kRotate = "OXT Tour Rotate"
+local sRotateSeen
+
+on tour_rotate_by
+   local tDefault, tTool, tArea, tPicture, tPixels, tButton, tFails
+   put the defaultStack into tDefault
+   put the tool into tTool
+   put the working screenRect into tArea
+   lock messages
+   create stack kRotate
+   set the rect of stack kRotate to item 1 of tArea + 400, item 2 of tArea + 300, item 1 of tArea + 700, item 2 of tArea + 400
+   set the defaultStack to kRotate
+   create image "Wide"
+   set the rect of image "Wide" to "10,10,50,30"
+   put the long id of image "Wide" into tPicture
+   repeat 40 * 20 times
+      put numToByte(255) & numToByte(200) & numToByte(80) & numToByte(20) after tPixels
+   end repeat
+   set the imageData of tPicture to tPixels
+   unlock messages
+   go stack kRotate
+   tourWait 300
+   choose pointer tool
+   put empty into sRotateSeen
+   repeat for each item tButton in "OK,Cancel"
+      select tPicture
+      set the defaultStack to "revMenubar"
+      send "tourRotateAnswer" && quote & tButton & quote to me in 700 milliseconds
+      revIDEActionRotateImageBy
+      put the width of tPicture & "," & the height of tPicture into sRotateSeen[tButton]["picture"]
+      tourRecord "INFO rotate-by" && tButton & ": the dialog at" && sRotateSeen[tButton]["rect"] & \
+            ", with its frame" && sRotateSeen[tButton]["frame"] & ", screen" && tArea & \
+            "; the picture is" && sRotateSeen[tButton]["picture"] && "after it"
+   end repeat
+   lock messages
+   delete stack kRotate
+   unlock messages
+   choose tTool
+   if there is a stack tDefault then set the defaultStack to tDefault
+
+   if sRotateSeen["error"] is not empty then throw sRotateSeen["error"]
+   if sRotateSeen["OK"]["mode"] is not 5 then
+      put "the dialog was not open as one (mode" && sRotateSeen["OK"]["mode"] & ")" & return after tFails
+   end if
+   -- (its frame, title bar and all; without a window manager, as on Linux
+   -- in CI, the frame is the card alone)
+   if item 2 of sRotateSeen["OK"]["frame"] < item 2 of tArea then
+      put "the dialog's title bar is above the screen (" & sRotateSeen["OK"]["frame"] & ")" & return after tFails
+   end if
+   if sRotateSeen["OK"]["picture"] is not "20,40" then
+      put "OK did not turn the picture (" & sRotateSeen["OK"]["picture"] & ")" & return after tFails
+   end if
+   if sRotateSeen["Cancel"]["picture"] is not sRotateSeen["OK"]["picture"] then
+      put "Cancel turned the picture (" & sRotateSeen["Cancel"]["picture"] & ")" & return after tFails
+   end if
+   if tFails is not empty then throw "failed:" && tourJoin(line 1 to -1 of tFails)
+end tour_rotate_by
+
+-- Looks at the dialog and clicks its button pButton; for OK 90 degrees are
+-- typed first and its picture is taken
+on tourRotateAnswer pButton
+   local tCard, tError
+   try
+      put the long id of card 1 of stack "revRotate" into tCard
+      put the mode of stack "revRotate" into sRotateSeen[pButton]["mode"]
+      put the rect of stack "revRotate" into sRotateSeen[pButton]["rect"]
+      put the effective rect of stack "revRotate" into sRotateSeen[pButton]["frame"]
+      if pButton is "OK" then
+         put 90 into field "Rotate" of tCard
+         tourShotRect sRotateSeen[pButton]["frame"], "26b-rotate-by"
+      end if
+      send "mouseUp" to button pButton of tCard
+   catch tError
+      put tourJoin(tError) into sRotateSeen["error"]
+      close stack "revRotate"
+   end try
+end tourRotateAnswer
 
 -- The icon chooser of the inspector's icon properties, which opens it as
 -- a sheet; here a palette, so that the tour need not wait on it. The

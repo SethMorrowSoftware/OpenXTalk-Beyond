@@ -453,6 +453,51 @@ class HyperCardDiskImage(unittest.TestCase):
         self.assertGreater(off, self.step.index('the customProperties["uHyperCard"] of tStack'))
 
 
+class RotateBy(unittest.TestCase):
+    """The dialog of Object > Rotate Image > By...: its card kept the
+    message on which the IDE moves its windows onto the screen, so that it
+    opened with its title bar above it, and it forgot the angle of the time
+    before for graphics only, so that Cancel turned an image. The step
+    rotate-by looks at both, in the desktop's tour and in the web IDE's."""
+
+    CARD = os.path.join(os.path.dirname(TOUR), '..', '..', 'stack-scripts', 'ide', 'Toolset', 'palettes',
+                        'revrotate.livecode.bst', 'scripts', 'stack_revRotate_card_id_1002.livecodescript')
+
+    def tour(self, name):
+        with open(os.path.join(os.path.dirname(TOUR), name), encoding='utf-8') as f:
+            tour = f.read()
+        steps = [line for line in tour.splitlines() if line.startswith('constant kSteps')][0]
+        self.assertIn('rotate-by', steps.split('"')[1].split(','))
+        return handler(tour, 'on', 'tour_rotate_by'), handler(tour, 'on', 'tourRotateAnswer')
+
+    def test_the_card_forgets_both_angles_and_passes_the_message(self):
+        with open(self.CARD, encoding='utf-8') as f:
+            opened = handler(f.read(), 'on', 'preOpenStack')
+        self.assertIn('set the cRotateGraphic of this stack to empty', opened)
+        self.assertIn('set the cRotateImage of this stack to empty', opened)
+        self.assertTrue(opened.rstrip().endswith('pass preOpenStack'), opened)
+
+    def test_both_tours_ask_from_the_menu_bar_and_answer_from_a_timer(self):
+        for name in ('ui-tour.livecodescript', 'web-ide-tour.livecodescript'):
+            step, answer = self.tour(name)
+            self.assertIn('repeat for each item tButton in "OK,Cancel"', step)
+            asked = step.index('\n      revIDEActionRotateImageBy\n')
+            self.assertLess(step.index('set the defaultStack to "revMenubar"'), asked)
+            self.assertLess(step.index('send "tourRotateAnswer" && quote & tButton & quote to me in'), asked)
+            self.assertIn('send "mouseUp" to button pButton of tCard', answer)
+            # a dialog that could not be answered is closed, not waited for
+            self.assertIn('close stack "revRotate"', answer.split('catch tError', 1)[1])
+            self.assertIn('if sRotateSeen["error"] is not empty then', step)
+
+    def test_the_place_and_both_buttons_are_held(self):
+        for name, place in (('ui-tour.livecodescript', 'if item 2 of sRotateSeen["OK"]["frame"] < item 2 of tArea then'),
+                            ('web-ide-tour.livecodescript', 'item 2 of sRotateSeen["OK"]["rect"] - 31 < tMenuBar then')):
+            step, _ = self.tour(name)
+            self.assertIn(place, step)
+            self.assertIn('if sRotateSeen["OK"]["picture"] is not "20,40" then', step)
+            self.assertIn('if sRotateSeen["Cancel"]["picture"] is not sRotateSeen["OK"]["picture"] then', step)
+
+
 class TourGoesOn(unittest.TestCase):
     """An error that ends every handler of the tour's (not one a try
     catches) left the Windows tour sitting until the job's 900 s ran out

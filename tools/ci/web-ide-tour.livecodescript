@@ -21,7 +21,8 @@ script "oxtwebidetour"
 -- once one has opened and Autocomplete is ticked, with none of the IDE's
 -- own libraries among them (own-libraries), a stack hidden and shown again
 -- where it was, and every window after the menu bar is minimized
--- (hidden-window), a click in
+-- (hidden-window), the dialog that asks for the angle to turn a picture
+-- by, below the menu bar (rotate-by), a click in
 -- browse mode that opens an answer dialog, the mouse and one click after
 -- an answer dialog closes in a browser that says nothing of the mouse
 -- entering again (answer-mouse), the IDE's shortcuts with the page's
@@ -67,7 +68,7 @@ Screenshots of the web IDE for its CI job (tools/ci/web_ide_tour.py).
 Only CI's copy of the site has it.
 */
 
-constant kSteps = "start,storage-open,keep,kept,sample,inspector,inspector-tabs,inspector-reset-colour,script-editor,script-editor-menu,message-box,project-browser,own-libraries,hidden-window,browse,answer-mouse,page-keys,stack-script-key,keep-picked,dictionary,preferences,file-menu,download-to,download-file,new-controls,narrow,phone-menu,touch-menu,import-stack-marks,appearance,message-box-colours,tooltip,storage"
+constant kSteps = "start,storage-open,keep,kept,sample,inspector,inspector-tabs,inspector-reset-colour,script-editor,script-editor-menu,message-box,project-browser,own-libraries,hidden-window,rotate-by,browse,answer-mouse,page-keys,stack-script-key,keep-picked,dictionary,preferences,file-menu,download-to,download-file,new-controls,narrow,phone-menu,touch-menu,import-stack-marks,appearance,message-box-colours,tooltip,storage"
 constant kSample = "Web Tour Sample"
 -- Steps that run only when web_ide_tour.py --only names them: keep, on
 -- the released web IDE, saves a stack and a preference in the home
@@ -774,6 +775,88 @@ function tourWindowRects
    sort lines of tRects
    return tRects
 end tourWindowRects
+
+-- rotate-by: Object > Rotate Image > By... asks for the angle in a dialog.
+-- The engine puts a dialog over the middle of the window it is asked from,
+-- the menu bar at the top of the page, so that this one's title bar and
+-- its field were above the page, where nobody can reach them: the IDE
+-- moves its windows onto the page as they open, and this one had kept that
+-- message to itself. OK with 90 degrees makes a wide picture a tall one,
+-- and Cancel then leaves it so (it turned it once more). The dialog is
+-- looked at and answered from a timer (tourRotateAnswer), which runs in
+-- the dialog's own wait. (The IDE's tour has the same step.)
+constant kRotate = "OXT Tour Rotate"
+local sRotateSeen
+
+on tour_rotate_by
+   local tPicture, tPixels, tButton, tMenuBar, tProblem
+   put the bottom of stack "revMenubar" into tMenuBar
+   lock messages
+   create stack kRotate
+   set the rect of stack kRotate to 300,250,600,350
+   set the defaultStack to kRotate
+   create image "Wide"
+   set the rect of image "Wide" to "10,10,50,30"
+   put the long id of image "Wide" into tPicture
+   repeat 40 * 20 times
+      put numToByte(255) & numToByte(200) & numToByte(80) & numToByte(20) after tPixels
+   end repeat
+   set the imageData of tPicture to tPixels
+   unlock messages
+   go stack kRotate
+   tourWait 300
+   choose pointer tool
+   put empty into sRotateSeen
+   repeat for each item tButton in "OK,Cancel"
+      select tPicture
+      set the defaultStack to "revMenubar"
+      send "tourRotateAnswer" && quote & tButton & quote to me in 1000 milliseconds
+      revIDEActionRotateImageBy
+      put the width of tPicture & "," & the height of tPicture into sRotateSeen[tButton]["picture"]
+      tourRecord "INFO rotate-by" && tButton & ": the dialog at" && sRotateSeen[tButton]["rect"] & \
+            ", the menu bar down to" && tMenuBar & "; the picture is" && sRotateSeen[tButton]["picture"] && "after it"
+   end repeat
+   lock messages
+   delete stack kRotate
+   unlock messages
+   -- (there is no sample when this step runs alone)
+   if there is a stack kSample then
+      go stack kSample
+   end if
+   tourWait 300
+
+   if sRotateSeen["error"] is not empty then
+      put sRotateSeen["error"] into tProblem
+   else if sRotateSeen["OK"]["rect"] is empty or item 2 of sRotateSeen["OK"]["rect"] - 31 < tMenuBar then
+      -- (31: the page's title bar above a window, revWebIDEKeepOnPage)
+      put "the dialog at" && sRotateSeen["OK"]["rect"] && "is not below the menu bar, which ends at" && tMenuBar into tProblem
+   else if sRotateSeen["OK"]["picture"] is not "20,40" then
+      put "OK did not turn the picture:" && sRotateSeen["OK"]["picture"] into tProblem
+   else if sRotateSeen["Cancel"]["picture"] is not sRotateSeen["OK"]["picture"] then
+      put "Cancel turned the picture:" && sRotateSeen["Cancel"]["picture"] into tProblem
+   end if
+   if tProblem is not empty then
+      throw tProblem
+   end if
+end tour_rotate_by
+
+-- Looks at the dialog and clicks its button pButton; for OK 90 degrees are
+-- typed first and the page's picture is taken
+on tourRotateAnswer pButton
+   local tCard, tError
+   try
+      put the long id of card 1 of stack "revRotate" into tCard
+      put the rect of stack "revRotate" into sRotateSeen[pButton]["rect"]
+      if pButton is "OK" then
+         put 90 into field "Rotate" of tCard
+         tourShot "06b-rotate-by"
+      end if
+      send "mouseUp" to button pButton of tCard
+   catch tError
+      put tourJoin(tError) into sRotateSeen["error"]
+      close stack "revRotate"
+   end try
+end tourRotateAnswer
 
 -- A click on the sample's button in browse mode runs its script, which
 -- opens an answer dialog: the click comes from the page, as a user's does
