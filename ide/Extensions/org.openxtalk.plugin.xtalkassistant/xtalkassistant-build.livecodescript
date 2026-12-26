@@ -3489,6 +3489,10 @@ private function xtbPrint pObject
             put xtbStateText(the long id of stack tSub of pObject, true, false) after tText
          end repeat
       end if
+   else if word 1 of pObject is not "card" then
+      -- A control of a background, or a background: what it holds on
+      -- each of its cards, not only on the one its long id names
+      put xtbValueText(xtbTextsByCard(pObject)) after tText
    end if
    put md5Digest(textEncode(tText, "UTF-8")) into tDigest
    return base64Encode(tDigest)
@@ -3551,6 +3555,16 @@ private function xtbStateText pObject, pDeep, pAll
          end repeat
          break
       case "card"
+         -- Each control is read through this card: one of a group that
+         -- several cards show (a background) has a text, or a hilite, for
+         -- each card, and its long id names only the card that is open. So
+         -- what the other cards held was never read: Undo did not ask
+         -- about what the user typed there, and a run that changed only
+         -- that was said to have left the stack as it was.
+         repeat with tIndex = 1 to the number of controls of pObject
+            put xtbStateText("control id" && the id of control tIndex of pObject && "of" && pObject, false, pAll) after tText
+         end repeat
+         break
       case "group"
          repeat with tIndex = 1 to the number of controls of pObject
             put xtbStateText(the long id of control tIndex of pObject, false, pAll) after tText

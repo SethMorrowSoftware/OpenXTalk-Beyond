@@ -2211,3 +2211,77 @@ private function TestScan pCode
    replace "`" with quote in pCode
    return xtaCodeScan(pCode)
 end TestScan
+
+--------------------------------------------------------------------------------
+-- What a background holds on each card
+
+-- A stack as HyperCard's are: a background on three cards, with a field
+-- "Name" that has a text for each card. The first card is open.
+private function TestBackgroundStack
+   local tStack, tGroup, tIndex, tCard
+   put TestNewStack("xtaTestBackground") into tStack
+   create group "Bg" in the long id of card 1 of tStack
+   put it into tGroup
+   set the backgroundBehavior of tGroup to true
+   create field "Name" in tGroup
+   set the sharedText of it to false
+   set the defaultStack to "xtaTestBackground"
+   create card
+   create card
+   repeat with tIndex = 1 to 3
+      set the text of field "Name" of card tIndex of stack "xtaTestBackground" to "name" && tIndex
+   end repeat
+   put the long id of card 1 of tStack into tCard
+   go tCard
+   return tStack
+end TestBackgroundStack
+
+-- The text a field of a background has on each card is the user's work
+-- as much as any other. A control's long id names the card that is open,
+-- so what the other cards held was never read: the user typed on them,
+-- and Undo took it away without a question.
+on TestUndoAsksAboutTextOnTheOtherCardsOfABackground
+   local tStack, tGroup, tApplied, tUndone, tRan
+   TestSkipIfNot "shell"
+   put TestBackgroundStack() into tStack
+   put the long id of group "Bg" of card 1 of tStack into tGroup
+   -- A field the batch makes in the background, filled in by the user on
+   -- the second card
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`field`,`name`:`Phone`,`group`:" & the id of tGroup & \
+         ",`properties`:{`sharedText`:false}}]}", tStack)) into tApplied
+   TestAssert "the field is made", tApplied["ok"] is true and there is a field "Phone" of card 2 of tStack
+   set the text of field "Phone" of card 2 of stack "xtaTestBackground" to "555 0002"
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["changed"] & tUndone["error"]
+   TestAssert "undo asks about a field filled in on another card", tUndone["ok"] is false and tUndone["changed"] contains "Phone"
+   TestAssert "and nothing is undone meanwhile", field "Phone" of card 2 of stack "xtaTestBackground" is "555 0002"
+   put xtaBuildUndo(tApplied["entry"], true) into tUndone
+   TestAssert "undone once the user says so", tUndone["ok"] is true and there is not a field "Phone" of card 2 of tStack
+
+   -- A run on the stack, then the user's typing on the third card
+   put xtaRunCode(TestRunPlan("{`code`:`set the cRan of this stack to 1`,`where`:`stack`}", tStack)) into tRan
+   TestAssert "the run is in the journal", tRan["ok"] is true and tRan["entry"] is not empty
+   set the text of field "Name" of card 3 of stack "xtaTestBackground" to "typed after the run"
+   put xtaBuildUndo(tRan["entry"], false) into tUndone
+   TestDiagnostic tUndone["changed"] & tUndone["error"]
+   TestAssert "undo of a run asks about what was typed on another card", tUndone["ok"] is false and tUndone["changed"] is not empty
+   TestAssert "and the text is still there", field "Name" of card 3 of stack "xtaTestBackground" is "typed after the run"
+end TestUndoAsksAboutTextOnTheOtherCardsOfABackground
+
+-- and a run that changed only such a text was taken for one that left the
+-- stack as it was: its checkpoint was deleted, and it could not be undone
+on TestARunThatChangesTextOnAnotherCardCanBeUndone
+   local tStack, tRan, tUndone
+   TestSkipIfNot "shell"
+   put TestBackgroundStack() into tStack
+   put xtaRunCode(TestRunPlan("{`code`:`put empty into field \`Name\` of card 2\nput empty into field \`Name\` of card 3`,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the run emptied the fields", tRan["ok"] is true and field "Name" of card 2 of stack "xtaTestBackground" is empty
+   TestAssert "it is not said to have left the stack as it was", not (tRan["text"] contains "left it as it was")
+   TestAssert "it is in the journal", tRan["entry"] is 1
+   put xtaBuildUndo(tRan["entry"], false) into tUndone
+   TestDiagnostic tUndone["changed"] & tUndone["error"]
+   TestAssert "undone", tUndone["ok"] is true
+   TestAssert "the texts are back", field "Name" of card 2 of stack "xtaTestBackground" is "name 2" \
+         and field "Name" of card 3 of stack "xtaTestBackground" is "name 3"
+end TestARunThatChangesTextOnAnotherCardCanBeUndone
