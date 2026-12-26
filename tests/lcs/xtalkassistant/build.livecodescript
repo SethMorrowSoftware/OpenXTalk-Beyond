@@ -1174,6 +1174,8 @@ end xtaTestDialogSaid
 -- a modal window, where it was put: it opened first as an ordinary window,
 -- and again as a modal one, over the defaultStack's window
 on TestADialogOpensOnceWhereItWasPut
+   -- (on a phone a stack fills the screen, whatever its rect is set to)
+   TestSkipIf "mobile"
    put empty into sDialogSaid
    create stack "xtaTestUnderDialog"
    set the rect of stack "xtaTestUnderDialog" to 20,40,120,140
@@ -1380,7 +1382,7 @@ end TestIDEStacksWhenTheIDECannotBeAsked
 -- such question, say that the file is the user's to open
 on TestAToolsStackIsFoundInMemoryAndNoFileIsLoadedUnasked
    local tFolder, tStack, tOther, tSub, tTarget, tFile, tPlan, tRun, tOldFolder
-   put specialFolderPath("temporary") & "/xtatest-target-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestRealTemporary() & "/xtatest-target-" & the milliseconds & "-" & random(100000) into tFolder
    put TestUserStack() into tStack
    put TestStackIn("xtaTestSaved", tFolder) into tOther
    put tFolder & "/xtaTestSaved.livecode" into tFile
@@ -2868,8 +2870,9 @@ on TestAStacksValuesAreTriedFirst
    TestDiagnostic tPlan["problems"]
    TestAssert "values that a stack takes pass", tPlan["ok"] is true and there is not a stack "revXTalkAssistantStandInStack"
    put xtaBuildApply(tPlan) into tApplied
-   TestAssert "and are set on the stack itself", tApplied["ok"] is true and the title of tStack is "Mine" and the width of tStack is 321 \
-         and the resizable of tStack is false
+   TestAssert "and are set on the stack itself", tApplied["ok"] is true and the title of tStack is "Mine" and the resizable of tStack is false
+   -- (on a phone a stack fills the screen, whatever its width is set to)
+   TestAssert "its width too", the width of tStack is 321 or the platform is among the items of "Android,iOS"
 
    -- The stand-in keeps its own name, or it could not be found again
    put TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`TriedStack`,`properties`:{`name`:`TriedOther`,`width`:300}}]}", tStack) into tPlan
@@ -4882,6 +4885,8 @@ end TestSetOfStack
 -- change to the stack put the window back where it had been before.
 on TestUndoLeavesTheWindowWhereTheUserPutIt
    local tStack, tEntry, tUndone
+   -- (on a phone a stack fills the screen, whatever its rect is set to)
+   TestSkipIf "mobile"
    put TestUserStack() into tStack
    set the rect of tStack to 100, 100, 500, 400
    put TestSetOfStack(tStack, "`title`:`New`") into tEntry
@@ -4933,6 +4938,8 @@ end TestUndoLeavesTheWindowWhereTheUserPutIt
 -- fails and takes itself back: each puts back what it did, and no more
 on TestUndoOfSeveralChangesLeavesTheWindowToTheUser
    local tStack, tEntry, tUndone, tApplied
+   -- (on a phone a stack fills the screen, whatever its rect is set to)
+   TestSkipIf "mobile"
    put TestUserStack() into tStack
    set the rect of tStack to 100, 100, 500, 400
    put TestSetOfStack(tStack, "`rect`:[120,120,620,520]") into tEntry

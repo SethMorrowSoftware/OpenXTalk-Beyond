@@ -40,9 +40,10 @@ constant kSettings = "revXTalkAssistantSettings"
 local sResponses, sServed, sRequest, sRequests
 -- The preferences folder of the stand-in IDE
 local sPrefsFolder
--- The answers still to give in the window's bar, and what it asked
--- (TestAnswerAsks)
-local sAnswers, sAsked
+-- The answers still to give in the window's bar, what it asked, the number
+-- of the latest TestAnswerAsks, and since when the question that shows has
+-- waited (TestAnswerAsks)
+local sAnswers, sAsked, sAnswerer, sAskedAt
 -- What the window showed while a request was on its way (by request, then
 -- "asked", "escaped" and "answered": TestNoteTheWindow); how long the
 -- server waits before it answers, the answers it holds meanwhile, and
@@ -61,7 +62,7 @@ local sServers
 
 on TestSetup
    local tLibUrl, tStub
-   put specialFolderPath("temporary") & "/xta-test-prefs-" & the milliseconds into sPrefsFolder
+   put TestRealTemporary() & "/xta-test-prefs-" & the milliseconds into sPrefsFolder
    create folder sPrefsFolder
    if not TestIsInStandalone() then
       put TestGetEngineRepositoryPath() & "/ide-support/revliburl.livecodescript" into tLibUrl
@@ -101,8 +102,28 @@ on TestSetup
    send "extensionInitialize" to stack kMain
 end TestSetup
 
+-- The temporary folder by its real path, as a question about a file in it
+-- shows it: on macOS and Android the way to it goes through a link, and on
+-- Windows its name may be the short form of a long one
+private function TestRealTemporary
+   local tFolder, tBefore, tError
+   put specialFolderPath("temporary") into tFolder
+   try
+      put the longFilePath of tFolder into tFolder
+   catch tError
+      put specialFolderPath("temporary") into tFolder
+   end try
+   put the defaultFolder into tBefore
+   set the defaultFolder to tFolder
+   put the defaultFolder into tFolder
+   set the defaultFolder to tBefore
+   return tFolder
+end TestRealTemporary
+
 on TestTeardown
    local tPort
+   -- (the clicks on the bar still to come are this test's alone)
+   add 1 to sAnswerer
    repeat for each line tPort in sServers
       if tPort is among the lines of the openSockets then
          close socket tPort
@@ -299,6 +320,7 @@ end TestTheActivityRowWhileItWorks
 -- nothing to stop, the key goes on.
 on TestEscapeStopsIt
    local tPort, tCalls
+   TestNeedsLibURL
    put "last_error" into tCalls[1]["name"]
    put "{}" into tCalls[1]["input"]
    put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
@@ -1728,24 +1750,53 @@ end TestQ
 --------------------------------------------------------------------------------
 -- The window's bar, answered as the user answers it
 
+-- How long a question waits, in milliseconds, for an answer that nobody
+-- has for it
+constant kUnanswered = 10000
+
 -- From now on, each time the bar asks, clicks the button of the next of
 -- pAnswers ("yes", "session" or "no", by items). What it asked is kept in
 -- sAsked, a line each: the question, the details (return as \n), whether
 -- the button that allows it for the session was there, what the pill
--- said, and whether the conversation was above the bar.
+-- said, and whether the conversation was above the bar. A question for
+-- which there is no answer left, or that a click did not answer, would
+-- wait for ever: after a while it is noted there too and Stop is pressed,
+-- so that the test fails and says at what.
 private command TestAnswerAsks pAnswers
    put pAnswers into sAnswers
    put empty into sAsked
-   send "xtaTestAnswerTick" to me in 20 milliseconds
+   put empty into sAskedAt
+   add 1 to sAnswerer
+   send "xtaTestAnswerTick" && sAnswerer to me in 20 milliseconds
 end TestAnswerAsks
 
-on xtaTestAnswerTick
-   local tAnswer, tDetail, tAbove
-   if sAnswers is empty or there is not a stack kWindow then
+on xtaTestAnswerTick pAnswerer
+   local tTitle, tAnswer, tDetail, tAbove
+   -- (one of an earlier TestAnswerAsks, or of a test that is over)
+   if pAnswerer is not sAnswerer or there is not a stack kWindow then
       exit xtaTestAnswerTick
    end if
    if not the visible of graphic "AskPanel" of stack kWindow then
-      send "xtaTestAnswerTick" to me in 20 milliseconds
+      put empty into sAskedAt
+      send "xtaTestAnswerTick" && pAnswerer to me in 20 milliseconds
+      exit xtaTestAnswerTick
+   end if
+   if sAskedAt is empty then
+      put the milliseconds into sAskedAt
+   end if
+   -- A space at its end marks a question whose button was clicked. The
+   -- bar shows it until the next turn of its wait, which comes late on a
+   -- slow computer: it was once taken for the next question after 200
+   -- milliseconds, and used up that one's answer
+   put field "AskTitle" of stack kWindow into tTitle
+   if sAnswers is empty or the last char of tTitle is space then
+      if the milliseconds - sAskedAt > kUnanswered then
+         put "Not answered:" && tTitle & return after sAsked
+         TestDiagnostic "the bar was not answered:" && tTitle
+         dispatch "xtaSendOrStop" to stack kMain
+         exit xtaTestAnswerTick
+      end if
+      send "xtaTestAnswerTick" && pAnswerer to me in 20 milliseconds
       exit xtaTestAnswerTick
    end if
    put field "AskDetail" of stack kWindow into tDetail
@@ -1768,11 +1819,9 @@ on xtaTestAnswerTick
       default
          send "mouseUp 1" to button "AskNo" of stack kWindow in 0 milliseconds
    end switch
-   -- The bar goes within one turn of its wait (50 ms), so the next ask is
-   -- looked for after it
-   if sAnswers is not empty then
-      send "xtaTestAnswerTick" to me in 200 milliseconds
-   end if
+   set the text of field "AskTitle" of stack kWindow to tTitle & space
+   put the milliseconds into sAskedAt
+   send "xtaTestAnswerTick" && pAnswerer to me in 20 milliseconds
 end xtaTestAnswerTick
 
 --------------------------------------------------------------------------------
@@ -1794,9 +1843,20 @@ private function TestStartServer pStatus, pBody
    return it
 end TestStartServer
 
+-- A phone's engine makes the assistant's requests itself, not through
+-- libURL: it gives neither the text nor the headers of an answer that is an
+-- error, and nothing ends a request that is on its way. The assistant is
+-- part of the IDE, which runs on no phone.
+private command TestNeedsLibURL
+   TestSkipIf "mobile"
+end TestNeedsLibURL
+
 -- Another answer, for the request after those already queued
 private command TestQueueAnswer pStatus, pBody
    local tBytes
+   if char 1 of pStatus is not "2" then
+      TestNeedsLibURL
+   end if
    put textEncode(pBody, "UTF-8") into tBytes
    put "HTTP/1.1" && pStatus & crlf & "Content-Type: application/json" & crlf & \
          "Content-Length:" && the number of bytes of tBytes & crlf & "Connection: close" & crlf & crlf & tBytes \
@@ -2016,6 +2076,9 @@ end TestClipboardWorks
 -- let it be read
 on TestAnIDEStackByItsFolderIsNotTheWorkStack
    local tPort, tCalls, tDoc, tResult, tFolder
+   -- (an app that runs the tests has a window of its own, which would be
+   -- the stack the user works on)
+   TestSkipIf "standalone"
    put "read_stack" into tCalls[1]["name"]
    put "{}" into tCalls[1]["input"]
    put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
@@ -2537,6 +2600,7 @@ end xtaTestPressStop
 -- pHeaders as more header lines, in place of the answer to request pNumber
 private command TestQueueError pNumber, pStatus, pType, pHeaders
    local tBytes, tHead, tLine
+   TestNeedsLibURL
    put textEncode("{" & TestQ("type") & ":" & TestQ("error") & "," & TestQ("error") & ":{" & TestQ("type") & ":" & TestQ(pType) & "," & \
          TestQ("message") & ":" & TestQ("The provider said so") & "}}", "UTF-8") into tBytes
    put "HTTP/1.1" && pStatus & crlf & "Content-Type: application/json" & crlf into tHead
@@ -3229,7 +3293,8 @@ on TestEffortSetting
    TestAssert "below the settings there were, beside the buttons", \
          item 2 of the rect of button "Effort" of stack kSettings >= item 4 of the rect of button "Short Guide" of stack kSettings \
          and item 3 of the rect of button "Effort" of stack kSettings < item 1 of the rect of button "Cancel" of stack kSettings
-   TestAssert "and the dialog still fits a 720p screen", the height of stack kSettings <= 640
+   -- (on a phone every stack is as large as the screen)
+   TestAssert "and the dialog still fits a 720p screen", the height of stack kSettings <= 640 or the platform is among the items of "Android,iOS"
    send "mouseUp 1" to button "Save" of stack kSettings
    dispatch function "xtaSettingsDone" to stack kMain
    put xtaTestPrefs() into tPrefs
@@ -4073,7 +4138,10 @@ on TestTheNewestTextStaysAboveTheBar
    TestShowTheBar false
    TestAssert "and when it has gone", the vScroll of field "Conversation" of stack kWindow is 100
 
-   -- The user makes the window shorter
+   -- The user makes the window shorter (on a phone it fills the screen)
+   if the platform is among the items of "Android,iOS" then
+      exit TestTheNewestTextStaysAboveTheBar
+   end if
    set the vScroll of field "Conversation" of stack kWindow to tEnd
    set the height of stack kWindow to the height of stack kWindow - 60
    dispatch "xtawRelayout" to stack kWindow
@@ -4757,6 +4825,8 @@ end TestSettingsCutOff
 -- cut off (as this engine's fonts measure them)
 on TestTheSettingsFitWithEveryProvider
    local tNames, tProvider, tOverlaps, tCutOff
+   -- (on a phone every stack is as large as the screen)
+   TestSkipIf "mobile"
    TestOpenTheWindow "http://127.0.0.1:1"
    dispatch "xtaSettingsPrepare" to stack kMain with empty
    put the text of button "Provider" of stack kSettings into tNames
@@ -5006,6 +5076,7 @@ end TestAClosedWindowsBarTakesNoAnswer
 -- up with no window to belong to and the question was lost.
 on TestAQuestionWaitsWhenTheWindowIsClosedBeforeItIsSent
    local tPort
+   TestNeedsLibURL
    put TestStartServer("200 OK", TestModelList()) into tPort
    TestQueueAnswer "200 OK", TestAnswer("Hello.")
    put 500 into sDelay

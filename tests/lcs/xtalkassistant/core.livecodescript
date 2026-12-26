@@ -1289,6 +1289,14 @@ end TestEnsureContextAsksNothingWithoutIt
 --------------------------------------------------------------------------------
 -- Round trips through libURL to a server of this process
 
+-- A phone's engine makes the assistant's requests itself, not through
+-- libURL: it gives neither the text nor the headers of an answer that is an
+-- error, follows a redirect by itself, and ends no request that is on its
+-- way. The assistant is part of the IDE, which runs on no phone.
+private command TestNeedsLibURL
+   TestSkipIf "mobile"
+end TestNeedsLibURL
+
 private function TestStartServer pStatus, pBody
    local tBytes
    put textEncode(pBody, "UTF-8") into tBytes
@@ -1455,6 +1463,7 @@ end TestAskOpenAI
 
 on TestAskRefusedKey
    local tPort, tSettings, tReply
+   TestNeedsLibURL
    put TestStartServer("401 Unauthorized", "{" & TestQ("type") & ":" & TestQ("error") & "," & TestQ("error") & ":{" & TestQ("type") & ":" & \
          TestQ("authentication_error") & "," & TestQ("message") & ":" & TestQ("invalid x-api-key") & "}}") into tPort
    put "anthropic" into tSettings["provider"]
@@ -1669,6 +1678,7 @@ end TestAskLocalNamedCopyIsLeftLoaded
 -- refused: the error says why it was not loaded
 on TestAskLocalLoadFails
    local tPort, tReply
+   TestNeedsLibURL
    delete variable sRoutes
    put TestStartRoutes() into tPort
    TestRoute "GET /api/v1/models", "200 OK", TestModelList("qwen/qwen3-8b", 32768, empty)
@@ -2144,6 +2154,7 @@ end TestAskKeepsTheKeyToItself
 -- headers of neither stay behind, and the first request is not harmed.
 on TestAskWhileAnotherRequestWaits
    local tPort, tReply, tAgain
+   TestNeedsLibURL
    put TestLoopServer() into tPort
    put TestLoopAnswer("200 OK", TestLoopHello("First")) into sLoopAnswers[1]
    put 1 into sLoopHold
@@ -2238,6 +2249,7 @@ end TestLoopRetry
 
 on TestAskSaysWhetherToAskAgain
    local tPort, tReply
+   TestNeedsLibURL
    put TestLoopServer() into tPort
    TestAssert "an overloaded provider (529)", TestLoopRetry("529 Overloaded") is "true,,false"
    TestAssert "too many requests (429), and how long to wait", TestLoopRetry("429 Too Many Requests", "retry-after: 7") is "true,7,false"
@@ -2273,6 +2285,7 @@ end TestAskSaysWhetherToAskAgain
 -- way to end one but to wait for its answer.
 on TestStopEndsTheRequest
    local tPort, tReply, tStart, tTook
+   TestNeedsLibURL
    put TestLoopServer() into tPort
    put TestLoopAnswer("200 OK", TestLoopHello("Too late")) into sLoopAnswers[1]
    put TestLoopAnswer("200 OK", TestLoopHello("Next")) into sLoopAnswers[2]
@@ -2303,6 +2316,7 @@ end TestStopEndsTheRequest
 -- said; now it does not, and the user is told the address
 on TestARedirectDoesNotCarryTheKey
    local tPort, tAnswer, tHead, tThere
+   TestNeedsLibURL
    put TestLoopServer() into tPort
    put "http://127.0.0.1:" & sLoopLatePort & "/other-denied" into tThere
    put TestLoopAnswer("302 Found", "{}", "Location:" && tThere) into sLoopAnswers[1]
@@ -2327,6 +2341,7 @@ end TestARedirectDoesNotCarryTheKey
 -- credit, and not asked again
 on TestARateLimitThatNamesTheBillingPage
    local tPort
+   TestNeedsLibURL
    put TestLoopServer() into tPort
    TestAssert "it is asked again", TestLoopRetry("429 Too Many Requests", empty, \
          TestLoopError("rate_limit_exceeded", "Rate limit reached. You can raise it at https://example.com/account/billing.")) is "true,,false"
@@ -2971,6 +2986,7 @@ end xtaTestSlowAnswer
 -- minutes later: it is taken out while the request waits.
 on TestTheKeyLeavesLibURLsRecordWhileTheAnswerIsWaitedFor
    local tSettings, tReply
+   TestNeedsLibURL
    delete variable sSlowSeen
    TestSkipIfNot "sockets"
    accept connections on port 0 with message "xtaTestSlowAccept"
@@ -3112,6 +3128,7 @@ end TestListSentOn
 
 on TestAListSentOnToTheSameServerStillComes
    local tServer, tStatus, tResult, tFirst, tMoved
+   TestNeedsLibURL
    TestStartSendingOn
    put "http://127.0.0.1:" & sSentOn["port"] into tServer
    put sSentOn["port"] && "/v1/models?limit=100 key version" into tFirst
@@ -3143,6 +3160,7 @@ end TestAListSentOnToTheSameServerStillComes
 
 on TestAListSentOnElsewhereDoesNotTakeTheKey
    local tServer, tThere, tResult, tFirst, tKeys, tLine, tTo
+   TestNeedsLibURL
    TestStartSendingOn
    put "http://127.0.0.1:" & sSentOn["port"] into tServer
    put sSentOn["port"] && "/v1/models?limit=100 key version" into tFirst
@@ -3185,6 +3203,7 @@ end TestAListSentOnElsewhereDoesNotTakeTheKey
 -- come is told apart from one that failed
 on TestAListOfModelsThatIsStoppedSaysSo
    local tPort, tResult
+   TestNeedsLibURL
    put TestLoopServer() into tPort
    put TestLoopAnswer("200 OK", "{" & TestQ("data") & ":[{" & TestQ("id") & ":" & TestQ("claude-sonnet-9") & "}]}") into sLoopAnswers[1]
    put 1 into sLoopHold
