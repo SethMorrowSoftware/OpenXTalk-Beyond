@@ -2718,9 +2718,9 @@ private function mcbWithScriptHint pText
    return pText
 end mcbWithScriptHint
 
--- A picture of a card as it looks now, as the assistant takes it
 -- A picture of a card as it looks now, as the assistant takes it, or of
--- one control of it (id); with labels, each control's id drawn on it
+-- one control of it (id); with labels, each control's id drawn on it. A
+-- card's own id given as id is that card.
 private function mcbToolLookAtCard pArguments
    local tTarget, tStack, tCard, tCardId, tId, tObject, tLabel, tWidth, tHeight, tScale, tSize, tData, tError, tResult, tLabels
    put mcbTarget(mcbArg(pArguments, "stack")) into tTarget
@@ -2731,6 +2731,10 @@ private function mcbToolLookAtCard pArguments
    put word 1 to -1 of mcbArg(pArguments, "card") into tCardId
    put word 1 to -1 of mcbArg(pArguments, "id") into tId
    put mcbArg(pArguments, "labels") is "true" into tLabels
+   if tId is an integer and tId > 0 and (tCardId is empty or tCardId is tId) and there is a card id tId of tStack then
+      put tId into tCardId
+      put empty into tId
+   end if
    if tCardId is empty then
       put the long id of this card of tStack into tCard
    else if tCardId is an integer and there is a card id tCardId of tStack then

@@ -530,6 +530,43 @@ on TestLookAtCardWithIds
    TestAssert "one control", not TestIsError(tReply) and TestText(tReply) contains ("button" && quote & "Go" & quote)
 end TestLookAtCardWithIds
 
+-- The id of a card, given as id (or as target or object, which the server
+-- reads as id), is that card: it was refused, as no control's
+on TestLookAtCardTakesACardsIdAsId
+   local tStack, tSecond, tCard, tReply, tPicture
+   TestStart
+   put TestUserStack() into tStack
+   put the short id of card 1 of tStack into tCard
+   lock messages
+   set the defaultStack to kUserStack
+   create card "Second"
+   put the short id of card "Second" of tStack into tSecond
+   go card 1 of stack kUserStack
+   unlock messages
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`card`:" & tSecond & "}") into tReply
+   put xtaJsonText(xtaJsonMember(tReply, "image")) into tPicture
+   TestAssert "the card by its own parameter", not TestIsError(tReply) and TestText(tReply) contains ("card" && quote & "Second" & quote)
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:" & tSecond & "}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the same card by id", not TestIsError(tReply) and TestText(tReply) contains ("card" && quote & "Second" & quote) \
+         and xtaJsonText(xtaJsonMember(tReply, "image")) is tPicture
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:" & tSecond & ",`labels`:true}") into tReply
+   TestAssert "with its ids drawn", not TestIsError(tReply) and TestText(tReply) contains "with its id"
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`card`:" & tSecond & ",`id`:" & tSecond & "}") into tReply
+   TestAssert "by both", not TestIsError(tReply) and TestText(tReply) contains ("card" && quote & "Second" & quote)
+   -- A control's id is that control, on whichever card, and two cards at
+   -- once, 0 and an id that nothing has are refused as before
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:" & the short id of button "Go" of card 1 of tStack & "}") into tReply
+   TestAssert "a control", not TestIsError(tReply) and TestText(tReply) contains ("button" && quote & "Go" & quote)
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`card`:" & tCard & ",`id`:" & tSecond & "}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "one card and another", TestIsError(tReply) and TestText(tReply) contains ("has no control with the id" && tSecond)
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:0}") into tReply
+   TestAssert "no id at all: 0 is the current card to the engine", TestIsError(tReply) and TestText(tReply) contains "has no control with the id 0"
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:999999}") into tReply
+   TestAssert "no object's id", TestIsError(tReply) and TestText(tReply) contains "has no control with the id 999999"
+end TestLookAtCardTakesACardsIdAsId
+
 on TestARunThatChangesNothingKeepsNoCheckpoint
    local tStack, tReply
    TestStart
