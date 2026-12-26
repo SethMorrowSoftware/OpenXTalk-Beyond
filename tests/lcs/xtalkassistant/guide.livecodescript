@@ -436,3 +436,208 @@ on TestGuideOpenForWriteEmpties
    delete file tPath
    TestAssert "open for write empties the file (6.14)", tText is "x"
 end TestGuideOpenForWriteEmpties
+
+--------------------------------------------------------------------------------
+-- What the guide was corrected to say. Each test runs the engine and reads
+-- the guide's words for it, so that neither can change without the other.
+
+-- A part of the guide as one line, however its lines are broken
+private function guideFlat pText
+   replace return with space in pText
+   repeat while pText contains "  "
+      replace "  " with space in pText
+   end repeat
+   return pText
+end guideFlat
+
+on TestGuideRepeatStepPastTheEnd
+   local tSeen, i
+   repeat with i = 1 to 6 step 2
+      put i & comma after tSeen
+   end repeat
+   TestAssert "a step that does not land on the end runs once more, past it (3.1)", tSeen is "1,3,5,7,"
+   put empty into tSeen
+   repeat with i = 1 to 5 step 2
+      put i & comma after tSeen
+   end repeat
+   TestAssert "one that lands on it stops there", tSeen is "1,3,5,"
+   put empty into tSeen
+   repeat with i = 10 down to 1 step -4
+      put i & comma after tSeen
+   end repeat
+   TestAssert "and so going down", tSeen is "10,6,2,-2,"
+   put empty into tSeen
+   put 1 into i
+   repeat while i <= 6
+      put i & comma after tSeen
+      add 2 to i
+   end repeat
+   TestAssert "repeat while stops where it says", tSeen is "1,3,5,"
+   TestAssert "the guide says so", guideFlat(guidePart("## 4.")) contains "runs with i as 1, 3, 5 and then 7" \
+         and guideFlat(guidePart("## 4.")) contains "`1 to 5 step 2`"
+   TestAssert "and no longer that the step is ignored", not (guideText() contains "ignored the step")
+   TestAssert "the short guide too", xtaSystemPrompt() contains "1, 3, 5 and then 7"
+end TestGuideRepeatStepPastTheEnd
+
+on TestGuideAGuardCanShareAnIf
+   local tValue, tThrew, tTaken
+   put "abc" into tValue
+   put false into tThrew
+   put false into tTaken
+   try
+      if tValue is a number and tValue + 1 > 0 then
+         put true into tTaken
+      end if
+   catch tError
+      put true into tThrew
+   end try
+   TestAssert "the right side of and is not worked out when the left is false (2.5)", not tThrew and not tTaken
+   put false into tThrew
+   try
+      if tValue is not a number or tValue + 1 > 0 then
+         put true into tTaken
+      end if
+   catch tError
+      put true into tThrew
+   end try
+   TestAssert "nor that of or when the left is true", not tThrew and tTaken
+   TestAssert "the guide says so", guideFlat(guidePart("## 4.")) contains "`and` and `or` stop early" \
+         and guideFlat(guidePart("## 4.")) contains "a guard can share an `if`"
+   TestAssert "and no longer the opposite", not (guideText() contains "evaluated both") \
+         and not (xtaSystemPrompt() contains "in its own if")
+end TestGuideAGuardCanShareAnIf
+
+-- A constant's one bare word is text (1.3), on a stack of its own
+on TestGuideConstantOfOneWord
+   local tScript, tStack, tResult
+   put "constant kSep = tab" & return & "constant kMax = 50" & return & "constant kNote = " & quote & "a b" & quote & return & \
+         "function guideConstants" & return & "   return kSep & comma & kMax & comma & kNote" & return & "end guideConstants" into tScript
+   create invisible stack "xtaGuideProbe"
+   put the long id of stack "xtaGuideProbe" into tStack
+   set the script of tStack to tScript
+   put the result into tResult
+   TestDiagnostic tResult
+   TestAssert "the constants compile", tResult is empty
+   dispatch function "guideConstants" to tStack
+   put the result into tResult
+   TestDiagnostic tResult
+   TestAssert "one bare word is that word, a number and a quoted text are themselves", tResult is "tab,50,a b"
+   TestAssert "the guide says so", guideFlat(guidePart("## 4.")) contains ("`constant kSep = tab` is the text " & quote & "tab" & quote) \
+         and xtaSystemPrompt() contains "one bare word there is that word"
+end TestGuideConstantOfOneWord
+
+on TestGuideWhatTryCatches
+   local tThrew, tResult, tCaught
+   put false into tThrew
+   try
+      open file (specialFolderPath("temporary") & "/xta-guide-no-such-folder/none.txt") for read
+      put the result into tResult
+   catch tError
+      put true into tThrew
+   end try
+   TestAssert "open file does not throw", not tThrew
+   TestAssert "it says so in the result", tResult is not empty
+   try
+      get "abc" + 1
+   catch tError
+      put tError into tCaught
+   end try
+   TestDiagnostic tCaught
+   TestAssert "an engine error is caught as lines of numbers", item 1 of line 1 of tCaught is an integer and item 2 of line 1 of tCaught is an integer
+   try
+      throw "my own words"
+   catch tError
+      put tError into tCaught
+   end try
+   TestAssert "a throw of text is caught as that text", tCaught is "my own words"
+   try
+      xtaGuideNoSuchHandler
+   catch tError
+      put tError into tCaught
+   end try
+   TestDiagnostic tCaught
+   TestAssert "a call of a handler that is not there is caught as numbers and its name", \
+         item 1 of line 1 of tCaught is 573 and item 2 of line 1 of tCaught is an integer and \
+         item 3 of line 1 of tCaught is an integer and item 4 of line 1 of tCaught is "xtaGuideNoSuchHandler"
+   TestAssert "the guide's example has that shape", guideFlat(guidePart("## 2.")) contains (quote & "573,12,1,saveAll" & quote)
+   TestAssert "the guide says so", guideFlat(guidePart("## 2.")) contains "What `try` catches from the engine is lines of numbers"
+   TestAssert "and its try example no longer waits for open file to throw", not (guidePart("## 2.") contains "Could not open the file")
+end TestGuideWhatTryCatches
+
+-- JsonExport and JsonImport of the JSON Library, and the JSON Codec's pair
+on TestGuideJson
+   local tList, tJson, tThrew, tData, tCodec
+   TestSkipIfNot "lcb"
+   TestLoadExtension "com.livecode.library.json"
+   put "a" into tList[1]
+   put "b" into tList[2]
+   put JsonExport(tList) into tJson
+   TestDiagnostic tJson
+   TestAssert "JsonExport writes a list as an object", char 1 of tJson is "{" and tJson contains (quote & "1" & quote)
+   put false into tThrew
+   try
+      put JsonImport("{bad") into tData
+   catch tError
+      put true into tThrew
+   end try
+   TestAssert "JsonImport throws on text that is not JSON", tThrew
+   put JsonImport("[10,20]") into tData
+   TestAssert "and reads a list as an array keyed 1, 2", tData[2] is 20 and the number of elements of tData is 2
+   put TestGetEngineRepositoryPath() & "/extensions/script-libraries/jsoncodec/jsoncodec.livecodescript" into tCodec
+   start using stack tCodec
+   put jsonEncode(tList) into tJson
+   TestDiagnostic tJson
+   TestAssert "jsonEncode writes it as a list", tJson is ("[" & quote & "a" & quote & comma & quote & "b" & quote & "]")
+   put jsonDecode("{" & quote & "list" & quote & ":[10,20]}") into tData
+   TestAssert "jsonDecode reads JSON", tData["list"][2] is 20
+   stop using stack tCodec
+   TestAssert "the guide says so", guideFlat(guidePart("## 2.")) contains "writes every array as an object" \
+         and guideFlat(guidePart("## 2.")) contains "throws on text that is not JSON" and guidePart("## 2.") contains "`jsonEncode(tArray)`"
+end TestGuideJson
+
+on TestGuideBadBytesLeaveNoError
+   local tText
+   put textDecode("a" & numToByte(255) & numToByte(128) & "b", "UTF-8") into tText
+   TestDiagnostic the number of chars of tText
+   TestAssert "bad bytes are left out or replaced, and the good ones kept (2.8)", char 1 of tText is "a" and char -1 of tText is "b" \
+         and the number of chars of tText >= 2 and the number of chars of tText <= 4
+   TestAssert "the guide says both", guideFlat(guidePart("## 4.")) contains "leaves them out, or puts another character in their place"
+end TestGuideBadBytesLeaveNoError
+
+on TestGuideOperatorsAndBrackets
+   TestAssert "a part of the guide", guideFlat(guidePart("## 2.")) contains "`word 1 of (char 2 to 9 of tText)`" \
+         and guideFlat(guidePart("## 2.")) contains "`bitNot` (before its one)"
+   guideCompiles true, "a larger chunk of a smaller one in brackets", "get word 1 of (char 2 to 9 of tText)"
+   TestAssert "and it is that chunk", word 1 of (char 3 to 9 of "ab cde fgh") is "cde"
+   guideCompiles true, "bitNot before its operand", "get bitNot 5"
+   TestAssert "bitNot of 5", bitNot 5 is 4294967290
+   TestAssert "bitAnd, bitOr and bitXor between theirs", (6 bitAnd 3) is 2 and (6 bitOr 3) is 7 and (6 bitXor 3) is 5
+   TestAssert "they bind more loosely than a comparison", guideBitAndWithoutBrackets() is "threw"
+   TestAssert "the guide says to bracket them", guideFlat(guidePart("## 4.")) contains "`(tFlags bitAnd 4) is 4`"
+   guideCompiles false, "bitAnd as a call (1.9)", "get bitAnd(6, 3)"
+   -- The guide asked for a power to stand in brackets or alone. It need not
+   guideCompiles true, "a power inside a larger expression", "get 1 + 2 ^ 3 * 3"
+   TestAssert "and its value", 1 + 2 ^ 3 * 3 is 25
+   TestAssert "the guide no longer asks for that", not (guideText() contains "put a power")
+end TestGuideOperatorsAndBrackets
+
+-- "tFlags bitAnd 4 is 4" is "tFlags bitAnd (4 is 4)", which is an error
+private function guideBitAndWithoutBrackets
+   local tFlags
+   put 6 into tFlags
+   try
+      if tFlags bitAnd 4 is 4 then
+         return "true"
+      end if
+   catch tError
+      return "threw"
+   end try
+   return "false"
+end guideBitAndWithoutBrackets
+
+on TestGuideGoToACard
+   TestAssert "a part of the guide", guideFlat(guidePart("## 4.")) contains "after `go` does not compile (5.11)"
+   guideCompiles false, "go to a card of me (5.11)", "go to card " & quote & "X" & quote & " of me"
+   guideCompiles true, "go to a card", "go to card " & quote & "X" & quote
+   guideCompiles true, "go to a card of a stack", "go to card " & quote & "X" & quote & " of stack " & quote & "Main" & quote
+end TestGuideGoToACard

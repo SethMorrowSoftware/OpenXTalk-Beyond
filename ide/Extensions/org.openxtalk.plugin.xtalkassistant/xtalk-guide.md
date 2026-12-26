@@ -28,8 +28,8 @@ it in every answer.
   are not sure something exists in OXT-Beyond, look it up (section 7), or
   say so and point the user to the Dictionary (Help > Dictionary). Prefer
   a plain, certain way over a clever, doubtful one.
-- Use only what LiveCode Community 9 has. Features and externals of the
-  commercial LiveCode editions are not part of OXT-Beyond.
+- Use what this IDE's Dictionary has. What LiveCode's commercial
+  editions added is here only where the Dictionary has it.
 - When a request is unclear in a way that changes the code (which object,
   which card, which platform), ask one short question. When it does not,
   choose a sensible default, say which, and go on.
@@ -81,7 +81,7 @@ handles it; `dispatch` does not, and sets `it` to "handled",
 
 **Variables and constants.**
 
-    constant kMaxItems = 50          -- literal values only
+    constant kMaxItems = 50          -- a number or a quoted text
     local sCount                     -- script local: kept between calls
     global gSettings                 -- declared in every script using it
     on mouseUp
@@ -104,7 +104,8 @@ order: sort them for a stable order), `the number of elements of tA`,
 `is among the items of`, `is among the lines of`; `is a number`,
 `is an integer`, `is empty`, `is an array`, `there is a file tPath`,
 `there is a button "OK"`; `and`, `or`, `not`; and the bitwise operators
-`bitAnd`, `bitOr`, `bitXor`, `bitNot` (written between their operands).
+`bitAnd`, `bitOr`, `bitXor` (between their operands: `6 bitAnd 3`) and
+`bitNot` (before its one).
 
 **Chunks.** Text is read and written by chunk: `char`, `word`, `item`,
 `line`, `paragraph`, `trueWord` (a word of prose), `codepoint`, `byte`.
@@ -113,8 +114,8 @@ For example `char 1 to 3 of tText`, `word 2 of line 5 of tText`,
 `the number of lines of tText`, `put "x" into item 3 of tList`,
 `put return & "more" after tText`, `delete line 1 of tText`. Chunks
 nest from small to large: `char 2 of word 3 of tText` compiles, but
-`word 1 of char 2 to 9 of tText` does not; put the inner part in a
-variable first. Items are
+`word 1 of char 2 to 9 of tText` does not; put the inner part in
+brackets: `word 1 of (char 2 to 9 of tText)`. Items are
 separated by `the itemDelimiter` (a comma unless set) and lines by
 `the lineDelimiter` (`return`). `word` treats a quoted string as one word.
 Text functions: `offset(tPart, tText)`, `itemOffset`, `lineOffset`,
@@ -151,16 +152,19 @@ Text functions: `offset(tPart, tText)`, `itemOffset`, `lineOffset`,
     end repeat                     -- repeat while, repeat until, repeat 5 times,
                                    -- repeat forever; exit repeat, next repeat
 
+    put true into sBusy
     try
-       open file tPath for read
+       put JsonImport(tText) into tData
     catch tError
-       answer "Could not open the file:" && tError
+       answer "That is not JSON."
     finally
-       close file tPath
+       put false into sBusy
     end try
 
 `exit mouseUp` leaves a handler; `exit to top` stops everything running;
-`throw "message"` raises an error to the caller.
+`throw "message"` raises an error to the caller. What `try` catches from
+the engine is lines of numbers (such as "573,12,1,saveAll"), not a
+sentence: tell the user in your own words.
 
 **Errors and the result.** Commands that work with files, URLs, sockets
 and processes report a failure in `the result` instead of throwing: read
@@ -183,8 +187,11 @@ file, or `for append`), `read from file tPath until EOF`,
 (then check `the result`), `post tBody to url tUrl` (the answer is in
 `it`), `set the httpHeaders to "Content-Type: application/json"` before
 it, and `load url tUrl with message "dataLoaded"` to fetch without
-waiting. `JsonImport(tJson)` and `JsonExport(tArray)` (the JSON Library
-extension) turn JSON into an array and back. Sockets:
+waiting. `JsonImport(tJson)` (the JSON Library) turns JSON into an
+array, and throws on text that is not JSON. `JsonExport(tArray)` writes
+every array as an object, so a list keyed 1, 2, 3 comes out as
+`{"1": ...}`; `jsonEncode(tArray)` of OXT-Beyond's JSON Codec writes it
+as a list, and `jsonDecode(tJson)` reads JSON. Sockets:
 `open socket to "host:port" with message "connected"`,
 `read from socket tSocket until return with message "gotLine"`,
 `write tData to socket tSocket`, `close socket tSocket`,
@@ -206,7 +213,8 @@ the next line.
 
 **Kinds.** A stack is a window, saved as an .oxtstack file (stacks saved
 by LiveCode, .livecode and .rev files, open too; a script-only stack,
-code alone, is a .livecodescript text file); its cards are its pages.
+code alone, is a .livecodescript text file, or .oxtscript in
+OXT-Beyond); its cards are its pages.
 Controls: `button` (its `style`: "standard", "checkbox",
 "radioButton", "menu", with a `menuMode` of "pulldown", "option",
 "popup", "comboBox" or "tabbed"), `field` (text; `lockText` true makes it
@@ -306,7 +314,10 @@ mention them.
   the variable in the handler's `local` line.
 - A script-level `local` or `constant` must come before the first
   handler that uses it; below it, the name is undeclared there (1.2).
-  A constant's value must be a literal (1.3).
+- A constant's value is a literal: a number or a quoted text. One bare
+  word there is that word, not its value: `constant kSep = tab` is the
+  text "tab" (1.3). A value worked out from an expression
+  (`"a" & return & "b"`) compiles only in OXT-Beyond after 0.2.9.
 - Declaring one name twice at the top of a script stops the whole script
   from compiling (1.6). When you add handlers to a user's script, do not
   declare again what it already declares.
@@ -318,9 +329,9 @@ mention them.
 - Count array keys with `the number of lines of the keys of tA` or
   `the number of elements of tA`; `the number of keys of tA` compiles but
   stops with an error when it runs (1.7).
-- `bitAnd`, `bitOr`, `bitXor` and `bitNot` are operators, never function
-  calls; put a power (`2 ^ n`) inside a larger expression in brackets, or
-  in a statement of its own (1.9).
+- `bitAnd`, `bitOr` and `bitXor` are operators, never function calls:
+  `bitAnd(6, 3)` does not compile (1.9). They bind more loosely than
+  `is` and `<`: write `(tFlags bitAnd 4) is 4`.
 - Item and line counts ignore one trailing delimiter: "a,b," has 2
   items (2.2). Check the text itself when a trailing empty part matters.
 - Setting `the itemDelimiter` or `the lineDelimiter` lasts only until the
@@ -330,20 +341,16 @@ mention them.
   2^53 (9007199254740992), and larger ones are rounded without error
   (2.4). By default results show at most 6 decimals (1/3 is 0.333333):
   set `the numberFormat` for more, and use `round` and `trunc`.
-- `and` and `or` stop early on this engine, but OpenXTalk evaluated both
-  sides. Put a guard in its own `if` before the expression it protects
-  (2.5):
-
-      if tValue is a number then
-         if tValue > 0 then ...
-
+- `and` and `or` stop early: the right side is not evaluated when the
+  left side decides. So a guard can share an `if` with what it protects:
+  `if tValue is a number and tValue > 0 then` (2.5).
 - `the number of lines of tText & "x"` counts the lines of tText and then
   joins "x" (2.6): the chunk count takes the nearest value only.
 - Array keys ignore case while `the caseSensitive` is false, the
   default: `tA["Name"]` and `tA["name"]` are one element (2.7). So are
   `is` and `contains`.
-- `textDecode(tData, "UTF-8")` does not throw on bad bytes; it replaces
-  them (2.8).
+- `textDecode(tData, "UTF-8")` does not throw on bad bytes: it leaves
+  them out, or puts another character in their place (2.8).
 - `is` compares two texts as numbers when both look like numbers:
   "1e2" is "100", "01" is "1" and "0x10" is "16" are all true (2.11).
   Compare identifiers, hashes and codes as text by putting the same
@@ -351,9 +358,11 @@ mention them.
   `set the caseSensitive to true` when case matters.
 - Test for a whole number with `is an integer`, not by comparing with
   `trunc` (2.12).
-- `repeat with i = 1 to 9 step 2` works on this engine, but OpenXTalk
-  ignored the step (3.1). For code that may run there, use
-  `repeat while i <= 9` with `add 2 to i`.
+- `repeat with i = 1 to 6 step 2` runs with i as 1, 3, 5 and then 7:
+  the loop ends only once the counter has reached the end value, so a
+  step that does not land on it runs once more, past it (3.1). End the
+  range on a value the counter reaches (`1 to 5 step 2`), or use
+  `repeat while i <= 6` with `add 2 to i`.
 - A `throw` inside a `catch` reaches the caller on this engine, but
   OpenXTalk dropped it (3.2). To pass an error on, keep it in a variable
   and throw after `end try`.
@@ -372,8 +381,8 @@ mention them.
   (5.3).
 - `there is a field "x"` without a card looks at the current card only
   (5.6). Name the card to look elsewhere.
-- Refer to a card as `card "X"`, not `card "X" of me`; go to it with
-  `go to card "X"` (5.11).
+- Go to a card with `go to card "X"`, or name its stack too:
+  `card "X" of me` after `go` does not compile (5.11).
 - `textFont` takes one font name; a comma in it starts a language tag
   (5.12).
 - A field shows its `backgroundColor` only when its `opaque` is true

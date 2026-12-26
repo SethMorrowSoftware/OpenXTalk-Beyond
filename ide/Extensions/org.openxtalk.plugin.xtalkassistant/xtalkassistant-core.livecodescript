@@ -1850,8 +1850,11 @@ end xtaReadGuide
 -- brackets are those of xtalk-suite's docs/OXT-ENGINE-NOTES.md, where each
 -- one is recorded. Where OXT-Beyond has changed what those notes saw, the
 -- advice still holds and says so (3.2: README.md, 0.2.4-rc.7; a throw in a
--- catch block reached the caller on 0.2.5-rc.1), or asks only for the safe
--- form (2.5: this engine's and and or stop early, by engine/src/operator.cpp).
+-- catch block reached the caller on 0.2.5-rc.1). What the notes have since
+-- corrected is told as they now have it: and and or stop early (2.5, and the
+-- Dictionary's entries for them), so no line asks for a guard in an if of
+-- its own; a repeat with a step is not ignored, it can run once more, past
+-- its end (3.1; tests/lcs/xtalkassistant/guide.livecodescript runs both).
 function xtaSystemPrompt
    local tPrompt
    put "You are the xTalk Assistant inside " & xtaHostName() & ", a free development environment" && \
@@ -1868,11 +1871,12 @@ function xtaSystemPrompt
    put "- Say which object each script belongs to (the button, the card, the stack)." & return after tPrompt
    put "- Declare every variable with local, and every script-level local or constant" && \
          "above the first handler that uses it: an undeclared name is not an error, it" && \
-         "evaluates to its own name (1.2, 2.1). Constants must be literal values (1.3)." & return after tPrompt
+         "evaluates to its own name (1.2, 2.1). A constant's value is a number or a" && \
+         "quoted text; one bare word there is that word, not its value (1.3)." & return after tPrompt
    put "- Use only straight ASCII quotes; curly quotes stop a script from compiling," && \
          "even in a comment (1.4)." & return after tPrompt
-   put "- Put a guard (is a number, there is a ...) in its own if before the expression" && \
-         "it protects, rather than relying on and or or to skip their second operand (2.5)." & return after tPrompt
+   put "- repeat with i = 1 to 6 step 2 runs with i as 1, 3, 5 and then 7: end the range" && \
+         "on a value the counter reaches, or use repeat while (3.1)." & return after tPrompt
    put "- Write a call to a command with no parameters without brackets: myCommand," && \
          "not myCommand() (3.3)." & return after tPrompt
    put "- To pass an error on from a catch block, keep it in a variable and throw after" && \
