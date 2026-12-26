@@ -123,6 +123,10 @@ on openStack
    local tMinHeight
    put 4*kHalfMessageFieldHeight + the headerHeight of me + the footerHeight of me into tMinHeight
    
+   -- OXT-Beyond: the frames of Global Properties' and Global Variables'
+   -- fields, on macOS
+   revIDEPlainFieldFrames the long id of me
+   
    lock messages
    set the minHeight of me to tMinHeight
    
@@ -199,7 +203,7 @@ command setUpDataView
    set the viewProp["row style templates"] of group "objectList" of me to theStylesA
    
    set the viewProp["hilite color"] of group "objectList" of me to revIDEColor("dataView_hiliteColor")
-   set the viewProp["background color"] of group "objectList" to empty
+   set the viewProp["background color"] of group "objectList" of me to revIDEListGround(the long id of me)
    -- OXT-Beyond: dark rows in the dark appearance, under the rows' text
    -- (text_1 and text_3), which is white there
    set the viewProp["row color"] of group "objectList" of me to revIDEColor("dataView_themedRowColor")

@@ -568,7 +568,7 @@ command setUpProjectView
    set the viewProp["fixed row height"] of group "objectList" of me to "true"
    set the viewProp["row height"] of group "objectList" of me to the effective textSize of me + 14
    set the viewProp["cache"] of group "objectList" of me to "none"
-   set the viewProp["background color"] of group "objectList" of me to empty
+   set the viewProp["background color"] of group "objectList" of me to revIDEListGround(the long id of me)
    set the viewProp["drop indicator template"] of group "objectList" of me to the long id of group "pbDragIndicator" of card "templates" of this stack
    set the foregroundColor of graphic "indicator" of group "pbDragIndicator" of card "templates" of this stack to revIDEColor("edition_color")
 end setUpProjectView

@@ -65,7 +65,7 @@ on setUpExtensionList
    -- the dark appearance; there it is darkened (inclusionsHiliteColor)
    set the viewProp["hilite color"] of tGroupLongID to \
          inclusionsHiliteColor(ideColorGet("pb_line_selected"), revIDEAppearanceIsDark())
-   set the viewProp["background color"] of tGroupLongID to empty
+   set the viewProp["background color"] of tGroupLongID to revIDEListGround(the long id of this stack)
    
    --set the viewProp["row color"] of tGroupLongID to revIDEColor("dataView_rowColor")
    --set the viewProp["alternate row color"] of tGroupLongID to revIDEColor("dataView_rowAlternateColor")  

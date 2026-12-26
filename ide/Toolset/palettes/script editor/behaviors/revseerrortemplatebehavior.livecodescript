@@ -72,6 +72,9 @@ on itemInit pInfo
       put  "No errors occurred" into field 1 of me
    end if
    
+   -- OXT-Beyond: a row's own space is the list's (revIDEListGround)
+   set the backgroundColor of me to revIDEListGround(the long id of stack (revTargetStack(the long id of me)))
+   
    -- OXT-Beyond: "No errors occurred" is said on the pane itself; before,
    -- it stood on a strip of the fields' colour, as an error's row does
    set the opaque of field 1 of me to (tType is not "noerror")

@@ -3040,7 +3040,8 @@ end revIDEColor
 -- OXT-Beyond: gives the tree view widget pTree (its long id), in one of
 -- the IDE's windows, the colours of the appearance: the Script Editor's
 -- variables, and the Property Inspector's custom properties and arrays. In
--- the dark one its rows are those of the IDE's other lists (revIDEColor).
+-- the dark one its rows are those of the IDE's other lists (kDarkRow, the
+-- dark appearance's revIDEColor "dataView_themedRowColor").
 -- Of its own the widget is dark only where the systemAppearance is, and on
 -- Linux that is always light, so its rows were near white in a dark
 -- window; and where it is dark, a chosen row had dark grey words on blue
@@ -3048,11 +3049,12 @@ end revIDEColor
 -- appearance the tree has the widget's defaults, as before, and
 -- pLightBorder for its lines when it is given. pDark, true or false,
 -- answers for that appearance; empty is the desktop's.
+constant kDarkRow = "30,30,30"
 command revIDEColorTreeView pTree, pLightBorder, pDark
    if pDark is empty then put revIDEAppearanceIsDark() into pDark
    if pDark then
       set the foregroundColor of pTree to "220,220,220"
-      set the backgroundColor of pTree to revIDEColor("dataView_themedRowColor")
+      set the backgroundColor of pTree to kDarkRow
       set the hiliteColor of pTree to revIDEColor("dataView_hiliteColor")
       set the borderColor of pTree to "120,120,120"
    else
@@ -3063,6 +3065,45 @@ command revIDEColorTreeView pTree, pLightBorder, pDark
       set the borderColor of pTree to pLightBorder
    end if
 end revIDEColorTreeView
+
+-- OXT-Beyond: the colour behind the rows of one of the IDE's lists (its
+-- viewProp "background color"), seen where there are no rows: empty, as
+-- before, so what is there is the window's, but on macOS in the dark
+-- appearance. There the engine fills an object that sets no colour with a
+-- grey lighter than the window and than the rows (61,61,61), so it is the
+-- colour of the window pWindow, a stack's long id. pDark and pPlatform
+-- answer for that appearance and system; empty is this desktop's.
+function revIDEListGround pWindow, pDark, pPlatform
+   if pPlatform is empty then put the platform into pPlatform
+   if pPlatform is not "MacOS" then return empty
+   if pDark is empty then put revIDEAppearanceIsDark() into pDark
+   if not pDark then return empty
+   return the effective backgroundColor of pWindow
+end revIDEListGround
+
+-- OXT-Beyond: a plain grey frame, on macOS, for the fields of the window
+-- pWindow (a stack's long id) that have a sunken one of one pixel. The
+-- engine draws such a frame in two colours, black at the left and top and
+-- white at the right and bottom: in the light appearance half of it was
+-- white on white, and in the dark one the other half was black on nearly
+-- black. The grey is seen in both. (A frame of two pixels is the system's
+-- own.) Windows and Linux have colours of their own for the two halves, and
+-- there nothing changes. pPlatform answers for that system; empty is this
+-- one.
+command revIDEPlainFieldFrames pWindow, pPlatform
+   local tField, i, j
+   if pPlatform is empty then put the platform into pPlatform
+   if pPlatform is not "MacOS" then exit revIDEPlainFieldFrames
+   repeat with i = 1 to the number of cards of pWindow
+      repeat with j = 1 to the number of fields of card i of pWindow
+         put the long id of field j of card i of pWindow into tField
+         if the threeD of tField and the showBorder of tField and the borderWidth of tField is 1 then
+            set the threeD of tField to false
+            set the borderColor of tField to "128,128,128"
+         end if
+      end repeat
+   end repeat
+end revIDEPlainFieldFrames
 
 -- OXT-Beyond: draws pObject (the long id of an image, or of a button that
 -- is only its picture) light in the dark appearance: a picture of dark
@@ -3086,11 +3127,17 @@ end revIDELightenPicture
 -- is pressed (revIcons). So could those of the Inclusions and Mac pages of
 -- the Standalone Settings (that stack's own). And the pictures of a
 -- Windows, a Mac and a Linux window (revGeneralIcons) were white in it, and
--- the two warning signs of the Error window stood on a white square. The
--- rulers, in pixels, centimeters and inches, were two white strips.
-constant kIconsForLight = "202696,202697,200888,202662,202663,202667,202668,202669,202670,202672,202706,202707,202708,202709,202710,202711,22781,3729,210116,210117,210118,200705,200708,200709,200711,200712,200713"
+-- the two warning signs of the Error window stood on a white square, as did
+-- the cross that empties a field (Preferences, Standalone Settings). The
+-- rulers, in pixels, centimeters and inches, were two white strips. And of
+-- the Script Editor's toolbar, Undo and Redo were a dark blue, darker than
+-- when there is nothing to undo, and Step Into, Step Over and Step Out had
+-- lost the lines beside their arrows.
+constant kIconsForLight = "202696,202697,205493,200888,202662,202663,202667,202668,202669,202670,202672,202706,202707,202708,202709,202710,202711,22781,3729,210116,210117,210118,200705,200708,200709,200711,200712,200713,205000,205001,205002,205006,205007,205132,205138,205141,205144,205150"
 constant kIconStacks = "revIcons,revGeneralIcons,revStandaloneSettings"
-constant kIconsOnWhite = "202696,202697"
+constant kIconsOnWhite = "202696,202697,205493"
+constant kIconsBlue = "205000,205001,205002,205006,205007"
+constant kIconsDisabled = "205132,205138,205141,205144,205150"
 constant kDarkIconOffset = 1000000
 local sIconWindows
 
@@ -3113,7 +3160,7 @@ command revIDEIconsForAppearance pObject, pDark
       end repeat
    end if
    repeat for each line tButton in tButtons
-      repeat for each item tProperty in "icon,hiliteIcon"
+      repeat for each item tProperty in "icon,hiliteIcon,disabledIcon"
          put the tProperty of tButton into tShown
          put revIDEIconForAppearance(tShown, pDark) into tIcon
          if tIcon is not tShown then set the tProperty of tButton to tIcon
@@ -3187,10 +3234,12 @@ end revIDEColorRulers
 -- and white a dark grey (40,40,40). What has a colour stays (a Mac window's three
 -- buttons), and so does what is dark in the picture of a Linux window, its
 -- title bar. Of a picture that is drawn on white (kIconsOnWhite) only the
--- white around it goes.
+-- white around it goes. The toolbar's blue arrows (kIconsBlue) become a
+-- lighter blue, and what they are when they cannot be pressed
+-- (kIconsDisabled), a lighter blue already, is seen through by half.
 private function ideDarkIcon pIcon
    local tIcon, tStack, tCopy, tData, tPixel, tNew, tMade
-   local tAlphas, tRed, tGreen, tBlue, tGrey, tLocked, i
+   local tAlphas, tRed, tGreen, tBlue, tGrey, tColour, tFaint, tLocked, i
    if there is an image id (kDarkIconOffset + pIcon) of me then
       return kDarkIconOffset + pIcon
    end if
@@ -3209,6 +3258,13 @@ private function ideDarkIcon pIcon
       put tData into tMade
       ideClearAround tMade, tAlphas, the width of tIcon
       put empty into tData
+   else if pIcon is among the items of kIconsDisabled then
+      repeat for each byte tPixel in tAlphas
+         put numToByte(byteToNum(tPixel) div 2) after tFaint
+      end repeat
+      put tFaint into tAlphas
+      put tData into tMade
+      put empty into tData
    end if
    repeat with i = 1 to the number of bytes of tData step 4
       put byte i to i + 3 of tData into tPixel
@@ -3217,8 +3273,11 @@ private function ideDarkIcon pIcon
          put byteToNum(byte 3 of tPixel) into tGreen
          put byteToNum(byte 4 of tPixel) into tBlue
          put (tRed * 299 + tGreen * 587 + tBlue * 114) / 1000 into tGrey
-         if max(tRed, tGreen, tBlue) - min(tRed, tGreen, tBlue) > 40 \
-               or (pIcon is 210118 and tGrey < 200) then
+         put max(tRed, tGreen, tBlue) - min(tRed, tGreen, tBlue) into tColour
+         if tColour > 12 and pIcon is among the items of kIconsBlue then
+            put numToByte(0) & numToByte(102 + round(tRed * 0.6)) & numToByte(102 + round(tGreen * 0.6)) & \
+                  numToByte(102 + round(tBlue * 0.6)) into tNew[tPixel]
+         else if tColour > 40 or (pIcon is 210118 and tGrey < 200) then
             put tPixel into tNew[tPixel]
          else
             put numToByte(40 + round((255 - tGrey) * 0.8)) into tGrey
@@ -3244,9 +3303,11 @@ end ideDarkIcon
 -- both ends of every row of pixels and from the foot of every column: what
 -- is white becomes clear, and a pixel between the white and the picture has
 -- the picture's colour, as strong as it was dark. On white it looks as it
--- did. (xPixels is an imageData, xAlphas its alphaData.)
+-- did. A faint speck in the white, as a picture cut out of a screenshot has
+-- in its corners, is not where the picture starts, and goes too. (xPixels
+-- is an imageData, xAlphas its alphaData.)
 private command ideClearAround @xPixels, @xAlphas, pWidth
-   local tDepth, tLines, tLine, tAt, tStep, tPassed, tPixel, tHeight, i
+   local tDepth, tLines, tLine, tAt, tStep, tPassed, tPixel, tHeight, tMost, i
    put (the number of bytes of xAlphas) / pWidth into tHeight
    repeat with i = 1 to the number of bytes of xAlphas
       put 255 - min(byteToNum(byte 4 * i - 2 of xPixels), byteToNum(byte 4 * i - 1 of xPixels), \
@@ -3264,13 +3325,16 @@ private command ideClearAround @xPixels, @xAlphas, pWidth
       put item 2 of tLine into tStep
       put empty into tPassed
       repeat item 3 of tLine - 1 times
-         if tDepth[tAt] > 0 and tDepth[tAt + tStep] <= tDepth[tAt] then exit repeat
-         put tAt & comma after tPassed
+         if tDepth[tAt] > 24 and tDepth[tAt + tStep] <= tDepth[tAt] then exit repeat
+         put tAt & comma before tPassed
          add tStep to tAt
       end repeat
+      -- from the picture outwards: nothing comes after the white
+      put 255 into tMost
       repeat for each item tPixel in tPassed
          put 0 into i
-         if tDepth[tAt] > 0 then put round(255 * tDepth[tPixel] / tDepth[tAt]) into i
+         if tDepth[tAt] > 0 then put min(tMost, round(255 * tDepth[tPixel] / tDepth[tAt])) into i
+         put i into tMost
          if i >= byteToNum(byte tPixel of xAlphas) then next repeat
          put numToByte(i) into byte tPixel of xAlphas
          put byte 4 * tAt - 3 to 4 * tAt of xPixels into byte 4 * tPixel - 3 to 4 * tPixel of xPixels

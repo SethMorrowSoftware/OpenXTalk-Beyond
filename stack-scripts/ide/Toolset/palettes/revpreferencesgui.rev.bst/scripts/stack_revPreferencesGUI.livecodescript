@@ -37,6 +37,10 @@ on preOpenStack
    if not lAlreadyBeenOpened then
       set the textFont of fld "Menu" of cd 1 to empty
       set the textHeight of fld "Menu" of cd 1 to 20
+      -- OXT-Beyond: on macOS, frames that are seen all round; and the cross
+      -- that empties a field, without a white square in the dark
+      revIDEPlainFieldFrames the long id of me
+      revIDEIconsForAppearance the long id of card "Mobile Support" of me
       put true into lAlreadyBeenOpened
    end if
    

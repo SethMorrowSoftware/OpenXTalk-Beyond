@@ -53,6 +53,9 @@ private command ensureListObject
    end if
    
    set the cItemTemplate of tObject to itemTemplate()
+   -- OXT-Beyond: the pane's own colour; on macOS in the dark appearance the
+   -- list was a lighter grey than the pane (revIDEListGround)
+   set the backgroundColor of tObject to revIDEListGround(the long id of stack (revTargetStack(the long id of me)))
 end ensureListObject
 
 # Parameters
