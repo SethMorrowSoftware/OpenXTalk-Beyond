@@ -710,6 +710,76 @@ class GtkTheme(unittest.TestCase):
         self.assertEqual(names.index('menu-submenu-marks'), names.index('menu-armed-words') + 1)
 
 
+class ControlsThatOpenAMenu(unittest.TestCase):
+    """The step controls: the arrow of a combo box points down, and an option
+    menu can be read while it has the focus. macOS 26 drew the first upside
+    down, and on Linux the words of the second turned white on the theme's
+    light grey: with the engine of 0.2.9 the step fails there in the light
+    appearance (32 of 223), and passes since."""
+
+    def setUp(self):
+        with open(TOUR, encoding='utf-8-sig') as f:
+            self.tour = f.read()
+        self.step = handler(self.tour, 'on', 'tour_controls')
+        self.spans = handler(self.tour, 'function', 'tourArrowSpans')
+        self.stack = handler(self.tour, 'function', 'tourControlsStack')
+
+    @staticmethod
+    def rows(picture):
+        """What tourArrowSpans answers for a picture of 0 (the face) and 1
+        (the mark): the width of each row that has some of it."""
+        return [row.rindex('1') - row.index('1') + 1 for row in picture if '1' in row]
+
+    def test_how_wide_a_row_is(self):
+        self.assertIn('if tFirst is empty then put tX into tFirst', self.spans)
+        self.assertIn('if tFirst is not empty then put tLast - tFirst + 1 & comma after tSpans', self.spans)
+        # the mark is what differs from the most common point by more than
+        # half of the most that one does: the smoothed edges are left out
+        self.assertIn('if tFace is empty or tCounts[tLum] > tCounts[tFace] then put tLum into tFace', self.spans)
+        self.assertIn('put tourMaxDiff(pLeft, pTop, pRight, pBottom, tFace) / 2 into tHalf', self.spans)
+
+    def test_which_way_an_arrow_points(self):
+        # as macOS draws the arrow of a combo box, and as macOS 26 did when
+        # its cell was given no view (both read from real pictures)
+        down = ['110011', '111111', '011110', '001100']
+        self.assertEqual(self.rows(down), [6, 6, 4, 2])
+        self.assertEqual(self.rows(down[::-1]), [2, 4, 6, 6])
+        self.assertIn('tourCtlCheck item 1 of tExtent > item -1 of tExtent, "the arrow of the combo box points down', self.step)
+
+    def test_it_looks_at_the_combo_box_and_holds_it_on_a_mac(self):
+        part = self.step[self.step.index('-- The arrow of a combo box points down'):]
+        self.assertTrue(re.search(r'tourGrab "Combo"\n\s*put tourArrowSpans\(sPixWidth - 17, 6, sPixWidth - 5, '
+                                  r'sPixHeight - 6\) into tExtent\n', part))
+        self.assertIn('if the platform is "MacOS" then\n      tourCtlCheck item 1 of tExtent', part)
+        # the box is as wide and as high as the part that is looked at needs
+        rect = re.search(r'create button "Combo".*?set the rect of it to "(\d+),(\d+),(\d+),(\d+)"', self.stack, re.S)
+        left, top, right, bottom = map(int, rect.groups())
+        self.assertGreater(right - left, 40)
+        self.assertTrue(20 <= bottom - top <= 30, bottom - top)
+
+    def test_the_option_menu_with_the_focus_and_without(self):
+        part = self.step[self.step.index('-- An option menu keeps the keyboard focus'):]
+        part = part[:part.index('-- The window colour')]
+        # a Mac's option menu takes no keyboard focus, so nothing is held there
+        self.assertLess(part.index('if the platform is not "MacOS" then'), part.index('tourGrab "Option"'))
+        repo = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')
+        with open(os.path.join(repo, 'engine', 'src', 'button.cpp'), encoding='utf-8') as f:
+            focus = f.read().split('void MCButton::kfocus()', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('if ((!IsMacLF() || state & CS_SHOW_DEFAULT', focus)
+        # the same part of the menu both times, and the focus is given back
+        read = 'tourMaxDiff(8, 6, sPixWidth - 50, sPixHeight - 6, tourLum(8, sPixHeight div 2)) into '
+        self.assertLess(part.index(read + 'tOff'), part.index('focus on button "Option"'))
+        self.assertLess(part.index('focus on button "Option"'), part.index(read + 'tOn'))
+        self.assertLess(part.index(read + 'tOn'), part.index('focus on nothing'))
+        self.assertIn('tourCtlCheck tOn >= tOff * 0.75, "an option menu that has the focus can be read', part)
+
+        def can_be_read(on, off):
+            return on >= off * 0.75
+        self.assertFalse(can_be_read(32, 223))
+        self.assertTrue(can_be_read(223, 223))
+        self.assertTrue(can_be_read(210, 210))
+
+
 class LongMenu(unittest.TestCase):
     """The step menu-long: a menu longer than the screen shows, at each end
     where it goes on, an arrow that stands out from the menu. Up to 0.2.10

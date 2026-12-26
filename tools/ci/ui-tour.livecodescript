@@ -2991,6 +2991,38 @@ on tour_controls
       tourCtlCheck tMax >= 48, "the" && tWhere && "button shows its arrow (" & tMax & ")"
    end repeat
 
+   -- The arrow of a combo box points down. macOS 26 drew the Mac's combo
+   -- boxes upside down, the shadow of their frame at the top (engine/src/
+   -- osxtheme.mm, kThemeComboBox); held on the Mac, logged elsewhere
+   tourGrab "Combo"
+   put tourArrowSpans(sPixWidth - 17, 6, sPixWidth - 5, sPixHeight - 6) into tExtent
+   tourRecord "INFO controls: the arrow of the combo box is" && tExtent && "points wide, row by row"
+   if the platform is "MacOS" then
+      tourCtlCheck item 1 of tExtent > item -1 of tExtent, "the arrow of the combo box points down (its rows are" && tExtent && "points wide)"
+   end if
+
+   -- An option menu keeps the keyboard focus after a choice, and its words
+   -- are read with it as without. On Linux they turned the white that goes
+   -- with the hilite, and the GTK theme draws the menu over that: white on
+   -- light grey (engine/src/buttondraw.cpp). Clear of the arrow, and of the
+   -- line that the theme draws around the words. A Mac's option menu takes
+   -- no keyboard focus (MCButton::kfocus)
+   if the platform is not "MacOS" then
+      tourGrab "Option"
+      put tourMaxDiff(8, 6, sPixWidth - 50, sPixHeight - 6, tourLum(8, sPixHeight div 2)) into tOff
+      focus on button "Option" of card 1 of stack kControls
+      tourWait 300
+      if the focusedObject is not the long id of button "Option" of card 1 of stack kControls then
+         tourCtlCheck false, "the option menu takes the focus (" & the focusedObject & ")"
+      end if
+      tourGrab "Option"
+      put tourMaxDiff(8, 6, sPixWidth - 50, sPixHeight - 6, tourLum(8, sPixHeight div 2)) into tOn
+      tourShotStack kControls, "04d-controls-menu-focus"
+      focus on nothing
+      tourRecord "INFO controls: the words of the option menu differ from its face by" && tOff & ", and while it has the focus by" && tOn
+      tourCtlCheck tOn >= tOff * 0.75, "an option menu that has the focus can be read (" & tOn && "to" && tOff && "without it)"
+   end if
+
    -- The window colour: on the Mac in light mode the card turns the
    -- system's window colour and back; in dark mode it is that colour
    -- already, and elsewhere nothing changes
@@ -3213,6 +3245,34 @@ function tourMaxDiff pLeft, pTop, pRight, pBottom, pRef
    end repeat
    return tMax
 end tourMaxDiff
+
+-- How wide the mark in the rect pLeft, pTop to pRight, pBottom of the
+-- pixels is, row by row: from its first point to its last, in each row
+-- that has some. The mark is what differs from the luminance that most of
+-- the rect's points have by more than half of the most that one does
+function tourArrowSpans pLeft, pTop, pRight, pBottom
+   local tCounts, tLum, tFace, tHalf, tX, tY, tFirst, tLast, tSpans
+   repeat with tY = pTop to pBottom - 1
+      repeat with tX = pLeft to pRight - 1
+         add 1 to tCounts[tourLum(tX, tY)]
+      end repeat
+   end repeat
+   repeat for each key tLum in tCounts
+      if tFace is empty or tCounts[tLum] > tCounts[tFace] then put tLum into tFace
+   end repeat
+   put tourMaxDiff(pLeft, pTop, pRight, pBottom, tFace) / 2 into tHalf
+   repeat with tY = pTop to pBottom - 1
+      put empty into tFirst
+      repeat with tX = pLeft to pRight - 1
+         if abs(tourLum(tX, tY) - tFace) > tHalf then
+            if tFirst is empty then put tX into tFirst
+            put tX into tLast
+         end if
+      end repeat
+      if tFirst is not empty then put tLast - tFirst + 1 & comma after tSpans
+   end repeat
+   return char 1 to -2 of tSpans
+end tourArrowSpans
 
 -- The number of points in the rect pLeft, pTop to pRight, pBottom of the
 -- pixels that differ by 16 or more from the luminance pBack and by 6 or
