@@ -4822,13 +4822,16 @@ on TestCheckpointsAreTheUsersAloneToRead
    TestAssert "nor reads a file of it", tFileMode begins with "-rw" and char 5 to 10 of tFileMode is "------"
    TestAssert "the files made after it are as they were", tMask is 18
    -- A checkpoint that cannot be saved (a folder is in its place) leaves
-   -- that as it was too
+   -- that as it was too. (The folder has something in it: the macOS engine
+   -- takes away what a failed save left, and an empty folder with it.)
    put tFolder & "/checkpoint-2.livecode" into tNext
    create folder tNext
+   create folder (tNext & "/inside")
    put xtaCheckpointSave(tStack) into tFile
    TestAssert "a checkpoint that could not be saved", tFile is empty and there is a folder tNext
    TestAssert "leaves that as it was too", the umask is 18
    set the umask to tOldMask
+   delete folder (tNext & "/inside")
    delete folder tNext
    xtaBuildCleanup
 end TestCheckpointsAreTheUsersAloneToRead
