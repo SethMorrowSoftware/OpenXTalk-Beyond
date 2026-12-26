@@ -2946,3 +2946,23 @@ on TestNoGoOnWhenTheContextIsFull
    TestAssert "Go on is not offered", "Go on" is not among the lines of tConversation
    revIDESetPreference "cXTalkAssistant,toolCalls", empty
 end TestNoGoOnWhenTheContextIsFull
+
+-- With the window closed, a request that failed is not asked again: nobody
+-- is there to see it wait. The question and why it was not answered wait
+-- for the window's next opening.
+on TestAskingAgainStopsWhenTheWindowIsClosed
+   local tPort
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestQueueError 1, "529 Overloaded", "overloaded_error"
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   -- (the first wait before it is asked again is two seconds)
+   TestCloseTheWindowIn 500
+   put "Hi there" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "it was asked once, and not again", sServed is 1
+   TestTheEngineIsIdle
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestDiagnostic field "Prompt" of stack kWindow && "/" && field "Status" of stack kWindow
+   TestAssert "the question is in the prompt when the window opens", field "Prompt" of stack kWindow is "Hi there"
+   TestAssert "and why it was not answered", field "Status" of stack kWindow begins with "Your last question was not answered:"
+end TestAskingAgainStopsWhenTheWindowIsClosed
