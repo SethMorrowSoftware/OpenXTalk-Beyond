@@ -3877,3 +3877,53 @@ on TestTheDesktopExtensionCarriesItsPicture
    delete stack "org.openxtalk.plugin.mcpbridge"
    TestRemoveTree tRoot
 end TestTheDesktopExtensionCarriesItsPicture
+
+--------------------------------------------------------------------------------
+-- A client whose hello waits unread while a script keeps the engine busy
+-- is not taken for a connection that said nothing
+
+on TestAClientKeptWaitingIsNotDropped
+   local tClaude, tStart, tReply, tLine, tDue
+   TestStart
+   put "127.0.0.1:" & mcbServerPort() & "|waiting" into tClaude
+   put empty into sClosed
+   put empty into sLines[tClaude]
+   open socket to tClaude
+   -- Until the bridge has taken the connection and counts its seconds
+   put the milliseconds into tStart
+   repeat until the pendingMessages contains "mcbDropSilent" or the milliseconds - tStart > 5000
+      wait 20 milliseconds with messages
+   end repeat
+   set the itemDelimiter to comma
+   repeat for each line tLine in the pendingMessages
+      if item 3 of tLine is "mcbDropSilent" then
+         put item 2 of tLine * 1000 into tDue
+      end if
+   end repeat
+   TestAssert "the bridge counts the seconds of a new connection", tDue is a number
+   -- Its hello is sent, and before the bridge can read it a script keeps
+   -- the engine from its messages and its sockets until just after those
+   -- seconds. The engine then handles the message that is due before it
+   -- reads the socket.
+   write textEncode(TestHelloLine(9, TestToken()) & numToChar(10), "UTF-8") to socket tClaude
+   read from socket tClaude until numToChar(10) with message "mcbTestLineBack"
+   if tDue is a number then
+      repeat until the milliseconds > tDue + 400
+      end repeat
+   end if
+   put the milliseconds into tStart
+   repeat while sLines[tClaude] is empty and the milliseconds - tStart < 10000 and not (tClaude is among the lines of sClosed)
+      wait 20 milliseconds with messages
+   end repeat
+   TestDiagnostic "answered or closed after" && the milliseconds - tStart && "ms"
+   TestAssert "its connection is not closed", not (tClaude is among the lines of sClosed)
+   put empty into tReply
+   if sLines[tClaude] is not empty then
+      put xtaJsonParse(line 1 of textDecode(sLines[tClaude], "UTF-8")) into tReply
+   end if
+   TestAssert "its hello is answered", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" and xtaJsonText(xtaJsonMember(tReply, "id")) is 9
+   TestAssert "and it is a client", mcbServerClients() is 1
+   if not (tClaude is among the lines of sClosed) then
+      close socket tClaude
+   end if
+end TestAClientKeptWaitingIsNotDropped

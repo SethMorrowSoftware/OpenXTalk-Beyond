@@ -143,6 +143,11 @@ constant kMaxRequestBytes = 8000000
 -- seconds, before it is closed (mcbDropSilent). The MCP server says hello
 -- with the token as soon as it connects.
 constant kSilentSeconds = 5
+-- It is closed at a second look, kSilentLastLook milliseconds after those
+-- seconds, and only when that look comes no later than kSilentLate
+-- milliseconds after its time
+constant kSilentLastLook = 300
+constant kSilentLate = 50
 -- The longest side of a picture of a card, in pixels (as the assistant's)
 constant kPictureSide = 1024
 -- The most text of a detail the user is asked about (the code of a run)
@@ -715,10 +720,17 @@ on mcbConnection pSocket
    read from socket pSocket until numToChar(10) with message "mcbLineRead"
 end mcbConnection
 
--- Looks at the connection pSocket again in a few seconds (mcbDropSilent)
-private command mcbWatchSilent pSocket
-   send "mcbDropSilent" && quote & pSocket & quote & comma & sSerials[pSocket] & comma & (the milliseconds + kSilentSeconds * 1000) \
-         to me in kSilentSeconds seconds
+-- Looks at the connection pSocket again (mcbDropSilent): in a few
+-- seconds, or, when pLast is true, in a moment and for the last time
+private command mcbWatchSilent pSocket, pLast
+   local tWait
+   if pLast is true then
+      put kSilentLastLook into tWait
+   else
+      put kSilentSeconds * 1000 into tWait
+   end if
+   send "mcbDropSilent" && quote & pSocket & quote & comma & sSerials[pSocket] & comma & (the milliseconds + tWait) & comma & (pLast is true) \
+         to me in tWait milliseconds
 end mcbWatchSilent
 
 -- Closes the connection pSocket when it has sent no line with the token
@@ -726,18 +738,26 @@ end mcbWatchSilent
 -- hello at once, so this is another program's, and the engine would hold
 -- whatever it sends for as long as it sends no line end. pSerial is the
 -- connection's number, so that a later connection of the same name is
--- left alone; pDue when this was to be sent. While a tool is at work, or
--- when this came late (a script kept the engine from its messages), the
--- connection's line may be waiting unread, so it is looked at again later.
-on mcbDropSilent pSocket, pSerial, pDue
+-- left alone; pDue when this was to be sent.
+-- It is closed at a second look only, a moment after the first and on
+-- time. The engine handles a message that is due before it reads its
+-- sockets: when a script kept it busy for those seconds, the first look
+-- comes before the hello that was waiting to be read, and the client
+-- would be closed unheard. Between the two looks the sockets are read,
+-- unless a script kept the engine busy again, and then the second look
+-- comes late and is followed by another. While a tool is at work the
+-- seconds are counted again.
+on mcbDropSilent pSocket, pSerial, pDue, pLast
    if pSocket is not among the lines of sClients or pSocket is among the lines of sKnown or sSerials[pSocket] is not pSerial then
       exit mcbDropSilent
    end if
-   if sBusy is true or the milliseconds - pDue > 1000 then
+   if sBusy is true then
       mcbWatchSilent pSocket
-      exit mcbDropSilent
+   else if pLast is not true or the milliseconds - pDue > kSilentLate then
+      mcbWatchSilent pSocket, true
+   else
+      mcbDropClient pSocket
    end if
-   mcbDropClient pSocket
 end mcbDropSilent
 
 on mcbLineRead pSocket, pData
