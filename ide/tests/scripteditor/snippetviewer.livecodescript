@@ -30,7 +30,12 @@ on TestSetup
    local tPref
    put the mainStacks into sLoaded
    -- the viewer's stack, after the script that is its behavior, and what the
-   -- Script Editor's words are set in
+   -- Script Editor's words are set in. (A stack that is loaded before its
+   -- behavior stays without it, and the IDE loads the viewer by itself when it
+   -- builds the documentation, as it does in a new checkout: loaded anew)
+   lock messages
+   if kViewer is among the lines of the mainStacks then delete stack kViewer
+   unlock messages
    get the number of cards of stack (revEnvironmentToolsetPath() & "/palettes/snippet viewer/behaviors/revidesnippetviewerbehavior.livecodescript")
    get the number of cards of stack (revEnvironmentToolsetPath() & "/palettes/snippet viewer/revidesnippetviewer.livecode")
    set the itemDelimiter to "|"

@@ -47,7 +47,9 @@ on TestTeardown
    if sWords is not empty then remove the script of sWords from back
    if kWindow is among the lines of the openStacks then close stack kWindow
    repeat for each item tStack in kWindow & comma & kKit & comma & kStack
-      if tStack is among the lines of the mainStacks and tStack is not among the lines of sLoaded then delete stack tStack
+      -- (the window in any case: it was filled from a folder that is gone now,
+      -- and its columns are those of the releases it was built with)
+      if tStack is among the lines of the mainStacks and (tStack is kWindow or tStack is not among the lines of sLoaded) then delete stack tStack
    end repeat
    if there is a file (sFolder & kChanges) then delete file (sFolder & kChanges)
    repeat with i = the number of items of kFolders down to 1
@@ -102,6 +104,7 @@ end TestTheDatesStandClear
 
 on TestTheDatesStayWhereTheyWere
    __Open "0.2.10,0.2.8-dp.4"
+   TestDiagnostic "the tab stops of the list are" && the tabStops of field "idx" of stack kWindow
    TestAssert "beside short versions the dates are where they were", the tabStops of field "idx" of stack kWindow is "20,148"
 end TestTheDatesStayWhereTheyWere
 

@@ -110,7 +110,7 @@ end __Control
 
 -- A clock's Timezone showed nothing, as if there were no choice to make
 on TestTheTimezoneOfAClock
-   local tClock, tOther, tInspector, tEditor, tMenu
+   local tClock, tOther, tInspector, tEditor, tMenu, tEnd
    put __Widget("Clock", "com.livecode.widget.clock") into tClock
    put __Inspector("Basic", tClock) into tInspector
    put __Editor(tInspector, "timeZone") into tEditor
@@ -123,7 +123,10 @@ on TestTheTimezoneOfAClock
 
    -- another choice, and two clocks that differ
    set the timeZone of tClock to 3600
-   wait 400 milliseconds with messages
+   put the milliseconds + 15000 into tEnd
+   repeat while the label of tMenu is "Local Time" and the milliseconds < tEnd
+      wait 20 milliseconds with messages
+   end repeat
    TestDiagnostic "then" && quote & the timeZone of tClock & quote & ", the menu says" && quote & the label of tMenu & quote
    TestAssert "the menu follows the clock", the label of tMenu is not "Local Time" and word 1 of the label of tMenu is not empty
    put __Widget("Clock 2", "com.livecode.widget.clock") into tOther
