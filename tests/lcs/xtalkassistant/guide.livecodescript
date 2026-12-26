@@ -1047,3 +1047,28 @@ on TestGuideStillFits
    TestAssert "under 32 KB with the paragraph on OXT-Beyond and the last line", guideText() contains "What OXT-Beyond adds" and the number of chars of guideText() < 32768
    TestAssert "the notes that made room are gone", not (guideText() contains "socketTimeout") and not (guideText() contains "language tag")
 end TestGuideStillFits
+
+--------------------------------------------------------------------------------
+-- What a second reading of the guide corrected. Each test runs the engine
+-- and reads the guide's words for it.
+
+on TestGuideConvertReadsUSDates
+   local tDate, tResult
+   put "3/15/26" into tDate
+   convert tDate to dateItems
+   put the result into tResult
+   TestAssert "convert reads a date written month first", tResult is empty and item 1 to 3 of tDate is "2026,3,15"
+   put "15/3/26" into tDate
+   convert tDate to dateItems
+   put the result into tResult
+   TestAssert "and leaves one written day first as it is", tDate is "15/3/26" and tResult is "invalid date"
+   -- The date is the engine's own form, the same on every system while
+   -- the useSystemDate is false
+   put the date into tDate
+   TestAssert "the date is written that way", matchText(tDate, "^[0-9]+/[0-9]+/[0-9]+$")
+   convert tDate to dateItems
+   put the result into tResult
+   TestAssert "and convert reads it", tResult is empty and the number of items of tDate is 7
+   TestAssert "the guide says so", guideFlat(guidePart("## 2.")) contains ("`convert` reads dates in the US forms that `the date` writes (" & quote & "3/15/26" & quote & ", not " & quote & "15/3/26" & quote & ") and leaves")
+   TestAssert "and no longer that it reads them as the system writes them", not (guideFlat(guideText()) contains "as the system writes them")
+end TestGuideConvertReadsUSDates
