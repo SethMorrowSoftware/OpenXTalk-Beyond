@@ -4772,3 +4772,37 @@ on TestAFileOfTheIDEsIsRefusedByEveryPath
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestAFileOfTheIDEsIsRefusedByEveryPath
+
+-- A stack of the user's own, saved in one of the IDE's folders, is refused
+-- with the folder's name and what can be done, by the tools that read and
+-- those that change; one named as the IDE's own are as it was
+on TestTheToolsSayWhyAStackIsTakenForTheIDEs
+   local tFolder, tReply, tWay, tWhy, tFile
+   TestStart
+   put TestIDEFolders() into tFolder
+   get TestUserStack()
+   get TestSavedStack("mcbTestTheirs", tFolder & "/Toolset", "Theirs")
+   get TestSavedStack("revMcbTestTools", tFolder & "/Toolset", "NotTheirs")
+   put "is in one of the IDE's own folders (" & tFolder & "/Toolset)" into tWhy
+   repeat for each item tWay in "read_script,read_stack,make_changes,save_stack"
+      if tWay is "make_changes" then
+         put TestCall(tWay, "{`stack`:`mcbTestTheirs`,`changes`:[{`action`:`create`,`kind`:`button`}]}") into tReply
+      else
+         put TestCall(tWay, "{`stack`:`mcbTestTheirs`}") into tReply
+      end if
+      TestDiagnostic TestText(tReply)
+      TestAssert tWay && "says that the folder is why, and what can be done", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's" \
+            and TestText(tReply) contains tWhy and TestText(tReply) contains "outside the IDE's folders can be worked on"
+   end repeat
+   put TestCall("read_script", "{`stack`:`revMcbTestTools`}") into tReply
+   TestAssert "a stack named as the IDE's own are is refused as it was", TestIsError(tReply) and TestText(tReply) contains "is one of the IDE's;" \
+         and not (TestText(tReply) contains "outside the IDE's folders")
+   delete stack "mcbTestTheirs"
+   put tFolder & "/Toolset/mcbTestTheirs.livecode" into tFile
+   put TestCall("read_script", "{`stack`:`" & tFile & "`}") into tReply
+   TestAssert "and so is its file, when it is not in memory", TestIsError(tReply) and TestText(tReply) contains tWhy \
+         and "mcbTestTheirs" is not among the lines of the mainStacks
+   delete stack "revMcbTestTools"
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestTheToolsSayWhyAStackIsTakenForTheIDEs

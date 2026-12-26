@@ -3401,3 +3401,63 @@ on TestAStackFileThatCannotBeOpenedLoadsNoOther
    xtaBuildTestOnlyStackFileRule empty
    TestDeleteFolder tFolder
 end TestAStackFileThatCannotBeOpenedLoadsNoOther
+
+-- A stack of the user's own that is saved in one of the IDE's folders is
+-- taken for the IDE's, and the refusal said only that it is one. When the
+-- folder alone makes it so, the refusal names the folder and says what
+-- can be done; for a stack of the IDE's by its name or its mark, it says
+-- what it said
+on TestTheRefusalOfAStackInTheIDEsFoldersSaysWhy
+   local tFolder, tStack, tTarget, tMine, tFile, tWay, tWhy, tPlan
+   put TestRealTemporary() & "/xtatest-why-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestUserStack() into tStack
+   put TestStackIn("xtaTestPlugin", tFolder & "/Plugins") into tMine
+   create invisible stack "xtaTestPluginSub"
+   set the mainStack of stack "xtaTestPluginSub" to "xtaTestPlugin"
+   save tMine
+   get TestStackIn("revXtaTestTools", tFolder & "/Plugins")
+   xtaBuildTestOnlyIDEFolders tFolder & "/Toolset" & return & tFolder & "/Plugins"
+   put "is in one of the IDE's own folders (" & tFolder & "/Plugins)" into tWhy
+
+   repeat for each item tWay in "xtaTestPlugin,xtaTestPluginSub"
+      put xtaTargetStack(tWay, tStack) into tTarget
+      TestDiagnostic tTarget["problem"]
+      TestAssert "a stack in the IDE's folder is still refused:" && tWay, tTarget["stack"] is empty and tTarget["file"] is empty \
+            and tTarget["problem"] contains ("The stack" && quote & tWay & quote && "is one of the IDE's")
+      TestAssert "the refusal names the folder", tTarget["problem"] contains tWhy
+      TestAssert "and says where a stack can be worked on", tTarget["problem"] contains "A stack saved outside the IDE's folders can be worked on."
+   end repeat
+   put TestPlan("{`stack`:`xtaTestPlugin`,`changes`:[{`action`:`create`,`kind`:`button`}]}", tStack) into tPlan
+   TestAssert "a batch of changes is told the same", tPlan["ok"] is false and tPlan["problems"] contains tWhy
+   -- By its name, or by its mark, it is the IDE's wherever it is
+   put xtaTargetStack("revXtaTestTools", tStack) into tTarget
+   TestAssert "one named as the IDE's own are is refused in the old words", tTarget["problem"] contains "is one of the IDE's;" \
+         and not (tTarget["problem"] contains "outside the IDE's folders")
+   set the _ideoverride of stack "xtaTestPlugin" to true
+   put xtaTargetStack("xtaTestPlugin", tStack) into tTarget
+   TestAssert "and so is one that the IDE marked", tTarget["problem"] contains "is one of the IDE's;" \
+         and not (tTarget["problem"] contains "outside the IDE's folders")
+   put xtaTargetStack("xtaTestPluginSub", tStack) into tTarget
+   TestAssert "with its substacks", tTarget["problem"] contains "is one of the IDE's;"
+   set the _ideoverride of stack "xtaTestPlugin" to empty
+
+   -- The same for its file, when it is not in memory
+   delete stack "xtaTestPlugin"
+   delete stack "revXtaTestTools"
+   put tFolder & "/Plugins/xtaTestPlugin.livecode" into tFile
+   put xtaTargetStack(tFile, tStack) into tTarget
+   TestDiagnostic tTarget["problem"]
+   TestAssert "a file in the IDE's folder is refused with the folder", tTarget["stack"] is empty and tTarget["file"] is empty \
+         and tTarget["problem"] contains ("The file" && tFile && "is one of the IDE's") and tTarget["problem"] contains tWhy \
+         and tTarget["problem"] contains "outside the IDE's folders"
+   put xtaTargetStack(tFolder & "/Plugins/revXtaTestTools.livecode", tStack) into tTarget
+   TestAssert "and one named as the IDE's own are in the old words", tTarget["problem"] contains "is one of the IDE's;" \
+         and not (tTarget["problem"] contains "outside the IDE's folders")
+   -- What the refusal says is so
+   put TestStackIn("xtaTestPlugin", tFolder & "/Documents") into tMine
+   put xtaTargetStack("xtaTestPlugin", tStack) into tTarget
+   TestAssert "saved outside them, the same stack is worked on", tTarget["problem"] is empty and tTarget["stack"] is tMine
+   delete stack "xtaTestPlugin"
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestTheRefusalOfAStackInTheIDEsFoldersSaysWhy

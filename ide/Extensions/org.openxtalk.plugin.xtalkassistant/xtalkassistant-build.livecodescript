@@ -826,7 +826,7 @@ private function xtbTargetStack pName, pDefault
             -- A stack file that is not in memory. One of the IDE's own is
             -- not looked at at all.
             if xtaBuildIsIDEFile(tFile) then
-               put "The file" && tFile && "is one of the IDE's; the assistant changes only the user's stacks." into tResult["problem"]
+               put "The file" && tFile && "is one of the IDE's" & xtbWhyIDEs("it", xtbIDEFolderOfFile(tFile)) into tResult["problem"]
                return tResult
             end if
             if tRule is "ask" and xtbStackFileAllowed(tReal) then
@@ -855,7 +855,7 @@ private function xtbTargetStack pName, pDefault
       end if
    end if
    if xtbIsIDEStack(tStack) then
-      put "The stack" && quote & the short name of tStack & quote && "is one of the IDE's; the assistant changes only the user's stacks." \
+      put "The stack" && quote & the short name of tStack & quote && "is one of the IDE's" & xtbWhyIDEs("its file", xtbIDEFolderAlone(tStack)) \
             into tResult["problem"]
       return tResult
    end if
@@ -6030,6 +6030,47 @@ private function xtbIsIDEStack pStack
    return xtaBuildIsIDEStack(pStack)
 end xtbIsIDEStack
 
+-- The end of the sentence that a stack, or a file, is one of the IDE's.
+-- When only its folder makes it one (pFolder; empty when something else
+-- does), it may be a stack of the user's own that was saved there: the
+-- sentence then says which folder it is, and what to do. pWhat is what is
+-- in the folder ("its file", or "it" for a file).
+private function xtbWhyIDEs pWhat, pFolder
+   if pFolder is empty then
+      return "; the assistant changes only the user's stacks."
+   end if
+   return ", because" && pWhat && "is in one of the IDE's own folders (" & pFolder & "); the assistant changes only the user's stacks. " & \
+         "A stack saved outside the IDE's folders can be worked on."
+end xtbWhyIDEs
+
+-- The folder of the IDE's that alone makes the stack pStack one of the
+-- IDE's (xtaBuildIsIDEStack): its file is there, and nothing else about
+-- it or its main stack does (its name, the IDE's mark, a library the IDE
+-- loaded). Else empty.
+private function xtbIDEFolderAlone pStack
+   if xtbIsIDEStackItself(pStack, true) then
+      return empty
+   end if
+   if the owner of pStack is not empty then
+      if xtbIsIDEStackItself(the long id of the owner of pStack, true) then
+         return empty
+      end if
+   end if
+   return xtbFolderAround(the effective filename of pStack, xtbIDEFolders())
+end xtbIDEFolderAlone
+
+-- The same for the file pFile, of which only the name is known: empty for
+-- one that is named as the IDE names its own
+private function xtbIDEFolderOfFile pFile
+   local tName
+   set the itemDelimiter to slash
+   put the last item of pFile into tName
+   if tName begins with "rev" or tName begins with "com.livecode." or tName begins with "org.openxtalk." then
+      return empty
+   end if
+   return xtbFolderAround(pFile, xtbIDEFolders())
+end xtbIDEFolderOfFile
+
 -- The IDE's own folders, one per line (xtbIDEFolders); the folders where
 -- the IDE keeps stacks of its own beside what may be the user's, so that
 -- only a stack named "rev..." there is the IDE's; true once both have been
@@ -6070,8 +6111,10 @@ function xtaBuildIsIDEStack pStack
    return false
 end xtaBuildIsIDEStack
 
--- The rule for one stack, without its main stack's
-private function xtbIsIDEStackItself pStack
+-- The rule for one stack, without its main stack's; with pNotByFolder
+-- true, without the IDE's own folders too: whether anything but the folder
+-- of its file makes the stack the IDE's
+private function xtbIsIDEStackItself pStack, pNotByFolder
    local tName, tFile, tAnswer, tError
    put the short name of pStack into tName
    if tName begins with "com.livecode." or tName begins with "org.openxtalk." then
@@ -6083,7 +6126,13 @@ private function xtbIsIDEStackItself pStack
    -- (a substack's is its main stack's file)
    put the effective filename of pStack into tFile
    if xtaBuildIsIDEFile(tFile) then
-      return true
+      if pNotByFolder is not true then
+         return true
+      end if
+      -- (named as the IDE names its own, and among them)
+      if tName begins with "rev" then
+         return true
+      end if
    end if
    if tName begins with "rev" then
       if tFile is empty or sIDEFoldersSure is not true or xtbIsInFolders(tFile, sIDERevFolders) then
