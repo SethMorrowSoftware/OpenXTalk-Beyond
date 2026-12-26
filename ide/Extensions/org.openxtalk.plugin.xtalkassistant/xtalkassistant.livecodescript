@@ -3729,7 +3729,8 @@ end xtaChooseModels
 -- (xtaDefaultModel), so that the assistant works without the user knowing
 -- a model's name. Returns empty; or why there are none, which the user has
 -- been told; or "stopped" when the user pressed Stop meanwhile (the menu is
--- filled all the same); or "closed" when the window went away.
+-- filled when the list came all the same); or "closed" when the window went
+-- away.
 private function xtaLoadModels
    local tProvider, tResult, tShutDowns, tModels, tStopped
    put xtaProvider() into tProvider
@@ -3751,6 +3752,12 @@ private function xtaLoadModels
       return "closed"
    end if
    xtaUpdateButtons
+   -- (Stop ended the request before the list came: the user knows, and is
+   -- shown no error)
+   if tResult["stopped"] is true then
+      xtaStatus xtaSettingsLine()
+      return "stopped"
+   end if
    if tResult["error"] is not empty then
       -- As Send does: a key the provider refused is asked for again
       if line 1 of tResult["error"] contains "API key" then

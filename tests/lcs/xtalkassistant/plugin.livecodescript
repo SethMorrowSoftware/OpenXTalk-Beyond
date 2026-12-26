@@ -109,8 +109,9 @@ on TestTeardown
    end repeat
    put empty into sServers
    -- (a test that ended early may have left the plugin deciding as it
-   -- does for the provider's own address)
+   -- does for the provider's own address, or its dialogs caught)
    TestAsAtABaseUrlAgain
+   TestCatchNoMoreDialogs
    if there is a file (sPrefsFolder & "/xTalk Assistant Memory.txt") then
       delete file (sPrefsFolder & "/xTalk Assistant Memory.txt")
    end if
@@ -5452,3 +5453,73 @@ on TestAnAnswerThatEndedHasItsCallsCarriedOut
          "so nothing it asked for was done. Ask the assistant to go on." into tNote
    TestAssert "and the window says so", tNote is among the lines of tConversation
 end TestAnAnswerThatEndedHasItsCallsCarriedOut
+
+--------------------------------------------------------------------------------
+-- The dialogs of the "answer" command. The test engine has none of the
+-- IDE's, so the engine shows nothing; a stack of the dialog's name is
+-- opened as the IDE's would be, and keeps what it was given to say.
+
+-- From now on, every "answer" is answered with pReply (a button's name)
+private command TestCatchDialogs pReply
+   local tStub
+   put "local sShown" & return & \
+         "on openStack" & return & "put the dialogData & numToChar(1) after sShown" & return & \
+         "set the dialogData to the cReply of me" & return & "close stack `Answer Dialog`" & return & "end openStack" & return & \
+         "function xtaTestShown" & return & "return sShown" & return & "end xtaTestShown" into tStub
+   replace "`" with quote in tStub
+   TestCatchNoMoreDialogs
+   create invisible stack "Answer Dialog"
+   set the cReply of stack "Answer Dialog" to pReply
+   set the script of stack "Answer Dialog" to tStub
+end TestCatchDialogs
+
+private command TestCatchNoMoreDialogs
+   if there is a stack "Answer Dialog" then
+      delete stack "Answer Dialog"
+   end if
+end TestCatchNoMoreDialogs
+
+-- What the dialogs said since TestCatchDialogs: each its kind, its title,
+-- its text and its buttons, a NUL between them, and numToChar(1) after it
+private function TestDialogs
+   dispatch function "xtaTestShown" to stack "Answer Dialog"
+   return the result
+end TestDialogs
+
+-- With no model chosen, Send asks the provider for its models first. Stop
+-- ends that request, and the user is shown no error for it: up to 0.2.9
+-- the list was waited for, and Stop said nothing either.
+on TestStopWhileTheModelsAreFetchedEndsQuietly
+   local tPort, tShown
+   put TestStartServer("200 OK", TestModelList()) into tPort
+   TestQueueAnswer "500 Internal Server Error", "{" & TestQ("error") & ":{" & TestQ("message") & ":" & TestQ("The list is lost.") & "}}"
+   TestQueueAnswer "200 OK", TestModelList()
+   TestQueueAnswer "200 OK", TestAnswer("Hello.")
+   put 1500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   revIDESetPreference "cXTalkAssistant,model,anthropic", empty
+   set the label of button "Model" of stack kWindow to empty
+   TestCatchDialogs "OK"
+   put "Hi there" into field "Prompt" of stack kWindow
+   TestPressStopIn 300
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestDialogs() into tShown
+   TestDiagnostic sDuring[1]["stopped"]["status"] && "/" && field "Status" of stack kWindow && "/" && tShown
+   TestAssert "the models were asked for, and Stop was pressed meanwhile", sServed is 1 and sRequests[1] begins with "GET /v1/models" \
+         and sDuring[1]["before stop"]["send"] is "Stop"
+   TestAssert "no dialog comes up", tShown is empty
+   TestAssert "the window is ready again, and says so", the label of button "Send" of stack kWindow is "Send" \
+         and the enabled of button "Send" of stack kWindow and not (field "Status" of stack kWindow contains "Stopping")
+   TestAssert "the question is still in the prompt, and not in the conversation", field "Prompt" of stack kWindow is "Hi there" \
+         and not (field "Conversation" of stack kWindow contains "Hi there")
+
+   -- (the dialog is there for a list that failed, and is seen here)
+   put 0 into sDelay
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestDialogs() into tShown
+   TestAssert "a list that failed is still told of", sServed is 2 and tShown contains "The list is lost."
+   TestAssert "and the question waits", field "Prompt" of stack kWindow is "Hi there"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "Send asks for the models again, and then the question", sServed is 4 and sRequests[3] begins with "GET /v1/models" \
+         and field "Conversation" of stack kWindow contains "Hello."
+end TestStopWhileTheModelsAreFetchedEndsQuietly

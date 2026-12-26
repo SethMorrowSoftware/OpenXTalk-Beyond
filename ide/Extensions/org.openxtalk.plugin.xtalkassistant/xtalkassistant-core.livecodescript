@@ -2603,7 +2603,9 @@ function xtaRetryWait pReply, pTries
    return 2 ^ (pTries + 1)
 end xtaRetryWait
 
--- The model names the provider offers, as xtaParseModels returns them.
+-- The model names the provider offers, as xtaParseModels returns them; and
+-- with "stopped" true, beside the "error", when xtaHttpCancel ended the
+-- request, for Stop
 function xtaListModels pSettings
    local tProvider, tHeaders, tAnswer, tResult, tError, tTimeout
    put pSettings["provider"] into tProvider
@@ -2623,6 +2625,10 @@ function xtaListModels pSettings
    put empty into tHeaders
    if tAnswer["status"] is empty then
       put tAnswer["error"] into tResult["error"]
+      if tAnswer["stopped"] is true then
+         put true into tResult["stopped"]
+         return tResult
+      end if
    else
       put xtaParseModels(tProvider, tAnswer["status"], tAnswer["body"]) into tResult
    end if

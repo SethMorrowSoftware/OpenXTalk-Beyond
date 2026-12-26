@@ -3165,3 +3165,24 @@ on TestAListSentOnElsewhereDoesNotTakeTheKey
    TestAssert "a request the user stopped is not made again", sSentOn["stopped"] is true and tResult["models"] is empty \
          and not (sSentOn["asked"] contains "/moved/models key")
 end TestAListSentOnElsewhereDoesNotTakeTheKey
+
+-- Stop, while the list of models is waited for: the list that did not
+-- come is told apart from one that failed
+on TestAListOfModelsThatIsStoppedSaysSo
+   local tPort, tResult
+   put TestLoopServer() into tPort
+   put TestLoopAnswer("200 OK", "{" & TestQ("data") & ":[{" & TestQ("id") & ":" & TestQ("claude-sonnet-9") & "}]}") into sLoopAnswers[1]
+   put 1 into sLoopHold
+   put true into sLoopSeen["stop"]
+   put xtaListModels(TestLoopSettings()) into tResult
+   TestDiagnostic tResult["stopped"] && "/" && tResult["error"]
+   TestAssert "libURL was asked to end it", sLoopSeen["cancelled"] is true
+   TestAssert "the list is stopped", tResult["stopped"] is true and tResult["models"] is empty and tResult["error"] is not empty
+   put empty into sLoopSeen["stop"]
+   put xtaListModels(TestLoopSettings()) into tResult
+   TestAssert "one that came is not", tResult["stopped"] is empty and tResult["models"] is "claude-sonnet-9"
+   close socket tPort
+   put xtaListModels(TestLoopSettings()) into tResult
+   TestDiagnostic tResult["stopped"] && "/" && tResult["error"]
+   TestAssert "nor one from a server that is not there", tResult["stopped"] is empty and tResult["error"] is not empty
+end TestAListOfModelsThatIsStoppedSaysSo
