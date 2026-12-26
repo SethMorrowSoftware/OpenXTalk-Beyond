@@ -1908,3 +1908,251 @@ on TestDictionaryIsNew
    TestAssert "no version", xtaDictionaryIsNew(empty) is false
    TestAssert "not a version", xtaDictionaryIsNew("?.?") is false
 end TestDictionaryIsNew
+
+--------------------------------------------------------------------------------
+-- What a request leaves to other scripts, and how it ends
+--
+-- A server of this process that can hold its answer to the assistant
+-- while other scripts make requests of their own, each to a server of its
+-- own (two more ports: libURL sends the loads for one server one after
+-- another, and ends one only when the requests begun after it have
+-- ended): the three ports; the head of every request read, by number, and
+-- how many; which request each socket brought; the answers to the
+-- assistant's requests, in order (the last one again when they run out);
+-- which of them to hold, and the socket held; and what the other script
+-- saw
+
+local sLoopPort, sLoopEarlyPort, sLoopLatePort, sLoopHeads, sLoopCount, sLoopOf, sLoopAnswers, sLoopAsked
+local sLoopHold, sLoopHeld, sLoopSeen
+
+-- A whole answer of the server: pHeaders are more header lines, or empty
+private function TestLoopAnswer pStatus, pBody, pHeaders
+   local tBytes, tHead, tLine
+   put textEncode(pBody, "UTF-8") into tBytes
+   put "HTTP/1.1" && pStatus & crlf & "Content-Type: application/json" & crlf into tHead
+   repeat for each line tLine in pHeaders
+      put tLine & crlf after tHead
+   end repeat
+   return tHead & "Content-Length:" && the number of bytes of tBytes & crlf & "Connection: close" & crlf & crlf & tBytes
+end TestLoopAnswer
+
+-- An answer of Anthropic's API that says pText
+private function TestLoopHello pText
+   return "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ(pText) & "}]," & \
+         TestQ("stop_reason") & ":" & TestQ("end_turn") & "}"
+end TestLoopHello
+
+private function TestLoopServer
+   delete variable sLoopHeads
+   delete variable sLoopOf
+   delete variable sLoopAnswers
+   delete variable sLoopSeen
+   put 0 into sLoopCount
+   put 0 into sLoopAsked
+   put empty into sLoopHold
+   put empty into sLoopHeld
+   TestSkipIfNot "sockets"
+   accept connections on port 0 with message "xtaTestLoopAccept"
+   put it into sLoopEarlyPort
+   put it & return after sServers
+   accept connections on port 0 with message "xtaTestLoopAccept"
+   put it into sLoopLatePort
+   put it & return after sServers
+   accept connections on port 0 with message "xtaTestLoopAccept"
+   put it into sLoopPort
+   put it & return after sServers
+   return it
+end TestLoopServer
+
+private function TestLoopSettings
+   local tSettings
+   put "anthropic" into tSettings["provider"]
+   put "http://127.0.0.1:" & sLoopPort into tSettings["baseUrl"]
+   put "sk-loop-secret" into tSettings["key"]
+   put "test-model" into tSettings["model"]
+   return tSettings
+end TestLoopSettings
+
+-- The head of the request for pPath, or empty when none came
+private function TestLoopHead pPath
+   local tNumber
+   repeat with tNumber = 1 to sLoopCount
+      if word 2 of sLoopHeads[tNumber] is pPath then
+         return sLoopHeads[tNumber]
+      end if
+   end repeat
+   return empty
+end TestLoopHead
+
+on xtaTestLoopAccept pSocket
+   read from socket pSocket until crlf & crlf with message "xtaTestLoopHead"
+end xtaTestLoopAccept
+
+on xtaTestLoopHead pSocket, pData
+   local tLine, tLength
+   add 1 to sLoopCount
+   put pData into sLoopHeads[sLoopCount]
+   put sLoopCount into sLoopOf[pSocket]
+   repeat for each line tLine in pData
+      if tLine begins with "Content-Length:" then
+         put word 2 of tLine into tLength
+      end if
+   end repeat
+   if tLength is an integer and tLength > 0 then
+      read from socket pSocket for tLength bytes with message "xtaTestLoopBody"
+   else
+      xtaTestLoopBody pSocket, empty
+   end if
+end xtaTestLoopHead
+
+on xtaTestLoopBody pSocket, pData
+   local tHead
+   put sLoopHeads[sLoopOf[pSocket]] into tHead
+   if word 2 of tHead begins with "/other" then
+      -- another script's request: answered at once
+      write TestLoopAnswer("200 OK", "other") to socket pSocket
+      close socket pSocket
+      if TestLoopHead("/other-early") is not empty and TestLoopHead("/other-late") is not empty then
+         send "xtaTestLoopRelease" to me in 50 milliseconds
+      end if
+      exit xtaTestLoopBody
+   end if
+   add 1 to sLoopAsked
+   if sLoopHold is sLoopAsked then
+      -- the assistant's request waits for its answer, and meanwhile
+      -- another script does what scripts do
+      put pSocket into sLoopHeld
+      send "xtaTestLoopMeanwhile" to me in 0 milliseconds
+      send "xtaTestLoopRelease" to me in 5 seconds
+      exit xtaTestLoopBody
+   end if
+   write TestLoopNext() to socket pSocket
+   close socket pSocket
+end xtaTestLoopBody
+
+private function TestLoopNext
+   if sLoopAnswers[sLoopAsked] is not empty then
+      return sLoopAnswers[sLoopAsked]
+   end if
+   return sLoopAnswers[the number of elements of sLoopAnswers]
+end TestLoopNext
+
+on xtaTestLoopRelease
+   local tSocket
+   if sLoopHeld is empty then
+      exit xtaTestLoopRelease
+   end if
+   put sLoopHeld into tSocket
+   put empty into sLoopHeld
+   if tSocket is among the lines of the openSockets then
+      write TestLoopNext() to socket tSocket
+      close socket tSocket
+   end if
+end xtaTestLoopRelease
+
+-- Another script, while the assistant waits for its answer: a request that
+-- does not wait, one that does, and a look at the httpHeaders
+on xtaTestLoopMeanwhile
+   put the httpHeaders into sLoopSeen["headers"]
+   if sLoopSeen["again"] is true then
+      -- (TestAskWhileAnotherRequestWaits)
+      put xtaAsk(TestLoopSettings(), empty, TestTurns()) into sLoopSeen["reply"]
+      put the httpHeaders into sLoopSeen["headersAfter"]
+      xtaTestLoopRelease
+      exit xtaTestLoopMeanwhile
+   end if
+   load url ("http://127.0.0.1:" & sLoopLatePort & "/other-late") with message "xtaTestLoopLoaded"
+   get url ("http://127.0.0.1:" & sLoopLatePort & "/other-waits")
+   put the result into sLoopSeen["waits"]
+end xtaTestLoopMeanwhile
+
+-- Another script whose message was due before the assistant's request began
+on xtaTestLoopEarly
+   load url ("http://127.0.0.1:" & sLoopEarlyPort & "/other-early") with message "xtaTestLoopLoaded"
+end xtaTestLoopEarly
+
+on xtaTestLoopLoaded pUrl, pStatus
+   put pUrl && pStatus & return after sLoopSeen["loaded"]
+end xtaTestLoopLoaded
+
+-- The httpHeaders carry the key only until libURL has its copy: a request
+-- that another script starts while the assistant waits for its answer goes
+-- with the user's own headers, as it would with no assistant. They used to
+-- stay set until the answer came, and "load url" took the key along.
+on TestAskKeepsTheKeyToItself
+   local tPort, tReply, tHead
+   put TestLoopServer() into tPort
+   put TestLoopAnswer("200 OK", TestLoopHello("Hi")) into sLoopAnswers[1]
+   put 1 into sLoopHold
+   set the httpHeaders to "X-Before: 1"
+   send "xtaTestLoopEarly" to me in 0 milliseconds
+   put xtaAsk(TestLoopSettings(), "System text", TestTurns()) into tReply
+   TestDiagnostic "loaded:" && sLoopSeen["loaded"]
+   TestDiagnostic "the request that waits:" && sLoopSeen["waits"]
+   TestAssert "the answer came", tReply["ok"] is true and tReply["text"] is "Hi"
+   put TestLoopHead("/v1/messages") into tHead
+   TestAssert "the assistant's request carried the key", tHead contains "x-api-key: sk-loop-secret"
+   put TestLoopHead("/other-early") into tHead
+   TestDiagnostic tHead
+   TestAssert "a request that was due when the assistant's began came", tHead is not empty
+   TestAssert "without the key", not (tHead contains "sk-loop-secret") and not (tHead contains "x-api-key")
+   TestAssert "with the user's own headers", tHead contains "X-Before: 1"
+   put TestLoopHead("/other-late") into tHead
+   TestDiagnostic tHead
+   TestAssert "a request begun during the wait came", tHead is not empty
+   TestAssert "without the key", not (tHead contains "sk-loop-secret") and not (tHead contains "x-api-key")
+   TestAssert "with the user's own headers", tHead contains "X-Before: 1"
+   TestAssert "a script that looked during the wait saw the user's own headers", sLoopSeen["headers"] is "X-Before: 1"
+   TestAssert "and they are there afterwards", the httpHeaders is "X-Before: 1"
+   set the httpHeaders to empty
+   unload url ("http://127.0.0.1:" & sLoopEarlyPort & "/other-early")
+   unload url ("http://127.0.0.1:" & sLoopLatePort & "/other-late")
+end TestAskKeepsTheKeyToItself
+
+-- libURL waits for one answer at a time. A request made while another
+-- waits is refused at once: the user is told so in plain words, the
+-- headers of neither stay behind, and the first request is not harmed.
+on TestAskWhileAnotherRequestWaits
+   local tPort, tReply, tAgain
+   put TestLoopServer() into tPort
+   put TestLoopAnswer("200 OK", TestLoopHello("First")) into sLoopAnswers[1]
+   put 1 into sLoopHold
+   put true into sLoopSeen["again"]
+   set the httpHeaders to "X-Before: 1"
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   put sLoopSeen["reply"] into tAgain
+   TestDiagnostic tAgain["error"]
+   TestAssert "the second request is not sent", tAgain["ok"] is false and sLoopAsked is 1
+   TestAssert "and says the IDE is waiting for another", tAgain["error"] contains "still waiting for the answer to another request"
+   TestAssert "in a sentence of its own", not (tAgain["error"] contains "could not be reached") \
+         and not (tAgain["error"] contains "Previous request")
+   TestAssert "its headers did not stay", sLoopSeen["headersAfter"] is "X-Before: 1"
+   TestAssert "the first request got its answer", tReply["ok"] is true and tReply["text"] is "First"
+   TestAssert "and the user's headers are there afterwards", the httpHeaders is "X-Before: 1"
+   set the httpHeaders to empty
+end TestAskWhileAnotherRequestWaits
+
+-- libURL keeps the head of the last request it wrote, and any script may
+-- ask for it: the key is taken out of that too
+on TestAskLeavesNoKeyInTheLastHeaders
+   local tPort, tReply, tLast, tSettings
+   if TestIsInStandalone() then
+      TestSkip "the last request's headers", "libURL's own record, of the IDE's libURL"
+      exit TestAskLeavesNoKeyInTheLastHeaders
+   end if
+   put TestLoopServer() into tPort
+   put TestLoopAnswer("200 OK", TestLoopHello("Hi")) into sLoopAnswers[1]
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   put libURLLastHTTPHeaders() into tLast
+   TestDiagnostic tLast
+   TestAssert "the answer came", tReply["ok"] is true
+   TestAssert "the record is of this request", tLast contains "POST /v1/messages"
+   TestAssert "without the key", not (tLast contains "sk-loop-secret") and not (tLast contains "x-api-key")
+   put TestLoopSettings() into tSettings
+   put "openai" into tSettings["provider"]
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   put libURLLastHTTPHeaders() into tLast
+   TestDiagnostic tLast
+   TestAssert "nor the bearer token", tLast contains "POST /chat/completions" \
+         and not (tLast contains "sk-loop-secret") and not (tLast contains "Authorization")
+end TestAskLeavesNoKeyInTheLastHeaders

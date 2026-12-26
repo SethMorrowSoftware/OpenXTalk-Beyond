@@ -70,6 +70,8 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --                                          the model menu
 --    xtaHttpPost(pUrl, pHeaders, pBody, pTimeout),
 --    xtaHttpGet(pUrl, pHeaders, pTimeout)
+--    xtaHttpRestore                        a request's message to itself
+--                                          (see "HTTP")
 --    xtaRequestWait(pTimeout, pMaxTokens)  how long a request may go
 --                                          without data, in seconds
 --    xtaAsk(pSettings, pSystem, pTurns, pTools)  one round trip, as
@@ -1585,11 +1587,26 @@ end xtaModelMenu
 --
 -- One request at a time, through libURL (the engine's "post" and "get"),
 -- which waits for the answer while the IDE keeps handling events. The
--- httpHeaders and the socketTimeoutInterval are global, so both are set
--- only for the request and put back afterwards, the key never staying in
--- the httpHeaders. Returns an array: status (the HTTP status, or empty when
--- no answer came), body (the answer as text) and error (why there was no
--- answer).
+-- httpHeaders and the socketTimeoutInterval are global, and the
+-- httpHeaders carry the key. libURL copies them for a request as the
+-- request begins, before it first waits, so they are put back at once, by
+-- a message the engine delivers before any other (xtaHttpHold): no request
+-- that another script starts while this one waits carries the key. They
+-- used to stay set until the answer came, ten minutes or more, and a
+-- "load url" of any stack in that time took the key to its own server.
+-- (libURLSetCustomHTTPHeaders would carry it no better: it is one slot
+-- for all of libURL, taken by whichever request is written next, after
+-- the wait for the server's address, so another script's request could
+-- take all of it; and it replaces the whole head of the request, the
+-- step an HTTPS proxy needs too.) The socketTimeoutInterval is read by
+-- the engine every time libURL reads from the server, so it stays set
+-- until the answer has come. Returns an array: status (the HTTP status,
+-- or empty when no answer came), body (the answer as text) and error (why
+-- there was no answer).
+
+-- While the httpHeaders hold a request's headers: what they held before,
+-- and the pending message that puts it back (xtaHttpRestore)
+local sHttpSaved, sHttpRestore
 
 function xtaHttpPost pUrl, pHeaders, pBody, pTimeout
    return xtaHttp("post", pUrl, pHeaders, pBody, pTimeout)
@@ -1602,10 +1619,9 @@ end xtaHttpGet
 -- pTimeout: how many seconds the request may go without data, or empty
 -- for kRequestTimeoutMilliseconds
 private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
-   local tOldHeaders, tOldTimeout, tData, tResult, tError, tAnswer
-   put the httpHeaders into tOldHeaders
+   local tOldTimeout, tData, tResult, tError, tAnswer
    put the socketTimeoutInterval into tOldTimeout
-   set the httpHeaders to pHeaders
+   xtaHttpHold pHeaders
    if pTimeout is an integer and pTimeout > 0 then
       set the socketTimeoutInterval to pTimeout * 1000
    else
@@ -1622,8 +1638,10 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    catch tError
       put "error" && tError into tResult
    end try
-   set the httpHeaders to tOldHeaders
+   -- (for a request that ended before it ever waited)
+   xtaHttpRestore
    set the socketTimeoutInterval to tOldTimeout
+   xtaHttpForget pHeaders
 
    -- libURL leaves the result empty for a success; an HTTP error answer
    -- gives "error <status> <reason>" with the answer's body in "it".
@@ -1637,6 +1655,10 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
       put empty into tAnswer["status"]
       if tResult contains "timeout" then
          put "The server did not answer in time." into tAnswer["error"]
+      else if tResult contains "Previous request not completed" then
+         -- libURL waits for one answer at a time: another script's "get
+         -- url" or "post", or a request of the assistant's own, is waiting
+         put "The IDE is still waiting for the answer to another request to the web, and it can wait for only one at a time. Try again when that one is done." into tAnswer["error"]
       else
          put "The server could not be reached:" && line 1 of tResult into tAnswer["error"]
       end if
@@ -1649,6 +1671,92 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    end try
    return tAnswer
 end xtaHttp
+
+-- Sets the httpHeaders to pHeaders for the request that begins next, and
+-- queues the message that puts back what they held. The message is due a
+-- day ago, so it is the first the engine delivers when libURL first waits,
+-- ahead of anything another script has pending; by then libURL has copied
+-- the headers for this request.
+private command xtaHttpHold pHeaders
+   local tError
+   if sHttpRestore is empty then
+      put the httpHeaders into sHttpSaved
+   else
+      -- (the last request's message has not run: what was saved then is
+      -- still what to put back)
+      cancel sHttpRestore
+   end if
+   set the httpHeaders to pHeaders
+   try
+      send "xtaHttpRestore" to me in -86400 seconds
+      put the result into sHttpRestore
+   catch tError
+      -- (an engine that takes no time in the past)
+      send "xtaHttpRestore" to me in 0 milliseconds
+      put the result into sHttpRestore
+   end try
+end xtaHttpHold
+
+-- Puts back what the httpHeaders held before a request: the message of
+-- xtaHttpHold, and called when a request has ended. Once they are put
+-- back, it does nothing: what another script set during the wait stays.
+on xtaHttpRestore
+   if sHttpRestore is empty then
+      exit xtaHttpRestore
+   end if
+   cancel sHttpRestore
+   put empty into sHttpRestore
+   set the httpHeaders to sHttpSaved
+   put empty into sHttpSaved
+end xtaHttpRestore
+
+-- libURL keeps the head of the last request it wrote, which any script can
+-- read with libURLLastHTTPHeaders(). When that is still a request of
+-- pHeaders, takes out of it every line of pHeaders but the ones known to
+-- hold nothing of the user's (so a header added later is taken out too).
+-- Where libURL has no such record, or no way to change it, nothing is done.
+private command xtaHttpForget pHeaders
+   local tSecret, tLine, tName, tLast, tKept, tFound, tError
+   set the itemDelimiter to ":"
+   repeat for each line tLine in pHeaders
+      put word 1 to -1 of item 1 of tLine into tName
+      if tName is empty or tName is among the items of "Content-Type:Accept:Connection:anthropic-version:anthropic-beta" then
+         next repeat
+      end if
+      put true into tSecret[word 1 to -1 of tLine]
+   end repeat
+   if the number of elements of tSecret is 0 then
+      exit xtaHttpForget
+   end if
+   try
+      put libURLLastHTTPHeaders() into tLast
+   catch tError
+      exit xtaHttpForget
+   end try
+   put false into tFound
+   repeat for each line tLine in tLast
+      if tSecret[word 1 to -1 of tLine] is true then
+         put true into tFound
+      else
+         put tLine & return after tKept
+      end if
+   end repeat
+   if not tFound then
+      exit xtaHttpForget
+   end if
+   delete the last char of tKept
+   try
+      ulExtSetLastHTTPHeaders tKept
+   catch tError
+   end try
+   try
+      -- (a libURL without that handler keeps the record in this property)
+      if libURLLastHTTPHeaders() is not tKept then
+         set the lastHTTPHeaders of stack "revLibURL" to tKept
+      end if
+   catch tError
+   end try
+end xtaHttpForget
 
 -- How many seconds a request may go without data: pTimeout when the user
 -- set it; otherwise kRequestTimeoutMilliseconds, or longer for a request
