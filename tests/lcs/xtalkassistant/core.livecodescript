@@ -2009,8 +2009,13 @@ on xtaTestLoopBody pSocket, pData
    local tHead
    put sLoopHeads[sLoopOf[pSocket]] into tHead
    if word 2 of tHead begins with "/other" then
-      -- another script's request: answered at once
-      write TestLoopAnswer("200 OK", "other") to socket pSocket
+      -- another script's request: answered at once (and one that libURL
+      -- sent on from the assistant's, refused for want of a key)
+      if word 2 of tHead begins with "/other-denied" then
+         write TestLoopAnswer("401 Unauthorized", TestLoopError("authentication_error", "no key")) to socket pSocket
+      else
+         write TestLoopAnswer("200 OK", "other") to socket pSocket
+      end if
       close socket pSocket
       if TestLoopHead("/other-early") is not empty and TestLoopHead("/other-late") is not empty then
          send "xtaTestLoopRelease" to me in 50 milliseconds
@@ -2272,3 +2277,27 @@ on TestStopEndsTheRequest
    TestAssert "the next request is answered", tReply["ok"] is true and tReply["text"] is "Next"
    set the httpHeaders to empty
 end TestStopEndsTheRequest
+
+-- A request the server sends on to another address is followed by libURL
+-- with a request of its own. The key went along to wherever the server
+-- said; now it does not, and the user is told the address
+on TestARedirectDoesNotCarryTheKey
+   local tPort, tAnswer, tHead, tThere
+   put TestLoopServer() into tPort
+   put "http://127.0.0.1:" & sLoopLatePort & "/other-denied" into tThere
+   put TestLoopAnswer("302 Found", "{}", "Location:" && tThere) into sLoopAnswers[1]
+   set the httpHeaders to "X-Before: 1"
+   put xtaHttpGet("http://127.0.0.1:" & tPort & "/v1/models", "x-api-key: sk-loop-secret", 5) into tAnswer
+   TestDiagnostic tAnswer["error"]
+   put TestLoopHead("/v1/models") into tHead
+   TestAssert "the request carried the key", tHead contains "x-api-key: sk-loop-secret"
+   put TestLoopHead("/other-denied") into tHead
+   TestAssert "it was sent on", tHead is not empty
+   TestAssert "without the key", not (tHead contains "sk-loop-secret") and not (tHead contains "x-api-key")
+   TestAssert "with the user's own headers", tHead contains "X-Before: 1"
+   TestAssert "no answer is made of it", tAnswer["status"] is empty and tAnswer["stopped"] is not true
+   TestAssert "the user is told where it was sent", tAnswer["error"] contains ("sent the request on to another address," && tThere & ",")
+   TestAssert "and what to do", tAnswer["error"] contains "change the base URL in the settings"
+   TestAssert "the user's headers are there afterwards", the httpHeaders is "X-Before: 1"
+   set the httpHeaders to empty
+end TestARedirectDoesNotCarryTheKey

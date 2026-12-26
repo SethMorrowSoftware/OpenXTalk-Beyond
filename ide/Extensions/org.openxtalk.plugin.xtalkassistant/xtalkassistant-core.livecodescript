@@ -1686,6 +1686,11 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
          -- libURL waits for one answer at a time: another script's "get
          -- url" or "post", or a request of the assistant's own, is waiting
          put "The IDE is still waiting for the answer to another request to the web, and it can wait for only one at a time. Try again when that one is done." into tAnswer["error"]
+      else if word 2 to 3 of tResult is "Redirect failed" then
+         -- libURL follows a redirect with a request of its own, which goes
+         -- with the user's headers and not with the key ("error Redirect
+         -- failed <address> - <why>")
+         put "The server sent the request on to another address," && word 4 of tResult & ", where it failed. The API key is not sent on to another address: if that address is right, change the base URL in the settings to match it." into tAnswer["error"]
       else
          put "The server could not be reached:" && line 1 of tResult into tAnswer["error"]
       end if
