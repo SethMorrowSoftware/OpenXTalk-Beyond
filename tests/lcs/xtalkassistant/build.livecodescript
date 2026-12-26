@@ -3009,3 +3009,14 @@ on TestRiskScanReadsEachWayItIsWritten
    TestAssert "the IDE's own save", "stacks saved, closed or deleted" is among the lines of TestRisks("revSaveAsStandalone tName")
    TestAssert "debugDo", "code it builds as it runs" is among the lines of TestRisks("debugDo tText")
 end TestRiskScanReadsEachWayItIsWritten
+
+-- The note that a run's stack was not used, when only one of the two
+-- members that name it is given
+on TestRunSaysWhenTheStackOrTheTargetAloneWasNotUsed
+   local tStack, tRun
+   put TestUserStack() into tStack
+   put TestRunPlan("{`code`:`put 1`,`target`:1002}", tStack) into tRun
+   TestAssert "a target alone", tRun["ok"] is true and tRun["where"] is "sandbox" and tRun["note"] contains "ran in the sandbox"
+   put TestRunPlan("{`code`:`put 1`,`stack`:`xtaTestUserStack`}", tStack) into tRun
+   TestAssert "a stack alone", tRun["ok"] is true and tRun["where"] is "sandbox" and tRun["note"] contains "ran in the sandbox"
+end TestRunSaysWhenTheStackOrTheTargetAloneWasNotUsed
