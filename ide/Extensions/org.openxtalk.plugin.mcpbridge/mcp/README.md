@@ -93,26 +93,40 @@ let them in too. Only one server holds the port; when Claude's app
 starts another (Claude's desktop app starts one for its chats and one
 for its Cowork and Code sessions), that one passes its calls to the one
 holding the port, after the two prove to each other that they hold the
-same key, and takes the port over when the other quits. For
+same key, and takes the port over by itself within a few seconds of
+the other quitting (it looks every 3 seconds; `OXT_MCP_WEB_WATCH_MS`
+changes that, and 0 waits for the next call as before). A call the
+other server was passing on when it quit is not sent a second time:
+Claude is told that it may or may not have been done. For
 another port than 47861, set the web IDE's `cMcpBridge,webPort`
 preference (for example `revIDESetPreference "cMcpBridge,webPort", 47900`
 in the Message Box), connect again, and set Claude up again: the setup
 gives the server that port (`OXT_MCP_WEB_PORT`). In
 the web IDE, code Claude runs stays inside the browser's sandbox, and you
-are asked before each run and save as on the desktop. Without `--web`,
+are asked before each run and save as on the desktop. A call the web
+IDE has not answered after 40 seconds is answered that it is not done,
+and kept for `pending_result`, as on the desktop. Without `--web`,
 the server does exactly what it does for the desktop IDE.
+
+The server for the web IDE is a file you downloaded, and nothing
+updates it. When the web IDE has tools that file does not know, Claude
+is told so once, with what to download again (step 2 above).
 
 ## What Claude can do
 
 Claude can do the same things the xTalk Assistant's tools do:
 
-- **Read and look:** read the guide to xTalk Script, list your open
-  stacks, see what you have selected, the script open in the Script
-  Editor and the last error the IDE showed you, read a stack's outline
+- **Read and look:** read the guide to xTalk Script, list your
+  stacks (those open in a window and those only loaded, and which have
+  changes not saved), see what you have selected, the script open in
+  the Script Editor, the last error the IDE showed you and the last
+  lines of the Message Box, see which IDE and engine this is and what
+  is installed in it (`ide_info`), read a stack's outline
   or its cards and controls (and the sounds and videos it keeps),
   search its scripts, look at a picture of a
-  card (with each control's id written on it, if Claude asks), look up
-  the Dictionary, check that code compiles, and read a script that is
+  card (with each control's id written on it, if Claude asks), read an
+  entry of the Dictionary or search it (the language, every library and
+  widget), check that code compiles, and read a script that is
   paused in the debugger. A long script is read in parts, with line
   numbers and where each handler is.
 - **Build:** create, change and delete controls, cards and new stacks,
@@ -175,6 +189,67 @@ is turned off.
 To keep the bridge off on a computer for good, set the environment
 variable `OXTBEYOND_MCP_BRIDGE` to `off`.
 
+### The tools, by name
+
+`xtalk_guide`, `list_stacks`, `ide_context`, `ide_info`, `read_stack`,
+`read_script`, `search_scripts`, `look_at_card`, `lookup_dictionary`,
+`check_code`, `make_changes`, `edit_script`, `run_code`, `save_stack`,
+`list_changes`, `undo_changes`, `debug_state`, `stop_paused_script`,
+`answer_dialog`, `import_hypercard`, `set_asking`, `close_stack`,
+`set_script_from_file`, `wait_until`, `set_quiet`, `restart_ide`, and
+`pending_result`, which the server answers itself.
+
+A parameter is taken by the name it has in another tool too (`target`
+or `object` for `id`, `handlers` for `handler`, `request` for `entry`),
+when its own name is not given. A parameter no tool has does not stop
+the call: the answer ends with a note that names it and the nearest one
+there is.
+
+### The prompts
+
+Claude's apps list the server's prompts where you start a chat (in
+Claude Code they are slash commands). Each puts one short message of
+yours into the chat, which names the tools to use:
+
+- `fix_last_error`: fix the last error OXT-Beyond showed you.
+- `explain_selected_script`: explain the script open in the Script
+  Editor, or that of the selected object. Nothing is changed.
+- `review_stack`: read the stack you are working on and say what to
+  improve. Nothing is changed until you say so.
+- `build_from_description`: build a stack from what you describe (it
+  asks you for the description).
+- `import_hypercard_stack`: import a HyperCard stack (it asks you for
+  the path of the stack, or of a Mac disk image).
+
+## Privacy
+
+The bridge sends nothing anywhere by itself. This is all that leaves
+OXT-Beyond, and where it goes:
+
+- **What the tools return goes to your own Claude app, and from there
+  to Anthropic as part of your chat**, as anything you type there does:
+  the names, properties and scripts of the stacks Claude reads, pictures
+  of cards, what code printed, the IDE's version and what is installed
+  in it. Claude's app asks you before it uses each tool. The server
+  itself makes no connection to the internet, and has no key, account
+  or telemetry of its own.
+- **The server talks to OXT-Beyond on this computer only**
+  (`127.0.0.1`), on a free port taken when the bridge is turned
+  on. For the web IDE the server listens, also on `127.0.0.1` only, on
+  port 47861 (and asks that port now and then whether another copy of
+  itself still holds it).
+- **One small file holds the port and a token**:
+  `~/.oxt-beyond/mcp-bridge.json`, which only you can read, written when
+  the bridge is turned on and deleted when it is turned off. Beside it,
+  `mcp-bridge-server.json` says where OXT-Beyond's own `server.js` is.
+  For the web IDE, the key is in the extension or the command you
+  downloaded, and in that browser's preferences.
+- **Nothing is kept by the server** but, while it runs, the results of
+  calls Claude has not read yet (`pending_result`). The list of what
+  Claude changed, for Undo, is kept in OXT-Beyond until the bridge is
+  turned off, and the log of runs made without asking stays on this
+  computer.
+
 ## Which server.js runs
 
 A desktop extension holds a copy of `server.js` from the day you saved
@@ -184,7 +259,7 @@ its own `server.js` is to `~/.oxt-beyond/mcp-bridge-server.json`, and
 the copy Claude's app starts serves with that file instead of itself.
 While it runs it looks, between calls, whether that file has changed (an
 update of OXT-Beyond), loads the new one and tells Claude's app that the
-tools changed. Updating OXT-Beyond therefore updates the server, with
+tools changed (and the prompts, when they did). Updating OXT-Beyond therefore updates the server, with
 nothing to set up again. A file that is missing, half written or cannot
 be loaded is left alone, and the copy serves as before. Set
 `OXT_MCP_OWN_SERVER` to `1` in the server's environment to make a copy
@@ -194,6 +269,12 @@ file and is never replaced this way.
 The server's version (in `manifest.json`, and what it tells Claude's
 app) ends with a mark made from its tools, so that an app which keeps
 the list of tools by version sees when the list has changed.
+
+`manifest.json` lists the tools and the prompts of the day it was
+written, and says that the server may have more (`tools_generated`,
+`prompts_generated`), since the `server.js` of a newer OXT-Beyond
+serves in its place. Its `icon.png` is the IDE's own icon, a copy of
+`Installer/oxt-beyond/branding/png/oxt-beyond-512.png`.
 
 With both extensions installed, "OXT-Beyond" and "OXT-Beyond (web IDE)",
 Claude sees the same tools twice. The web IDE's server answers for

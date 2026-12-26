@@ -2645,8 +2645,13 @@ class McpBridgeServerPromptsTest(McpBridgeServerBase):
 
     def test_a_prompt_holds_what_the_user_gave(self):
         self.begin()
-        text = self.get('build_from_description', {'description': '  a clock that ticks\n'})['result']['messages'][0]['content']['text']
-        self.assertTrue(text.startswith('Build this in OXT-Beyond: a clock that ticks\n\n'), text)
+        text = self.get('build_from_description', {'description': 'a clock that ticks'})['result']['messages'][0]['content']['text']
+        self.assertTrue(text.startswith('Build this in OXT-Beyond: a clock that ticks\n\nCall xtalk_guide first'), text)
+        # What the user wrote is put in as it is, and read once: it names no place of its own
+        odd = 'a $& game with ${arguments.path} and ${arguments.description} in it'
+        text = self.get('build_from_description', {'description': odd, 'path': 'elsewhere'})['result']['messages'][0]['content']['text']
+        self.assertTrue(text.startswith('Build this in OXT-Beyond: ' + odd + '\n\nCall'), text)
+        self.assertNotIn('elsewhere', text)
         text = self.get('import_hypercard_stack', {'path': '/home/me/Old Stacks/Addresses'})['result']['messages'][0]['content']['text']
         self.assertTrue(text.startswith('Import the HyperCard stack at /home/me/Old Stacks/Addresses into OXT-Beyond'), text)
         # What a prompt does not take is left aside
@@ -2879,6 +2884,111 @@ class McpBridgeWebOlderServerTest(McpBridgeWebLaterBase):
                       'which this server does not offer). Tell the user to set Claude up again from OXT-Beyond: '
                       'Development > Plugins > xTalk MCP Bridge > Claude Setup.', text)
         self.assertNotIn('older than the web IDE', text)
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeManifestTest(unittest.TestCase):
+    """manifest.json, of which OXT-Beyond makes the desktop extensions, and
+    the README beside it: in step with server.js, and with what the public
+    MCPB specification has a field for (manifest_version 0.3)."""
+
+    FOLDER = os.path.join(PLUGIN, 'mcp')
+    #: Every field of a manifest the specification names
+    FIELDS = {'manifest_version', 'name', 'version', 'description', 'author', 'server', 'icon', 'icons', 'display_name',
+              'long_description', 'repository', 'homepage', 'documentation', 'support', 'screenshots', 'tools',
+              'tools_generated', 'prompts', 'prompts_generated', 'keywords', 'license', 'privacy_policies', 'compatibility',
+              'user_config', '_meta', 'localization'}
+
+    def setUp(self):
+        with open(os.path.join(self.FOLDER, 'manifest.json'), encoding='utf-8') as f:
+            self.text = f.read()
+        self.manifest = json.loads(self.text)
+
+    def library(self, expression):
+        """What server.js, loaded without serving, gives for expression (of m)."""
+        made = subprocess.run(
+            [NODE, '-e', 'const m = require(process.argv[1]); process.stdout.write(JSON.stringify(%s))' % expression, SERVER],
+            env=dict(os.environ, OXT_MCP_LIBRARY='1'), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60, check=True)
+        return json.loads(made.stdout.decode('utf-8'))
+
+    def test_the_fields_are_those_of_the_specification(self):
+        self.assertEqual(self.manifest['manifest_version'], '0.3')
+        self.assertLessEqual(set(self.manifest), self.FIELDS)
+        home = self.manifest['repository']['url']
+        self.assertTrue(home.startswith('https://github.com/'))
+        self.assertTrue(self.manifest['documentation'].startswith(home + '/blob/main/'))
+        # ... which is this folder's README
+        self.assertTrue(self.manifest['documentation'].endswith('/ide/Extensions/org.openxtalk.plugin.mcpbridge/mcp/README.md'))
+        self.assertTrue(os.path.isfile(os.path.join(self.FOLDER, 'README.md')))
+        self.assertEqual(self.manifest['support'], home + '/issues')
+        keywords = self.manifest['keywords']
+        self.assertGreaterEqual(len(keywords), 4)
+        self.assertEqual(len(set(keywords)), len(keywords))
+        for keyword in keywords:
+            self.assertRegex(keyword, r'^[a-z][a-z0-9-]*$')
+        # The server.js of a newer OXT-Beyond serves in this one's place,
+        # with the tools and prompts it has: there may be more than listed
+        self.assertIs(self.manifest['tools_generated'], True)
+        self.assertIs(self.manifest['prompts_generated'], True)
+        # Nothing here reaches a service: no policy of one to name
+        self.assertNotIn('privacy_policies', self.manifest)
+
+    def test_the_lines_the_ide_changes_are_there_once(self):
+        # mcbDesktopManifest and mcbWebDownloadExtension change these as text
+        for line in ('"name": "oxt-beyond"', '"display_name": "OXT-Beyond"', '"args": ["${__dirname}/server.js"]'):
+            self.assertEqual(self.text.count(line), 1, line)
+        # The icon has a line of its own too, for the extension that is
+        # made without the file
+        self.assertEqual(self.text.count('\n  "icon": "icon.png",\n'), 1)
+        self.assertEqual(self.text.count('"icon"'), 1)
+
+    def test_the_icon_is_the_ides_own(self):
+        with open(os.path.join(self.FOLDER, self.manifest['icon']), 'rb') as f:
+            icon = f.read()
+        self.assertEqual(icon[:8], b'\x89PNG\r\n\x1a\n')
+        width, height = int.from_bytes(icon[16:20], 'big'), int.from_bytes(icon[20:24], 'big')
+        self.assertEqual(width, height)
+        self.assertGreaterEqual(width, 256)
+        # A copy: when the icon is drawn again, it is copied again
+        with open(os.path.join(REPO, 'Installer', 'oxt-beyond', 'branding', 'png', 'oxt-beyond-%d.png' % width), 'rb') as f:
+            self.assertEqual(icon, f.read(), 'mcp/icon.png is no longer the icon in Installer/oxt-beyond/branding/png: copy it again')
+
+    def test_the_tools_are_the_servers_in_its_order(self):
+        tools = self.manifest['tools']
+        self.assertEqual([t['name'] for t in tools], self.library('m.TOOLS.map((t) => t.name)'))
+        for tool in tools:
+            self.assertEqual(sorted(tool), ['description', 'name'])
+            self.assertTrue(0 < len(tool['description']) < 160, tool['name'])
+
+    def test_the_prompts_are_the_servers_word_for_word(self):
+        served = self.library('m.PROMPTS.map((p) => Object.assign({ name: p.name, description: p.description }, '
+                              'p.arguments ? { arguments: p.arguments.map((a) => a.name) } : {}, { text: p.text }))')
+        self.assertEqual(self.manifest['prompts'], served)
+        self.assertEqual(len(served), 5)
+        for prompt in served:
+            # Every place its text names is one of its arguments, and each has one
+            named = re.findall(r'\$\{arguments\.([A-Za-z_]+)\}', prompt['text'])
+            self.assertEqual(sorted(set(named)), sorted(prompt.get('arguments', [])), prompt['name'])
+
+    def test_the_version_is_the_servers(self):
+        self.assertEqual(self.library('m.SERVER_VERSION').split('+')[0], self.manifest['version'])
+
+    def test_the_readme_names_the_tools_and_the_prompts(self):
+        with open(os.path.join(self.FOLDER, 'README.md'), encoding='utf-8') as f:
+            readme = f.read()
+        for name in self.library('m.TOOLS.map((t) => t.name)') + self.library('m.PROMPTS.map((p) => p.name)'):
+            self.assertIn('`%s`' % name, readme)
+
+    def test_the_readme_says_what_leaves_the_computer(self):
+        with open(os.path.join(self.FOLDER, 'README.md'), encoding='utf-8') as f:
+            readme = f.read()
+        self.assertIn('\n## Privacy\n', readme)
+        privacy = readme.split('\n## Privacy\n', 1)[1].split('\n## ', 1)[0]
+        for words in ('your own Claude app', 'Anthropic', 'no connection to the internet', '127.0.0.1', '47861',
+                      '~/.oxt-beyond/mcp-bridge.json', 'token', 'only you can read', 'pending_result'):
+            self.assertIn(words, ' '.join(privacy.split()))
+        self.assertNotIn('!', privacy)
+        self.assertNotIn('\u2014', readme)
 
 
 if __name__ == '__main__':

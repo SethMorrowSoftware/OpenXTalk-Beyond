@@ -2175,14 +2175,16 @@ function resultOf(reply) {
 
 // What the user starts from a menu of Claude's app (its slash commands, or
 // the + of a chat): each is one short message of theirs, which says what
-// they want and names the tools to do it with. text makes it of the
-// arguments the user gave.
+// they want and names the tools to do it with. What the user gave goes
+// where the text names it (${arguments.description}), which is how the
+// manifest of a desktop extension writes a prompt: manifest.json lists
+// these with the same texts.
 const PROMPTS = [
   {
     name: 'fix_last_error',
     title: 'Fix the last error',
     description: 'Finds the last error OXT-Beyond showed, and fixes the script it is in',
-    text: () => 'Fix the last error OXT-Beyond showed me. Read it with ide_context, which gives the error and the script ' +
+    text: 'Fix the last error OXT-Beyond showed me. Read it with ide_context, which gives the error and the script ' +
       'around it. If a script is paused in the debugger, read where with debug_state, then stop it with ' +
       'stop_paused_script. Read the handler with read_script, and look up what you are not sure of with ' +
       'lookup_dictionary. Change only what is wrong, with edit_script, and compile the new code with check_code first. ' +
@@ -2192,7 +2194,7 @@ const PROMPTS = [
     name: 'explain_selected_script',
     title: 'Explain the selected script',
     description: 'Explains the script open in the Script Editor, or that of the selected object',
-    text: () => 'Explain the script I have open in the Script Editor, or the script of the object I have selected. Find ' +
+    text: 'Explain the script I have open in the Script Editor, or the script of the object I have selected. Find ' +
       'which it is with ide_context, and read it with read_script. Say in plain words what each handler does and when ' +
       'it runs, and point out anything that looks wrong. Change nothing.'
   },
@@ -2200,7 +2202,7 @@ const PROMPTS = [
     name: 'review_stack',
     title: 'Review this stack',
     description: 'Reads the stack you are working on, its cards and scripts, and says what to improve',
-    text: () => 'Review the stack I am working on. Call xtalk_guide first. Read its outline with read_stack, look at its ' +
+    text: 'Review the stack I am working on. Call xtalk_guide first. Read its outline with read_stack, look at its ' +
       'cards with look_at_card, and read its scripts with read_script and search_scripts. Compile what looks doubtful ' +
       'with check_code. Then tell me what does not work or may break, what is hard to use, and what you would change, ' +
       'the most important first. Change nothing until I say so.'
@@ -2210,7 +2212,7 @@ const PROMPTS = [
     title: 'Build an app from a description',
     description: 'Builds a stack from what you describe, looks at it and tries it',
     arguments: [{ name: 'description', description: 'What to build, in your own words', required: true }],
-    text: (given) => 'Build this in OXT-Beyond: ' + given.description.trim() + '\n\nCall xtalk_guide first, then ' +
+    text: 'Build this in OXT-Beyond: ${arguments.description}\n\nCall xtalk_guide first, then ' +
       'list_stacks and ide_context to see what I have open. Build a new stack with make_changes, in several batches, ' +
       'unless I am clearly asking for a change to the stack in front. Look at each card with look_at_card, and try the ' +
       'handlers with run_code. Then tell me what you built and how to use it, and offer to save it with save_stack.'
@@ -2220,12 +2222,17 @@ const PROMPTS = [
     title: 'Import a HyperCard stack',
     description: 'Imports a HyperCard stack, or one from a Mac disk image, and says what came in',
     arguments: [{ name: 'path', description: 'The full path of the stack, or of a Mac disk image, on this computer', required: true }],
-    text: (given) => 'Import the HyperCard stack at ' + given.path.trim() + ' into OXT-Beyond with import_hypercard. If ' +
+    text: 'Import the HyperCard stack at ${arguments.path} into OXT-Beyond with import_hypercard. If ' +
       'that file is a disk image, list its stacks first and ask me which one to import. Then read what came in with ' +
       'read_stack and look_at_card, and tell me what was converted, what is missing and what I should check. Do not ' +
       'run its scripts, and do not save it until I say so.'
   }
 ];
+
+// The message of a prompt, with what the user gave where its text names it
+function promptText(prompt, given) {
+  return prompt.text.replace(/\$\{arguments\.([A-Za-z_]+)\}/g, (whole, name) => (typeof given[name] === 'string' ? given[name] : ''));
+}
 
 // A prompt as prompts/list gives it
 function promptListed(prompt) {
@@ -2695,7 +2702,7 @@ async function handle(message, out) {
         return;
       }
       respond(id, { description: prompt.description,
-        messages: [{ role: 'user', content: { type: 'text', text: prompt.text(given) } }] }, out);
+        messages: [{ role: 'user', content: { type: 'text', text: promptText(prompt, given) } }] }, out);
       return;
     }
     case 'tools/call': {
