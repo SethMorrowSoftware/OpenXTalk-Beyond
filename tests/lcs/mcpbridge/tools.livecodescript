@@ -2817,5 +2817,109 @@ on TestLookupDictionaryWithNoDictionary
    TestAssert "it cannot be read, which is an error", TestIsError(tReply) and TestText(tReply) is "The Dictionary cannot be read here."
    put TestCall("lookup_dictionary", "{}") into tReply
    TestDiagnostic TestText(tReply)
-   TestAssert "nothing to look up", TestIsError(tReply) and TestText(tReply) is "Give the term to look up."
+   TestAssert "nothing to look up", TestIsError(tReply) and TestText(tReply) begins with "Give term, the name of an entry to read (topStack, not the topStack)"
 end TestLookupDictionaryWithNoDictionary
+
+-- search: a short list of the entries that have the words, the best first
+
+on TestLookupDictionarySearch
+   local tReply, tText
+   TestStart
+   TestMakeDictionary
+   put TestCall("lookup_dictionary", "{`search`:`json`}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "a list, best first", not TestIsError(tReply) and tText is ("3 entries of the Dictionary for" && quote & "json" & quote & ", best first:" & return & \
+         "JsonExport (handler, JSON Library): Format a LiveCode value as JSON text" & return & \
+         "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value." & return & \
+         "ArrayToJSON (function, xTalk Script): Parse an array to JSON" & return & \
+         "Give an entry's name as term to read it whole.")
+   put TestText(TestCall("lookup_dictionary", "{`search`:`parse json text`}")) into tText
+   TestAssert "several words: the entry that has them all", line 1 of tText begins with "1 entry of the Dictionary for" \
+         and line 2 of tText begins with "JsonImport (handler, JSON Library)"
+   put TestText(TestCall("lookup_dictionary", "{`search`:`json banana`}")) into tText
+   TestDiagnostic tText
+   TestAssert "no entry with every word: those with the most", \
+         line 1 of tText is ("No entry of the Dictionary has all of the words" && quote & "json banana" & quote & ". 3 entries with 1 of them, best first:")
+   put TestCall("lookup_dictionary", "{`search`:`frobnicate`}") into tReply
+   put TestText(tReply) into tText
+   TestAssert "nothing found is said, and is not an error", not TestIsError(tReply) \
+         and line 1 of tText is ("No entry of the Dictionary has" && quote & "frobnicate" & quote && "in its name or summary.") \
+         and line -1 of tText is "Try one word, or another word for the same thing."
+   put TestText(TestCall("lookup_dictionary", "{`search`:`lenght`}")) into tText
+   TestDiagnostic tText
+   TestAssert "a word spelt wrong: the nearest names", line 2 of tText is "The entries with the nearest names:" \
+         and line 3 of tText is "length (function, xTalk Script): Returns the number of characters in a string."
+   put TestText(TestCall("lookup_dictionary", "{`term`:`put`,`search`:`json`}")) into tText
+   TestAssert "a term wins over a search", "put (command)" is among the lines of tText and not (tText contains "JsonImport")
+   put TestCall("lookup_dictionary", "{}") into tReply
+   TestAssert "nothing asked for: what to give", TestIsError(tReply) \
+         and TestText(tReply) is "Give term, the name of an entry to read (topStack, not the topStack), or search, a word or two to find entries by."
+end TestLookupDictionarySearch
+
+-- type, library and new_only narrow a search, and with no words list what
+-- they leave
+on TestLookupDictionarySearchNarrowed
+   local tReply, tText
+   TestStart
+   TestMakeDictionary
+   put TestText(TestCall("lookup_dictionary", "{`search`:`json`,`type`:`handler`}")) into tText
+   TestDiagnostic tText
+   TestAssert "of a type", line 1 of tText is ("2 entries of the Dictionary for" && quote & "json" & quote && "(of type handler), best first:") \
+         and not (tText contains "ArrayToJSON")
+   put TestText(TestCall("lookup_dictionary", "{`search`:`url`,`library`:`tsnet`}")) into tText
+   TestDiagnostic tText
+   TestAssert "of a library", line 1 of tText is ("1 entry of the Dictionary for" && quote & "url" & quote && "(of a library named like" && quote & "tsnet" & quote & "), best first:") \
+         and line 2 of tText is "tsNetGet (command, tsNet): Gets a URL without blocking."
+   put TestText(TestCall("lookup_dictionary", "{`library`:`json`}")) into tText
+   TestAssert "a library alone: its entries, by name", line 1 of tText is ("2 entries of the Dictionary (of a library named like" && quote & "json" & quote & "), by name:") \
+         and line 2 of tText begins with "JsonExport" and line 3 of tText begins with "JsonImport"
+   put TestCall("lookup_dictionary", "{`new_only`:true}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "new in OXT-Beyond's engine", not TestIsError(tReply) and line 1 of tText is "2 entries of the Dictionary (new in OXT-Beyond's engine), by name:" \
+         and line 2 of tText begins with "matches (operator, xTalk Script)" and line 3 of tText begins with "microseconds (function, xTalk Script)"
+   TestAssert "which is explained", line -1 of tText begins with "New in OXT-Beyond's engine: introduced in version 9.7 or later"
+   put TestText(TestCall("lookup_dictionary", "{`search`:`number`,`new_only`:true}")) into tText
+   TestAssert "a word among the new", line 1 of tText begins with "1 entry of the Dictionary for" and line 2 of tText begins with "microseconds"
+   put TestText(TestCall("lookup_dictionary", "{`search`:`number`,`new_only`:false}")) into tText
+   TestAssert "new_only false does not narrow", line 1 of tText begins with "3 entries of the Dictionary for" and not (tText contains "New in")
+   put TestText(TestCall("lookup_dictionary", "{`search`:`json`,`new_only`:true}")) into tText
+   TestAssert "none left", line 1 of tText is ("No entry of the Dictionary has" && quote & "json" & quote && "in its name or summary (new in OXT-Beyond's engine).")
+   put TestText(TestCall("lookup_dictionary", "{`type`:`widget`}")) into tText
+   TestAssert "none of a type", line 1 of tText is "No entry of the Dictionary is of type widget."
+   put TestText(TestCall("lookup_dictionary", "{`term`:`put`,`type`:`function`,`library`:`json`,`new_only`:true}")) into tText
+   TestAssert "a term is read whatever would narrow a search", "put (command)" is among the lines of tText
+end TestLookupDictionarySearchNarrowed
+
+-- A search that finds many gives the first 25 and says how many more
+on TestLookupDictionarySearchOfMany
+   local tText, tIndex
+   TestStart
+   TestMakeDictionary
+   repeat with tIndex = 1 to 30
+      dictTestAdd "Made Up Library", "sample" & tIndex, "handler", "Does thing" && tIndex & ".", empty, empty
+   end repeat
+   put TestText(TestCall("lookup_dictionary", "{`search`:`sample`}")) into tText
+   TestDiagnostic tText
+   TestAssert "how many, and the first 25", line 1 of tText is ("30 entries of the Dictionary for" && quote & "sample" & quote & ", best first. The first 25:") \
+         and the number of lines of tText is 28
+   TestAssert "the shortest names first", line 2 of tText is "sample1 (handler, Made Up Library): Does thing 1."
+   TestAssert "how many more, and how to narrow it", line 27 of tText is "And 5 more. Give another word, a type or a library to narrow it."
+end TestLookupDictionarySearchOfMany
+
+-- An IDE with xTalk Script's entries only, and one with no Dictionary
+on TestLookupDictionarySearchOnAnOlderIDE
+   local tReply, tText
+   TestStart
+   put TestCall("lookup_dictionary", "{`search`:`json`}") into tReply
+   TestAssert "no Dictionary: it cannot be read, which is an error", TestIsError(tReply) and TestText(tReply) is "The Dictionary cannot be read here."
+   TestMakeDictionary
+   dictTestSetOlder true
+   put TestCall("lookup_dictionary", "{`search`:`json`}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "xTalk Script's entries are searched", not TestIsError(tReply) and line 1 of tText begins with "1 entry of the Dictionary for" \
+         and line 2 of tText begins with "ArrayToJSON (function, xTalk Script)"
+   TestAssert "and it says no other library was", line -1 of tText is "Only xTalk Script's entries can be read in this IDE, so no other library was searched."
+end TestLookupDictionarySearchOnAnOlderIDE

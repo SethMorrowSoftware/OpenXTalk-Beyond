@@ -2287,7 +2287,7 @@ on TestTheDictionaryToolReadsEveryLibrary
    put TestToolResult(4) into tText
    TestAssert "a term of xTalk Script, as ever", "put (command)" is among the lines of tText and not (tText contains "Builder") \
          and tText is xtaDictionaryText("put", ideDocsFetchLCSData("put"))
-   TestAssert "nothing asked for", TestToolResult(5) is "Give the term to look up." and TestToolResultIsError(5)
+   TestAssert "nothing asked for", TestToolResult(5) begins with "Give term, the name of an entry to read" and TestToolResultIsError(5)
    put field "Conversation" of stack kWindow into tConversation
    TestDiagnostic tConversation
    TestAssert "what the tool did is shown", ("Looked up" && quote & "JsonImport" & quote && "in the Dictionary") is among the lines of tConversation \
@@ -2296,3 +2296,58 @@ on TestTheDictionaryToolReadsEveryLibrary
          and ("Looked up" && quote & "put" & quote && "in the Dictionary") is among the lines of tConversation \
          and "Looked up nothing in the Dictionary" is among the lines of tConversation
 end TestTheDictionaryToolReadsEveryLibrary
+
+-- search, and what narrows it: the model is told of them, and the tool
+-- answers a short list
+on TestTheDictionaryToolSearches
+   local tPort, tCalls, tText, tSchema, tConversation
+   put "lookup_dictionary" into tCalls[1]["name"]
+   put "{" & TestQ("search") & ":" & TestQ("json") & "}" into tCalls[1]["input"]
+   put "lookup_dictionary" into tCalls[2]["name"]
+   put "{" & TestQ("search") & ":" & TestQ("json") & "," & TestQ("type") & ":" & TestQ("function") & "," & \
+         TestQ("library") & ":" & TestQ("script") & "}" into tCalls[2]["input"]
+   put "lookup_dictionary" into tCalls[3]["name"]
+   put "{" & TestQ("new_only") & ":true}" into tCalls[3]["input"]
+   put "lookup_dictionary" into tCalls[4]["name"]
+   put "{" & TestQ("term") & ":" & TestQ("put") & "," & TestQ("search") & ":" & TestQ("json") & "}" into tCalls[4]["input"]
+   put "lookup_dictionary" into tCalls[5]["name"]
+   put "{" & TestQ("search") & ":" & TestQ("frobnicate") & "}" into tCalls[5]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Use JsonImport.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestMakeDictionary
+   put "How do I read JSON?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked twice", sServed is 2
+   put xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[1])), "tools/1/input_schema") into tSchema
+   TestAssert "the model is told of search and of what narrows it", xtaJsonText(xtaJsonGet(tSchema, "properties/term/type")) is "string" \
+         and xtaJsonText(xtaJsonGet(tSchema, "properties/search/type")) is "string" \
+         and xtaJsonText(xtaJsonGet(tSchema, "properties/type/type")) is "string" \
+         and xtaJsonText(xtaJsonGet(tSchema, "properties/library/type")) is "string" \
+         and xtaJsonText(xtaJsonGet(tSchema, "properties/new_only/type")) is "boolean"
+   TestAssert "and term is no longer required", xtaJsonType(xtaJsonMember(tSchema, "required")) is "missing"
+   put TestToolResult(1) into tText
+   TestDiagnostic tText
+   TestAssert "a list, best first", not TestToolResultIsError(1) and tText is ("3 entries of the Dictionary for" && quote & "json" & quote & ", best first:" & return & \
+         "JsonExport (handler, JSON Library): Format a LiveCode value as JSON text" & return & \
+         "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value." & return & \
+         "ArrayToJSON (function, xTalk Script): Parse an array to JSON" & return & \
+         "Give an entry's name as term to read it whole.")
+   put TestToolResult(2) into tText
+   TestDiagnostic tText
+   TestAssert "of a type and a library", line 1 of tText is ("1 entry of the Dictionary for" && quote & "json" & quote && \
+         "(of type function, of a library named like" && quote & "script" & quote & "), best first:") \
+         and line 2 of tText begins with "ArrayToJSON (function, xTalk Script)"
+   put TestToolResult(3) into tText
+   TestAssert "new in OXT-Beyond's engine", line 1 of tText is "2 entries of the Dictionary (new in OXT-Beyond's engine), by name:" \
+         and line 2 of tText begins with "matches" and line 3 of tText begins with "microseconds"
+   TestAssert "a term wins over a search", "put (command)" is among the lines of TestToolResult(4)
+   TestAssert "nothing found is said, and is not an error", TestToolResult(5) begins with "No entry of the Dictionary has" and not TestToolResultIsError(5)
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "what the tool did is shown", ("Searched the Dictionary for" && quote & "json" & quote & ": 3 entries") is among the lines of tConversation \
+         and ("Searched the Dictionary for" && quote & "json" & quote & ": 1 entry") is among the lines of tConversation \
+         and "Listed entries of the Dictionary (new in OXT-Beyond's engine): 2 entries" is among the lines of tConversation \
+         and ("Looked up" && quote & "put" & quote && "in the Dictionary") is among the lines of tConversation \
+         and ("Searched the Dictionary for" && quote & "frobnicate" & quote & ": no entry") is among the lines of tConversation
+end TestTheDictionaryToolSearches

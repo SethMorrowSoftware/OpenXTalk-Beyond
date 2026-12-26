@@ -3875,9 +3875,15 @@ private function xtaTools
    put "Looks up an entry of the " & xtaHostName() & " Dictionary: a command, function, property, message, keyword, constant or control structure of xTalk Script " & \
          "(put, split, topStack, mouseUp, repeat...), or a handler or property of a library or widget that is installed (JsonImport, dgData). " & \
          "Gives its syntax, parameters, description and examples, and names its library. Look up what you are not sure exists " & \
-         "or how it is written before you use it in code, rather than guess. A name the Dictionary does not have may still be a handler " & \
-         "of the user's own stacks or of a library that is not installed." into tTools[1]["description"]
-   put "{`type`:`object`,`properties`:{`term`:{`type`:`string`,`description`:`The entry's name alone: topStack, not the topStack`}},`required`:[`term`]}" \
+         "or how it is written before you use it in code, rather than guess. When you do not know the name, give search instead of term: " & \
+         "it answers a short list of the entries whose names or summaries have your words, each with its type, library and summary, " & \
+         "which type, library and new_only narrow. A name the Dictionary does not have may still be a handler of the user's own " & \
+         "stacks or of a library that is not installed." into tTools[1]["description"]
+   put "{`type`:`object`,`properties`:{`term`:{`type`:`string`,`description`:`The entry's name alone: topStack, not the topStack`}," & \
+         "`search`:{`type`:`string`,`description`:`Instead of term: a word or two to find in the names and summaries of entries, such as json or sort lines`}," & \
+         "`type`:{`type`:`string`,`description`:`search: only entries of this type, such as command, function, property, message, keyword, constant, control structure, object, widget or library`}," & \
+         "`library`:{`type`:`string`,`description`:`search: only entries of the library with this name or part of it, such as json or data grid`}," & \
+         "`new_only`:{`type`:`boolean`,`description`:`search: only entries new in OXT-Beyond's engine (introduced in 9.7 or later), which LiveCode Community 9 does not have`}}}" \
          into tTools[1]["schema"]
    put "check_code" into tTools[2]["name"]
    put "Compiles xTalk Script on " & xtaHostName() & "'s engine as the Script Editor does, without running it, and gives each problem with its line: " & \
@@ -4052,7 +4058,7 @@ private function xtaRunTool pCall, pDeclared, pProvider
    end try
    switch pCall["name"]
       case "lookup_dictionary"
-         return xtaToolDictionary(xtaJsonText(xtaJsonMember(tInput, "term")))
+         return xtaToolDictionary(xtaJsonText(xtaJsonMember(tInput, "term")), tInput)
       case "check_code"
          return xtaToolCheck(xtaJsonText(xtaJsonMember(tInput, "code")), pDeclared)
       case "read_stack"
@@ -4099,15 +4105,25 @@ private function xtaRunTool pCall, pDeclared, pProvider
 end xtaRunTool
 
 -- The Dictionary: the entry named pTerm, of xTalk Script or of any library
--- the IDE's Dictionary holds. The core does it (xtaDictionaryLookup), as
--- for the MCP bridge's tool.
-private function xtaToolDictionary pTerm
-   local tTerm, tAnswer, tResult
+-- the IDE's Dictionary holds, or with the "search" of the call's input
+-- (pInput) a short list of the entries that have its words, which its
+-- "type", "library" and "new_only" narrow. The core does it
+-- (xtaDictionaryLookup), as for the MCP bridge's tool.
+private function xtaToolDictionary pTerm, pInput
+   local tTerm, tSearch, tKind, tLibrary, tNewOnly, tAnswer, tResult
    put word 1 to -1 of pTerm into tTerm
+   put word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "search")) into tSearch
+   put xtaJsonText(xtaJsonMember(pInput, "type")) into tKind
+   put xtaJsonText(xtaJsonMember(pInput, "library")) into tLibrary
+   put xtaJsonText(xtaJsonMember(pInput, "new_only")) into tNewOnly
    if tTerm is not empty then
       xtaPhase "tool", "Looking up" && quote & tTerm & quote && "in the Dictionary"
+   else if tSearch is not empty then
+      xtaPhase "tool", "Searching the Dictionary for" && quote & tSearch & quote
+   else if word 1 to -1 of (tKind & tLibrary) is not empty or tNewOnly is true then
+      xtaPhase "tool", "Searching the Dictionary"
    end if
-   put xtaDictionaryLookup(tTerm) into tAnswer
+   put xtaDictionaryLookup(tTerm, tSearch, tKind, tLibrary, tNewOnly) into tAnswer
    put tAnswer["text"] into tResult["text"]
    put (tAnswer["error"] is true) into tResult["error"]
    put tAnswer["summary"] into tResult["summary"]

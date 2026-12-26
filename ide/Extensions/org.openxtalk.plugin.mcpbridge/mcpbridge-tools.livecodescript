@@ -963,7 +963,7 @@ function mcbCallTool pTool, pArguments
          case "look_at_card"
             return mcbToolLookAtCard(pArguments)
          case "lookup_dictionary"
-            return mcbToolDictionary(mcbArg(pArguments, "term"))
+            return mcbToolDictionary(pArguments)
          case "check_code"
             return mcbToolCheck(mcbArg(pArguments, "code"))
          case "make_changes"
@@ -2154,15 +2154,17 @@ private function mcbWithIds pData, pCard, pScale, pSize
    return tData
 end mcbWithIds
 
--- The Dictionary: the entry named pTerm, of xTalk Script or of any
+-- The Dictionary: the entry named by term, of xTalk Script or of any
 -- library the IDE's Dictionary holds (the data grid's, an installed
--- extension's or widget's). The assistant's core does it
--- (xtaDictionaryLookup), as for the assistant's own tool: every library is
--- read there, and a term with no entry is answered with where it was
--- looked for and the entries nearest it.
-private function mcbToolDictionary pTerm
+-- extension's or widget's), or with search a short list of the entries
+-- that have its words, which type, library and new_only narrow. The
+-- assistant's core does it (xtaDictionaryLookup), as for the assistant's
+-- own tool: every library is read there, and a term with no entry is
+-- answered with where it was looked for and the entries nearest it.
+private function mcbToolDictionary pArguments
    local tAnswer
-   put xtaDictionaryLookup(pTerm) into tAnswer
+   put xtaDictionaryLookup(mcbArg(pArguments, "term"), mcbArg(pArguments, "search"), mcbArg(pArguments, "type"), \
+         mcbArg(pArguments, "library"), mcbArg(pArguments, "new_only")) into tAnswer
    return mcbResult(tAnswer["text"], tAnswer["error"])
 end mcbToolDictionary
 

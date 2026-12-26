@@ -75,8 +75,9 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --    xtaAsk(pSettings, pSystem, pTurns, pTools)  one round trip, as
 --                                          xtaParseReply
 --    xtaDictionaryText(pTerm, pEntries)    a Dictionary entry, for the model
---    xtaDictionaryLookup(pTerm)            the Dictionary tool: an entry of
---                                          any library
+--    xtaDictionaryLookup(pTerm, pSearch, pType, pLibrary, pNewOnly)
+--                                          the Dictionary tool: an entry of
+--                                          any library, or a search
 --    xtaDictionaryIndex(), xtaDictionaryForget, xtaDictionaryIndexLine,
 --    xtaDictionaryRank, xtaDictionaryListLine, xtaDictionaryIsNew
 --                                          its index and ranking (see "The
@@ -2505,9 +2506,10 @@ end xtaEditDistance
 -- its extension ("JSON Library", "Data Grid").
 constant kDictionaryMainLibrary = "LiveCode Script"
 constant kDictionaryBuilderLibrary = "LiveCode Builder"
--- The most entries named as nearest a term that has none, how much of a
--- summary a line shows, and the most libraries the answer for a term with
--- no entry names
+-- The most lines a search of the Dictionary gives, the most entries named
+-- as nearest a term that has none, how much of a summary a line shows, and
+-- the most libraries the answer for a term with no entry names
+constant kDictionaryListLines = 25
 constant kDictionaryNearLines = 8
 constant kDictionarySummaryChars = 200
 constant kDictionaryMaxLibraryNames = 100
@@ -2692,17 +2694,28 @@ end xtaDictionaryEntry
 -- and the answers work on those lines, so they can be tried without an
 -- IDE, on lines made up for the purpose.
 
--- What the Dictionary tool answers for pTerm, the name of an entry: the
--- entry whole, of xTalk Script or of any other library. Returns "text"
--- (for the model), "error" (true when it could not be done), "found" (how
--- many entries) and "summary" (one line for the assistant's window).
-function xtaDictionaryLookup pTerm
-   local tTerm, tAnswer
+-- What the Dictionary tool answers. pTerm: the name of an entry, to read
+-- it whole. pSearch: words to find entries by, in their names and
+-- summaries, for a short list of them. pType, pLibrary (a library's name or
+-- part of it) and pNewOnly (true: only entries new in OXT-Beyond's engine)
+-- narrow a search, and with no words they list what they leave. A term
+-- wins over a search. Returns "text" (for the model), "error" (true when
+-- it could not be done), "found" (how many entries) and "summary" (one
+-- line for the assistant's window).
+function xtaDictionaryLookup pTerm, pSearch, pType, pLibrary, pNewOnly
+   local tTerm, tSearch, tKind, tLibrary, tNewOnly, tAnswer
    put word 1 to -1 of pTerm into tTerm
+   put word 1 to -1 of pSearch into tSearch
+   put word 1 to -1 of pType into tKind
+   put word 1 to -1 of pLibrary into tLibrary
+   put (pNewOnly is true or pNewOnly is "yes" or pNewOnly is 1) into tNewOnly
    if tTerm is not empty then
       return xtaDictionaryTermAnswer(tTerm)
    end if
-   put "Give the term to look up." into tAnswer["text"]
+   if tSearch is not empty or tKind is not empty or tLibrary is not empty or tNewOnly then
+      return xtaDictionarySearchAnswer(tSearch, tKind, tLibrary, tNewOnly)
+   end if
+   put "Give term, the name of an entry to read (topStack, not the topStack), or search, a word or two to find entries by." into tAnswer["text"]
    put true into tAnswer["error"]
    put 0 into tAnswer["found"]
    put "Looked up nothing in the Dictionary" into tAnswer["summary"]
@@ -2824,7 +2837,7 @@ private function xtaDictionaryNoEntry pTerm
          end repeat
       end if
    end if
-   put return & "Look up an entry by its name alone (topStack, not the topStack)." after tText
+   put return & "Look up an entry by its name alone (topStack, not the topStack), or give search with a word or two to find entries by what they do." after tText
    if tIndex is an array and tIndex["complete"] is true then
       put the number of lines of tIndex["libraries"] into tCount
       if tCount is 1 then
@@ -2837,6 +2850,121 @@ private function xtaDictionaryNoEntry pTerm
    end if
    return tText
 end xtaDictionaryNoEntry
+
+-- A search of the Dictionary: a short list of the entries that have the
+-- words of pSearch, the best first, and how many more there are
+private function xtaDictionarySearchAnswer pSearch, pType, pLibrary, pNewOnly
+   local tAnswer, tIndex, tRanked, tNear, tText, tNarrow, tLine, tCount, tShown, tAsked
+   put 0 into tAnswer["found"]
+   put xtaDictionaryIndex() into tIndex
+   if tIndex is not an array then
+      put "The Dictionary cannot be read here." into tAnswer["text"]
+      put true into tAnswer["error"]
+      put "Could not search the Dictionary (it cannot be read)" into tAnswer["summary"]
+      return tAnswer
+   end if
+   put false into tAnswer["error"]
+   put xtaDictionaryNarrowed(pType, pLibrary, pNewOnly) into tNarrow
+   put xtaDictionaryRank(tIndex["lines"], pSearch, pType, pLibrary, pNewOnly, false) into tRanked
+   put tRanked["count"] into tCount
+   put tCount into tAnswer["found"]
+   if pSearch is empty then
+      put "Listed entries of the Dictionary" & tNarrow into tAsked
+   else
+      put "Searched the Dictionary for" && quote & pSearch & quote into tAsked
+   end if
+   if tCount is 0 then
+      if pSearch is empty then
+         put "No entry of the Dictionary" && "is" && char 3 to -2 of tNarrow & "." into tText
+      else
+         put "No entry of the Dictionary has" && quote & pSearch & quote && "in its name or summary" & tNarrow & "." into tText
+         -- A word spelt a letter or two away from an entry's name
+         put xtaDictionaryRank(tIndex["lines"], pSearch, pType, pLibrary, pNewOnly, true) into tNear
+         if tNear["count"] > 0 then
+            put return & "The entries with the nearest names:" after tText
+            put 0 into tShown
+            repeat for each line tLine in tNear["lines"]
+               add 1 to tShown
+               if tShown > kDictionaryNearLines then
+                  exit repeat
+               end if
+               put return & xtaDictionaryListLine(tLine) after tText
+            end repeat
+         end if
+         put return & "Try one word, or another word for the same thing." after tText
+      end if
+      put tAsked & ": no entry" into tAnswer["summary"]
+   else
+      if pSearch is empty then
+         put xtaDictionaryCount(tCount) && "of the Dictionary" & tNarrow & ", by name" into tText
+      else if tRanked["matched"] < tRanked["words"] then
+         put "No entry of the Dictionary has all of the words" && quote & pSearch & quote & tNarrow & "." && \
+               xtaDictionaryCount(tCount) && "with" && tRanked["matched"] && "of them, best first" into tText
+      else
+         put xtaDictionaryCount(tCount) && "of the Dictionary for" && quote & pSearch & quote & tNarrow & ", best first" into tText
+      end if
+      if tCount > kDictionaryListLines then
+         put ". The first" && kDictionaryListLines & ":" after tText
+      else
+         put ":" after tText
+      end if
+      put 0 into tShown
+      repeat for each line tLine in tRanked["lines"]
+         add 1 to tShown
+         if tShown > kDictionaryListLines then
+            exit repeat
+         end if
+         put return & xtaDictionaryListLine(tLine) after tText
+      end repeat
+      if tCount > kDictionaryListLines then
+         put return & "And" && tCount - kDictionaryListLines && "more. Give another word, a type or a library to narrow it." after tText
+      end if
+      put return & "Give an entry's name as term to read it whole." after tText
+      put tAsked & ":" && xtaDictionaryCount(tCount) into tAnswer["summary"]
+   end if
+   if pNewOnly then
+      put return & "New in OXT-Beyond's engine: introduced in version" && kDictionaryNewMajor & "." & kDictionaryNewMinor && \
+            "or later, so a script that uses one does not run on LiveCode Community 9. Libraries do not say when their entries came, so none of theirs is listed." after tText
+   end if
+   if tIndex["complete"] is not true then
+      put return & "Only xTalk Script's entries can be read in this IDE, so no other library was searched." after tText
+   end if
+   put tText into tAnswer["text"]
+   return tAnswer
+end xtaDictionarySearchAnswer
+
+-- "1 entry", "12 entries"
+private function xtaDictionaryCount pCount
+   if pCount is 1 then
+      return "1 entry"
+   end if
+   return pCount && "entries"
+end xtaDictionaryCount
+
+-- How a search was narrowed, in brackets with a space before them, for its
+-- answer; empty when it was not
+private function xtaDictionaryNarrowed pType, pLibrary, pNewOnly
+   local tText
+   if pType is not empty then
+      put "of type" && pType into tText
+   end if
+   if pLibrary is not empty then
+      if tText is not empty then
+         put ", " after tText
+      end if
+      put "of a library named like" && quote & pLibrary & quote after tText
+   end if
+   if pNewOnly then
+      if tText is not empty then
+         put ", " after tText
+      end if
+      put "new in OXT-Beyond's engine" after tText
+   end if
+   if tText is empty then
+      return empty
+   end if
+   return " (" & tText & ")"
+end xtaDictionaryNarrowed
 
 -- The index of the Dictionary: "lines", one for each entry of each library
 -- (xtaDictionaryIndexLine); "libraries", their names as the IDE files
