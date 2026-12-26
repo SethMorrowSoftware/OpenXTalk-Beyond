@@ -3745,7 +3745,9 @@ private function xtaLoadModels
    put false into sBusy
    put (sStopAsked is true) into tStopped
    put false into sStopAsked
-   if there is not a stack kWindow then
+   -- (a window the user closed meanwhile is still in memory here, so
+   -- "there is not a stack" did not see it: xtaWindowIsOpen)
+   if not xtaWindowIsOpen() then
       return "closed"
    end if
    xtaUpdateButtons
@@ -5503,8 +5505,8 @@ end xtaReadAllowed
 -- buttons gives (xtaAnswerAsk): "yes", "session" (yes, and do not ask
 -- again this session) or "no"; or "stop" when the user pressed Stop,
 -- closed the window or turned the assistant off. pKind is what is asked
--- ("changes", "run" or "read"); pSession is the label of the button that
--- allows it for the session, empty for none.
+-- ("changes", "run", "read", "save" or "open"); pSession is the label of
+-- the button that allows it for the session, empty for none.
 -- A window the user closed while the model answered is not asked: nobody
 -- sees its bar, and the question would wait for an answer until the user
 -- happened to open the window again. (It is still in memory then, so
@@ -5606,7 +5608,9 @@ end xtaAnswerAsk
 -- an answer that is simply called or sent.
 private function xtaAskWasClicked pAnswer, pCaller, pBefore
    local tButton, tRect, tOrigin, tOn, tError
-   if there is not a stack kWindow then
+   -- (nobody clicks in a window that is closed, and one closed while the
+   -- bar asks is still in memory: xtaWindowIsOpen)
+   if not xtaWindowIsOpen() then
       return false
    end if
    -- The window's mouseUp, and nothing else, calls
@@ -6192,6 +6196,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
    -- only said to choose one first)
    if xtaModel(tProvider) is empty then
       if xtaLoadModels() is not empty then
+         xtaHoldUnsent tPrompt, pQuestion
          exit xtaSendPrompt
       end if
    end if
@@ -6677,6 +6682,17 @@ private command xtaPromptBack pPrompt
    end if
    xtaPromptChanged
 end xtaPromptBack
+
+-- A question the user typed that was not sent, because the window was
+-- closed while the provider was asked for its models: it is kept for the
+-- window's next opening (xtaShowHeld), as one that failed is. The closed
+-- window is still in memory then, and its prompt is lost with it; after
+-- the assistant was turned off there is no window, and nothing is kept.
+private command xtaHoldUnsent pPrompt, pQuestion
+   if pQuestion is empty and there is a stack kWindow and not xtaWindowIsOpen() then
+      put pPrompt into sHeld["prompt"]
+   end if
+end xtaHoldUnsent
 
 -- Whether the assistant's window is open. A window the user closed stays
 -- in memory until the engine is idle, which it is not while a question is

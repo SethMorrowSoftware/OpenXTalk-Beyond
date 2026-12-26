@@ -4727,3 +4727,156 @@ on TestTheToolBudgetIsInTheSettings
    TestAssert "with the usual 25", the result is 25
    revIDESetPreference "cXTalkAssistant,toolCalls", empty
 end TestTheToolBudgetIsInTheSettings
+
+--------------------------------------------------------------------------------
+-- A window closed while a question is answered. The engine keeps a closed
+-- window in memory until it is idle, which it is not while a question
+-- runs, so "there is a stack" still finds it: what asks whether the
+-- window is there must ask whether it is open.
+
+-- A tool that asks the user, with the window closed: nobody can answer
+-- its bar, so it is answered for as Stop is, at once, and nothing is
+-- read, changed, run, saved or opened. Before, the bar was shown in the
+-- closed window and waited there for ever.
+on TestTheBarAsksNothingInAClosedWindow
+   local tPort, tCalls, tFile, tSafety, tConversation, tBody
+   put sPrefsFolder & "/xtaTestOnDisk.livecode" into tFile
+   put "read_stack" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put "make_changes" into tCalls[2]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("stack") & "," & \
+         TestQ("name") & ":" & TestQ("xtaTestNewOne") & "}]}" into tCalls[2]["input"]
+   put "run_code" into tCalls[3]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("put 6 * 7") & "}" into tCalls[3]["input"]
+   put "save_stack" into tCalls[4]["name"]
+   put "{}" into tCalls[4]["input"]
+   put "look_at_card" into tCalls[5]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ(tFile) & "}" into tCalls[5]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   put 500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestMakeStackFile "xtaTestOnDisk", tFile
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   TestCloseTheWindowIn 150
+   -- (should a bar wait all the same, Stop ends it: the test then fails
+   -- on what it finds, and does not hang)
+   send "xtaTestPressStop" to me in 5000 milliseconds
+   put the result into tSafety
+   put "Build me something" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   cancel tSafety
+   TestAssert "asked once", sServed is 1
+   TestAssert "the window was closed, and is still in memory", there is a stack kWindow and the mode of stack kWindow is 0
+   if there is a stack kWindow then
+      TestAssert "its bar asks nothing", not the visible of graphic "AskPanel" of stack kWindow
+   end if
+   TestAssert "nothing was changed, saved or opened", there is not a stack "xtaTestNewOne" and xtaTestSaved() is empty \
+         and "xtaTestOnDisk" is not among the lines of the mainStacks
+   TestTheEngineIsIdle
+   put TestStartServer("200 OK", TestAnswer("Then I leave it.")) into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the conversation says of each tool that it was not used", \
+         ("Not allowed to read the stack" && quote & "xtaTestWork" & quote) is among the lines of tConversation \
+         and "Did not apply the changes: you pressed Stop" is among the lines of tConversation \
+         and "Did not run the code: you pressed Stop" is among the lines of tConversation \
+         and "Did not save the stack: you pressed Stop" is among the lines of tConversation \
+         and ("Did not open the stack file" && quote & "xtaTestOnDisk.livecode" & quote & ": you pressed Stop") is among the lines of tConversation
+   TestAssert "and why the answer ends there", tConversation contains "Stopped here: the window was closed."
+   put "Go on" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestRequestBody() into tBody
+   TestAssert "the next question tells the model that nothing was done", sServed is 1 and tBody contains "tool_result" \
+         and tBody contains "Nothing was changed: the user pressed Stop." and tBody contains "Nothing ran: the user pressed Stop." \
+         and tBody contains "Nothing was saved: the user pressed Stop." and tBody contains "was not opened: the user pressed Stop."
+   if there is a stack "xtaTestNewOne" then
+      delete stack "xtaTestNewOne"
+   end if
+   if "xtaTestOnDisk" is among the lines of the mainStacks then
+      delete stack "xtaTestOnDisk"
+   end if
+   delete stack "xtaTestWork"
+   delete file tFile
+end TestTheBarAsksNothingInAClosedWindow
+
+-- As code that the model ran could do: closes the window with the
+-- messages locked, so that nothing says it was closed, and has the engine
+-- deliver a mouseUp to the bar's Apply button
+on xtaTestCloseQuietlyAndSayYes
+   if there is not a stack kWindow then
+      exit xtaTestCloseQuietlyAndSayYes
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send "xtaTestCloseQuietlyAndSayYes" to me in 20 milliseconds
+      exit xtaTestCloseQuietlyAndSayYes
+   end if
+   lock messages
+   close stack kWindow
+   unlock messages
+   send "mouseUp 1" to button "AskYes" of stack kWindow in 0 milliseconds
+end xtaTestCloseQuietlyAndSayYes
+
+-- The bar's answer is taken only from a click on its button, and a closed
+-- window has none to click: a mouseUp that reaches the button of a window
+-- closed meanwhile is no answer. Before, it was taken as the user's yes,
+-- and the changes were applied with nobody there.
+on TestAClosedWindowsBarTakesNoAnswer
+   local tPort, tCalls, tSafety, tConversation
+   put "make_changes" into tCalls[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("stack") & "," & \
+         TestQ("name") & ":" & TestQ("xtaTestNewOne") & "}]}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Make me a stack" into field "Prompt" of stack kWindow
+   send "xtaTestCloseQuietlyAndSayYes" to me in 20 milliseconds
+   send "xtaTestPressStop" to me in 5000 milliseconds
+   put the result into tSafety
+   dispatch "xtaSendPrompt" to stack kMain
+   cancel tSafety
+   TestAssert "the window was closed while the bar asked", there is a stack kWindow and the mode of stack kWindow is 0
+   TestAssert "the changes were not applied", there is not a stack "xtaTestNewOne"
+   TestAssert "and the model was not asked again", sServed is 1
+   TestTheEngineIsIdle
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the conversation says so", "Did not apply the changes: you pressed Stop" is among the lines of tConversation \
+         and tConversation contains "Stopped here: the window was closed."
+   if there is a stack "xtaTestNewOne" then
+      delete stack "xtaTestNewOne"
+   end if
+end TestAClosedWindowsBarTakesNoAnswer
+
+-- No model is chosen yet, so Send asks the provider for its models first,
+-- and the window is closed meanwhile: the question is not sent after it,
+-- and is in the prompt when the window opens again. Before, it was sent
+-- from the closed window all the same; had the list failed, an error came
+-- up with no window to belong to and the question was lost.
+on TestAQuestionWaitsWhenTheWindowIsClosedBeforeItIsSent
+   local tPort
+   put TestStartServer("200 OK", TestModelList()) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Hello.")
+   put 500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   revIDESetPreference "cXTalkAssistant,model,anthropic", empty
+   set the label of button "Model" of stack kWindow to empty
+   TestCloseTheWindowIn 150
+   put "Hi there" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sServed && "/" && line 1 of sRequests[1]
+   TestAssert "the models were asked for, and the question was not sent after them", sServed is 1 and sRequests[1] begins with "GET /v1/models"
+   TestTheEngineIsIdle
+   TestAssert "the window was closed", there is not a stack kWindow
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestDiagnostic field "Prompt" of stack kWindow && "/" && field "Status" of stack kWindow
+   TestAssert "the question is in the prompt when the window opens again", field "Prompt" of stack kWindow is "Hi there"
+   TestAssert "and not in the conversation", not (field "Conversation" of stack kWindow contains "Hi there")
+   close stack kWindow
+   TestTheEngineIsIdle
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestAssert "it is put back once", field "Prompt" of stack kWindow is empty
+end TestAQuestionWaitsWhenTheWindowIsClosedBeforeItIsSent
