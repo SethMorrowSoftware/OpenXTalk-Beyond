@@ -4486,6 +4486,10 @@ private function xtaToolMakeChanges pInput
       return tResult
    end if
    put tApplied["text"] into tResult["text"]
+   -- What the batch held that nothing reads (a misspelt member)
+   if tPlan["notes"] is not empty then
+      put return & "Note:" && tPlan["notes"] after tResult["text"]
+   end if
    -- A new stack opens where the assistant's window may cover it
    if tPlan["newStack"] is true and there is a stack tPlan["name"] then
       put xtaPlaceBeside(the long id of stack tPlan["name"]) into tWhat

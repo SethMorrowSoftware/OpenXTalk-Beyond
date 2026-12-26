@@ -295,9 +295,11 @@ end xtbKindList
 -- when ok), "changes" (each checked and in the form xtaBuildApply takes),
 -- "stack" (the long id of the stack; empty when the batch makes it),
 -- "newStack" (true when it does), "name" (the stack's name), "count",
--- "lines" (what each change does, one per line, for the user) and "risks"
+-- "lines" (what each change does, one per line, for the user), "risks"
 -- (what the scripts it installs seem to use that cannot be undone, as
--- xtaRiskScan gives it).
+-- xtaRiskScan gives it) and "notes" (for the model: the members of the
+-- batch and of its changes that nothing reads, one per line; with
+-- mistakes, they end "problems" too).
 --
 -- pCompileOnly, when true, checks each script of the batch only as the
 -- engine does when it is set (xtaCompileProblem): for a script from a file
@@ -366,9 +368,22 @@ private function xtbBuildPlan pInput, pStack
       end repeat
       xtbStandInCleanup
    end if
+   -- The members that nothing reads, for the plan's answer
+   repeat for each line tProblem in xtbUnreadMembers(pInput, "batch")
+      put tProblem & return after tPlan["notes"]
+   end repeat
+   repeat with tIndex = 1 to tCount
+      repeat for each line tProblem in tPlan["changes"][tIndex]["notes"]
+         put "change" && tIndex & ":" && tProblem & return after tPlan["notes"]
+      end repeat
+   end repeat
+   delete the last char of tPlan["notes"]
    if tProblems is not empty then
       delete the last char of tProblems
       put tProblems into tPlan["problems"]
+      if tPlan["notes"] is not empty then
+         put return & tPlan["notes"] after tPlan["problems"]
+      end if
       return tPlan
    end if
    repeat with tIndex = 1 to tCount
@@ -695,8 +710,59 @@ private function xtbPlanChange pNode, pIndex, @xPlan, @xRefs
       default
          put "the action is create, set or delete, not" && quote & tAction & quote into tChange["problem"]
    end switch
+   put xtbUnreadMembers(pNode, tAction) into tChange["notes"]
    return tChange
 end xtbPlanChange
+
+-- The members that each action reads, and a batch
+constant kCreateMembers = "action,kind,name,ref,widget_kind,group,card,rect,properties,custom_properties,script"
+constant kSetMembers = "action,object,properties,custom_properties,script"
+constant kDeleteMembers = "action,object"
+constant kBatchMembers = "changes,stack"
+
+-- What to say of the members of pNode that pAction ("create", "set",
+-- "delete", or "batch" for the batch itself) does not read, one per line:
+-- such a member is left out, as it always was, and no longer in silence
+-- (a misspelt "propertys" changed nothing and said nothing)
+private function xtbUnreadMembers pNode, pAction
+   local tKnown, tWhat, tIndex, tName, tNames, tNear, tNotes
+   switch pAction
+      case "create"
+         put kCreateMembers into tKnown
+         break
+      case "set"
+         put kSetMembers into tKnown
+         break
+      case "delete"
+         put kDeleteMembers into tKnown
+         break
+      case "batch"
+         put kBatchMembers into tKnown
+         break
+      default
+         return empty
+   end switch
+   if pAction is "batch" then
+      put "the batch" into tWhat
+   else
+      put pAction into tWhat
+   end if
+   put tKnown into tNames
+   replace comma with return in tNames
+   repeat with tIndex = 1 to xtaJsonCount(pNode)
+      put pNode["names"][tIndex] into tName
+      if tName is empty or tName is among the items of tKnown then
+         next repeat
+      end if
+      put "the member" && quote & tName & quote && "is not one that" && tWhat && "reads, so it was left out" & return after tNotes
+      put line 1 of xtaNearest(tName, tNames, 1) into tNear
+      if tNear is not empty then
+         put " (the nearest that it reads is" && quote & tNear & quote & ")" before the last char of tNotes
+      end if
+   end repeat
+   delete the last char of tNotes
+   return tNotes
+end xtbUnreadMembers
 
 private command xtbPlanCreate pNode, pIndex, @xPlan, @xRefs, @xChange
    local tKinds, tKind, tType, tRef, tWidgetKind, tRect, tRectNode

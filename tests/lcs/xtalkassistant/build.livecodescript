@@ -2051,6 +2051,32 @@ on TestARunReturnsEveryPut
    TestAssert "nothing is left behind", there is not a stack "revXTalkAssistantPuts" and not (the frontScripts contains "revXTalkAssistantPuts")
 end TestARunReturnsEveryPut
 
+-- A member that nothing reads is left out as before, and the plan says so
+-- with the nearest member that is read
+on TestThePlanNamesAMemberItDoesNotRead
+   local tStack, tPlan, tApplied
+   put TestUserStack() into tStack
+   put TestPlan("{`stak`:`x`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`New`,`propertys`:{`label`:`Hi`},`rekt`:[1,2,3,4]}," & \
+         "{`action`:`set`,`object`:`stack`,`custom_properties`:{`cDone`:`1`}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"] & return & tPlan["notes"]
+   TestAssert "the batch is still taken", tPlan["ok"] is true
+   TestAssert "the member of the batch", line 1 of tPlan["notes"] is \
+         ("the member" && quote & "stak" & quote && "is not one that the batch reads, so it was left out (the nearest that it reads is" && quote & "stack" & quote & ")")
+   TestAssert "the members of a change, with the nearest", line 2 of tPlan["notes"] is \
+         ("change 1: the member" && quote & "propertys" & quote && "is not one that create reads, so it was left out (the nearest that it reads is" && quote & "properties" & quote & ")") \
+         and line 3 of tPlan["notes"] contains (quote & "rekt" & quote) and line 3 of tPlan["notes"] contains (quote & "rect" & quote)
+   TestAssert "nothing is said of a change that is read whole", the number of lines of tPlan["notes"] is 3
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "and it is applied as before", tApplied["ok"] is true and there is a button "New" of card 1 of tStack \
+         and the label of button "New" of card 1 of tStack is empty
+   put TestPlan("{`changes`:[{`action`:`set`,`objekt`:`stack`,`properties`:{`title`:`x`}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "with a mistake, the problems name it too", tPlan["ok"] is false and tPlan["problems"] contains (quote & "objekt" & quote) \
+         and tPlan["problems"] contains ("the nearest that it reads is" && quote & "object" & quote)
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Plain`}]}", tStack) into tPlan
+   TestAssert "no notes for a batch that is read whole", tPlan["ok"] is true and tPlan["notes"] is empty
+end TestThePlanNamesAMemberItDoesNotRead
+
 -- What xtaCodeScan finds in code written with ` for each double quote
 private function TestScan pCode
    replace "`" with quote in pCode
