@@ -1,7 +1,7 @@
 # OXT-Beyond (OpenXTalk Beyond)
 
 <p align="center">
-  <img src="Installer/oxt-beyond/branding/art/oxt-beyond-banner.png" alt="OXT-Beyond 0.2.9 &quot;Make It So&quot;">
+  <img src="Installer/oxt-beyond/branding/art/oxt-beyond-banner.png" alt="OXT-Beyond 0.2.10 &quot;Make It So&quot;">
 </p>
 
 <p align="center">
@@ -140,11 +140,13 @@ clone at the new one.
 
 ## Status
 
-**OXT-Beyond 0.2.9 "Make It So"** is the current stable release: 0.2.8
-with the faults found since it came out fixed, most of them reported by
-the testers on the [OpenXTalk forums](https://openxtalk.org/forum/), and
-three new properties that change nothing until a script sets them. It is
-on the
+**OXT-Beyond 0.2.10 "Make It So"** is the current stable release. It
+closes a hole in the check of secure connections, so please update
+whichever version you have, and it brings two weeks of changes, many of
+them asked for by the testers on the
+[OpenXTalk forums](https://openxtalk.org/forum/): faults fixed, scripts
+that run faster, small Core downloads whose missing parts the IDE
+installs, and four more xTalk Suite extensions. It is on the
 [Releases page](https://github.com/SethMorrowSoftware/OpenXTalk-Beyond/releases),
 and the [downloads](https://sethmorrowsoftware.github.io/OpenXTalk-Beyond/#downloads)
 on the website offer it, and the newest pre-release when there is one,
@@ -159,6 +161,7 @@ every change, release by release.
 
 | Version | What it brings |
 | --- | --- |
+| [0.2.10](#0210-a-secure-connection-fix-faster-scripts-and-core-downloads) | 0.2.9 with some ninety changes, the first of them a reason to update: secure connections refuse a certificate made for another host. A line to change in OXT-Beyond Server's set-up for Apache; damaged pictures and stacks that crashed or hung the engine; faster scripts; constants that are worked out, text of several lines, and emoji that are one character; Core downloads, with Tools > Components for the rest; mailxt, duckdbxt, mssqlxt and ocrxt built in; and the forum's reports fixed in the IDE, on the Raspberry Pi, in the browser and on Android |
 | [0.2.9](#029-the-forums-fixes-for-028) | 0.2.8 with the forum's reports fixed: a stray `%` that crashed OXT-Beyond Server, Strict Compilation Mode that would not stay set, a Linux window that kept a core busy, the Effects popup, Mac check box labels, tsNet calls in a standalone, header lines servers refused, the web IDE on a Chromebook, and the Dictionary's versions; and three opt-in properties: `the textLineEndings`, `the modifierRawKeys` (Mac) and `the sessionStrictMode` (server) |
 | [0.2.8](#028-the-stable-release) | The stable release of everything since 0.2.7: stacks made for phones, with OXT-Beyond's own Android engine; the web IDE and web standalones with WebSockets and a self-hosted bundle; more of the xTalk Suite built in; autocomplete, markdownText and the SVG Drawing widget from HyperXTalk; the Background Jobs, Workers and Database libraries; the engine audited for production. Since 0.2.8-rc.2: a crash after the engine has quit on Linux is reported every time, a card's read-only Inspector fields take no typing, the Dictionary opens where it was last, `scriptTextSize` as a command, the text size of a new stack, several controls sized together, and a colour for Home and Learn other than purple |
 | [0.2.8-rc.2](#028-rc2-the-release-candidate-of-028-with-rc1s-linux-fault-fixed) | 0.2.8-rc.1 with one fault fixed: on Linux, a request to end (SIGTERM) that reached the engine while it was already quitting crashed it, and the crash made it kill processes that were not its own. 0.2.8-rc.1 was withdrawn for it |
@@ -223,7 +226,7 @@ to 0.0.1.
   x86-64, macOS for Apple Silicon and Intel, Linux x86-64 and arm64),
   and so are the standalone runtimes that every package carries for Windows
   (x86-64 and x86) and Linux (x86-64 and x86): CI builds the 32-bit
-  engines for them, and a release asset (`oxt-runtimes-0.2.9.zip`)
+  engines for them, and a release asset (`oxt-runtimes-0.2.10.zip`)
   brings each platform's runtimes into the other packages. The web
   engine of HTML5 standalones, which every package carries, is built
   from this repository too (see [The engine](#the-engine)), and so is
@@ -352,24 +355,24 @@ version, for example `0.1.0`:
 | --- | --- | --- |
 | Windows 10 or later, 64-bit (x64) | `OXT-Beyond-<version>-win-x86_64-setup.exe` | The installer. Use this unless you have a reason not to. |
 | | `OXT-Beyond-<version>-win-x86_64-portable.zip` | The same program folder without an installer. |
-| | `OXT-Beyond-<version>-win-x86_64-core-setup.exe`, `OXT-Beyond-<version>-win-x86_64-core-portable.zip` | The Core download: the same program without the standalone runtimes for other platforms and without the xTalk Suite's extensions, which Tools > Components... adds when they are wanted (see [Core downloads and components](#core-downloads-and-components)). It installs where the full one does. New after 0.2.9. |
+| | `OXT-Beyond-<version>-win-x86_64-core-setup.exe`, `OXT-Beyond-<version>-win-x86_64-core-portable.zip` | The Core download: the same program without the standalone runtimes for other platforms and without the xTalk Suite's extensions, which Tools > Components... adds when they are wanted (see [Core downloads and components](#core-downloads-and-components)). It installs where the full one does. From 0.2.10. |
 | | `OXT-Beyond-<version>-win-x86_64-binaries.zip` | Only the built engine, externals and tools (`win-x86_64-bin`, without debug symbols) and the licence files, for use with a source checkout. |
 | | `OXT-Beyond-<version>-win-x86_64-symbols.zip` | Debug symbols (`.pdb`), for developers. |
 | | `OXT-Beyond-<version>-win-x86_64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | macOS 11 or later on Apple Silicon and Intel | `OXT-Beyond-<version>-mac-universal.dmg` | A disk image with `OXT-Beyond.app`, one app for Apple Silicon and Intel Macs, to drag to Applications (see [macOS](#macos)). |
 | | `OXT-Beyond-<version>-mac-universal.zip` | The same app, for scripted installs. |
-| | `OXT-Beyond-<version>-mac-universal-core.dmg`, `OXT-Beyond-<version>-mac-universal-core.zip` | The Core download of the app (see [Core downloads and components](#core-downloads-and-components)). New after 0.2.9. |
+| | `OXT-Beyond-<version>-mac-universal-core.dmg`, `OXT-Beyond-<version>-mac-universal-core.zip` | The Core download of the app (see [Core downloads and components](#core-downloads-and-components)). From 0.2.10. |
 | | `OXT-Beyond-<version>-mac-universal-binaries.tar.xz` | Only the built engine, externals and tools (`Release/`, both architectures joined), without debug symbols and the build's own tools, and the licence files. |
 | | `OXT-Beyond-<version>-mac-universal-symbols.zip` | Debug symbols (`.dSYM`), for developers. |
 | | `OXT-Beyond-<version>-mac-universal-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | Linux x86-64 with glibc 2.31 or later | `OXT-Beyond-<version>-linux-x86_64.tar.xz` | The program folder, with a launcher and `install.sh` for a per-user install (see [Linux](#linux-x86-64)). |
-| | `OXT-Beyond-<version>-linux-x86_64-core.tar.xz` | The Core download of the program folder (see [Core downloads and components](#core-downloads-and-components)). New after 0.2.9. |
+| | `OXT-Beyond-<version>-linux-x86_64-core.tar.xz` | The Core download of the program folder (see [Core downloads and components](#core-downloads-and-components)). From 0.2.10. |
 | | `OXT-Beyond-<version>-linux-x86_64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-x86_64-bin`), without debug symbols and the build's own tools, and the licence files. |
 | | `OXT-Beyond-<version>-linux-x86_64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-x86_64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
 | | `OXT-Beyond-<version>-linux-x86_64.AppImage` | The same program folder as one file that runs where you save it, nothing to extract or install (see [AppImage](#appimage)). After 0.2.8-dp.3; experimental. |
 | 64-bit ARM Linux with glibc 2.31 or later (from 0.2.4-rc.2) | `OXT-Beyond-<version>-linux-arm64.tar.xz` | The same program folder for 64-bit ARM, such as a Raspberry Pi 3, 4 or 5 on a 64-bit system, whose browser widget uses WebKitGTK and which has no revBrowser (see [Linux (64-bit ARM)](#linux-64-bit-arm)). |
-| | `OXT-Beyond-<version>-linux-arm64-core.tar.xz` | The Core download of the program folder for 64-bit ARM. New after 0.2.9. |
+| | `OXT-Beyond-<version>-linux-arm64-core.tar.xz` | The Core download of the program folder for 64-bit ARM. From 0.2.10. |
 | | `OXT-Beyond-<version>-linux-arm64-binaries.tar.xz` | Only the built engine, externals and tools (`linux-arm64-bin`), as for x86-64. |
 | | `OXT-Beyond-<version>-linux-arm64-symbols.tar.xz` | Debug symbols (`.dbg`), for developers. |
 | | `OXT-Beyond-<version>-linux-arm64-server.zip` | OXT-Beyond Server: the server engine with its externals and database drivers, to run `.lc` pages on a web server (see [OXT-Beyond Server](#oxt-beyond-server)). From 0.2.7-rc.6.15; experimental. |
@@ -379,7 +382,7 @@ version, for example `0.1.0`:
 | | `OXT-Beyond-<version>-web-bundle.zip` | The web IDE and the Stack Player ready for your own web site, with compressed copies and the settings Apache, nginx, Caddy and GitHub Pages need. Put the two on two host names, as its `README.txt` says (see [tools/web-host](tools/web-host/README.md)). From 0.2.8-dp.1; experimental. |
 | Other xTalks' IDEs (LiveCode Community 9, HyperXTalk, OpenXTalk) | `OXT-Beyond-<version>-xtalk-assistant-plugin.lce`, `OXT-Beyond-<version>-mcp-bridge-plugin.lce` | The xTalk Assistant and the xTalk MCP Bridge as extension packages, to install with that IDE's Extension Manager (see [tools/plugins](tools/plugins/README.md)). OXT-Beyond has both built in. Experimental. |
 | All | `OXT-Beyond-<version>-xtalk-sources.zip` | Every file of the bundled xTalk Suite extensions as the release took it from their repositories, so that it can be rebuilt without them. |
-| All | `OXT-Beyond-<version>-components.txt`, `OXT-Beyond-<version>-runtime-<id>.zip`, `OXT-Beyond-<version>-extension-<member>.zip` | The components a Core download leaves out, one zip a standalone runtime and one an xTalk Suite member, and their list with each one's size and SHA-256 (and what each one is, and an extension's version, repository and documentation), which Tools > Components... reads. New after 0.2.9. |
+| All | `OXT-Beyond-<version>-components.txt`, `OXT-Beyond-<version>-runtime-<id>.zip`, `OXT-Beyond-<version>-extension-<member>.zip` | The components a Core download leaves out, one zip a standalone runtime and one an xTalk Suite member, and their list with each one's size and SHA-256 (and what each one is, and an extension's version, repository and documentation), which Tools > Components... reads. From 0.2.10. |
 | All | `SHA256SUMS` | SHA-256 checksums of all the files above. |
 
 The bundled xTalk Suite extensions need nothing newer than the IDE
@@ -446,7 +449,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 ### Core downloads and components
 
-After 0.2.9 each desktop platform also has a **Core**
+From 0.2.10 each desktop platform also has a **Core**
 download (the files with `-core` in their names): the whole IDE, with
 the standalone runtime for its own platform, but without the runtimes
 for the other platforms and without the xTalk Suite's extensions. It is
@@ -1827,6 +1830,267 @@ undo, and the folders where it keeps copies of stacks before changing
 them are readable by you alone. The Script Editor can tell the bridge
 the line its caret was on. With the bridge off, nothing else differs
 from 0.2.6-rc.1.
+
+#### 0.2.10: a secure connection fix, faster scripts and Core downloads
+
+OXT-Beyond 0.2.10 follows 0.2.9 by two weeks and holds some ninety
+changes. The first fix below is a reason for everyone to update. Thank
+you to everyone on the OpenXTalk forums who said what went wrong, and
+what was missing.
+
+##### Secure connections and OXT-Beyond Server
+
+- **A certificate made for another host was accepted** when it had no
+  common name, and many have none. Whoever sat between you and a server
+  could answer in its place with such a certificate. `open secure
+  socket`, `secure socket` and https URLs now compare every name with
+  the host's, on Windows, macOS and Linux. Up to 0.2.9 they did not
+  (#817).
+- **OXT-Beyond Server with Apache: change one line of your set-up.** With
+  the set-up that the zip's README.txt gave up to 0.2.9, a visitor could
+  read any file under the site through the engine's own address, also
+  one that a password or a rule keeps out. In the lines for the engine's
+  folder, write `Require env REDIRECT_STATUS` where they say `Require
+  all granted`, and restart Apache (#731).
+- **Two requests of one session at the same time** no longer wait for
+  each other until the web server ends one, and what a page puts into
+  `$_SESSION` is no longer lost (#720, #725).
+- **OXT-Beyond Server runs on more hosts.** The Linux zips start on glibc
+  2.28, which most shared web hosts have; a page runs under IIS, which
+  gives no DOCUMENT_ROOT; and more than 48 KB sent to a page arrives
+  whole on Windows (#794). A Mac server no longer crashes when a page
+  opens a MySQL database (neville) (#760). The engine is now called
+  `oxt-beyond-server`; the zips have it under its old name too, so a
+  site set up for that name runs as it is (#755).
+
+##### Crashes and hangs
+
+- **Damaged files.** A damaged BMP, XBM, XPM, XWD, PBM, PGM, PPM or EPS
+  picture is refused, or is black where its file holds nothing (#766,
+  #808, #816, #818). A damaged stack file with no card opens with one
+  (#758), and a HyperCard stack with a damaged palette is imported
+  (#787).
+- **Scripts.** `union`, `intersect` and `difference` on a name that is no
+  variable give an error (neville) (#747); `the foundLine` of a field
+  whose stack was never opened is empty (#771); `put` into a byte of a
+  word works in 32-bit standalones (#745); and `byteOffset`, and drawing
+  with enormous numbers, stay inside their memory (#794).
+- **Print to PDF** reads no further than the end of a font or a JPEG, so
+  a damaged one, and on Windows and macOS some whole fonts too, can no
+  longer end the app (#794).
+- **The browser widget** no longer ends the app now and then on Windows,
+  as when the Dictionary opened. There and on Linux each question to a
+  page gets its own answer, and one to a page that goes away no longer
+  waits for good (#822).
+- **MySQL works as it did before 0.2.8.** A server that never answers no
+  longer hangs the engine, a slow query on Linux and macOS has a minute to
+  answer again, not 20 seconds, and a connection that the server closed
+  says "MySQL server has gone away" (#823).
+
+##### Faster
+
+- **Scripts.** Local variables, arithmetic, loops, conditions and handler
+  calls cost less: a pass of an empty `repeat with` takes about a fifth
+  of the work it took. Results are the same, and the environment
+  variable `OXT_FAST_PATHS`, set to 0 before the engine starts, turns
+  the new paths off, to compare (#797, #810).
+- **Text and arrays.** Finding a line, an item or a column in text with
+  any character outside the native set is many times faster (from
+  HyperXTalk) (#744). `put ... after` an element of an array adds to it
+  where it is, so 32 MB built in 1,024 pieces takes 43 milliseconds, not
+  6.5 seconds, and an object's properties are read and set in about a
+  third less time (#749).
+- **Background Workers.** 20,000 calls made at once are answered in under
+  2 seconds, not 38 (#749).
+- **Pictures a script makes.** With the new `paintCompression` "none", a
+  640 x 480 image with transparency takes its imageData in about 1
+  millisecond, not 34 (#795).
+
+##### The language
+
+- **Constants can be worked out.** `constant kLine = "a" & return & "b"`
+  and `constant kTwice = kSum * 2` compile (bwmilby's idea) (#798).
+- **Text of several lines.** Three quotes (`"""`) at the end of a line
+  open a text that runs to the next line that starts with three quotes.
+  Quotes and comments in it are text, and the Script Editor colours it
+  as text (bwmilby's idea) (#798).
+- **An emoji is one character.** A family, a rainbow flag and each flag
+  of a row are one char each, as browsers count them. `set the
+  legacyCharBreaks to true` has the old count back (neville) (#746).
+- **Bytes of text with emoji and accents.** `byte 1 of char 2 of tText`
+  is a byte of that char, and `put` into a byte of such text, or
+  `delete` of one, changes the char it stands for (neville) (#742, #745,
+  #746).
+- **An error inside a sort's function is reported.** It was empty, so a
+  `try` had nothing to show (neville) (#752, #753).
+- **`specialFolderPath("downloads")`** is your Downloads folder on
+  Windows, macOS and Linux (TerryL) (#777).
+- **A dialog's text size.** `the dialogTextSize` of stack "Answer Dialog"
+  or "Ask Dialog", and for the IDE's own dialogs Preferences >
+  Appearance, enlarge the words, the field and the buttons (LittleNemo,
+  richmond62) (#756, #757).
+- **XML from strangers.** `revXMLSetMaxEntityAmplification` limits how
+  much a document's entities may grow (#720).
+
+##### Downloads and extensions
+
+- **Core downloads.** Beside each full download is a small one: the whole
+  IDE without the standalone runtimes for other platforms and without
+  the xTalk Suite's extensions. The Windows installer is about 210 MB
+  instead of 700, the Mac's disk image 140 instead of 900, and the Linux
+  package 200 instead of 720. **Tools > Components...** adds what you
+  want of the rest, and a stack that needs an extension you do not have
+  offers to install it (see
+  [Core downloads and components](#core-downloads-and-components))
+  (#796).
+- **Four more xTalk Suite extensions built in:** mailxt (email over SMTP
+  and IMAP), duckdbxt (SQL over CSV, Parquet and JSON files), mssqlxt
+  (Microsoft SQL Server) and ocrxt (text read from pictures) (#796,
+  #814).
+- **CoinXT checks its own work**, so a key or a signature that a browser
+  or a processor gets wrong is made again or refused, and never reaches
+  a script (#813, #815).
+- **A USB drive will do.** The Linux package runs from a drive formatted
+  exFAT or FAT (LittleNemo) (#799).
+- **Every download carries the licence** of each part in it. The Stack
+  Player has a page with them all (#819).
+
+##### The IDE
+
+- **The Project Browser** can open when OXT-Beyond starts, and hides the
+  stacks you do not want in its list (LittleNemo) (#737).
+- **The Script Editor.** Command-Option-Return (Control-Alt-Return on
+  Windows and Linux) applies the script, saves its stack and closes the
+  tab (micmac) (#748). "Order-of-appearance" lists handlers as they
+  appear in the script (bwmilby) (#761), in a list wide enough for their
+  names (#765). Cut and Copy work on one selected character (#789).
+- **An external editor** gets a .livecodescript file, Done asks before it
+  overwrites what you changed in the Script Editor since, and Discard
+  ends an edit without applying it (bwmilby) (#776).
+- **As in LiveCode Community again,** where OpenXTalk Lite had changed it:
+  Save As offers a 7.0 stack its own format first and keeps a name that
+  ends in .livecode, Use Owner's Color leaves a control's background
+  alone, palettes float above other windows after you switch away and
+  back, resizing a stack that does not use the Geometry Manager adds
+  nothing to it, and a Mac app with an accented name can be signed
+  (#763).
+- **Minimizing** the IDE hides its palettes, and restoring it brings
+  every window back, on a Mac and a Raspberry Pi too; on a Mac, a menu
+  item chosen while it is minimized restores it first (LittleNemo,
+  bwmilby) (#773, #775, #784).
+- **The dictionaries.** The Quick Dictionary finds entries again with its
+  Script and Builder filters (LittleNemo) (#770), and the Dictionary
+  opens where you left it on a slow computer too (#743, #771, #779,
+  #783).
+- **Standalone Settings** lists a stack file that is not there, so that
+  you can remove it (Skids) (#777, #779).
+- **Tooltips**, your stacks' too, open just below the pointer, which
+  covered their first line (LittleNemo) (#727).
+- **Copying a triple-clicked line** that was extended with Shift gives
+  the whole text, where it came out empty (#801).
+- **On a dark Mac,** a field without a border has the colour that it has
+  with one, as in LiveCode Community (neville) (#821).
+- **Gone:** RevOnline, the old stack-sharing service, and the activation
+  and trial code that no Community engine used (#728).
+
+##### Linux and the Raspberry Pi
+
+- **The Xfce desktop.** The IDE no longer hangs when the Property
+  Inspector or the Script Editor opens beside the Tools palette, and what
+  you type after a click into your stack goes into your stack (#824).
+- **Raspberry Pi OS's desktop (labwc).** The Property Inspector has its
+  title bar (LittleNemo) (#781), and palettes stay in front of your
+  stack (#800, #803).
+- **Opening a folder or a document a second time** opens it, while the
+  first one's window is still open too (LittleNemo) (#757).
+- **The Inspector keeps its height** as you go from tab to tab
+  (LittleNemo) (#756), and the Project Browser and the Standalone
+  Settings follow a dark GTK theme (#779).
+- **Windows that moved or vanished.** Dragging a file dialog no longer
+  drags the menu bar on GNOME (#782), the menu bar docks again when you
+  turn its window off (#786), and the Tools palette no longer vanishes
+  for a moment at the first menu you open on Ubuntu, Xubuntu, Xfce and
+  IceWM (#790) (bwmilby).
+
+##### The web and Android
+
+- **The xTalk Suite Showcase**, in the Stack Player, has a live demo of
+  every xTalk Suite extension that runs in a browser, with the xTalk
+  that drives it (#762).
+- **The web IDE.** File > Download Stack To... asks where a stack goes
+  (jacque) (#737), File > Download File gives you a file that a script
+  wrote, and a script can be stepped through without function keys, as
+  on a Chromebook (#802).
+- **In a browser**, italic text is slanted in a font that has no italic
+  (jacque) (#756), and `answer folder` waits for Chrome's question about
+  the upload (Simon) (#751).
+- **Android.** A page in a browser control can choose a file, use the
+  camera and download (#738, #739), and a request to a server in the
+  same app no longer stands still (#785). Text on Android and the web is
+  shaped by a current HarfBuzz (#724).
+
+##### What a script or a user could see differently from 0.2.9
+
+- **Secure sockets and https URLs** opened with verification refuse a
+  certificate whose names are all of other hosts ("application
+  verification failure"). They accept one made for the IP address that
+  the socket is opened to, and a host's name in capitals (#817).
+- **Char counts and positions** change in text with emoji sequences or
+  several flags in a row, and nowhere else; `the legacyCharBreaks`
+  brings the old ones back (#746).
+- **Bytes** read from, put into or deleted from a chunk of text with
+  characters outside the native set are that chunk's (#742, #746), and a
+  byte of `the last word` or `the middle item` is in that word or item
+  (#745). Native text by number, and data, are as they were.
+- **The effective textFont of a chunk** with a font of its own is that
+  font, not the field's (#740).
+- **Values that were empty:** the error of a sort whose function fails
+  (#752), `specialFolderPath("downloads")` on the desktop (#777), the
+  name in `revLicenseInfo` at the very first start (#728), and on the
+  Linux server `the result` after a `shell()` that ends with an exit
+  code other than 0 (#744).
+- **The selectedChunk** after a triple-click that is extended with Shift,
+  or a drag back over its first line, is what is selected, and `copy`
+  with nothing selected leaves the clipboard as it was (#801).
+- **An Answer dialog** whose stack or card has a backColor keeps the
+  foregroundColor that a script gave it, and an Ask dialog opens wholly
+  on the screen (#756).
+- **On Linux,** a second `launch document` or `launch url` opens where it
+  did nothing, and xdg-open is not in `the openProcesses` (#757). Under
+  labwc a palette is minimized with its stack (#800). Under Xfce the IDE's
+  palettes can go behind the stack you click: they stayed above it, and
+  took the keyboard from it (#824).
+- **On a dark Mac,** a field with no border, and no colour of its own nor
+  of its group, card or stack, is filled with the system's field colour,
+  not with a fixed grey (#821).
+- **The browser widget** on Windows and Linux x86-64: `the htmlText` asked
+  for while another handler runs a script in the page is the page, not
+  what that script gave. When the page goes away first, it is the new
+  page's, or empty when the browser was closed (#822).
+- **MySQL** on Linux and macOS refuses LOAD DATA LOCAL INFILE, as up to
+  0.2.7. On Windows it works, as it always has (#823).
+- **Pictures** that are damaged are refused or partly black, and with the
+  `paintCompression` "png" or "jpeg" an image keeps its picture when the
+  new one is too large for the format, where it went blank (#818).
+- **Scripts that did not compile** may now, or name another line first,
+  if they have three quotes at the end of a line or a constant with an
+  expression (#798). Scripts that use either do not compile in earlier
+  versions, nor in LiveCode Community.
+- **In the IDE,** palettes, Save As and resizing behave as said above
+  (#763), and in a Core install a build whose runtime is missing says so
+  in its error (#796).
+- **In a browser,** italic text is drawn slanted, as wide as before
+  (#756). There and on Android, text that starts with a combining mark
+  takes the font of its letter, and a few sequences that no language
+  writes are shaped otherwise (#724).
+- **New names:** the handlers of mailxt, which begin with `mail`, are
+  below a stack's own in the message path (#796), and revXML has the two
+  that set and give the entity limit (#720).
+
+The licence of OXT-Beyond's own code has one more term, under section
+7(b) of the GPLv3: whoever passes the program on keeps its notices and
+the credit in the About window. It asks nothing of what you make with
+OXT-Beyond (see [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md)) (#769).
 
 #### 0.2.9: the forum's fixes for 0.2.8
 
@@ -5569,7 +5833,7 @@ repositories at pinned commits when OXT-Beyond is packaged (see
 | `org.openxtalk.library.gamepadxt` | gamepadxt: game controllers through SDL 3 (Xbox, PlayStation, Switch and most other pads in one button layout, plugged in and out while a stack runs, with rumble, lights and virtual pads made in software); also in the web engine, where it reads the browser's Gamepad API | [xtalk-suite, `gamepadxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/gamepadxt) |
 | `org.openxtalk.library.webpxt` | webpxt: WebP pictures read and written through libwebp, lossy and lossless, with transparency, and animations a frame at a time | [xtalk-suite, `webpxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/webpxt) |
 | `org.openxtalk.library.barcodext` | barcodext: QR codes and barcodes read out of pictures and made as pictures, SVG or rows of squares, through zxing-cpp | [xtalk-suite, `barcodext/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/barcodext) |
-| `org.openxtalk.library.renderthreed` | render3dxt: a 3D renderer that draws textured, lit meshes (OBJ models, PNG, JPEG, BMP and TGA textures, lights, fog, a camera, picking) into a picture for an image, on the processor or, when a stack asks, on the graphics card (OpenGL, OpenGL ES on Android, WebGL 2 in a browser), and draws what box3dxt simulates | [xtalk-suite, `render3dxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/render3dxt) |
+| `org.openxtalk.library.renderthreed` | render3dxt: a 3D renderer that draws textured, lit meshes (OBJ models, PNG, JPEG, BMP and TGA textures, lights, fog, a sky, a camera, picking) into a picture for an image, on the processor or, when a stack asks, on the graphics card (OpenGL, OpenGL ES on Android, WebGL 2 in a browser), and draws what box3dxt simulates | [xtalk-suite, `render3dxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/render3dxt) |
 | `org.openxtalk.library.midi` | midixt: realtime MIDI through RtMidi (the computer's MIDI ports listed, opened and sent to, and what arrives read by polling, with its timing; virtual ports on macOS and Linux); also in the web engine, where it uses the browser's Web MIDI | [xtalk-suite, `midixt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/midixt) |
 | `mailxt` | mailxt: email (messages with HTML, attachments and inline pictures sent over SMTP, a mailbox read over IMAP, received mail taken apart, and Gmail and Microsoft 365 sign-in with OAuth2), over the engine's own sockets (xTalk Script) | [xtalk-suite, `mailxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/mailxt) |
 | `org.openxtalk.library.duckdbxt` | duckdbxt: SQL over CSV, Parquet and JSON files, and databases of its own, through DuckDB (compiled in, with Parquet and JSON; no extension can be downloaded or loaded) | [xtalk-suite, `duckdbxt/`](https://github.com/SethMorrowSoftware/xtalk-suite/tree/main/duckdbxt) |
@@ -5869,7 +6133,7 @@ change, see the [engine stabilization and modernization plan](docs/development/e
 Known limitations, in rough order of importance:
 
 1. Old third-party libraries with known vulnerabilities: several
-   libraries in `thirdparty/` (cairo 1.9.4 among them). (OpenSSL, curl,
+   libraries in `thirdparty/` (cairo 1.15.2 among them). (OpenSSL, curl,
    ICU, zlib, libpng, giflib, libjpeg and PCRE are current from
    0.2.1-rc.3 on, except in LiveCode 9.6.3's Android engines (item 2),
    which carry OpenSSL 1.1.1g and ICU 58.2; and from 0.2.8-dp.2 the

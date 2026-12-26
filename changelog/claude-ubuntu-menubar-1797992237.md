@@ -1,2 +1,0 @@
-- IDE (Linux): turning off "Show the menu bar in a window" docks the menu bar again instead of leaving it, and its Y adjustment, below where the window was (#786)
-- Linux: the IDE's window class takes a suffix a launcher sets in OXT_WM_CLASS_SUFFIX, so that two IDEs of one engine version can have docks tell them apart (#786)

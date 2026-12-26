@@ -4964,7 +4964,10 @@ or write to the Free Software Foundation, Inc.,
 51 Franklin St., Fifth Floor, Boston, MA 02110, USA
 
 OXT-Beyond uses it under the GNU Lesser General Public License, version 2.1,
-given in full above. Parts of it are under these licenses:
+given in full above. One of its files, ma_dtoa.c, came under version 2 of the
+GNU Library General Public License alone; as section 3 of that license
+allows, OXT-Beyond uses that file under its own license, version 3 of the GNU
+General Public License. Parts of it are under these licenses:
 
 The author of this software is David M. Gay.
 

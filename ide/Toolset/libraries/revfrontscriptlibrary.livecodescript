@@ -222,7 +222,13 @@ on resumeStack
    
    -- this is to fix a bug reported by overclockedmind 24-4-24 (tperry)
    if not (the pendingmessages contains "mbSwitchedBack") then send "mbSwitchedBack" to stack "revMenubar" in 1 tick
-   if there is a stack "revMenubar" then send "mbFixUpRestoreState" to stack "revMenubar"
+   -- OXT-Beyond: with the stack that has got the keyboard, so that it notices
+   -- when the IDE's windows take the keyboard from each other
+   if there is a stack "revMenubar" then
+      local tStack
+      put revTargetStack(the long id of the target) into tStack
+      send "mbFixUpRestoreState tStack" to stack "revMenubar"
+   end if
    
    if not gREVSuppressMessages or (gREVSuppressMessages and revOKTarget()) then pass resumeStack
 end resumeStack
@@ -309,8 +315,11 @@ on preOpenStack
       -- OXT-Beyond: in a Core install, a stack whose scripts
       -- call an xTalk Suite extension that is not installed is told of,
       -- once a stack file, after it has opened (oxtComponentsCheckStack,
-      -- which does nothing in a full install)
-      if there is a stack "oxtComponents" then
+      -- which does nothing in a full install). Not in the web IDE, which
+      -- has nothing to add and leaves that library out (home): asking
+      -- whether the stack is there loaded it, and the Project Browser and
+      -- the App Browser listed it as one of the user's stacks
+      if not revEnvironmentIsWeb() and there is a stack "oxtComponents" then
          send "oxtComponentsCheckStack tOpening" to stack "oxtComponents" in 300 milliseconds
       end if
    end if

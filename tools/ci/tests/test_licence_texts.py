@@ -51,6 +51,11 @@ import package_dist  # noqa: E402
 FILE = 'ide/Open Source Licenses.txt'
 SEPARATOR = '-' * 73
 
+# What a source file says that is under the GPL, or the Library GPL, version 2
+# and no later one
+VERSION_2_ALONE = re.compile(r'GNU (Library )?General Public License as published by the Free Software Foundation[;,] '
+                             r'(either )?version 2 of the License(?!,? or)')
+
 # The licence files of the source tree, and the part of the file that has
 # their words. (start, end): only that much of the file is a licence.
 TEXTS = [
@@ -266,6 +271,20 @@ class TheTexts(unittest.TestCase):
             self.assertRegex(part(name), r'[Ii]ts source(?:, with [^,]+,)? is in thirdparty/lib', name)
         for name in ('AppImage runtime', 'Chromium License'):
             self.assertRegex(part(name), r'source.* at https://', name)
+
+    def test_no_library_is_under_version_2_of_the_gpl_alone(self):
+        # Version 3, the engine's, cannot be put together with it
+        self.assertRegex('GNU Library General Public License as published by the Free Software Foundation; '
+                         'version 2 of the License.', VERSION_2_ALONE)
+        found = []
+        for at, _, files in os.walk(os.path.join(REPO, 'thirdparty')):
+            for f in files:
+                if not f.endswith(('.c', '.cc', '.cpp', '.cxx', '.h', '.hpp', '.inc', '.m', '.mm')):
+                    continue
+                with open(os.path.join(at, f), encoding='latin-1') as source:
+                    if VERSION_2_ALONE.search(words(source.read(8000))):
+                        found.append(os.path.relpath(os.path.join(at, f), REPO).replace(os.sep, '/'))
+        self.assertEqual(found, [])
 
     def test_every_library_in_the_notices_has_a_part(self):
         for section, known in PARTS.items():
