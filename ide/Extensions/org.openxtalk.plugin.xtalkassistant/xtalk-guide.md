@@ -210,11 +210,12 @@ repeatedly, `send "tick" to me in 500 milliseconds` from the handler
 itself; `the result` right after it is the message's id for
 `cancel tId`, and `the pendingMessages` lists what is waiting. Do not
 loop with `wait` to poll; if you must wait, `wait 100 milliseconds with
-messages` keeps the program responsive. A time with no unit is in ticks,
-sixtieths of a second (`wait 30` is half a second): always name the
-unit. `convert` reads dates as the system writes them and leaves
-"2026-03-15" as it is: do arithmetic on `the seconds`, or on dateItems,
-where what overflows is carried when you convert again.
+messages` keeps the program responsive. In `send ... in` and `wait`, a
+time with no unit is in ticks, sixtieths of a second (`wait 30` is half
+a second): always name the unit. `convert` reads dates as the system
+writes them and leaves "2026-03-15" as it is: do arithmetic on
+`the seconds`, or on dateItems, where what overflows is carried when you
+convert again.
 
 **Comments.** `--`, `#` and `//` to the end of the line, `/* ... */`
 for a block. A backslash at the end of a line continues the statement on

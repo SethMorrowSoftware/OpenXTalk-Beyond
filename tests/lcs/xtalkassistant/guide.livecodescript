@@ -884,7 +884,7 @@ on TestGuideATimeWithNoUnitIsTicks
    TestDiagnostic "send in 30 arrived after" && sGuideTicked - tStart && "milliseconds"
    TestAssert "send in 30 arrives after half a second too", sGuideTicked is not empty and sGuideTicked - tStart >= 450 and sGuideTicked - tStart < 3000
    put guideFlat(guidePart("## 2.")) into tPart
-   TestAssert "the guide says so", tPart contains "A time with no unit is in ticks, sixtieths of a second (`wait 30` is half a second): always name the unit"
+   TestAssert "the guide says so", tPart contains "In `send ... in` and `wait`, a time with no unit is in ticks, sixtieths of a second (`wait 30` is half a second): always name the unit"
 end TestGuideATimeWithNoUnitIsTicks
 
 on TestGuideConvertAndDateItems
