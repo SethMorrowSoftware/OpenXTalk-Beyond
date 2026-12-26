@@ -15,6 +15,11 @@ on editorInitialize
    set the toolTip of button "import" of me to "import file"
    
    set the editorExpandVertical of me to true
+   -- OXT-Beyond: the grid's lines ("show grid") were as light on a dark
+   -- field as on a white one
+   if revIDEAppearanceIsDark() then
+      set the borderColor of field "htmltext" of me to "90,90,90"
+   end if
 end editorInitialize
 
 on editorUpdate

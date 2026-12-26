@@ -19,6 +19,11 @@ on editorInitialize
       hide button "New key" of me
    end if
    set the editorExpandVertical of me to true
+   -- OXT-Beyond: the line between the two columns was as light on a dark
+   -- field as on a white one
+   if revIDEAppearanceIsDark() then
+      set the borderColor of field "stackFilesField" of me to "90,90,90"
+   end if
 end editorInitialize
 
 on editorUpdate
