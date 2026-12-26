@@ -5523,3 +5523,38 @@ on TestStopWhileTheModelsAreFetchedEndsQuietly
    TestAssert "Send asks for the models again, and then the question", sServed is 4 and sRequests[3] begins with "GET /v1/models" \
          and field "Conversation" of stack kWindow contains "Hello."
 end TestStopWhileTheModelsAreFetchedEndsQuietly
+
+-- Before it is turned on, the user is told all that is sent. The text said
+-- that what was typed and the open script are, "and nothing else is":
+-- every request also has the notes of its Memory and a line that names the
+-- IDE, its version and the kind of system, and the model is given what its
+-- tools read.
+on TestTheUserIsToldWhatIsSentBeforeTurningItOn
+   local tShown, tPart, tMissing, tPort
+   TestCatchDialogs "Cancel"
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   put TestDialogs() into tShown
+   TestDiagnostic tShown
+   repeat for each line tPart in ("what you typed is sent to that provider" & return & \
+         "with the script open in the Script Editor while" && quote & "Include the open script" & quote && "is ticked (it is to begin with)" & return & \
+         "the notes in its Memory, the name and version of this IDE and the kind of system it runs on." & return & \
+         "The model can ask for the last error the IDE showed you, and is sent it." & return & \
+         "It can ask to read your stacks, to change them and to run code: that happens only if you allow it, and what comes of it is sent too." & return & \
+         "Using it may cost money on your account with the provider.")
+      if not (tShown contains tPart) then
+         put tPart & return after tMissing
+      end if
+   end repeat
+   TestDiagnostic "missing:" && tMissing
+   TestAssert "the question names all that is sent", tMissing is empty
+   TestAssert "and does not say that nothing else is", not (tShown contains "nothing else")
+   TestAssert "Cancel leaves it off", there is not a stack kWindow and revIDEGetPreference("cXTalkAssistant,enabled") is not true
+
+   -- What the text names is what a question brings along
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   put "# memory" & return & "[you]" & return & "- Prefers short answers." & return into url ("file:" & sPrefsFolder & "/xTalk Assistant Memory.txt")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Hi there" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "a request has the notes, and the line about the IDE", sRequests[1] contains "Prefers short answers." and sRequests[1] contains xtaHostLine()
+end TestTheUserIsToldWhatIsSentBeforeTurningItOn

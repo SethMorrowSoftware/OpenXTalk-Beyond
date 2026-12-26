@@ -340,8 +340,12 @@ command xtalkAssistantMenuPick
       exit xtalkAssistantMenuPick
    end if
    if not xtaIsEnabled() then
+      -- (what every request holds, and what the model gets when it asks:
+      -- the system text of xtaSystem, xtaToolLastError, xtaReadAllowed)
       answer question "The xTalk Assistant helps you write scripts with an AI model of your choice, from Anthropic or OpenAI (or a service or local server with OpenAI's API), using your own API key. Or run a model on your own computer, with LM Studio or Ollama, which needs no key (More > Settings..., Local)." & return & return & \
-            "When you press Send, what you typed is sent to that provider, with the script open in the Script Editor while" && quote & "Include the open script" & quote && "is ticked (it is to begin with), and nothing else is. Using it may cost money on your account with the provider." & return & return & \
+            "When you press Send, what you typed is sent to that provider, with the script open in the Script Editor while" && quote & "Include the open script" & quote && "is ticked (it is to begin with), the notes in its Memory, the name and version of this IDE and the kind of system it runs on." && \
+            "The model can ask for the last error the IDE showed you, and is sent it. It can ask to read your stacks, to change them and to run code: that happens only if you allow it, and what comes of it is sent too." && \
+            "Using it may cost money on your account with the provider." & return & return & \
             "It stays off until you turn it on, and you can turn it off again from its window." \
             with "Cancel" or "Turn On" titled kTitle
       if it is not "Turn On" then
