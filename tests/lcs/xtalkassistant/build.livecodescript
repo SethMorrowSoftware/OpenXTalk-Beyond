@@ -1539,3 +1539,39 @@ on TestUndoOfARunKeepsTheWindows
    TestAssert "the substack is still open, where the user put it", the mode of stack "xtaTestSub" is 1 \
          and the rect of stack "xtaTestSub" is "600,100,800,200"
 end TestUndoOfARunKeepsTheWindows
+
+-- A field in a group that two cards show holds a text for each card, and
+-- a button a hilite for each. One copy of a deleted control was kept, with
+-- what it had on one card: undo brought the control back with the other
+-- card's text empty. Every stack brought in from HyperCard has such
+-- groups.
+on TestUndoOfADeleteInASharedGroupKeepsEachCardsText
+   local tStack, tGroup, tField, tButton, tApplied, tUndone
+   put TestUserStack() into tStack
+   put the long id of group "Box" of card 1 of tStack into tGroup
+   set the sharedBehavior of tGroup to true
+   lock messages
+   place tGroup onto card 2 of tStack
+   unlock messages
+   put "on card one" into field "InnerF" of card 1 of stack kUserStack
+   put "on card <b>two</b>" into field "InnerF" of card 2 of stack kUserStack
+   set the autoHilite of button "Inner" of card 1 of stack kUserStack to false
+   set the sharedHilite of button "Inner" of card 1 of stack kUserStack to false
+   set the hilite of button "Inner" of card 2 of stack kUserStack to true
+   TestAssert "a text and a hilite for each card", field "InnerF" of card 1 of stack kUserStack is "on card one" \
+         and field "InnerF" of card 2 of stack kUserStack is "on card <b>two</b>" \
+         and the hilite of button "Inner" of card 1 of stack kUserStack is false and the hilite of button "Inner" of card 2 of stack kUserStack is true
+   put the id of field "InnerF" of card 1 of stack kUserStack into tField
+   put the id of button "Inner" of card 1 of stack kUserStack into tButton
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & tField & "},{`action`:`delete`,`object`:" & tButton & "}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "both are deleted", tApplied["ok"] is true and there is not a field "InnerF" of card 2 of stack kUserStack
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   TestDiagnostic field "InnerF" of card 1 of stack kUserStack && "/" && field "InnerF" of card 2 of stack kUserStack
+   TestAssert "the field has its text on the first card", field "InnerF" of card 1 of stack kUserStack is "on card one"
+   TestAssert "and on the second", field "InnerF" of card 2 of stack kUserStack is "on card <b>two</b>"
+   TestAssert "the button has its hilite on each", the hilite of button "Inner" of card 1 of stack kUserStack is false \
+         and the hilite of button "Inner" of card 2 of stack kUserStack is true
+end TestUndoOfADeleteInASharedGroupKeepsEachCardsText

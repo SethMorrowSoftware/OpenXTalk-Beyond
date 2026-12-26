@@ -2436,11 +2436,80 @@ private function xtbKeepForUndo pObject
          put the id of tOwner into tRecord["group"]
       end if
       put the layer of pObject into tRecord["layer"]
+      put xtbTextsByCard(pObject) into tRecord["cards"]
       copy pObject to card 1 of tHold
       put the long id of it into tRecord["copy"]
    end if
    return tRecord
 end xtbKeepForUndo
+
+-- A control in a group that several cards show (a background, as every
+-- stack brought in from HyperCard has) can hold a text for each card, and
+-- a button a hilite for each: the copy kept for undo has those of one card
+-- only, and the others came back empty. What pObject, and what it holds,
+-- has on each of the group's cards: an array by card id, then by control
+-- id, of "htmlText" (a field whose text is not shared) or "hilite" (a
+-- button whose hilite is not). Empty for a control in no such group.
+-- (Each is read as "field id N of card id C": the long id of such a
+-- control names one card whichever card it was asked through.)
+private function xtbTextsByCard pObject
+   local tTexts, tGroup, tOwner, tStack, tCards, tCard, tList, tIndex, tType, tId
+   put the long id of the owner of pObject into tOwner
+   repeat while word 1 of tOwner is "group"
+      put tOwner into tGroup
+      put the long id of the owner of tOwner into tOwner
+   end repeat
+   if tGroup is empty then
+      return empty
+   end if
+   put the cardIds of tGroup into tCards
+   if the number of lines of tCards < 2 then
+      return empty
+   end if
+   put xtbStackOf(pObject) into tStack
+   put the id of pObject & return into tList
+   if word 1 of pObject is "group" then
+      repeat with tIndex = 1 to the number of controls of pObject
+         put the id of control tIndex of pObject & return after tList
+      end repeat
+   end if
+   repeat for each line tCard in tCards
+      repeat for each line tId in tList
+         put word 1 of the name of control id tId of tStack into tType
+         if tType is "field" then
+            if the sharedText of field id tId of tStack is false then
+               put the htmlText of field id tId of card id tCard of tStack into tTexts[tCard][tId]["htmlText"]
+            end if
+         else if tType is "button" then
+            if the sharedHilite of button id tId of tStack is false then
+               put the hilite of button id tId of card id tCard of tStack into tTexts[tCard][tId]["hilite"]
+            end if
+         end if
+      end repeat
+   end repeat
+   return tTexts
+end xtbTextsByCard
+
+-- Puts back what xtbTextsByCard kept, on the cards that are still there
+private command xtbRestoreTextsByCard pStack, pTexts
+   local tCard, tId, tError
+   repeat for each key tCard in pTexts
+      if there is not a card id tCard of pStack then
+         next repeat
+      end if
+      repeat for each key tId in pTexts[tCard]
+         try
+            if "htmlText" is among the keys of pTexts[tCard][tId] then
+               set the htmlText of field id tId of card id tCard of pStack to pTexts[tCard][tId]["htmlText"]
+            end if
+            if "hilite" is among the keys of pTexts[tCard][tId] then
+               set the hilite of button id tId of card id tCard of pStack to pTexts[tCard][tId]["hilite"]
+            end if
+         catch tError
+         end try
+      end repeat
+   end repeat
+end xtbRestoreTextsByCard
 
 -- Copies a deleted object back from the hold stack, with its ids, and its
 -- layer or its card's number
@@ -2499,6 +2568,9 @@ private command xtbRestoreDeleted pRecord
       put the long id of control id pRecord["id"] of tStack into tNew
       xtbRestoreIds tNew, pRecord["ids"]
       xtbSetLayer tNew, pRecord["layer"]
+      if pRecord["cards"] is an array then
+         xtbRestoreTextsByCard tStack, pRecord["cards"]
+      end if
    end if
    delete tCopy
 end xtbRestoreDeleted
