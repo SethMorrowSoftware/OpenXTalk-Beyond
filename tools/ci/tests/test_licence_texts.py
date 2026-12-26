@@ -104,7 +104,6 @@ PARTS = {
         'SwiftShader': 'SwiftShader',
         'Vulkan loader': 'Vulkan Loader',
         'DirectX Shader Compiler': 'DirectX Shader Compiler',
-        'Direct3D shader compiler': None,  # Microsoft's file, on its own terms
         'OpenSSL': 'OpenSSL',
         'libcurl': 'curl',
         'ICU': 'ICU',

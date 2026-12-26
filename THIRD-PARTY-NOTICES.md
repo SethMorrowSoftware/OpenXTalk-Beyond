@@ -71,7 +71,6 @@ packages install.
 | SwiftShader | as bundled with Chromium 156 | `Externals/CEF/vk_swiftshader.dll`, `vk_swiftshader_icd.json` | Apache License 2.0 | in `ide/Open Source Licenses.txt`; [upstream](https://github.com/google/swiftshader/blob/master/LICENSE.txt) |
 | Vulkan loader | as bundled with Chromium 156 | `Externals/CEF/vulkan-1.dll` | Apache License 2.0 | in `ide/Open Source Licenses.txt`; [upstream](https://github.com/KhronosGroup/Vulkan-Loader/blob/main/LICENSE.txt) |
 | DirectX Shader Compiler (`dxcompiler.dll`) | as shipped in the CEF binary distribution | `Externals/CEF/` (64-bit Windows; CEF's 32-bit distribution has none, so `Runtime/Windows/x86-32` has none) | University of Illinois/NCSA Open Source License | in `ide/Open Source Licenses.txt`; [upstream](https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT) |
-| Direct3D shader compiler (`d3dcompiler_47.dll`) | as shipped in the CEF binary distribution | `Externals/CEF/` | Microsoft redistributable file, not open source; Microsoft's terms apply | not in this repository |
 | OpenSSL | 3.5.9 | statically linked into `revsecurity` (which the engines and database drivers use for SSL and encryption), into the server engine and into the web engine (without the parts that it does not use: `prebuilt/scripts/build-openssl.sh`) | Apache License 2.0 | in [`ide/Open Source Licenses.txt`](ide/Open%20Source%20Licenses.txt); [upstream](https://github.com/openssl/openssl/blob/openssl-3.5.9/LICENSE.txt) |
 | libcurl | 8.22.0 (headers in `thirdparty/libcurl/include`) | statically linked into the server engine on Windows and Linux (`server-community`, in the binaries archives, and `oxt-beyond-server` and `livecode-community-server`, the same file, in the server zips) | curl licence (MIT/X style) | [`thirdparty/libcurl/COPYING`](thirdparty/libcurl/COPYING), also in `ide/Open Source Licenses.txt` |
 | ICU | 78.3 | statically linked into the engines and tools (through libfoundation), with a cut-down copy of its data | Unicode License V3, plus the older ICU licence and the third-party notices of its data (among them the word-break dictionaries the engines include) in the same file | in `ide/Open Source Licenses.txt`; [upstream](https://github.com/unicode-org/icu/blob/release-78.3/LICENSE) |
@@ -896,11 +895,14 @@ and the binaries built from this repository statically link the
 Microsoft Visual C++ runtime. The ATL combination is the reason for the
 licence exception in [LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md).
 
-The packages hold no Visual C++ runtime DLLs. Up to 0.2.10 the Windows
-packages did, for two of the xTalk Suite extensions (see the note on the
-runtime in [xTalk Suite extensions](#xtalk-suite-extensions)). Microsoft's
-Direct3D shader compiler, `d3dcompiler_47.dll`, is there with CEF (see
-[Prebuilt libraries](#prebuilt-libraries)).
+The packages hold no closed DLLs of Microsoft's. Up to 0.2.10 they held
+two kinds: the Visual C++ runtime, for two of the xTalk Suite extensions
+(see the note on the runtime in
+[xTalk Suite extensions](#xtalk-suite-extensions)), and Direct3D's shader
+compiler, `d3dcompiler_47.dll`, which is in CEF's distribution for
+Windows. The browser now uses the compiler that Windows has.
+`dxcompiler.dll`, the DirectX Shader Compiler, is Microsoft's as well, but
+open source (see [Prebuilt libraries](#prebuilt-libraries)).
 
 ## GENTLE
 

@@ -295,7 +295,7 @@ The folder is put together from:
   | `revspeech.dll`, `revxml.dll`, `revbrowser.dll`, `revzip.dll`, `revdb.dll` | `Externals/` | Externals.Windows, Databases.Windows |
   | `dbmysql.dll`, `dbodbc.dll`, `dbpostgresql.dll`, `dbsqlite.dll` | `Externals/Database Drivers/` | Databases.Windows |
   | `libbrowser-cefprocess.exe`, `revbrowser-cefprocess.exe`, `libbrowser-cef.dll` (build root) | `Externals/CEF/` | Externals.CEF.Windows |
-  | `Externals/CEF/`: `libcef.dll`, `chrome_elf.dll`, `d3dcompiler_47.dll`, `dxcompiler.dll` (x86-64 only), `vk_swiftshader.dll`, `vulkan-1.dll`, `vk_swiftshader_icd.json`, the `.pak`, `.dat` and `.bin` files, `locales/**` | `Externals/CEF/` | Externals.CEF.Windows |
+  | `Externals/CEF/`: `libcef.dll`, `chrome_elf.dll`, `dxcompiler.dll` (x86-64 only), `vk_swiftshader.dll`, `vulkan-1.dll`, `vk_swiftshader_icd.json`, the `.pak`, `.dat` and `.bin` files, `locales/**` | `Externals/CEF/` | Externals.CEF.Windows |
   | `revandroid.dll` | `Externals/` | Mobile.Windows |
   | `lc-compile.exe`, `lc-run.exe`, `lc-compile-ffi-java.exe`, `modules/**` | `Toolchain/`, `Toolchain/modules/` | Toolchain.Windows |
   | `standalone-community.exe` | `Runtime/Windows/x86-64/Standalone` (no extension) | Runtime.Windows |

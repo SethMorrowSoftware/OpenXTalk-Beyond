@@ -227,6 +227,17 @@ LICENCE_FILES = ('LICENSE', 'LICENSE-EXCEPTION.md', 'ADDITIONAL-TERMS.md', 'THIR
 # and the runtime packs (components.py).
 ALL_LICENCE_FILES = LICENCE_FILES + ('Open Source Licenses.txt',)
 
+# DLLs of Microsoft's that programs for Windows are often shipped with: the
+# Visual C++ and universal C runtimes, MFC and ATL, and DirectX's, such as
+# Direct3D's shader compiler. They are closed: under the GPL a program may
+# use them where Windows has them, but not bring them along
+# (https://www.gnu.org/licenses/gpl-faq.html, WindowsRuntimeAndGPL), so no
+# package holds one (plan). dxcompiler.dll is not one of them: it is the
+# DirectX Shader Compiler, which is open source.
+MICROSOFT_DLLS = re.compile(
+    r'(?:^|/)(?:(?:msvc[pr]|vcruntime|vccorlib|vcomp|vcamp|concrt|mfc|atl|d3dx|x3daudio|xaudio|xinput)[0-9]|'
+    r'(?:msvcrt|ucrtbase|dxil)(?=\.)|api-ms-win-|ext-ms-win-|d3dcompiler_|d3dcsx_)[^/]*\.dll$', re.I)
+
 # Folders that must exist although git cannot store them: the dictionary
 # (Documentation/oxt_dictionary.oxtstack) writes exports into them.
 EMPTY_DIRS = (
@@ -485,11 +496,14 @@ def _windows(arch):
         # the rest from the build's Externals/CEF. dxcompiler.dll (DirectX
         # rendering of WebGPU) is in CEF's 64-bit distribution only
         # ("x64 only", thirdparty/libcef/README.txt), so the x86 build has
-        # none and its runtime takes none
+        # none and its runtime takes none. The distribution's
+        # d3dcompiler_47.dll is left out (MICROSOFT_DLLS): with none next to
+        # libcef.dll Chromium loads Windows' own (tools/ci/media_check.py
+        # has a page draw with WebGL, which needs one)
         cef=dict(
             helpers_in_cef=('libbrowser-cefprocess.exe', 'revbrowser-cefprocess.exe', 'libbrowser-cef.dll'),
             helpers_at_engine=(), helpers_at_runtime=(),
-            files=('libcef.dll', 'chrome_elf.dll', 'd3dcompiler_47.dll') +
+            files=('libcef.dll', 'chrome_elf.dll') +
                   (('dxcompiler.dll',) if arch == 'x86_64' else ()) +
                   ('vk_swiftshader.dll', 'vulkan-1.dll', 'vk_swiftshader_icd.json',
                    'resources.pak', 'chrome_100_percent.pak', 'chrome_200_percent.pak',
@@ -1611,6 +1625,8 @@ def plan(repo, bin_dir, build_number, assets, xtalk=None, platform=None, notes=N
                             % (it.target, other.origin, other.note, it.origin, it.note))
         else:
             seen[key] = it
+    problems.extend('%s is a DLL of Microsoft\'s, which the GPL does not let a package bring (%s, %s)'
+                    % (it.target, it.origin, it.note) for it in items if MICROSOFT_DLLS.search(it.target))
     items.sort(key=lambda i: i.target)
     return items, sorted(set(folders)), problems
 
