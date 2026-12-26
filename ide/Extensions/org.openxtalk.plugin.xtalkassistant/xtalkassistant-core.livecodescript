@@ -794,7 +794,8 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
          put xtaCallMessages(pProvider, pTurns[tIndex], tResults, tIndex, tAsCame) after tMessages
          next repeat
       end if
-      if pTurns[tIndex]["text"] is empty then
+      -- (nor is a turn of blank text sent: Anthropic refuses it)
+      if word 1 to -1 of pTurns[tIndex]["text"] is empty then
          next repeat
       end if
       put pTurns[tIndex]["role"] into tRole
@@ -1181,8 +1182,8 @@ private function xtaCallMessages pProvider, pTurn, pResults, pTurnIndex, pAsCame
          return "{" & xtaJsonPair("role", xtaJsonString("assistant")) & comma & xtaJsonPair("content", pTurn["blocks"]) & "}," & \
                "{" & xtaJsonPair("role", xtaJsonString("user")) & comma & xtaJsonPair("content", "[" & tAnswers & "]") & "}"
       end if
-      -- Anthropic refuses an empty text block
-      if pTurn["text"] is not empty then
+      -- Anthropic refuses an empty text block, and a blank one
+      if word 1 to -1 of pTurn["text"] is not empty then
          put "{" & xtaJsonPair("type", xtaJsonString("text")) & comma & xtaJsonPair("text", xtaJsonString(pTurn["text"])) & "}," into tContent
       end if
       return "{" & xtaJsonPair("role", xtaJsonString("assistant")) & comma & xtaJsonPair("content", "[" & tContent & tCalls & "]") & "}," & \
@@ -1306,7 +1307,9 @@ function xtaParseReply pProvider, pStatus, pBody
             put xtaJsonItem(tParts, tIndex) into tPart
             if xtaJsonText(xtaJsonMember(tPart, "type")) is "text" then
                put xtaJsonText(xtaJsonMember(tPart, "text")) after tText
-               if xtaJsonText(xtaJsonMember(tPart, "text")) is empty then
+               -- (Anthropic refuses a text block that is empty, or blank:
+               -- nothing but spaces and line breaks)
+               if word 1 to -1 of xtaJsonText(xtaJsonMember(tPart, "text")) is empty then
                   put false into tAsCame
                end if
             else if xtaJsonText(xtaJsonMember(tPart, "type")) is "tool_use" then

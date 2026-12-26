@@ -2971,3 +2971,37 @@ on TestTheKeyLeavesLibURLsRecordWhileTheAnswerIsWaitedFor
          and not (sSlowSeen["waiting"] contains "x-api-key")
    TestAssert "nor when the answer has come", not (libURLLastHTTPHeaders() contains "sk-loop-secret")
 end TestTheKeyLeavesLibURLsRecordWhileTheAnswerIsWaitedFor
+
+-- Anthropic refuses a text block of nothing but spaces and line breaks,
+-- as it refuses an empty one, and a model can write one before its calls.
+-- An answer with one went back as it came, in every later request of the
+-- conversation. It goes back as its text and calls, the blank text left
+-- out, as an answer with an empty text block does.
+on TestABlankTextBlockIsNotSentBack
+   local tBlank, tContent, tReply, tTurns, tBody, tDoc, tCount
+   put " " & numToChar(92) & "n" & numToChar(92) & "n" into tBlank
+   put "[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ(tBlank) & "}," & \
+         "{" & TestQ("type") & ":" & TestQ("tool_use") & "," & TestQ("id") & ":" & TestQ("toolu_01") & "," & TestQ("name") & ":" & TestQ("lookup_dictionary") & "," & \
+         TestQ("input") & ":{" & TestQ("term") & ":" & TestQ("put") & "}}]" into tContent
+   put xtaParseReply("anthropic", 200, "{" & TestQ("content") & ":" & tContent & "," & TestQ("stop_reason") & ":" & TestQ("tool_use") & "}") into tReply
+   TestAssert "the answer is read", tReply["ok"] is true and tReply["calls"][1]["id"] is "toolu_01" and tReply["text"] is (space & return & return)
+   TestAssert "an answer with a blank text block cannot go back as it came", tReply["blocks"] is empty
+   -- Sent back with the results of its calls: no text block
+   put TestToolTurns() into tTurns
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   put xtaJsonCount(xtaJsonMember(xtaJsonParse(tBody), "messages")) into tCount
+   put tReply["text"] into tTurns[2]["text"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestDiagnostic xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/2/content"))
+   TestAssert "its calls go back without the blank text", xtaJsonCount(xtaJsonGet(tDoc, "messages/2/content")) is 2 \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/2/content/1/type")) is "tool_use"
+   -- An answer that is blank text and nothing else is left out, as one
+   -- with no text is
+   put space & return into tTurns[4]["text"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestDiagnostic xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/4"))
+   TestAssert "an answer of blank text alone is not sent", xtaJsonCount(xtaJsonMember(tDoc, "messages")) is tCount - 1 \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/4/content")) is "And my stack?"
+end TestABlankTextBlockIsNotSentBack
