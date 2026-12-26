@@ -48,6 +48,8 @@ on preOpenStack
    end if
    ----
    set the left of button "Shortcut" of me to the right of me + 10
+   -- OXT-Beyond: a frame for each group that can be seen on macOS too
+   revIDEPlainGroupFrames the long id of this stack
    
    #MJ: adding the window constrain function.
    revInternal__ConstrainStack the short name of the owner of me

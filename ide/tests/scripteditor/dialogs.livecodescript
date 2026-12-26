@@ -25,7 +25,7 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 constant kStack = "TestScriptEditorDialogs"
 constant kNoticed = "revSEUnappliedDialog,revSEModifiedExternallyDialog,revSEEditBreakpoint"
 
-local sRects
+local sRects, sWords
 
 on TestSetup
    local tMain, tDialog
@@ -40,16 +40,16 @@ on TestSetup
    repeat for each item tDialog in kNoticed
       put the rect of stack tDialog into sRects[tDialog]
    end repeat
+   set the itemDelimiter to slash
+   put the long id of stack (item 1 to -3 of the filename of this me & "/_windowwords.livecodescript") into sWords
+   insert the script of sWords into back
 end TestSetup
 
 on TestTeardown
    local tDialog
+   if sWords is not empty then remove the script of sWords from back
    lock messages
    repeat for each item tDialog in kNoticed
-      close stack tDialog
-      set the visible of stack tDialog to true
-      set the textFont of stack tDialog to empty
-      set the textSize of stack tDialog to empty
       set the rect of stack tDialog to sRects[tDialog]
    end repeat
    unlock messages
@@ -70,48 +70,24 @@ private command __Caller
    set the cObject of stack "revSEEditBreakpoint" to the long id of stack kStack
 end __Caller
 
--- The words of pDialog that do not have the room they need, in its fonts.
--- (The words of a window that is not open have no size. A field's formatted
--- size has a margin of eight points on each side, and nothing is cut while
--- one of the two is still there.)
-private function __Cut pDialog
-   local tCut, tField, i
-   repeat with i = 1 to the number of fields of card 1 of stack pDialog
-      put the long id of field i of card 1 of stack pDialog into tField
-      if text of tField is empty or the style of tField is not "transparent" then next repeat
-      if the formattedWidth of tField is 0 then put the short name of tField && "is not measured" & return after tCut
-      if the dontWrap of tField and the formattedWidth of tField - 8 > the width of tField then
-         put the short name of tField && "is" && the width of tField && "wide, not" && the formattedWidth of tField - 8 & return after tCut
-      end if
-      if the formattedHeight of tField - 8 > the height of tField then
-         put the short name of tField && "is" && the height of tField && "high, not" && the formattedHeight of tField - 8 & return after tCut
-      end if
-   end repeat
-   return tCut
-end __Cut
-
--- The desktop's own font, and Ubuntu's, one of the widest
+-- (_windowwords.livecodescript, in the desktop's own font and in Ubuntu's)
 on TestTheWordsOfTheDialogsHaveRoom
    local tDialog, tFont, tCut
    __Caller
    set the cMode of stack "revSEEditBreakpoint" to "new"
    set the cType of stack "revSEEditBreakpoint" to "breakpoint"
    repeat for each item tDialog in kNoticed
-      lock messages
-      set the visible of stack tDialog to false
-      open stack tDialog
-      unlock messages
-      repeat for each item tFont in "the desktop's,DejaVu Sans"
-         if tFont is "DejaVu Sans" then
-            if tFont is not among the lines of the fontNames then next repeat
-            set the textFont of stack tDialog to tFont
-            set the textSize of stack tDialog to 13
-         end if
+      openUnseen tDialog
+      repeat for each line tFont in fontsToMeasureIn(tDialog)
+         set the itemDelimiter to tab
+         setWindowFont tDialog, item 1 of tFont, item 2 of tFont
+         set the itemDelimiter to comma
          if tDialog is "revSEEditBreakpoint" then dispatch "update" to stack tDialog
-         put __Cut(tDialog) into tCut
-         TestDiagnostic tDialog & "," && tFont & ":" && the effective textFont of stack tDialog && the effective textSize of stack tDialog && tCut
-         TestAssert "the words of" && tDialog && "have room," && tFont && "font", tCut is empty
+         put wordsWithoutRoom(tDialog) into tCut
+         if tCut is not empty then TestDiagnostic tDialog && the effective textFont of stack tDialog & ":" && tCut
+         TestAssert "the words of" && tDialog && "have room in" && the effective textFont of stack tDialog, tCut is empty
       end repeat
+      closeUnseen tDialog
    end repeat
 end TestTheWordsOfTheDialogsHaveRoom
 
