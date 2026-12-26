@@ -3330,6 +3330,7 @@ private command xtaSettingsLabel pText, pTop
    xtaUiLabel "Label" && pText, pText, "16," & (pTop + 4) & ",158," & (pTop + 20), 11
    set the textAlign of field ("Label" && pText) to "right"
    set the dontWrap of field ("Label" && pText) to true
+   xtaUiMiddle "Label" && pText
 end xtaSettingsLabel
 
 -- A one-line entry field
