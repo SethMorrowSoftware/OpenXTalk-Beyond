@@ -5049,7 +5049,8 @@ function xtaCodeScan pCode
    if not ("files" is among the lines of tRisks) and not ("the network" is among the lines of tRisks) and matchText(tAll, "\burl\b") then
       put "files or the network" & return after tRisks
    end if
-   if xtbScanBuiltIn(tAll, "shell") or matchText(tAll, "\b(open|close|kill)\s+process\b") \
+   if xtbScanBuiltIn(tAll, "shell") or matchText(tAll, "\b(open|close)\s+process\b") \
+         or matchText(tAll, "(?m)^\s*kill\b") \
          or matchText(tAll, "\b(read|write)\b[^\n]*\bprocess\b") \
          or matchText(tAll, "\blaunch\b(?!\s+url)") or matchText(tAll, "\bthe\s+shellcommand\b") \
          or matchText(tAll, "\bas\s+(applescript|vbscript|javascript|jscript)\b") or matchText(tAll, "\brev(gourl|mail)") \

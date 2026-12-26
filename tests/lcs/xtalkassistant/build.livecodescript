@@ -2965,3 +2965,13 @@ on TestGoingBackToACheckpointLoadsNoFile
    end repeat
    TestStackFilesGone tFolder
 end TestGoingBackToACheckpointLoadsNoFile
+
+-- kill ends another process, which cannot be undone, so it is "other
+-- programs" whatever signal it carries: a signal between kill and process
+-- (kill 9 process X, kill `HUP` process X) once hid it from the scan
+on TestKillProcessIsOtherPrograms
+   TestAssert "kill process", "other programs" is among the lines of TestRisks("kill process tProc")
+   TestAssert "kill with a number signal", "other programs" is among the lines of TestRisks("kill 9 process tProc")
+   TestAssert "kill with a named signal", "other programs" is among the lines of TestRisks("kill QUIT process tProc")
+   TestAssert "kill with a signal in a literal", "other programs" is among the lines of TestRisks("kill `HUP` process tProc")
+end TestKillProcessIsOtherPrograms
