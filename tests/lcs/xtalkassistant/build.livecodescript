@@ -2975,3 +2975,37 @@ on TestKillProcessIsOtherPrograms
    TestAssert "kill with a named signal", "other programs" is among the lines of TestRisks("kill QUIT process tProc")
    TestAssert "kill with a signal in a literal", "other programs" is among the lines of TestRisks("kill `HUP` process tProc")
 end TestKillProcessIsOtherPrograms
+
+-- The other ways that what the scan names is written, one line of code
+-- for each
+on TestRiskScanReadsEachWayItIsWritten
+   local tScan
+   TestAssert "stop using", "scripts that stay in use" is among the lines of TestRisks("stop using stack tName")
+   TestAssert "an extension loaded", "scripts that stay in use" is among the lines of TestRisks("load extension from file tPath")
+   TestAssert "an extension unloaded", "scripts that stay in use" is among the lines of TestRisks("unload extension tName")
+   TestAssert "a script taken out of use", "scripts that stay in use" is among the lines of TestRisks("remove the script of button 1 from back")
+   TestAssert "type", "the mouse, the keyboard or the menus" is among the lines of TestRisks("type tText")
+   TestAssert "drag", "the mouse, the keyboard or the menus" is among the lines of TestRisks("drag from 10,10 to 90,90")
+   TestAssert "doMenu", "the mouse, the keyboard or the menus" is among the lines of TestRisks("doMenu `New Card`")
+   TestAssert "the screenMouseLoc", "the mouse, the keyboard or the menus" is among the lines of TestRisks("set the screenMouseLoc to 10,10")
+   TestAssert "the names of the globals", "global variables" is among the lines of TestRisks("put the globalNames into tX")
+   TestAssert "a behavior set", "scripts it changes" is among the lines of TestRisks("set the behavior of button 1 to tRef")
+   TestAssert "a parentScript set", "scripts it changes" is among the lines of TestRisks("set the parentScript of button 1 to tRef")
+   TestAssert "a tool chosen", "settings that stay changed" is among the lines of TestRisks("choose browse tool")
+   TestAssert "the control under the mouse", "other stacks" is among the lines of TestRisks("put the mouseControl into tX")
+   TestAssert "what is selected", "other stacks" is among the lines of TestRisks("put the selectedObjects into tX")
+   TestAssert "the field clicked", "other stacks" is among the lines of TestRisks("put the clickField into tX")
+   TestAssert "the windows", "other stacks" is among the lines of TestRisks("put the windows into tX")
+   TestAssert "a stack named in two parts", "other stacks" is among the lines of TestRisks("put the number of cards of (`stack ` & tName) into tX")
+   put TestScan("call `refresh` of card 1") into tScan
+   TestAssert "a message called", tScan["unseen"] contains "sends messages"
+   TestAssert "the file of a picture", "files" is among the lines of TestRisks("set the fileName of image 1 to tPath")
+   TestAssert "XML read from a file", "files" is among the lines of TestRisks("get revXMLCreateTreeFromFile(tPath, false, true, false)")
+   TestAssert "revGoURL", "other programs" is among the lines of TestRisks("revGoURL tAddress")
+   TestAssert "a message to a program", "other programs" is among the lines of TestRisks("send tText to program tName")
+   TestAssert "a process written to", "other programs" is among the lines of TestRisks("write tText to process tName")
+   TestAssert "tsNet", "the network" is among the lines of TestRisks("get tsNetGetSync(tAddress, tHeaders, tOut, tBytes, tResult)")
+   TestAssert "a host looked up", "the network" is among the lines of TestRisks("get hostNameToAddress(tName)")
+   TestAssert "the IDE's own save", "stacks saved, closed or deleted" is among the lines of TestRisks("revSaveAsStandalone tName")
+   TestAssert "debugDo", "code it builds as it runs" is among the lines of TestRisks("debugDo tText")
+end TestRiskScanReadsEachWayItIsWritten
