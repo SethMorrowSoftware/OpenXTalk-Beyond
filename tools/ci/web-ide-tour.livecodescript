@@ -16,7 +16,11 @@ script "oxtwebidetour"
 -- a stack of the user with the usual controls, the Property Inspector
 -- (and its section icons clicked: inspector-tabs; a button's colour given
 -- and reset in it, and set by a script: inspector-reset-colour), the
--- Script Editor, the Message Box, the Project Browser, a click in
+-- Script Editor, the Message Box, the Project Browser, the user's stacks
+-- once one has opened and Autocomplete is ticked, with none of the IDE's
+-- own libraries among them (own-libraries), a stack hidden and shown again
+-- where it was, and every window after the menu bar is minimized
+-- (hidden-window), a click in
 -- browse mode that opens an answer dialog, the mouse and one click after
 -- an answer dialog closes in a browser that says nothing of the mouse
 -- entering again (answer-mouse), the IDE's shortcuts with the page's
@@ -62,7 +66,7 @@ Screenshots of the web IDE for its CI job (tools/ci/web_ide_tour.py).
 Only CI's copy of the site has it.
 */
 
-constant kSteps = "start,storage-open,keep,kept,sample,inspector,inspector-tabs,inspector-reset-colour,script-editor,message-box,project-browser,browse,answer-mouse,page-keys,stack-script-key,keep-picked,dictionary,preferences,file-menu,download-to,download-file,new-controls,narrow,phone-menu,touch-menu,import-stack-marks,appearance,message-box-colours,tooltip,storage"
+constant kSteps = "start,storage-open,keep,kept,sample,inspector,inspector-tabs,inspector-reset-colour,script-editor,message-box,project-browser,own-libraries,hidden-window,browse,answer-mouse,page-keys,stack-script-key,keep-picked,dictionary,preferences,file-menu,download-to,download-file,new-controls,narrow,phone-menu,touch-menu,import-stack-marks,appearance,message-box-colours,tooltip,storage"
 constant kSample = "Web Tour Sample"
 -- Steps that run only when web_ide_tour.py --only names them: keep, on
 -- the released web IDE, saves a stack and a preference in the home
@@ -76,6 +80,8 @@ constant kKeptText = "Kept by the web IDE before the update"
 -- of keep-picked
 constant kChromebook = "Web Tour Chromebook"
 constant kPicked = "Web Tour Picked"
+-- The stack of the own-libraries step
+constant kNewStack = "Web Tour New Stack"
 -- A JavaScript expression that keeps the browser from telling the page
 -- the mouse entered an element while window.oxtNoEnter is true, as a
 -- browser need not after a dialog of the page closes (answer-mouse)
@@ -583,22 +589,154 @@ end tourRefreshProblem
 -- community.ferruslogic.plugin.devguides (757 lines), first among the
 -- user's stacks (LittleNemo, openxtalk.org p=26169). The desktop IDEs' App
 -- Browsers did not list it. Both browsers take the user's stacks from
--- revFilterStacksList
+-- revFilterStacksList. The stacks of its Toolset are its own too
+-- (own-libraries)
 command tourExtensionStacksNotUsers
-   local tUsers, tExtensions, tStackName, tTheirs
+   local tUsers, tExtensions, tToolset, tStackName, tTheirs, tTools
    put revFilterStacksList(the mainStacks) into tUsers
    tourRecord "INFO the user's stacks:" && tourJoin(tUsers)
    put revIDESpecialFolderPath("extensions") & slash into tExtensions
+   put revEnvironmentToolsetPath() & slash into tToolset
    repeat for each line tStackName in tUsers
       if the effective filename of stack tStackName begins with tExtensions then
          put tStackName & return after tTheirs
+      end if
+      if the effective filename of stack tStackName begins with tToolset then
+         put tStackName & return after tTools
       end if
    end repeat
    if tTheirs is not empty then
       throw "the IDE lists its own extensions' stacks among the user's stacks:" && \
             tourJoin(line 1 to -1 of tTheirs) && "(in" && tExtensions & ")"
    end if
+   if tTools is not empty then
+      throw "the IDE lists its own stacks among the user's stacks:" && \
+            tourJoin(line 1 to -1 of tTools) && "(in" && tToolset & ")"
+   end if
 end tourExtensionStacksNotUsers
+
+-- own-libraries: a stack opened with its messages, as a user makes or
+-- opens one, and then Autocomplete ticked in the Script Editor, bring none
+-- of the IDE's libraries into the lists of the user's stacks. The desktop
+-- loads two libraries as it starts that the web IDE leaves out
+-- (oxtComponents and ideAutoCompleteLibrary, home.livecodescript), but the
+-- IDE asked for each by its name on the web too, which loaded it as an
+-- ordinary stack: the Project Browser and the App Browser listed
+-- oxtComponents once the user had a stack, and ideautocompletelibrary once
+-- Autocomplete was ticked
+on tour_own_libraries
+   local tDefault, tWas, tProblem, tEditors
+   put the defaultStack into tDefault
+   create stack kNewStack
+   set the rect of stack kNewStack to "420,300,680,460"
+   set the defaultStack to tDefault
+   tourWait 1000
+   try
+      tourExtensionStacksNotUsers
+      if "oxtComponents" is among the lines of the mainStacks then
+         throw "the web IDE loaded the library oxtComponents, which it has no use for"
+      end if
+      -- as Edit > Options > Autocomplete ticks it, for this visit
+      dispatch function "sePrefGet" to stack "revNewScriptEditor" with "editor,showautocomplete"
+      put the result into tWas
+      put the openStacks into tEditors
+      dispatch "sePrefSet" to stack "revNewScriptEditor" with "editor,showautocomplete", true
+      edit the script of stack kNewStack
+      tourWait 2000
+      tourUnlockScreen "own-libraries"
+      if there is not a stack "ideAutoCompleteLibrary" then
+         throw "ticking Autocomplete found no stack ideAutoCompleteLibrary"
+      end if
+      tourExtensionStacksNotUsers
+   catch tProblem
+   end try
+   dispatch "sePrefSet" to stack "revNewScriptEditor" with "editor,showautocomplete", tWas is true
+   put tourNewStack(tEditors) into tEditors
+   if tEditors begins with "revNewScriptEditor" then
+      close stack tEditors
+   end if
+   delete stack kNewStack
+   if tProblem is not empty then
+      throw tProblem
+   end if
+end tour_own_libraries
+
+-- hidden-window: a stack that is hidden and shown again is where it was, a
+-- stack moved while it is hidden is where it was moved to, and the menu bar
+-- minimized (which hides every window) and restored brings each back to
+-- its place. The page has no place for a hidden window, and the engine
+-- took that for a move to 0,0: the stack came back in the top left corner,
+-- with its title bar off the page, where nobody could drag it
+on tour_hidden_window
+   local tRect, tMoved, tProblem, tBefore, tAfter
+   go stack kSample
+   tourWait 500
+   put the rect of stack kSample into tRect
+   put tRect into tMoved
+   add 24 to item 1 of tMoved
+   add 36 to item 2 of tMoved
+   add 24 to item 3 of tMoved
+   add 36 to item 4 of tMoved
+   put tourWindowRects() into tBefore
+
+   hide stack kSample
+   tourWait 500
+   if the rect of stack kSample is not tRect then
+      put "a stack at" && tRect && "is at" && the rect of stack kSample && "while it is hidden" into tProblem
+   end if
+   show stack kSample
+   tourWait 500
+   put tourWindowRects() into tAfter
+   if tProblem is empty and (the rect of stack kSample is not tRect or tAfter is not tBefore) then
+      put "a stack at" && tRect && "came back at" && the rect of stack kSample && "(the page's windows:" && \
+            tourJoin(tAfter) & ", before:" && tourJoin(tBefore) & ")" into tProblem
+   end if
+
+   if tProblem is empty then
+      hide stack kSample
+      tourWait 300
+      set the rect of stack kSample to tMoved
+      tourWait 300
+      show stack kSample
+      tourWait 500
+      if the rect of stack kSample is not tMoved or tMoved is not in tourWindowRects() then
+         put "a stack moved to" && tMoved && "while it was hidden came back at" && the rect of stack kSample into tProblem
+      end if
+   end if
+   set the rect of stack kSample to tRect
+   tourWait 300
+
+   if tProblem is empty then
+      dispatch "iconifyStack" to stack "revMenubar"
+      tourWait 500
+      if the number of lines of tourWindowRects() > 1 then
+         put "minimizing the menu bar left windows on the page:" && tourJoin(tourWindowRects()) into tProblem
+      end if
+      dispatch "unIconifyStack" to stack "revMenubar"
+      tourWait 1000
+      put tourWindowRects() into tAfter
+      if tProblem is empty and tAfter is not tBefore then
+         put "the menu bar minimized and restored brought the windows back at" && tourJoin(tAfter) & \
+               ", before:" && tourJoin(tBefore) into tProblem
+      end if
+   end if
+   tourShot "06-hidden-window"
+   if tProblem is not empty then
+      throw tProblem
+   end if
+end tour_hidden_window
+
+-- The windows that the page shows, each with its title and its stack's
+-- rect, sorted: "<title> <left>,<top>,<right>,<bottom>"
+function tourWindowRects
+   local tRects
+   put tourJS("Array.from(document.querySelectorAll('.oxt-window'))" & \
+         ".filter(function (w) { return getComputedStyle(w).display !== 'none'; })" & \
+         ".map(function (w) { var r = w.querySelector('canvas').getBoundingClientRect(), t = w.querySelector('.oxt-window-label');" & \
+         " return (t ? t.textContent : '') + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(','); }).join('\n')") into tRects
+   sort lines of tRects
+   return tRects
+end tourWindowRects
 
 -- A click on the sample's button in browse mode runs its script, which
 -- opens an answer dialog: the click comes from the page, as a user's does

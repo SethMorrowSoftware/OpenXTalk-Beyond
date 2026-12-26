@@ -29,6 +29,7 @@ on an error of its own. Playwright is not needed.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -503,6 +504,74 @@ class ExtensionStacksNotTheUsers(unittest.TestCase):
         mark = start.index('set the _ideoverride of me to true')
         self.assertLess(mark, start.index('if the cLayoutGuides of stack "revPreferences" is true then'))
         self.assertLess(mark, start.index('close this stack'))
+
+
+class OwnLibrariesNotTheUsers(unittest.TestCase):
+    """The libraries that home loads on the desktop only are no stacks of
+    the user's in the web IDE. The IDE asked there whether the stack
+    oxtComponents was there, for each stack of the user's that opened, and
+    for ideAutoCompleteLibrary once Autocomplete was ticked: asking loads a
+    stack that Home's stackFiles name, as an ordinary stack, and the Project
+    Browser and the App Browser listed it as the user's. A library left out
+    on the web is either not asked for there, or known as the IDE's by its
+    name and file (revInternal__IDEToolsetStackFile). The web tour's
+    own-libraries step checks the lists in the IDE."""
+
+    def read(self, *path):
+        with open(os.path.join(REPO, *path), encoding='utf-8') as f:
+            return f.read().lstrip('\ufeff')
+
+    def desktop_only(self):
+        """The libraries home loads unless it is on the web."""
+        home = self.read('ide', 'Toolset', 'home.livecodescript')
+        names = re.findall(r'if not revEnvironmentIsWeb\(\) then\n\s*put return & "(\w+)" after tLoadList\n', home)
+        self.assertEqual(names, ['ideAutoCompleteLibrary', 'oxtComponents'])
+        return names
+
+    def test_none_is_loaded_as_a_stack_of_the_user_s(self):
+        library = self.read('ide', 'Toolset', 'libraries', 'revcommonlibrary.livecodescript')
+        known = library.split('\nprivate function revInternal__IDEToolsetStackFile pStackName\n', 1)[1]
+        known = known.split('\nend revInternal__IDEToolsetStackFile', 1)[0]
+        known = dict(re.findall(r'case "([^"]+)"\n\s*return "([^"]+)"', known))
+        for path in known.values():
+            self.assertTrue(os.path.isfile(os.path.join(REPO, 'ide', *path.strip('/').split('/'))), path)
+        scripts = []
+        for folder in ('Toolset', 'Plugins'):
+            for root, _, files in os.walk(os.path.join(REPO, 'ide', folder)):
+                scripts += [os.path.join(root, f) for f in files if f.endswith('.livecodescript')]
+        self.assertGreater(len(scripts), 100)
+        lines = []
+        for path in scripts:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                lines += [(os.path.relpath(path, REPO), line.strip()) for line in f]
+        for name in self.desktop_only():
+            asked = [(path, line) for path, line in lines if re.search(
+                r'^(else )?if\b.*\bthere is a stack "%s"' % name, line, re.I)]
+            self.assertTrue(asked, name)
+            if name.lower() in [n.lower() for n in known]:
+                continue
+            for path, line in asked:
+                self.assertIn('if not revEnvironmentIsWeb() and there is a stack', line, path)
+
+    def test_the_web_tour_checks_the_lists(self):
+        tour = self.read('tools', 'ci', 'web-ide-tour.livecodescript')
+        steps = [line for line in tour.splitlines() if line.startswith('constant kSteps')][0]
+        self.assertIn('own-libraries', steps.split('"')[1].split(','))
+        step = tour.split('\non tour_own_libraries\n', 1)[1].split('\nend tour_own_libraries', 1)[0]
+        # a stack that opens with its messages, then Autocomplete ticked
+        self.assertNotIn('lock messages', step)
+        made = step.index('create stack kNewStack')
+        ticked = step.index('with "editor,showautocomplete", true')
+        first = step.index('tourExtensionStacksNotUsers')
+        self.assertLess(made, first)
+        self.assertLess(first, ticked)
+        self.assertLess(ticked, step.rindex('tourExtensionStacksNotUsers'))
+        self.assertIn('throw tProblem', step)
+        check = tour.split('\ncommand tourExtensionStacksNotUsers\n', 1)[1].split(
+            '\nend tourExtensionStacksNotUsers', 1)[0]
+        self.assertIn('put revEnvironmentToolsetPath() & slash into tToolset', check)
+        self.assertIn('if the effective filename of stack tStackName begins with tToolset then', check)
+        self.assertIn('throw "the IDE lists its own stacks among the user\'s stacks:"', check)
 
 
 class TooltipText(unittest.TestCase):
