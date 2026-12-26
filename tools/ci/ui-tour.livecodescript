@@ -53,7 +53,9 @@
 -- Learn's lessons, the xTalk Academy (its courses, and a lesson with an
 -- example run in its playground), the xTalk Assistant's window, Settings
 -- and Memory (no key, no request: only the windows), xTalk Chat before it
--- goes online, the answer and ask dialogs and the icon chooser, and last,
+-- goes online, the answer and ask dialogs and the icon chooser, what a
+-- function gives its caller while a window is minimized and restored on the
+-- Mac (result-kept), and last,
 -- on the Mac, a default button with the IDE put in the background, whose
 -- label must still be seen (background-default). Not the Start Center: OpenXTalk Lite 1.15
 -- turned it off (no menu opens it and its Preferences are greyed out),
@@ -86,7 +88,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,result-kept,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 -- the card's own colour in the step controls (tourNearCardColour)
@@ -13550,6 +13552,132 @@ on tour_minimize_restore
    tourRecord "INFO minimize-restore: a menu item brought the IDE back"
    tourCloseInspectors
 end tour_minimize_restore
+
+-- What a function gives its caller, and the result a command leaves, stay
+-- what they were whatever runs while the screen is updated. On a Mac a
+-- window update lets the system in for a moment (the run loop in
+-- MCMacPlatformWindow::DoUpdate, engine/src/mac-window.mm), and a handler
+-- that ran there emptied the result. Since 0.2.4 an update can wait for a
+-- later statement (MCRedrawIsScreenUpdateDue, engine/src/redraw.cpp), so it
+-- could come after a return and before the caller had the value: the step
+-- minimize-restore once stopped on "invalid_type: general", because the
+-- list of the IDE's metadata types had come back empty while the menu bar
+-- was being restored, and its own unIconifyStack ran just then.
+--
+-- So here a window is minimized and then restored by a script that waits
+-- for nothing. It changes a field of another window before each call of a
+-- function and of a command whose return works for longer than an update is
+-- put off, so that the updates come there, and with one of them the first
+-- window's iconifyStack or unIconifyStack. The INFO lines say in which
+-- handler each ran: where that is neither tourKeptValue nor
+-- tourKeptCommand, the step had nothing to catch. The Mac alone: elsewhere
+-- an update lets nothing in
+constant kKeptWindow = "oxt_result_kept"
+constant kKeptScreen = "oxt_result_kept_screen"
+
+on tour_result_kept
+   global gTourKeptRan
+   local tArea, tDefault, tBytes, tIconic, tMessage, tStarted, tCalls, tValues, tResults, tFails, tError
+   if the platform is not "MacOS" then
+      tourRecord "INFO result-kept: the Mac only"
+      exit tour_result_kept
+   end if
+   put line 1 of the working screenRects into tArea
+   -- the window that is minimized; its card notes the handlers running
+   tourTbMake kKeptWindow, item 1 of tArea + 360, item 2 of tArea + 100, \
+         "on iconifyStack" & return & "global gTourKeptRan" & return & \
+         "put the executionContexts into gTourKeptRan" & return & "end iconifyStack" & return & \
+         "on unIconifyStack" & return & "global gTourKeptRan" & return & \
+         "put the executionContexts into gTourKeptRan" & return & "end unIconifyStack"
+   -- the window whose field changes
+   tourTbMake kKeptScreen, item 1 of tArea + 360, item 2 of tArea + 360, empty
+   put the defaultStack into tDefault
+   lock messages
+   set the defaultStack to kKeptScreen
+   create field "Count"
+   set the rect of field "Count" to "20,20,300,60"
+   set the defaultStack to tDefault
+   unlock messages
+   try
+      go stack kKeptScreen
+      go stack kKeptWindow
+      tourWait 800
+      put tourKeptBytes() into tBytes
+      repeat for each item tIconic in "true,false"
+         if tIconic then put "iconifyStack" into tMessage
+         else put "unIconifyStack" into tMessage
+         put empty into gTourKeptRan
+         put 0 into tCalls
+         put 0 into tValues
+         put 0 into tResults
+         put the milliseconds into tStarted
+         set the iconic of stack kKeptWindow to tIconic
+         -- no wait in here: a wait lets the message in as well
+         repeat while gTourKeptRan is empty and the milliseconds - tStarted < 4000
+            add 1 to tCalls
+            set the text of field "Count" of stack kKeptScreen to tCalls
+            if tourKeptValue(tBytes) is not "kept" then add 1 to tValues
+            set the text of field "Count" of stack kKeptScreen to tCalls && "again"
+            tourKeptCommand tBytes
+            if the result is not "kept" then add 1 to tResults
+         end repeat
+         if tValues > 0 then \
+               put "a function's value was lost in" && tValues && "of" && tCalls && "calls," && \
+               tMessage && "running in" && tourKeptWhere(gTourKeptRan) & return after tFails
+         if tResults > 0 then \
+               put "a command's result was lost in" && tResults && "of" && tCalls && "calls," && \
+               tMessage && "running in" && tourKeptWhere(gTourKeptRan) & return after tFails
+         tourRecord "INFO result-kept:" && tMessage && "ran in" && tourKeptWhere(gTourKeptRan) && \
+               "after" && tCalls && "calls," && the milliseconds - tStarted && "ms; values lost" && tValues & \
+               ", results lost" && tResults
+         tourWait 1000
+      end repeat
+   catch tError
+      put tError & return after tFails
+   end try
+   lock messages
+   if there is a stack kKeptWindow then delete stack kKeptWindow
+   if there is a stack kKeptScreen then delete stack kKeptScreen
+   unlock messages
+   if tFails is not empty then throw "failed:" && tourJoin(line 1 to -1 of tFails)
+end tour_result_kept
+
+-- "kept", from a return that works for a tenth of a second and more, with
+-- the bytes of tourKeptBytes: a function's value, and a command's result
+function tourKeptValue pBytes
+   return char 1 to 4 of ("kept" & md5Digest(pBytes))
+end tourKeptValue
+
+command tourKeptCommand pBytes
+   return char 1 to 4 of ("kept" & md5Digest(pBytes))
+end tourKeptCommand
+
+-- As many bytes as md5Digest works on for a tenth of a second: longer than
+-- an update waits after a quick one (a sixtieth, or twice the time the
+-- last one took)
+function tourKeptBytes
+   local tBytes, tStarted, tDigest
+   put format("%1048576s", "x") into tBytes
+   repeat 7 times
+      put the milliseconds into tStarted
+      put md5Digest(tBytes) into tDigest
+      if the milliseconds - tStarted >= 100 then exit repeat
+      put tBytes after tBytes
+   end repeat
+   return tBytes
+end tourKeptBytes
+
+-- The handler that ran when a message came, from the executionContexts the
+-- message's own handler noted (their last line is that handler's own)
+function tourKeptWhere pContexts
+   if pContexts is empty then return "no handler"
+   if the number of lines of pContexts < 2 then return "no other handler"
+   get line -2 of pContexts
+   repeat for each item tItem in it
+      if tItem begins with "tour" then return tItem
+   end repeat
+   return it
+end tourKeptWhere
 
 on tour_screen_end
    tourShotScreen "99-screen-end"

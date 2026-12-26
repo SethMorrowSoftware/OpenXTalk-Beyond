@@ -42,6 +42,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "bitmapeffect.h"
 #include "tilecache.h"
 #include "context.h"
+#include "variable.h"
 
 #include "graphicscontext.h"
 
@@ -1457,7 +1458,8 @@ void MCRedrawEnableScreenUpdates(void)
 // most a quarter): the screen follows the script many times a second, and
 // the script gets two thirds of the time. Until then the update stays
 // scheduled; a wait (wait, a dialog, the end of the handler), lock screen
-// and a snapshot of the screen make it at once.
+// and a snapshot of the screen make it at once. An update that comes after a
+// later statement leaves the script's result as it was (MCRedrawKeepResult).
 #if defined(_MAC_DESKTOP)
 // When the next update after a statement is due, how many were made
 // before they were due since the last wait, and whether one was left
@@ -1508,6 +1510,44 @@ void MCRedrawCatchUpScreen(void)
 #endif
 }
 
+#if defined(_MAC_DESKTOP)
+// Keeps the result, and what kind of result it is, while the screen is
+// updated. A window update on macOS 11 and later runs the run loop for a
+// moment (MCMacPlatformWindow::DoUpdate), and a message that comes in there
+// (a window that has been minimized or restored, one that takes the focus)
+// runs its handler at once; every handler starts by emptying the result.
+// Now that an update can come after any later statement
+// (MCRedrawIsScreenUpdateDue), it can come after a return and before the
+// caller has the value, which was then empty, and before the caller looks
+// at the result of a command. So what runs in an update gets a result of
+// its own, as what the debugger runs does (MCB_message).
+class MCRedrawKeepResult
+{
+public:
+	MCRedrawKeepResult(void)
+		: m_result(MCresult), m_result_mode(MCresultmode)
+	{
+		// Out of memory: the update is made all the same, with the one result
+		if (!MCVariable::createwithname(kMCEmptyName, MCresult))
+			MCresult = m_result;
+	}
+
+	~MCRedrawKeepResult(void)
+	{
+		if (MCresult != m_result)
+		{
+			delete MCresult;
+			MCresult = m_result;
+		}
+		MCresultmode = m_result_mode;
+	}
+
+private:
+	MCVariable *m_result;
+	MCExecResultMode m_result_mode;
+};
+#endif
+
 void MCRedrawDoUpdateScreen(void)
 {
 	if (MClockscreen != 0)
@@ -1525,6 +1565,7 @@ void MCRedrawDoUpdateScreen(void)
 		return;
 
 #if defined(_MAC_DESKTOP)
+	MCRedrawKeepResult t_keep_result;
 	real8 t_started = MCRedrawClock();
 #endif
 
