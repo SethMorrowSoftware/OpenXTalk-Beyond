@@ -2470,32 +2470,31 @@ on TestAPausedAnswerIsNotCarriedOut
 end TestAPausedAnswerIsNotCarriedOut
 
 -- Tools are used when the answer stopped to wait for them ("tool_use",
--- OpenAI's "tool_calls"), or when a server of the user's own says "stop" or
--- nothing; not when the provider says the answer ended for another reason
+-- OpenAI's "tool_calls"), or when a server of the user's own says "stop",
+-- "end_turn" or nothing; not when the provider says the answer ended for
+-- another reason (TestAnAnswerThatEndedHasItsCallsCarriedOut)
 on TestToolsWaitForTheirStopReason
-   local tPort, tNote, tConversation
+   local tPort, tConversation
    put TestStoppedCall("Here.", "end_turn") into tPort
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    put "What does put do?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
    put field "Conversation" of stack kWindow into tConversation
    TestDiagnostic tConversation
-   TestAssert "an answer that ended is not carried out", sServed is 1 and not (tConversation contains "Looked up")
-   put "The model asked for lookup_dictionary, but the provider ended the answer there (end_turn) and did not wait for it," && \
-         "so nothing it asked for was done. Ask the assistant to go on." into tNote
-   TestAssert "and the window says so", tNote is among the lines of tConversation
+   TestAssert "an answer that ended with a call in it has the call carried out", sServed is 2 and tConversation contains "Looked up" \
+         and tConversation contains "It places a value."
    put TestStoppedCall(empty, "stop") into tPort
    revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
    put "And now?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
    put field "Conversation" of stack kWindow into tConversation
-   TestAssert "a server that says stop has its call carried out", sServed is 2 and tConversation contains "Looked up" \
-         and tConversation contains "It places a value."
+   TestAssert "a server that says stop has its call carried out", sServed is 2 and TestCount(tConversation, "Looked up") is 2 \
+         and TestCount(tConversation, "It places a value.") is 2
    put TestStoppedCall(empty, empty) into tPort
    revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
    put "And again?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
-   TestAssert "and one that says nothing", sServed is 2 and TestCount(field "Conversation" of stack kWindow, "Looked up") is 2
+   TestAssert "and one that says nothing", sServed is 2 and TestCount(field "Conversation" of stack kWindow, "Looked up") is 3
 end TestToolsWaitForTheirStopReason
 
 -- What the activity row and the status line said while a request waited to
@@ -5415,3 +5414,41 @@ on TestTheAddressChangesInAConversation
    TestCloseScriptEditor
    delete stack "xtaTestWork"
 end TestTheAddressChangesInAConversation
+
+--------------------------------------------------------------------------------
+-- Calls in an answer that simply ended. A server of the user's own that
+-- speaks Anthropic's API may say "end_turn" of every answer, also of one
+-- that asks for a tool: its calls are carried out, as they always were.
+-- An answer that ended for a reason that is no plain end keeps its calls
+-- undone, and the window says so.
+
+on TestAnAnswerThatEndedHasItsCallsCarriedOut
+   local tPort, tNote, tConversation, tDoc
+   set the caseSensitive to true
+   put TestStoppedCall("Let me look.", "end_turn") into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the call is carried out, and the model is asked to go on", sServed is 2 and tConversation contains "Looked up" \
+         and "It places a value." is among the lines of tConversation
+   put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
+   TestAssert "with the result of the call", xtaJsonText(xtaJsonGet(tDoc, "messages/2/content/2/type")) is "tool_use" \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/1/tool_use_id")) is "toolu_1" \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/1/content")) contains "put <value> into <container>"
+   TestAssert "nothing says it was not done", not (tConversation contains "nothing it asked for was done") \
+         and not (tConversation contains "Go on")
+
+   put TestStoppedCall("Here.", "stop_sequence") into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   dispatch "xtaNewConversation" to stack kMain
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "an answer that ended for another reason is not carried out", sServed is 1 and not (tConversation contains "Looked up")
+   put "The model asked for lookup_dictionary, but the provider ended the answer there (stop_sequence) and did not wait for it," && \
+         "so nothing it asked for was done. Ask the assistant to go on." into tNote
+   TestAssert "and the window says so", tNote is among the lines of tConversation
+end TestAnAnswerThatEndedHasItsCallsCarriedOut

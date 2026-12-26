@@ -6806,11 +6806,12 @@ end xtaRefusalNote
 
 -- Whether an answer that stopped for pStop (Anthropic's stop_reason,
 -- OpenAI's finish_reason) waits for the tools it asked for: "tool_use" and
--- "tool_calls" say so, and a server of the user's own may say "stop" or
--- nothing at all. An answer that ended for any other reason is not carried
--- out (xtaStopNote).
+-- "tool_calls" say so, and a server of the user's own may say that the
+-- answer ended ("stop", or "end_turn" with Anthropic's API) or nothing at
+-- all. An answer that ended for any other reason is not carried out
+-- (xtaStopNote).
 private function xtaStopRunsTools pStop
-   return pStop is empty or pStop is among the items of "tool_use,tool_calls,stop"
+   return pStop is empty or pStop is among the items of "tool_use,tool_calls,stop,end_turn"
 end xtaStopRunsTools
 
 -- Why an answer that stopped for pStop, which is not a reason to use its
