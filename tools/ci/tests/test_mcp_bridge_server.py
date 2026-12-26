@@ -1967,6 +1967,45 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
         self.assertIn('No call is waiting', result['content'][0]['text'])
         self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], ['run_code'])
 
+    def lines_within(self, seconds):
+        """The lines the server writes in the next seconds, parsed."""
+        found = []
+        deadline = time.time() + seconds
+        while True:
+            try:
+                line = self.proc.lines.get(timeout=max(0.01, deadline - time.time()))
+            except queue.Empty:
+                return found
+            if line is None:
+                self.proc.lines.put(None)
+                return found
+            found.append(json.loads(line))
+            if time.time() >= deadline:
+                return found
+
+    def test_no_progress_for_a_call_that_was_cancelled(self):
+        # A client that asked for progress and then cancelled the call went
+        # on being told what OXT-Beyond waits for until the call ended there
+        release = self.held_call(status='OXT-Beyond is carrying out run_code (for 0 seconds).', asking=False)
+        self.start_server(OXT_MCP_ANSWER_WAIT_MS='0', OXT_MCP_STATUS_INTERVAL_MS='100')
+        self.initialize()
+        sent = self.send('tools/call', {'name': 'run_code', 'arguments': {'code': 'put 1'}, '_meta': {'progressToken': 'p1'}})
+        before = []
+        while len(before) < 2:
+            message = self.receive()
+            self.assertEqual(message.get('method'), 'notifications/progress', message)
+            before.append(message)
+        self.send('notifications/cancelled', {'requestId': sent, 'reason': 'the user pressed stop'}, notify=True)
+        # What was on its way when the cancellation was read
+        self.lines_within(0.4)
+        # A second and more of nothing, where ten came before
+        self.assertEqual(self.lines_within(1.2), [])
+        release.set()
+        # Nor an answer to the call cancelled: the next line is the ping's
+        time.sleep(0.3)
+        ping = self.send('ping')
+        self.assertEqual(self.receive().get('id'), ping)
+
 
 if __name__ == '__main__':
     unittest.main()

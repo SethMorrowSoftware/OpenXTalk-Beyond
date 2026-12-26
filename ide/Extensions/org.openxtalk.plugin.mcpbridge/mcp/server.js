@@ -2181,6 +2181,13 @@ async function handle(message) {
       if (typeof state.onCancel === 'function') {
         state.onCancel();
       }
+      // Nobody waits for word of it any more. Until 0.4.0 the client was
+      // sent progress for the request it had cancelled until the call
+      // ended in OXT-Beyond.
+      if (state.progress) {
+        clearInterval(state.progress);
+        state.progress = null;
+      }
       // One already sent goes on in OXT-Beyond (a run the user may still
       // allow): what comes of it is kept for pending_result
       if (state.started && state.work && !state.deferred) {
@@ -2219,9 +2226,10 @@ async function handle(message) {
       // the call takes long, what OXT-Beyond waits for
       const token = params && params._meta && params._meta.progressToken;
       let ticks = 0;
-      const progress = (token === undefined || token === null) ? null : setInterval(() => {
+      state.progress = (token === undefined || token === null) ? null : setInterval(() => {
         bridge.status(state).then((text) => {
-          if (text && inFlight.get(id) === state) {
+          // Not for a call cancelled while its status was asked
+          if (text && !state.cancelled && inFlight.get(id) === state) {
             ticks++;
             process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress',
               params: { progressToken: token, progress: ticks, message: text } }) + '\n');
@@ -2235,8 +2243,9 @@ async function handle(message) {
       } catch (e) {
         failure = e;
       }
-      if (progress) {
-        clearInterval(progress);
+      if (state.progress) {
+        clearInterval(state.progress);
+        state.progress = null;
       }
       inFlight.delete(id);
       if (state.cancelled) {
