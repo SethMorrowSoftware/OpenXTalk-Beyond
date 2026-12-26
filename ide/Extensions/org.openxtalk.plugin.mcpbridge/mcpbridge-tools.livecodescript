@@ -2823,6 +2823,10 @@ private function mcbToolMakeChanges pArguments
       return mcbResult(tApplied["error"], true)
    end if
    put tApplied["text"] into tText
+   -- What the batch held that nothing reads (a misspelt member)
+   if tPlan["notes"] is not empty then
+      put return & "Note:" && tPlan["notes"] after tText
+   end if
    repeat for each line tRisk in tPlan["risks"]
       if tRisk is not among the lines of sScriptRisks then
          put tRisk & return after sScriptRisks

@@ -2611,3 +2611,19 @@ on TestARunSaysWhenItsStackWasNotUsed
    put TestCall("run_code", "{`code`:`put 6 * 7`}") into tReply
    TestAssert "nothing is added to a run without it", not (TestText(tReply) contains "Note:")
 end TestARunSaysWhenItsStackWasNotUsed
+
+-- A member that make_changes does not read is left out as before, and
+-- its answer says so
+on TestChangesNameAMemberThatIsNotRead
+   local tReply, tStack
+   TestStart
+   put TestUserStack() into tStack
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Added`," & \
+         "`propertys`:{`label`:`Hi`}}]}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the change is made as before", not TestIsError(tReply) and there is a button "Added" of tStack
+   TestAssert "and the answer names the member and the nearest", TestText(tReply) contains \
+         ("Note: change 1: the member" && quote & "propertys" & quote && "is not one that create reads, so it was left out (the nearest that it reads is" && quote & "properties" & quote & ")")
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Plain`}]}") into tReply
+   TestAssert "nothing is added to an answer without one", not (TestText(tReply) contains "Note:")
+end TestChangesNameAMemberThatIsNotRead
