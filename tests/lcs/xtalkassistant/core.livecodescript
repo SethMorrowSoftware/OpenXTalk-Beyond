@@ -2662,3 +2662,97 @@ on TestEffort
    put xtaRequestBody("openai", "m", "Be brief.", TestTurns(), empty, empty, empty, tOptions) into tBody
    TestAssert "OpenAI's request has none", not (tBody contains "effort")
 end TestEffort
+
+--------------------------------------------------------------------------------
+-- OpenAI's current models and the tools. GPT-6 Sol and GPT-6 Luna take
+-- them over this API only when told not to reason first; the others from
+-- GPT-6 refuse them, and are then asked without them. Up to 0.2.9 such a
+-- model answered every question with the provider's error.
+
+on TestToolsWithoutReasoningForOpenAI
+   local tOptions, tModel, tBody, tDoc, tPlain
+   repeat for each item tModel in "gpt-6-luna,gpt-6-sol,GPT-6-Luna,gpt-6-sol-2026-11-05"
+      put TestOptionsFor("openai", empty, tModel) into tOptions
+      TestAssert tModel && "is told not to reason", tOptions["toolsReasoning"] is "none"
+   end repeat
+   repeat for each item tModel in "gpt-6.1-sol,gpt-6-astra,gpt-6.1-terra,gpt-6-solar,gpt-4o,gpt-5,o3"
+      put TestOptionsFor("openai", empty, tModel) into tOptions
+      TestAssert tModel && "is told nothing", tOptions["toolsReasoning"] is empty
+   end repeat
+   put TestOptionsFor("openai", "http://127.0.0.1:1234/v1", "gpt-6-luna") into tOptions
+   TestAssert "a server of the user's own gets the request it always got", the number of elements of tOptions is 0
+   put TestOptionsFor("anthropic", empty, "gpt-6-luna") into tOptions
+   TestAssert "nor is Anthropic told", tOptions["toolsReasoning"] is empty
+
+   put TestOptionsFor("openai", empty, "gpt-6-luna") into tOptions
+   put xtaRequestBody("openai", "gpt-6-luna", "Be brief.", TestTurns(), empty, TestTools(), empty, tOptions) into tBody
+   TestDiagnostic tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "it goes with the tools", xtaJsonText(xtaJsonMember(tDoc, "reasoning_effort")) is "none" \
+         and xtaJsonCount(xtaJsonMember(tDoc, "tools")) is 2
+   put xtaRequestBody("openai", "gpt-6-luna", "Be brief.", TestTurns(), empty, TestTools()) into tPlain
+   TestAssert "without the option the request is as it was", not (tPlain contains "reasoning_effort")
+   replace "," & TestQ("reasoning_effort") & ":" & TestQ("none") with empty in tBody
+   TestAssert "and that is all the difference", tBody is tPlain
+   put xtaRequestBody("openai", "gpt-6-luna", "Be brief.", TestTurns(), empty, empty, empty, tOptions) into tBody
+   TestAssert "never without the tools", not (tBody contains "reasoning_effort")
+   put xtaRequestBody("anthropic", "m", "Be brief.", TestTurns(), empty, TestTools(), empty, tOptions) into tBody
+   TestAssert "never to Anthropic", not (tBody contains "reasoning_effort")
+end TestToolsWithoutReasoningForOpenAI
+
+private function TestRefusal pStatus, pMessage
+   local tReply
+   put false into tReply["ok"]
+   put pStatus into tReply["status"]
+   put "The provider answered with an error (" & pStatus & ")." & return & pMessage into tReply["error"]
+   return tReply
+end TestRefusal
+
+on TestToolsRefusedBy
+   local tReply
+   put TestRefusal(400, "Tool calling is not supported with this model over Chat Completions. Use the Responses API.") into tReply
+   TestAssert "OpenAI's own address refuses the tools", xtaToolsRefusedBy("openai", empty, tReply)
+   TestAssert "Anthropic's own never does", not xtaToolsRefusedBy("anthropic", empty, tReply)
+   TestAssert "a server of the user's own, as before", xtaToolsRefusedBy("openai", "http://127.0.0.1:1234/v1", tReply) \
+         and xtaToolsRefusedBy("anthropic", "http://127.0.0.1:4000", tReply)
+   put TestRefusal(400, "Function calling requires the Responses API for this model.") into tReply
+   TestAssert "OpenAI may call them functions", xtaToolsRefusedBy("openai", empty, tReply)
+   TestAssert "a server of the user's own is read as before", not xtaToolsRefusedBy("openai", "http://127.0.0.1:1234/v1", tReply)
+   put TestRefusal(400, "Unsupported value: 'reasoning_effort' does not support 'none' with this model.") into tReply
+   TestAssert "or refuse what went with them", xtaToolsRefusedBy("openai", empty, tReply)
+   put TestRefusal(400, "Invalid value for 'max_completion_tokens': must be at least 16.") into tReply
+   TestAssert "another error of OpenAI's is one to show", not xtaToolsRefusedBy("openai", empty, tReply)
+   put TestRefusal(500, "The server had an error while processing your request about tools.") into tReply
+   TestAssert "so is a failure of its server", not xtaToolsRefusedBy("openai", empty, tReply)
+   TestAssert "which a server of the user's own may mean it by, as before", xtaToolsRefusedBy("openai", "http://127.0.0.1:1234/v1", tReply)
+   put TestRefusal(429, "Too many requests with tools.") into tReply
+   TestAssert "and too many requests", not xtaToolsRefusedBy("openai", empty, tReply) \
+         and not xtaToolsRefusedBy("openai", "http://127.0.0.1:1234/v1", tReply)
+end TestToolsRefusedBy
+
+on TestNoToolsNote
+   local tReply, tNote, tLong
+   put TestRefusal(400, "Tool calling is not supported with this model." & return & "Use the Responses API.") into tReply
+   put xtaNoToolsNote("openai", empty, "gpt-6.1-sol", tReply["error"]) into tNote
+   TestDiagnostic tNote
+   TestAssert "says the tools were left out, and for which model", tNote begins with "Asked without the tools: OpenAI did not take them with gpt-6.1-sol"
+   TestAssert "in the provider's words why", tNote contains "(it said: Tool calling is not supported with this model. Use the Responses API.)" \
+         and not (tNote contains "The provider answered")
+   TestAssert "what the model could not do", tNote contains "could not look things up, check its code or read your stack"
+   TestAssert "and which models take them", tNote ends with "gpt-6-sol and gpt-6-luna take the tools."
+   TestAssert "on one line", the number of lines of tNote is 1
+   put xtaNoToolsNote("openai", empty, "gpt-6-luna", tReply["error"]) into tNote
+   TestAssert "not for one of those models", not (tNote contains "take the tools")
+   put xtaNoToolsNote("openai", "http://127.0.0.1:11434/v1", "tiny:1b", tReply["error"]) into tNote
+   TestDiagnostic tNote
+   TestAssert "a server of the user's own is called that", tNote begins with "Asked without the tools: the server did not take them with tiny:1b (it said:" \
+         and not (tNote contains "gpt-6")
+   put xtaNoToolsNote("anthropic", "http://127.0.0.1:4000", "m", empty) into tNote
+   TestAssert "with no words of the server's", tNote begins with "Asked without the tools: the server did not take them with m. The model"
+   repeat 40 times
+      put "tools are off " after tLong
+   end repeat
+   put TestRefusal(400, tLong) into tReply
+   put xtaNoToolsNote("openai", empty, "gpt-6-astra", tReply["error"]) into tNote
+   TestAssert "many words are cut short", tNote contains "...)" and the number of chars of tNote < 420
+end TestNoToolsNote

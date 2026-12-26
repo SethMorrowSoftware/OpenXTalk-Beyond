@@ -230,7 +230,8 @@ local sHeld
 -- the question being answered
 local sReadAllowed, sReadRefused
 -- The models of a server that refused tools ("provider,model"), which are
--- then asked without them until the assistant is turned off
+-- then asked without them until the assistant is turned off; and, under
+-- "why", what the server said when it refused, by the same names
 local sNoTools
 -- The model menu each provider's list gave, by provider, until the
 -- assistant is turned off (empty: the suggested models are offered); and,
@@ -1991,11 +1992,20 @@ end xtaDocThinking
 
 -- At the end of a question's last block: how long the answer took, how
 -- many requests it made and the tokens they cost (its "stats", kept when
--- it was answered)
+-- it was answered). Before that, in amber, that the tools were left out
+-- and why, when the server refused them (its "noTools").
 private command xtaDocMeta @xDoc, pQuestion
    local tStats, tRun, tPara
    if pQuestion is 0 or pQuestion is empty then
       exit xtaDocMeta
+   end if
+   if sTurns[pQuestion]["noTools"] is not empty then
+      put "italic" into tRun["textStyle"]
+      put xtaUi("Warn") into tRun["textColor"]
+      put 4 into tPara["spaceAbove"]
+      xtaDocLine xDoc, sTurns[pQuestion]["noTools"], tRun, tPara
+      put empty into tRun
+      put empty into tPara
    end if
    put sTurns[pQuestion]["stats"] into tStats
    if tStats is not an array then
@@ -4187,7 +4197,12 @@ end xtaTools
 -- the Settings let the model do that
 private function xtaToolsToSend pProvider
    local tEmpty, tTools, tKept, tIndex, tCount, tBuild, tPictures
-   if not xtaToolsOn() or sNoTools[pProvider & comma & xtaModel(pProvider)] is true then
+   if not xtaToolsOn() then
+      return tEmpty
+   end if
+   if sNoTools[pProvider & comma & xtaModel(pProvider)] is true then
+      -- The user asked for the tools: the window says why there are none
+      xtaNoteNoTools pProvider
       return tEmpty
    end if
    put xtaTools() into tTools
@@ -4234,20 +4249,37 @@ private function xtaBuildOn
    return xtaToolsOn() and revIDEGetPreference(kPrefBuild) is not false
 end xtaBuildOn
 
--- True when an answer that is not one says the server cannot take tools:
--- a local server whose model has none (Ollama), or that was started
--- without them (vLLM, llama.cpp). Only for a server of the user's own: the
--- providers' own APIs take tools, and an error of theirs that names one is
--- a mistake to show.
+-- True when an answer that is not one says the server cannot take tools
+-- (xtaToolsRefusedBy): a local server whose model has none (Ollama), or
+-- that was started without them (vLLM, llama.cpp), or OpenAI's own, whose
+-- newer models take tools only over another API. Not Anthropic's own,
+-- whose models all take tools. The question is then asked again without
+-- them, and what the server said is kept, for the window to say under
+-- the answer why the tools were left out (xtaNoteNoTools).
 private function xtaToolsRefused pProvider, pReply
-   if xtaBaseUrl(pProvider) is empty then
+   if not xtaToolsRefusedBy(pProvider, xtaBaseUrl(pProvider), pReply) then
       return false
    end if
-   if pReply["status"] is not among the items of "400,404,422,500,501" then
-      return false
-   end if
-   return pReply["error"] contains "tool"
+   put pReply["error"] into sNoTools["why"][pProvider & comma & xtaModel(pProvider)]
+   xtaNoteNoTools pProvider
+   return true
 end xtaToolsRefused
+
+-- Notes with the question being answered (the newest) that it is asked
+-- without the tools the user's Settings ask for, because the server
+-- refused them for this model: its "noTools", which xtaDocMeta shows
+-- under the answer. Up to 0.2.9 the tools were left out without a word.
+private command xtaNoteNoTools pProvider
+   local tIndex, tModel
+   put xtaModel(pProvider) into tModel
+   repeat with tIndex = the number of elements of sTurns down to 1
+      if sTurns[tIndex]["role"] is "user" and sTurns[tIndex]["kind"] is empty then
+         put xtaNoToolsNote(pProvider, xtaBaseUrl(pProvider), tModel, sNoTools["why"][pProvider & comma & tModel]) \
+               into sTurns[tIndex]["noTools"]
+         exit repeat
+      end if
+   end repeat
+end xtaNoteNoTools
 
 -- Carries out one call the model asked for (pCall, as xtaParseReply gives
 -- it). pDeclared are the names the user's open script declares, for the

@@ -3241,3 +3241,79 @@ on TestEffortSetting
    TestAssert "a model that is not known to take it is not asked", not (TestRequestBody() contains "output_config")
    revIDESetPreference "cXTalkAssistant,effort", empty
 end TestEffortSetting
+
+--------------------------------------------------------------------------------
+-- The tools a server refused: the window says under the answer that they
+-- were left out and why (up to 0.2.9 it said nothing), at every question
+-- that is asked without them for it, and not when the user turned them off
+
+on TestToolsLeftOutAreSaid
+   local tPort, tField, tNote
+   put TestStartServer("400 Bad Request", "{" & TestQ("error") & ":{" & TestQ("message") & ":" & \
+         TestQ("registry.ollama.ai/library/tiny:1b does not support tools") & "}}") into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Hello.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked twice", sServed is 2
+   put the text of field "Conversation" of stack kWindow into tField
+   TestDiagnostic tField
+   put "Asked without the tools: the server did not take them with test-model " & \
+         "(it said: registry.ollama.ai/library/tiny:1b does not support tools). " & \
+         "The model could not look things up, check its code or read your stack." into tNote
+   TestAssert "the window says the tools were left out and why", tNote is among the lines of tField
+   TestAssert "after the answer", lineOffset("Hello.", tField) > 0 and lineOffset("Hello.", tField) < lineOffset("Asked without the tools", tField)
+   TestAssert "before what the question took", lineOffset("Asked without the tools", tField) < lineOffset("tokens in", tField)
+
+   put TestStartServer("200 OK", TestAnswer("Hello again.")) into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   put "Hi again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put the text of field "Conversation" of stack kWindow into tField
+   TestAssert "asked once, without them", sServed is 1 and not (TestRequestBody() contains TestQ("tools"))
+   TestAssert "and the next answer says so too", TestCount(tField, tNote) is 2
+
+   put TestStartServer("200 OK", TestAnswer("Hello once more.")) into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   revIDESetPreference "cXTalkAssistant,tools", false
+   put "And again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put the text of field "Conversation" of stack kWindow into tField
+   TestAssert "answered", tField contains "Hello once more."
+   TestAssert "tools the user turned off are not missed", TestCount(tField, tNote) is 2
+   revIDESetPreference "cXTalkAssistant,tools", empty
+end TestToolsLeftOutAreSaid
+
+-- An answer as a server on OpenAI's API gives it
+private function TestOpenAIAnswer pText
+   return "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & TestQ("role") & ":" & TestQ("assistant") & "," & \
+         TestQ("content") & ":" & TestQ(pText) & "}," & TestQ("finish_reason") & ":" & TestQ("stop") & "}]," & \
+         TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":10," & TestQ("completion_tokens") & ":20}}"
+end TestOpenAIAnswer
+
+-- A server of the user's own on OpenAI's API gets the request it always
+-- got, whatever its model is called: nothing about reasoning goes with
+-- the tools, which only OpenAI's own address is sent
+on TestAServerOfTheUsersOwnIsNotToldHowToReason
+   local tPort, tDoc
+   put TestStartServer("200 OK", TestOpenAIAnswer("Hello.")) into tPort
+   revIDESetPreference "cXTalkAssistant,enabled", true
+   revIDESetPreference "cXTalkAssistant,provider", "openai"
+   revIDESetPreference "cXTalkAssistant,model,openai", "gpt-6-luna"
+   revIDESetPreference "cXTalkAssistant,baseUrl,openai", "http://127.0.0.1:" & tPort
+   put "sk-from-env" into $OPENAI_API_KEY
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked once", sServed is 1
+   TestAssert "answered", field "Conversation" of stack kWindow contains "Hello."
+   put xtaJsonParse(TestRequestBody()) into tDoc
+   TestDiagnostic the number of chars of TestRequestBody()
+   TestAssert "with the tools", xtaJsonCount(xtaJsonMember(tDoc, "tools")) > 0
+   TestAssert "and nothing about reasoning", not (TestRequestBody() contains "reasoning")
+   TestAssert "nor a note in the window", not (field "Conversation" of stack kWindow contains "Asked without the tools")
+   revIDESetPreference "cXTalkAssistant,provider", "anthropic"
+   revIDESetPreference "cXTalkAssistant,baseUrl,openai", empty
+   revIDESetPreference "cXTalkAssistant,model,openai", empty
+   put empty into $OPENAI_API_KEY
+end TestAServerOfTheUsersOwnIsNotToldHowToReason

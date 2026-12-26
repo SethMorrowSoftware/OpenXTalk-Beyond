@@ -744,6 +744,8 @@ local sPrefixKey
 -- conversation, as its "options". "effort" (one of xtaEffortNames) is how
 -- hard a model of Claude's is to work at the answer, when the user chose
 -- that; without it the model works as hard as it does by itself.
+-- "toolsReasoning" as "none" tells a model of OpenAI's not to reason
+-- first, with the tools only: some of its models take tools only so.
 function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, pTokensName, pOptions
    local tMessages, tIndex, tRole, tMax, tBody, tParts, tBlocks, tWithTools, tResults
    local tKey, tKeepFrom, tAsCame
@@ -852,6 +854,10 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
       put comma & xtaJsonPair(pTokensName, pMaxTokens + 0) after tBody
    end if
    if tWithTools then
+      -- (for the models of OpenAI's that take tools only so)
+      if pProvider is "openai" and pOptions["toolsReasoning"] is "none" then
+         put comma & xtaJsonPair("reasoning_effort", xtaJsonString("none")) after tBody
+      end if
       put comma & xtaJsonPair("tools", xtaToolsJson(pProvider, pTools)) after tBody
    end if
    put comma & xtaJsonPair("messages", "[" & tMessages & "]") & "}" after tBody
@@ -896,6 +902,9 @@ end xtaPrefixKey
 --               with pSettings' "modelInfo", what the provider's list
 --               said of the model). This one the user asked for, so it
 --               goes to a server of the user's own too.
+--    toolsReasoning   "none" for a model of OpenAI's that takes tools only
+--               when it is told not to reason first (xtaToolsUnreasoned):
+--               sent with the tools, and never without them
 function xtaRequestOptions pSettings
    local tOptions
    if pSettings["provider"] is "anthropic" and pSettings["baseUrl"] is empty then
@@ -909,8 +918,79 @@ function xtaRequestOptions pSettings
          put pSettings["effort"] into tOptions["effort"]
       end if
    end if
+   if pSettings["provider"] is "openai" and pSettings["baseUrl"] is empty and xtaToolsUnreasoned(pSettings["model"]) then
+      put "none" into tOptions["toolsReasoning"]
+   end if
    return tOptions
 end xtaRequestOptions
+
+-- True for a model of OpenAI's that takes tools over the API the
+-- assistant speaks (Chat Completions) only with "reasoning_effort" as
+-- "none": GPT-6 Sol and GPT-6 Luna, by OpenAI's guide of December 2026,
+-- also by a name with a date after it. Its other models from GPT-6 take
+-- tools only over another API (xtaToolsRefusedBy), and the older ones
+-- take them as they are, some refusing a "reasoning_effort".
+function xtaToolsUnreasoned pModel
+   return matchText(toLower(word 1 to -1 of pModel), "^gpt-6-(sol|luna)(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$")
+end xtaToolsUnreasoned
+
+-- True when an answer that is not one (pReply, as xtaAsk gives it) says
+-- the server cannot take the tools sent with the request, so that it can
+-- be asked again without them:
+--    a server of the user's own (pBaseUrl is not empty) whose model has
+--       none (Ollama) or that was started without them (vLLM, llama.cpp);
+--    OpenAI's own address, whose models from GPT-6 Astra and GPT-6.1 Sol
+--       on take tools only over another API than this one. Up to 0.2.9
+--       such a model answered every question with that error. What it
+--       says exactly is not known here, so any refusal that names tools,
+--       functions or the "reasoning_effort" sent with them counts.
+-- Never Anthropic's own address: its models all take tools, and an error
+-- of its that names one is a mistake to show.
+function xtaToolsRefusedBy pProvider, pBaseUrl, pReply
+   if pBaseUrl is not empty then
+      if pReply["status"] is not among the items of "400,404,422,500,501" then
+         return false
+      end if
+      return pReply["error"] contains "tool"
+   end if
+   if pProvider is not "openai" or pReply["status"] is not among the items of "400,404" then
+      return false
+   end if
+   return pReply["error"] contains "tool" or pReply["error"] contains "function" or pReply["error"] contains "reasoning_effort"
+end xtaToolsRefusedBy
+
+-- What the window says under an answer made without the tools because
+-- the server refused them (xtaToolsRefusedBy): that they were left out,
+-- for which model, in the server's own words why (pError, the error as
+-- xtaAsk gave it), and what the model could not do for it. For OpenAI's
+-- own address also which of its models do take them.
+function xtaNoToolsNote pProvider, pBaseUrl, pModel, pError
+   local tWho, tWhy, tNote
+   if pBaseUrl is empty and pProvider is "openai" then
+      put "OpenAI" into tWho
+   else
+      put "the server" into tWho
+   end if
+   -- The server's words are the lines after the first, which is ours
+   put word 1 to -1 of line 2 to -1 of pError into tWhy
+   if tWhy is empty then
+      put word 1 to -1 of pError into tWhy
+   end if
+   replace return with space in tWhy
+   replace tab with space in tWhy
+   if the number of chars of tWhy > 200 then
+      put char 1 to 200 of tWhy & "..." into tWhy
+   end if
+   put "Asked without the tools:" && tWho && "did not take them with" && pModel into tNote
+   if tWhy is not empty then
+      put " (it said:" && tWhy & ")" after tNote
+   end if
+   put ". The model could not look things up, check its code or read your stack." after tNote
+   if pBaseUrl is empty and pProvider is "openai" and not xtaToolsUnreasoned(pModel) then
+      put " gpt-6-sol and gpt-6-luna take the tools." after tNote
+   end if
+   return tNote
+end xtaNoToolsNote
 
 -- The efforts there are, from least to most, by items
 function xtaEffortNames
