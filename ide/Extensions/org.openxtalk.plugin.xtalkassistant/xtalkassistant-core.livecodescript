@@ -3779,7 +3779,9 @@ private function xtaDictionaryNoEntry pTerm
          "a handler of a library that is not installed, or of the user's own stacks, is not in the Dictionary." into tText
    if tIndex is an array then
       put xtaDictionaryRank(tIndex["lines"], pTerm, empty, empty, false, true) into tRanked
-      if tRanked["count"] > 0 then
+      -- (a term of signs alone has no word to look for, and the ranking
+      -- then gives every entry there is: none of them is near it)
+      if tRanked["count"] > 0 and tRanked["words"] > 0 then
          put return & "The nearest entries:" after tText
          put 0 into tCount
          repeat for each line tLine in tRanked["lines"]

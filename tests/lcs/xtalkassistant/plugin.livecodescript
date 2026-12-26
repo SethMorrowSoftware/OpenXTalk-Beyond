@@ -5015,3 +5015,22 @@ on TestTheDictionaryFindsTheComparisonOperators
    TestAssert "a sign with no entry has none, as before", tAnswer["found"] is 0 and tAnswer["text"] begins with "The Dictionary has no entry for"
    TestRemoveDictionary
 end TestTheDictionaryFindsTheComparisonOperators
+
+-- A term with no word to look for (a quote, a comma) has no entry, and
+-- no nearest ones either. Before, the answer named as the nearest entries
+-- the first entries of the whole Dictionary, by name.
+on TestTheDictionaryNamesNoNearestEntriesForATermOfNoWords
+   local tAnswer
+   -- (the window's opening loads the core, which has the lookup)
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   put xtaDictionaryLookup(quote) into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "no entry", tAnswer["found"] is 0 and tAnswer["text"] begins with "The Dictionary has no entry for"
+   TestAssert "and no entries said to be near it", not (tAnswer["text"] contains "The nearest entries:") \
+         and not (tAnswer["text"] contains "ArrayToJSON")
+   put xtaDictionaryLookup("json") into tAnswer
+   TestAssert "a term with a word still gets its nearest entries", tAnswer["found"] is 0 and tAnswer["text"] contains "The nearest entries:" \
+         and "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value." is among the lines of tAnswer["text"]
+   TestRemoveDictionary
+end TestTheDictionaryNamesNoNearestEntriesForATermOfNoWords
