@@ -412,10 +412,25 @@ with the add button.
 property editMode get mEditMode set setEditMode
 metadata editMode.user_visible is "false"
 
--- OXT-Beyond: whether the edit mode's sheet is the dark one whatever the
--- appearance says (sheetIsDark). The Inspector asks for it on a dark Linux
--- desktop, where the systemAppearance is always light. It is not saved, and
--- without the edit mode it changes nothing.
+-- OXT-Beyond: the Inspector asks for the dark sheet (sheetIsDark) on a dark
+-- Linux desktop, where the systemAppearance is always light
+/**
+Syntax: set the editModeDark of <widget> to {true | false}
+Syntax: get the editModeDark of <widget>
+
+Summary: Whether the widget's edit mode is drawn for a dark window
+
+Description:
+**Note:** This feature is currently **experimental** and may change or
+be removed in future versions.
+
+While the <editMode> is enabled, the items are drawn on a sheet of
+their own. If the editModeDark is true, it is a dark sheet whatever the
+<systemAppearance> is. The editModeDark is not saved with the widget,
+and while the <editMode> is not enabled it changes nothing.
+
+References: editMode (property), systemAppearance (property)
+*/
 property editModeDark get mEditModeDark set setEditModeDark
 metadata editModeDark.user_visible is "false"
 
