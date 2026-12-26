@@ -65,6 +65,7 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaBuildStackRenamed pOld, pNew  a stack has a new name: they follow
 --    xtaRunPlan(pInput, pStack), xtaRunCode(pRun), xtaRiskScan(pCode)
 --    xtaCheckpointSave(pStack), xtaCheckpointRestore(pPath, pStack)
+--    xtaRunCheckpointLimit()          how many stacks a sandbox run saves
 --    xtaDebugState()                  a paused script, for the model
 --    xtaStackDump(pStack)             a stack as text, to compare
 --    xtaTargetStack(pName, pDefault)  the stack a tool names, checked
@@ -4307,6 +4308,11 @@ end xtaRunCode
 -- stack they have open. A stack past it gets a print only: a change to it
 -- is told, with the plain statement that it cannot be undone.
 constant kMaxRunCheckpoints = 3
+
+-- That number, for the question a caller asks before a run
+function xtaRunCheckpointLimit
+   return kMaxRunCheckpoints
+end xtaRunCheckpointLimit
 
 -- Before a run in the sandbox (pRun, xtaRunPlan's). Returns what
 -- xtbSandboxWatchEnd needs after the run: "count", how many stacks are

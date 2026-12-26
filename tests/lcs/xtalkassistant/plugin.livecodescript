@@ -4156,3 +4156,77 @@ on TestTheLastErrorLoadsNoStackFile
    delete stack "xtaTestOther"
    delete file tFile
 end TestTheLastErrorLoadsNoStackFile
+
+-- A run in the sandbox that changes stacks of the user's can be undone
+-- from the conversation: Undo after a run that changed one stack, and an
+-- Undo with the stack's name for each one when it changed more
+on TestASandboxRunThatChangedStacksHasUndo
+   local tPort, tCalls, tMore, tConversation, tLine, tUndoLine
+   create stack "xtaTestOther"
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("set the cCount of stack " & quote & "xtaTestWork" & quote & " to 5") & "}" into tCalls[1]["input"]
+   put "run_code" into tMore[1]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("set the cCount of stack " & quote & "xtaTestWork" & quote & " to 6" & return & \
+         "set the cCount of stack " & quote & "xtaTestOther" & quote & " to 6") & "}" into tMore[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("The count is 5.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tMore)
+   TestQueueAnswer "200 OK", TestAnswer("Both counts are 6.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Set the count to 5" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "asked, for the sandbox", item 1 of line 1 of sAsked is "Run this code in a sandbox?"
+   TestAssert "the question says that the stacks are saved first, and no longer that this cannot be undone", \
+         item 2 of line 1 of sAsked begins with "Careful: it uses your open stacks. A copy of each one it can change is saved first (3 at most)" \
+         and not (line 1 of sAsked contains "cannot be undone")
+   TestAssert "it ran, and changed the stack", the cCount of stack "xtaTestWork" is 5
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   put 0 into tUndoLine
+   repeat with tLine = 1 to the number of lines of tConversation
+      if line tLine of tConversation begins with ("Ran the code in a sandbox: no error. It changed the stack" && quote & "xtaTestWork" & quote) then
+         put tLine into tUndoLine
+      end if
+   end repeat
+   TestAssert "the conversation says which stack it changed, with Undo", tUndoLine > 0 and the last word of line tUndoLine of tConversation is "Undo"
+   dispatch "xtaConversationLink" to stack kMain with "undo,1"
+   TestAssert "Undo takes the stack back", the cCount of stack "xtaTestWork" is empty
+   -- Two stacks: each has its own Undo
+   put "Set both counts to 6" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the second run changed both stacks", the cCount of stack "xtaTestWork" is 6 and the cCount of stack "xtaTestOther" is 6
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   put empty into tUndoLine
+   repeat for each line tLine in tConversation
+      if tLine begins with "Ran the code in a sandbox: no error. It changed the stacks" then
+         put tLine into tUndoLine
+      end if
+   end repeat
+   TestAssert "each stack has its own Undo, with its name", tUndoLine contains ("Undo" && quote & "xtaTestWork" & quote) \
+         and tUndoLine contains ("Undo" && quote & "xtaTestOther" & quote)
+   put xtaBuildEntries() into tCalls
+   repeat with tLine = 1 to the number of elements of tCalls
+      if tCalls[tLine]["main"] is "xtaTestOther" then
+         dispatch "xtaConversationLink" to stack kMain with "undo," & tCalls[tLine]["number"]
+      end if
+   end repeat
+   TestAssert "one Undo takes its own stack back, and not the other", the cCount of stack "xtaTestOther" is empty and the cCount of stack "xtaTestWork" is 6
+   put field "Conversation" of stack kWindow into tConversation
+   put empty into tUndoLine
+   repeat for each line tLine in tConversation
+      if tLine begins with "Ran the code in a sandbox: no error. It changed the stacks" then
+         put tLine into tUndoLine
+      end if
+   end repeat
+   TestDiagnostic tUndoLine
+   TestAssert "the conversation says which one is undone", tUndoLine contains ("(" & quote & "xtaTestOther" & quote && "undone)") \
+         and tUndoLine contains ("Undo" && quote & "xtaTestWork" & quote)
+   delete stack "xtaTestWork"
+   delete stack "xtaTestOther"
+end TestASandboxRunThatChangedStacksHasUndo

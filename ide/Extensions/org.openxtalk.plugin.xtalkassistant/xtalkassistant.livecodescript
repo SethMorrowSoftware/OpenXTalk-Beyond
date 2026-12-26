@@ -1883,6 +1883,7 @@ private command xtaDocTools @xDoc, pResults, pStates, pNew
       end if
       xtaRunAdd tRuns, tSummary, tStyle
       put tResult["entry"] into tEntry
+      xtaDocUndoEach tRuns, tResult, pStates, tStyle, tEntry
       if tEntry is not empty then
          if pStates[tEntry] is "applied" then
             xtaRunAdd tRuns, "    ", tStyle
@@ -1914,6 +1915,37 @@ private command xtaDocTools @xDoc, pResults, pStates, pNew
       xtaDocRunOutput xDoc, tResult
    end repeat
 end xtaDocTools
+
+-- A run in the sandbox that changed more than one of the user's stacks has
+-- an entry for each stack (the result's "entries"), and each is undone on
+-- its own: an Undo with the stack's name for each, in place of the one
+-- Undo of a result with one entry (xEntry is emptied, so that it is not
+-- added as well)
+private command xtaDocUndoEach @xRuns, pResult, pStates, pStyle, @xEntry
+   local tEntries, tIndex, tNames, tEntry, tLink, tName
+   if the number of lines of pResult["entries"] < 2 then
+      exit xtaDocUndoEach
+   end if
+   put empty into xEntry
+   if xtaBuildLoaded() then
+      put xtaBuildEntries() into tEntries
+      repeat with tIndex = 1 to the number of elements of tEntries
+         put tEntries[tIndex]["main"] into tNames[tEntries[tIndex]["number"]]
+      end repeat
+   end if
+   repeat for each line tEntry in pResult["entries"]
+      put quote & tNames[tEntry] & quote into tName
+      if pStates[tEntry] is "applied" then
+         xtaRunAdd xRuns, "    ", pStyle
+         put empty into tLink
+         put "link" into tLink["textStyle"]
+         put "undo," & tEntry into tLink["linkText"]
+         xtaRunAdd xRuns, "Undo" && tName, tLink
+      else if pStates[tEntry] is "undone" then
+         xtaRunAdd xRuns, "    (" & tName && "undone)", pStyle
+      end if
+   end repeat
+end xtaDocUndoEach
 
 -- How many lines of a run's code the conversation shows
 constant kShownCode = 12
@@ -5182,6 +5214,7 @@ private function xtaToolRunCode pInput
          replace "the user's stacks" with "your open stacks" in tRisks
          replace return with ", " in tRisks
          put "Careful: it uses" && tRisks & ", and what it does there cannot be undone." & return into tWarning
+         xtaSandboxStacksWarning tRun, tWarning
          -- Asked about every time
          put empty into tSession
       end if
@@ -5220,6 +5253,7 @@ private function xtaToolRunCode pInput
    put (tRan["ok"] is not true) into tResult["error"]
    put tRan["summary"] into tResult["summary"]
    put tRan["entry"] into tResult["entry"]
+   put tRan["entries"] into tResult["entries"]
    -- What it put into the Message Box and returned, for the window
    put tRan["output"] into tResult["output"]
    put tRan["value"] into tResult["value"]
@@ -5232,6 +5266,34 @@ private function xtaToolRunCode pInput
    end if
    return tResult
 end xtaToolRunCode
+
+-- The warning before a run in the sandbox that uses the user's stacks
+-- (pRun, xtaRunPlan's): the stacks it can change are saved first and Undo
+-- goes back to them (xtaRunCode), so xWarning says that of them, and
+-- "cannot be undone" only of what else the run uses
+private command xtaSandboxStacksWarning pRun, @xWarning
+   local tLimit, tRisk, tOthers, tError
+   if pRun["where"] is not "sandbox" or "the user's stacks" is not among the lines of pRun["risks"] then
+      exit xtaSandboxStacksWarning
+   end if
+   try
+      put xtaRunCheckpointLimit() into tLimit
+   catch tError
+      -- (a build library from before these checkpoints: as it was)
+      exit xtaSandboxStacksWarning
+   end try
+   repeat for each line tRisk in pRun["risks"]
+      if tRisk is not "the user's stacks" then
+         put tRisk & ", " after tOthers
+      end if
+   end repeat
+   put "Careful: it uses your open stacks. A copy of each one it can change is saved first (" & tLimit && "at most), and Undo, in the conversation, " & \
+         "goes back to it." & return into xWarning
+   if tOthers is not empty then
+      delete char -2 to -1 of tOthers
+      put "It also uses" && tOthers & ", and what it does there cannot be undone." & return after xWarning
+   end if
+end xtaSandboxStacksWarning
 
 -- The keys that stop a running script: the engine's interrupt
 private function xtaInterruptKeys
