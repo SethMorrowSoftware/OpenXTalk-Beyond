@@ -78,6 +78,13 @@ on textChanged
          unlock messages
          select after text of the target
       end if
+      -- (without it, one in the environment is used)
+      if tText is empty then
+         dispatch "xtaSettingsAddressChanged" to stack kMain
+      end if
+   else if the short name of the target is "Base URL" then
+      -- (the note about the key says where that one goes)
+      dispatch "xtaSettingsAddressChanged" to stack kMain
    end if
    pass textChanged
 end textChanged

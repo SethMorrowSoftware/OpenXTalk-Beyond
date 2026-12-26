@@ -5558,3 +5558,122 @@ on TestTheUserIsToldWhatIsSentBeforeTurningItOn
    dispatch "xtaSendPrompt" to stack kMain
    TestAssert "a request has the notes, and the line about the IDE", sRequests[1] contains "Prefers short answers." and sRequests[1] contains xtaHostLine()
 end TestTheUserIsToldWhatIsSentBeforeTurningItOn
+
+-- With no key pasted, the key in the environment is used, whatever the
+-- address: chosen from Services, or typed, that can be another company's.
+-- The dialog says so as soon as the address is there, and names both. (It
+-- said "Paste your Groq API key here", and OpenAI's key went to Groq.)
+on TestTheSettingsSayWhereAnEnvironmentKeyGoes
+   local tLine, tHost, tNote, tUsed, tWrong, tCutOff
+   put "sk-openai-env-7777" into $OPENAI_API_KEY
+   put "sk-ant-env-8888" into $ANTHROPIC_API_KEY
+   revIDESetPreference "cXTalkAssistant,enabled", true
+   revIDESetPreference "cXTalkAssistant,provider", "openai"
+   revIDESetPreference "cXTalkAssistant,baseUrl,openai", empty
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", empty
+   revIDESetPreference "cXTalkAssistant,model,openai", "gpt-6.1-sol"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   put "The key in the environment variable OPENAI_API_KEY is used." into tUsed
+   TestAssert "at OpenAI's own address the note is as it was", field "Key Note" of stack kSettings begins with tUsed
+
+   repeat for each line tLine in xtaOnlineServices()
+      set the itemDelimiter to tab
+      dispatch "menuPick" to button "Services" of stack kSettings with item 1 of tLine
+      put item 2 of tLine into tHost
+      set the itemDelimiter to slash
+      put item 3 of tHost into tHost
+      put field "Key Note" of stack kSettings into tNote
+      if tNote is not ("The key in the environment variable OPENAI_API_KEY will be sent to" && tHost & ". Paste that service's own key here to use it instead.") then
+         put tHost & ":" && tNote & return after tWrong
+      end if
+      if the formattedHeight of field "Key Note" of stack kSettings > the height of field "Key Note" of stack kSettings then
+         put tHost & ":" && the formattedHeight of field "Key Note" of stack kSettings && "of" && the height of field "Key Note" of stack kSettings & return after tCutOff
+      end if
+   end repeat
+   TestDiagnostic tWrong & "/" && tCutOff
+   TestAssert "with every service, the note names the variable and the host", tNote is not empty and tWrong is empty
+   TestAssert "and is not cut off", tCutOff is empty
+   TestAssert "the key itself is not shown", not (tNote contains "7777")
+   TestAssert "the dialog still says where to make a key", field "Result" of stack kSettings contains "paste your API key (make one at"
+
+   -- A local server, chosen, and addresses typed
+   dispatch "menuPick" to button "Local" of stack kSettings with "LM Studio (localhost:1234)"
+   TestAssert "a server on this computer: as it was", field "Key Note" of stack kSettings begins with tUsed
+   put empty into tWrong
+   repeat for each line tLine in ("https://gateway.example.com:8443/v1" & tab & "gateway.example.com:8443" & return & \
+         "https://me:secret@gateway.example.com/v1" & tab & "gateway.example.com" & return & \
+         "http://203.0.113.9:8000/v1" & tab & "203.0.113.9:8000" & return & \
+         "https://api.openai.com.example.com/v1" & tab & "api.openai.com.example.com" & return & \
+         "https://not-openai.com/v1" & tab & "not-openai.com" & return & \
+         "https://api.openai.com/v1" & return & "https://eu.api.openai.com/v1" & return & \
+         "http://localhost:8000/v1" & return & "http://127.0.0.1:8000/v1" & return & "http://192.168.1.20:8000/v1" & return & \
+         "http://10.0.0.4/v1" & return & "http://172.20.1.1:1234/v1" & return & "http://[::1]:1234/v1" & return & \
+         "http://workshop:1234/v1" & return & "http://workshop.local:1234/v1" & return & " ")
+      set the itemDelimiter to tab
+      put item 1 of tLine into field "Base URL" of stack kSettings
+      send "textChanged" to field "Base URL" of stack kSettings
+      put field "Key Note" of stack kSettings into tNote
+      if item 2 of tLine is empty then
+         get tNote begins with tUsed
+      else
+         get tNote begins with ("The key in the environment variable OPENAI_API_KEY will be sent to" && item 2 of tLine & ". Paste")
+      end if
+      if not it then
+         put item 1 of tLine & ":" && tNote & return after tWrong
+      end if
+   end repeat
+   TestDiagnostic tWrong
+   TestAssert "an address typed is told of when it is another's, and only then", tWrong is empty
+
+   -- Saved without a key: said again when the dialog is opened again
+   dispatch "menuPick" to button "Services" of stack kSettings with "Groq"
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   TestAssert "Save takes it, as it did", the result is true
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "the note is there when the dialog opens", field "Key Note" of stack kSettings contains "OPENAI_API_KEY will be sent to api.groq.com."
+
+   -- The other provider, at an address of the user's
+   dispatch "menuPick" to button "Provider" of stack kSettings with "Anthropic"
+   TestAssert "Anthropic's own address", field "Key Note" of stack kSettings begins with "The key in the environment variable ANTHROPIC_API_KEY is used."
+   put "https://gateway.example.com" into field "Base URL" of stack kSettings
+   send "textChanged" to field "Base URL" of stack kSettings
+   TestAssert "and another", field "Key Note" of stack kSettings contains "ANTHROPIC_API_KEY will be sent to gateway.example.com."
+   dispatch "menuPick" to button "Provider" of stack kSettings with "OpenAI (or compatible)"
+   TestAssert "each has its own note", field "Key Note" of stack kSettings contains "OPENAI_API_KEY will be sent to api.groq.com."
+
+   -- A key typed and taken out again
+   put "gsk-typed-1234" into field "Key" of stack kSettings
+   send "textChanged" to field "Key" of stack kSettings
+   put "https://gateway.example.com/v1" into field "Base URL" of stack kSettings
+   send "textChanged" to field "Base URL" of stack kSettings
+   TestAssert "with a key in the dialog, the environment's goes nowhere", not (field "Key Note" of stack kSettings contains "will be sent to")
+   put empty into field "Key" of stack kSettings
+   send "textChanged" to field "Key" of stack kSettings
+   TestAssert "without it again, it does", field "Key Note" of stack kSettings contains "OPENAI_API_KEY will be sent to gateway.example.com."
+
+   -- A key pasted for the service is the one used
+   put "gsk-typed-1234" into field "Key" of stack kSettings
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "with a key pasted the note is about that one", field "Key Note" of stack kSettings begins with ("A key is set, ending in" && quote & "1234" & quote)
+   put "https://gateway.example.com/v1" into field "Base URL" of stack kSettings
+   send "textChanged" to field "Base URL" of stack kSettings
+   TestAssert "at any address", field "Key Note" of stack kSettings begins with ("A key is set, ending in" && quote & "1234" & quote)
+   -- Another service: the pasted key is given up, so the environment's goes
+   dispatch "menuPick" to button "Services" of stack kSettings with "Mistral"
+   TestAssert "chosen after that, another service gets the environment's again", field "Key Note" of stack kSettings contains "OPENAI_API_KEY will be sent to api.mistral.ai."
+   dispatch "menuPick" to button "Local" of stack kSettings with "LM Studio (localhost:1234)"
+   TestAssert "and so does a server on this computer", field "Key Note" of stack kSettings begins with tUsed
+
+   -- Without one in the environment the dialog says what it said
+   put empty into $OPENAI_API_KEY
+   dispatch "menuPick" to button "Services" of stack kSettings with "Groq"
+   TestAssert "none in the environment: as it was", field "Key Note" of stack kSettings begins with "Paste your Groq API key here."
+   put "https://gateway.example.com/v1" into field "Base URL" of stack kSettings
+   send "textChanged" to field "Base URL" of stack kSettings
+   TestAssert "also after an address is typed", field "Key Note" of stack kSettings begins with "Paste your Groq API key here."
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+end TestTheSettingsSayWhereAnEnvironmentKeyGoes

@@ -72,8 +72,8 @@ script "org.openxtalk.plugin.xtalkassistant"
 --    xtaMoreMenuPick, xtaNoteClicked, xtaConversationLink, xtaAnswerAsk,
 --    xtaWindowClosed,
 --    xtaSettingsSave, xtaSettingsGetModels, xtaSettingsForgetKey,
---    xtaSettingsProvider, xtaSettingsLocal, xtaSettingsService
---                                 (the Settings dialog)
+--    xtaSettingsProvider, xtaSettingsLocal, xtaSettingsService,
+--    xtaSettingsAddressChanged    (the Settings dialog)
 --    xtaSettingsPrepare, xtaSettingsDone()   (before and after it)
 --    xtaIsEnabled()
 
@@ -2782,6 +2782,10 @@ private function xtaKey pProvider
    if sKeys[pProvider] is not empty then
       return sKeys[pProvider]
    end if
+   return xtaEnvironmentKey(pProvider)
+end xtaKey
+
+private function xtaEnvironmentKey pProvider
    switch pProvider
       case "anthropic"
          return $ANTHROPIC_API_KEY
@@ -2789,7 +2793,7 @@ private function xtaKey pProvider
          return $OPENAI_API_KEY
    end switch
    return empty
-end xtaKey
+end xtaEnvironmentKey
 
 -- The settings xtaAsk and xtaListModels take
 private function xtaSettings
@@ -3298,18 +3302,88 @@ end xtaSettingsResult
 -- What the dialog says about pProvider's key. Only its last four
 -- characters are ever shown.
 private function xtaKeyNote pProvider
-   local tName
+   local tName, tHost
    put xtaProviderName(pProvider) into tName
+   if xtaUsesEnvironmentKey(pProvider) then
+      -- That key goes to whatever address is set, which some users want
+      -- (it is that service's key they keep there) and others do not
+      -- know: OpenAI's key went to the service chosen without a word
+      put xtaEnvironmentKeyGoesTo(pProvider) into tHost
+      if tHost is not empty then
+         return "The key in the environment variable" && xtaKeyVariable(pProvider) && "will be sent to" && tHost & \
+               ". Paste that service's own key here to use it instead."
+      end if
+      return "The key in the environment variable" && xtaKeyVariable(pProvider) && \
+            "is used. Paste one here to use it instead (kept in memory until you quit, never saved)."
+   end if
    if sKeys[pProvider] is not empty then
       return "A key is set, ending in" && quote & char -4 to -1 of sKeys[pProvider] & quote & \
             ". Paste another here to change it. It is kept in memory until you quit " & xtaHostName() & ", and never saved."
    end if
-   if xtaKey(pProvider) is not empty then
-      return "The key in the environment variable" && xtaKeyVariable(pProvider) && \
-            "is used. Paste one here to use it instead (kept in memory until you quit, never saved)."
-   end if
    return "Paste your" && tName && "API key here. It is kept in memory until you quit " & xtaHostName() & ", and never saved."
 end xtaKeyNote
+
+-- True when a request would be sent with the environment's key, as the
+-- dialog stands: there is one, and none was typed that is kept (the one of
+-- the service before goes at Save, sDrafts' "forgetKey")
+private function xtaUsesEnvironmentKey pProvider
+   return xtaEnvironmentKey(pProvider) is not empty and (sKeys[pProvider] is empty or sDrafts[pProvider]["forgetKey"] is true)
+end xtaUsesEnvironmentKey
+
+-- The host (and port) that the environment's key goes to with the base URL
+-- in the dialog, when that is neither the provider's own nor on the user's
+-- computer or network; empty otherwise, and with a key in the dialog's
+-- field, which is used instead
+private function xtaEnvironmentKeyGoesTo pProvider
+   local tHost, tName, tOwn
+   if word 1 to -1 of field "Key" of stack kSettingsWindow is not empty then
+      return empty
+   end if
+   put xtaHostOf(word 1 to -1 of field "Base URL" of stack kSettingsWindow) into tHost
+   -- (a name and password in the URL are not shown)
+   set the itemDelimiter to "@"
+   put item -1 of tHost into tHost
+   put toLower(tHost) into tName
+   if tName is empty or xtaIsNearby(tName) then
+      return empty
+   end if
+   set the itemDelimiter to ":"
+   put "." & item 1 of tName into tName
+   put xtaHostOf(xtaDefaultBaseUrl(pProvider)) into tOwn
+   set the itemDelimiter to "."
+   if tName ends with ("." & item -2 to -1 of tOwn) then
+      return empty
+   end if
+   return tHost
+end xtaEnvironmentKeyGoesTo
+
+-- True for a host (in lower case, with its port or without) on the user's
+-- computer or network: a name without a dot (localhost), one that ends in
+-- .local, or a number that is only used there
+private function xtaIsNearby pHost
+   if pHost begins with "[" then
+      return pHost begins with "[::1]" or matchText(pHost, "^\[(fe80|f[cd][0-9a-f]{2}):")
+   end if
+   set the itemDelimiter to ":"
+   put item 1 of pHost into pHost
+   if not (pHost contains ".") or pHost ends with ".local" or pHost ends with ".localhost" then
+      return true
+   end if
+   return matchText(pHost, "^(127|10|192\.168|169\.254|172\.(1[6-9]|2[0-9]|3[01]))(\.[0-9]+)+$")
+end xtaIsNearby
+
+-- The base URL in the dialog changed, typed or chosen, or the key typed in
+-- it was taken out again: where the environment's key goes changes with
+-- that, and the note says so. With another key kept, or none in the
+-- environment, the note stays as it is.
+on xtaSettingsAddressChanged
+   if there is not a stack kSettingsWindow then
+      exit xtaSettingsAddressChanged
+   end if
+   if xtaUsesEnvironmentKey(sSettingsProvider) then
+      put xtaKeyNote(sSettingsProvider) into field "Key Note" of stack kSettingsWindow
+   end if
+end xtaSettingsAddressChanged
 
 private function xtaKeyVariable pProvider
    switch pProvider
@@ -3404,6 +3478,7 @@ on xtaSettingsLocal pItem
       set the text of button "Model" of stack kSettingsWindow to empty
       put empty into sDrafts["openai"]["menu"]
    end if
+   xtaSettingsAddressChanged
    unlock messages
    xtaSettingsGetModels
    -- Ollama runs a model with 4096 tokens of context unless told
@@ -3464,6 +3539,7 @@ on xtaSettingsService pItem
       set the text of button "Model" of stack kSettingsWindow to empty
       put empty into sDrafts["openai"]["menu"]
    end if
+   xtaSettingsAddressChanged
    unlock messages
    if word 1 to -1 of field "Key" of stack kSettingsWindow is empty then
       xtaKeepDraft "openai"
