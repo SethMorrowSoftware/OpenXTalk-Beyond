@@ -2467,3 +2467,33 @@ on TestUndoLeavesALayerTheBatchDidNotSet
    put xtaBuildUndo(tApplied["entry"], false) into tUndone
    TestAssert "and both are undone", tUndone["ok"] is true and the layer of button "A" of tCard is 1 and the label of button "A" of tCard is empty
 end TestUndoLeavesALayerTheBatchDidNotSet
+
+--------------------------------------------------------------------------------
+-- A widget's own properties
+
+-- A widget's own properties are in no list of properties, so Undo did not
+-- see that the user had set one on a widget a batch made, and deleted the
+-- widget without asking. A run that set only such a property was said to
+-- have left the stack as it was, and could not be undone
+on TestUndoSeesAWidgetsOwnProperties
+   local tStack, tCard, tApplied, tUndone, tRan
+   TestSkipIfNot "extension", "com.livecode.library.widgetutils,com.livecode.widget.clock"
+   TestLoadExtension "com.livecode.library.widgetutils"
+   TestLoadExtension "com.livecode.widget.clock"
+   put TestUserStack() into tStack
+   put the long id of card 1 of tStack into tCard
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.clock`,`name`:`Clock`}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "the widget is made", tApplied["ok"] is true and there is a widget "Clock" of tCard
+   -- By hand
+   set the timeZone of widget "Clock" of tCard to 7200
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "Undo asks about the widget first", tUndone["ok"] is false and tUndone["changed"] contains "Clock"
+   TestAssert "and the widget is there still, as the user set it", there is a widget "Clock" of tCard
+   put xtaBuildUndo(tApplied["entry"], true) into tUndone
+   TestAssert "after a yes it is undone", tUndone["ok"] is true and there is not a widget "Clock" of tCard
+   -- A widget that nobody changed is undone without a question
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.clock`,`name`:`Clock`}]}", tStack)) into tApplied
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "a widget nobody changed is undone without a question", tApplied["ok"] is true and tUndone["ok"] is true and there is not a widget "Clock" of tCard
+end TestUndoSeesAWidgetsOwnProperties

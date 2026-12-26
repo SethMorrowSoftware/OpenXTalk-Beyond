@@ -3593,7 +3593,7 @@ function xtaStackDump pStack
 end xtaStackDump
 
 private function xtbStateText pObject, pDeep, pAll
-   local tText, tType, tProps, tKeys, tKey, tSet, tIndex, tCustom
+   local tText, tType, tProps, tKeys, tKey, tSet, tIndex, tCustom, tWidget, tState, tError
    put word 1 of the long id of pObject into tType
    if tType is "stack" then
       put "stack" && the short name of pObject & return into tText
@@ -3617,6 +3617,17 @@ private function xtbStateText pObject, pDeep, pAll
    repeat for each line tSet in the customPropertySets of pObject
       put "  (custom " & tSet & ")=" & xtbValueText(the customProperties[tSet] of pObject) & return after tText
    end repeat
+   -- A widget's own properties are in none of those, so Undo did not see
+   -- that the user had set one, nor that a run had. Its state as the
+   -- engine exports it holds them.
+   if tType is "widget" then
+      try
+         put the long id of pObject into tWidget
+         export tWidget to array tState
+         put "  (widget)=" & xtbValueText(tState) & return after tText
+      catch tError
+      end try
+   end if
    if not pDeep then
       return tText
    end if
