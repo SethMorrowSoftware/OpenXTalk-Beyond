@@ -1876,7 +1876,8 @@ end TestTheIDESaysHowItIsStarted
 -- stands for the user's
 private function TestIDEFolders
    local tFolder
-   put specialFolderPath("temporary") & "/mcbtest-ide-" & the milliseconds & "-" & random(100000) into tFolder
+   -- (by its real path, as a question about a file in it shows it)
+   put TestRealTemporary() & "/mcbtest-ide-" & the milliseconds & "-" & random(100000) into tFolder
    create folder tFolder
    create folder (tFolder & "/Toolset")
    create folder (tFolder & "/Toolset/palettes")
@@ -4688,3 +4689,86 @@ on TestAStackTheUsersStackFilesNameIsAskedAbout
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestAStackTheUsersStackFilesNameIsAskedAbout
+
+-- The temporary folder by its real path: on macOS the way to it goes
+-- through a link, and on Windows its name may be the short form of a long
+-- one
+private function TestRealTemporary
+   local tFolder, tBefore
+   put the defaultFolder into tBefore
+   set the defaultFolder to the longFilePath of specialFolderPath("temporary")
+   put the defaultFolder into tFolder
+   set the defaultFolder to tBefore
+   return tFolder
+end TestRealTemporary
+
+-- A file of the IDE's named by another path than its own (through a link,
+-- with ".." or "//" in it, on Linux under /proc/self/root) was asked about
+-- as if it were the user's, loaded, listed as the user's, and could be
+-- saved over. By each path it is refused, and nobody is asked
+on TestAFileOfTheIDEsIsRefusedByEveryPath
+   local tFolder, tFile, tMine, tReply, tAsked, tText, tWay, tWays, tBefore, tLinked, tStack
+   TestStart
+   put TestIDEFolders() into tFolder
+   put TestUserStack() into tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestStackFileNotInMemory("mcbTestPalette", tFolder & "/Toolset/palettes") into tFile
+   put TestStackFileNotInMemory("mcbTestMine", tFolder & "/Documents") into tMine
+   put the defaultFolder into tBefore
+   put tFolder & "/Documents/../Toolset/palettes/mcbTestPalette.livecode" & return & tFolder & "//Toolset/palettes/mcbTestPalette.livecode" into tWays
+   if the platform is "Linux" then
+      put return & "/proc/self/root" & tFile after tWays
+   end if
+   put false into tLinked
+   if the platform is "Linux" or the platform is "MacOS" then
+      get shell("ln -s" && quote & tFolder & "/Toolset" & quote && quote & tFolder & "/Documents/tools" & quote & "; ln -s" && \
+            quote & tFolder & "/Documents" & quote && quote & tFolder & "/mine" & quote)
+      put there is a folder (tFolder & "/Documents/tools") and there is a folder (tFolder & "/mine") into tLinked
+   end if
+   if tLinked then
+      put return & tFolder & "/Documents/tools/palettes/mcbTestPalette.livecode" after tWays
+   else
+      TestSkip "a file of the IDE's named through a link", "no link is made here"
+   end if
+   put mcbTestAsked() into tAsked
+   repeat for each line tWay in tWays
+      put TestCall("read_script", "{`stack`:`" & tWay & "`}") into tReply
+      TestDiagnostic TestText(tReply)
+      TestAssert "a file of the IDE's is refused as" && tWay, TestIsError(tReply) and TestText(tReply) contains "one of the IDE's" \
+            and mcbTestAsked() is tAsked and "mcbTestPalette" is not among the lines of the mainStacks
+   end repeat
+   put TestCall("list_stacks") into tReply
+   TestAssert "nor is it listed", not (TestText(tReply) contains "mcbTestPalette")
+   TestAssert "the current folder is as it was", the defaultFolder is tBefore
+   if tLinked then
+      -- A new file in the IDE's folder, through the link
+      put TestCall("save_stack", "{`stack`:`" & kUserStack & "`,`file`:`" & tFolder & "/Documents/tools/mcbTestNew.livecode`}") into tReply
+      TestDiagnostic TestText(tReply)
+      TestAssert "no stack is saved into the IDE's folder through a link", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's own" \
+            and there is not a file (tFolder & "/Toolset/mcbTestNew.livecode")
+      -- The user's file, through a link of theirs: asked about once, and
+      -- the question says where it is
+      put mcbTestAskedDetails() into tText
+      put TestCall("read_script", "{`stack`:`" & tFolder & "/mine/mcbTestMine.livecode`}") into tReply
+      put char (the number of chars of tText + 1) to -1 of mcbTestAskedDetails() into tText
+      TestDiagnostic tText
+      TestAssert "a file of the user's is asked about by its real path, and read", not TestIsError(tReply) and TestText(tReply) contains "FromTheFile" \
+            and tText contains tMine
+      delete stack "mcbTestMine"
+      put mcbTestAsked() into tAsked
+      put TestCall("read_script", "{`stack`:`" & tMine & "`}") into tReply
+      TestAssert "and by its own path with no second question", not TestIsError(tReply) and mcbTestAsked() is tAsked
+      delete stack "mcbTestMine"
+      get shell("rm -f" && quote & tFolder & "/Documents/tools" & quote && quote & tFolder & "/mine" & quote)
+   end if
+   -- And after a yes, a file that is no stack is said to be none
+   put "not a stack" into url ("file:" & tFolder & "/Documents/notes.txt")
+   put the mainStacks into tText
+   put TestCall("read_stack", "{`stack`:`" & tFolder & "/Documents/notes.txt`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a file that is no stack is said to be none", TestIsError(tReply) and TestText(tReply) contains "is not a stack file" \
+         and TestText(tReply) contains (tFolder & "/Documents/notes.txt")
+   TestAssert "and nothing of it is in memory", the mainStacks is tText
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestAFileOfTheIDEsIsRefusedByEveryPath

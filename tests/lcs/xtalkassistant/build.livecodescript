@@ -3031,7 +3031,7 @@ end TestRunSaysWhenTheStackOrTheTargetAloneWasNotUsed
 -- for the plugin to ask the user, and loaded once they said yes.
 on TestAStackInTheUsersStackFilesIsAFileToAskAbout
    local tFolder, tStack, tFile, tHolder, tTarget, tPlan, tName, tOldFolder
-   put specialFolderPath("temporary") & "/xtatest-listed-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestRealTemporary() & "/xtatest-listed-" & the milliseconds & "-" & random(100000) into tFolder
    put TestUserStack() into tStack
    get TestStackIn("xtaTestListed", tFolder & "/app")
    save tStack as (tFolder & "/app/" & kUserStack & ".livecode")
@@ -3115,7 +3115,7 @@ end TestAStackInTheUsersStackFilesIsAFileToAskAbout
 -- that has no file of its own, as for the engine
 on TestAListedStackByEveryFormOfItsName
    local tFolder, tStack, tFile, tComma, tTarget, tWay, tName, tHome
-   put specialFolderPath("temporary") & "/xtatest-forms-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestRealTemporary() & "/xtatest-forms-" & the milliseconds & "-" & random(100000) into tFolder
    put TestUserStack() into tStack
    get TestStackIn("xtaTestListed", tFolder & "/app")
    get TestStackIn("xtaTestComma", tFolder & "/app/a, b")
@@ -3155,7 +3155,8 @@ on TestAListedStackByEveryFormOfItsName
    end if
 
    -- A stack with no file of its own: ~ is the home folder (Windows has
-   -- no such path)
+   -- no such path), and the file is asked about by its whole path
+   xtaBuildTestOnlyStackFileRule empty
    if the platform is not "Win32" then
       set the stackFiles of tStack to empty
       create invisible stack "xtaTestUnsaved"
@@ -3165,9 +3166,238 @@ on TestAListedStackByEveryFormOfItsName
       put xtaTargetStack("xtaTestTilde", tStack) into tTarget
       put tHome into $HOME
       TestDiagnostic tTarget["problem"]
-      TestAssert "a file in the home folder is found", tTarget["file"] is not empty and tTarget["file"] ends with "/xtaTestListed.livecode"
+      TestAssert "a file in the home folder is found", tTarget["file"] is tFile
       delete stack "xtaTestUnsaved"
    end if
    xtaBuildTestOnlyStackFileRule empty
    TestDeleteFolder tFolder
 end TestAListedStackByEveryFormOfItsName
+
+-- The temporary folder by its real path, as a question about a file in it
+-- shows it: on macOS the way to it goes through a link, and on Windows its
+-- name may be the short form of a long one
+private function TestRealTemporary
+   local tFolder, tBefore, tError
+   put specialFolderPath("temporary") into tFolder
+   try
+      put the longFilePath of tFolder into tFolder
+   catch tError
+      put specialFolderPath("temporary") into tFolder
+   end try
+   put the defaultFolder into tBefore
+   set the defaultFolder to tFolder
+   put the defaultFolder into tFolder
+   set the defaultFolder to tBefore
+   return tFolder
+end TestRealTemporary
+
+-- Makes pLink a link to pTo: false where that is not done so (Windows, a
+-- browser, an app)
+private function TestLink pTo, pLink
+   if the platform is not "Linux" and the platform is not "MacOS" then
+      return false
+   end if
+   get shell("ln -s" && quote & pTo & quote && quote & pLink & quote)
+   return there is a folder pLink or there is a file pLink
+end TestLink
+
+-- One file has many paths: through a linked folder, with ".." or "//" in
+-- it, on Linux under /proc/self/root. By any but its own, a file of the
+-- IDE's was asked about as if it were the user's, loaded, and could then
+-- be saved over. It is refused by each, with nothing loaded; and a file
+-- of the user's is one file by each, asked about once.
+on TestAFileIsKnownByWhereItReallyIs
+   local tFolder, tStack, tFile, tMine, tTarget, tWay, tIDEWays, tMyWays, tBefore, tGone, tLinked, tLong
+   put TestRealTemporary() & "/xtatest-real-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestUserStack() into tStack
+   get TestStackIn("xtaTestOfTheIDE", tFolder & "/ide/Toolset")
+   get TestStackIn("xtaTestMine", tFolder & "/ide/Documents")
+   delete stack "xtaTestOfTheIDE"
+   delete stack "xtaTestMine"
+   create folder (tFolder & "/home")
+   put tFolder & "/ide/Toolset/xtaTestOfTheIDE.livecode" into tFile
+   put tFolder & "/ide/Documents/xtaTestMine.livecode" into tMine
+   put the defaultFolder into tBefore
+   xtaBuildTestOnlyIDEFolders tFolder & "/ide/Toolset"
+
+   put tFile & return & tFolder & "/home/../ide/Toolset/xtaTestOfTheIDE.livecode" & return & \
+         tFolder & "/ide//Toolset//xtaTestOfTheIDE.livecode" & return into tIDEWays
+   -- (beside the IDE's folder, though the path goes through it)
+   put tFolder & "/ide/Toolset/../Documents/xtaTestMine.livecode" & return & tFolder & "//ide/Documents/xtaTestMine.livecode" & return into tMyWays
+   put TestLink(tFolder & "/ide", tFolder & "/home/linked") into tLinked
+   if tLinked then
+      get TestLink(tFile, tFolder & "/home/linkedfile.livecode")
+      put tFolder & "/home/linked/Toolset/xtaTestOfTheIDE.livecode" & return & tFolder & "/home/linkedfile.livecode" & return after tIDEWays
+      put tFolder & "/home/linked/Documents/xtaTestMine.livecode" & return after tMyWays
+   else
+      TestSkip "a file named through a link", "no link is made here"
+   end if
+   if the platform is "Linux" and there is a folder "/proc/self/root" then
+      put "/proc/self/root" & tFile & return after tIDEWays
+      put "/proc/self/root" & tMine & return after tMyWays
+   end if
+   repeat for each line tWay in tIDEWays
+      TestAssert "a file of the IDE's is known as" && tWay, xtaBuildIsIDEFile(tWay) is true
+      put xtaTargetStack(tWay, tStack) into tTarget
+      TestAssert "it is refused, not asked about, and not loaded", tTarget["stack"] is empty and tTarget["file"] is empty \
+            and tTarget["problem"] contains "one of the IDE's" and "xtaTestOfTheIDE" is not among the lines of the mainStacks
+   end repeat
+   TestAssert "the current folder is as it was", the defaultFolder is tBefore
+
+   -- The user's file: by the first path the user is asked, with where it is
+   repeat for each line tWay in tMyWays
+      TestAssert "a file of the user's is not the IDE's as" && tWay, xtaBuildIsIDEFile(tWay) is false
+      put xtaTargetStack(tWay, tStack) into tTarget
+      TestAssert "it is asked about by its real path", tTarget["file"] is tMine and tTarget["problem"] contains tMine
+   end repeat
+   xtaBuildAllowStackFile tMine
+   -- and a yes holds for each
+   repeat for each line tWay in tMyWays
+      put xtaTargetStack(tWay, tStack) into tTarget
+      TestDiagnostic tTarget["problem"]
+      TestAssert "after one yes it is loaded as" && tWay, tTarget["problem"] is empty and tTarget["stack"] is not empty \
+            and "xtaTestMine" is among the lines of the mainStacks
+      -- (in memory by one path, it is found by another)
+      put xtaTargetStack(tMine, tStack) into tTarget
+      TestAssert "and in memory it is found by its own path", tTarget["problem"] is empty and tTarget["stack"] is the long id of stack "xtaTestMine"
+      delete stack "xtaTestMine"
+   end repeat
+   -- in memory before anyone said yes, with no question
+   xtaBuildTestOnlyStackFileRule empty
+   put the long id of stack tMine into tLong
+   repeat for each line tWay in tMyWays
+      put xtaTargetStack(tWay, tStack) into tTarget
+      TestAssert "in memory, it is found with no question as" && tWay, tTarget["file"] is empty and tTarget["stack"] is tLong
+   end repeat
+   delete stack "xtaTestMine"
+
+   if tLinked then
+      -- The IDE's stack in memory, opened through the link
+      put the long id of stack (tFolder & "/home/linked/Toolset/xtaTestOfTheIDE.livecode") into tLong
+      TestDiagnostic "its file:" && the filename of tLong
+      TestAssert "a stack of the IDE's opened through a link is the IDE's", xtaBuildIsIDEStack(tLong) is true
+      delete tLong
+      -- The IDE itself behind a link: its folders are known as they are
+      xtaBuildTestOnlyIDEFolders tFolder & "/home/linked/Toolset"
+      TestAssert "the IDE's folder given through a link has the file by its own path", xtaBuildIsIDEFile(tFile) is true
+      TestAssert "and by the link", xtaBuildIsIDEFile(tFolder & "/home/linked/Toolset/xtaTestOfTheIDE.livecode") is true
+      TestAssert "and not the user's beside it", xtaBuildIsIDEFile(tMine) is false
+   end if
+
+   -- A folder that is not there leaves the path, and the current folder,
+   -- as they are
+   xtaBuildTestOnlyIDEFolders tFolder & "/ide/Toolset"
+   TestAssert "a file in a folder that is not there is not the IDE's", xtaBuildIsIDEFile(tFolder & "/nothere/x.livecode") is false
+   TestAssert "nor is a new one in a folder of the IDE's anyone else's", xtaBuildIsIDEFile(tFolder & "/ide/Toolset/nothere/x.livecode") is true
+   put xtaTargetStack(tFolder & "/nothere/x.livecode", tStack) into tTarget
+   TestAssert "and there is no such stack", tTarget["file"] is empty and tTarget["problem"] contains "There is no stack named"
+   TestAssert "the current folder is as it was after all that", the defaultFolder is tBefore
+   -- A current folder that was deleted could not be put back: it is left,
+   -- and nothing fails (Windows deletes no folder that is in use)
+   create folder (tFolder & "/home/gone")
+   set the defaultFolder to (tFolder & "/home/gone")
+   if the platform is "Linux" or the platform is "MacOS" then
+      get shell("rmdir" && quote & tFolder & "/home/gone" & quote)
+      TestAssert "with the current folder gone, a file of the IDE's is known by its path", xtaBuildIsIDEFile(tFile) is true
+      TestAssert "and one of the user's is not the IDE's", xtaBuildIsIDEFile(tMine) is false
+   end if
+   set the defaultFolder to tBefore
+
+   xtaBuildTestOnlyIDEFolders empty
+   xtaBuildTestOnlyStackFileRule empty
+   if tLinked then
+      get shell("rm -f" && quote & tFolder & "/home/linked" & quote && quote & tFolder & "/home/linkedfile.livecode" & quote)
+   end if
+   TestDeleteFolder tFolder
+end TestAFileIsKnownByWhereItReallyIs
+
+-- After a yes, a file that is no stack was answered with "There is no
+-- stack named ... open", as a name that nothing has is. The file is said
+-- not to be one, and nothing of it stays in memory
+on TestAFileThatIsNoStackIsSaidToBeNone
+   local tFolder, tStack, tFile, tTarget, tWay, tBefore, tTwin
+   put TestRealTemporary() & "/xtatest-nostack-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestUserStack() into tStack
+   create folder tFolder
+   put "not a stack at all" into url ("file:" & tFolder & "/notes.txt")
+   put empty into url ("binfile:" & tFolder & "/empty.livecode")
+   put "REVO7000" & numToChar(0) & "garbage garbage" into url ("binfile:" & tFolder & "/broken.livecode")
+   put the mainStacks into tBefore
+   repeat for each item tWay in "notes.txt,empty.livecode,broken.livecode"
+      put tFolder & "/" & tWay into tFile
+      put xtaTargetStack(tFile, tStack) into tTarget
+      TestAssert "the file is asked about first:" && tWay, tTarget["file"] is tFile
+      xtaBuildAllowStackFile tFile
+      put xtaTargetStack(tFile, tStack) into tTarget
+      TestDiagnostic tTarget["problem"]
+      TestAssert "after a yes, no stack is named so, and the file is why", tTarget["stack"] is empty and tTarget["file"] is empty \
+            and tTarget["problem"] contains "There is no stack named" and tTarget["problem"] contains ("the file" && tFile)
+      if tWay is "broken.livecode" then
+         TestAssert "a damaged one could not be read", tTarget["problem"] contains "could not be read as a stack"
+      else
+         TestAssert "it is not a stack file", tTarget["problem"] contains "is not a stack file"
+      end if
+   end repeat
+   set the filename of tStack to (tFolder & "/" & kUserStack & ".livecode")
+   set the stackFiles of tStack to "xtaTestNotes,notes.txt"
+   put xtaTargetStack("xtaTestNotes", tStack) into tTarget
+   TestAssert "nor is a file that a stackFiles list names", tTarget["stack"] is empty and tTarget["problem"] contains "is not a stack file"
+   TestAssert "nothing of them is in memory", the mainStacks is tBefore
+
+   -- The engine gives the stack in memory for a file whose stack has its
+   -- name: a tool worked on that one, when another file was meant
+   get TestStackIn("xtaTestTwin", tFolder & "/one")
+   delete stack "xtaTestTwin"
+   put TestStackIn("xtaTestTwin", tFolder & "/two") into tTwin
+   set the cMark of tTwin to "the one in memory"
+   put tFolder & "/one/xtaTestTwin.livecode" into tFile
+   xtaBuildAllowStackFile tFile
+   put xtaTargetStack(tFile, tStack) into tTarget
+   TestDiagnostic tTarget["problem"]
+   TestAssert "another stack of its name in memory is not taken for the file's", tTarget["stack"] is empty \
+         and tTarget["problem"] contains "in memory already" and tTarget["problem"] contains (tFolder & "/two/xtaTestTwin.livecode")
+   TestAssert "and is as it was", the cMark of stack "xtaTestTwin" is "the one in memory"
+   delete stack "xtaTestTwin"
+   put xtaTargetStack(tFile, tStack) into tTarget
+   TestAssert "with that one closed, the file's stack is the answer", tTarget["problem"] is empty and tTarget["stack"] is not empty
+   if tTarget["stack"] is not empty then
+      TestAssert "from the file that was named", the filename of tTarget["stack"] is tFile
+      delete tTarget["stack"]
+   end if
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAFileThatIsNoStackIsSaidToBeNone
+
+-- For a file it cannot open, the engine looks for one of that name in the
+-- current folder and others, and loads what it finds: a file the user was
+-- not asked about
+on TestAStackFileThatCannotBeOpenedLoadsNoOther
+   local tFolder, tStack, tFile, tTarget, tBefore, tRead
+   TestSkipIfNot "shell"
+   put TestRealTemporary() & "/xtatest-shut-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestUserStack() into tStack
+   get TestStackIn("xtaTestShut", tFolder & "/theirs")
+   delete stack "xtaTestShut"
+   get TestStackIn("xtaTestShut", tFolder & "/current")
+   delete stack "xtaTestShut"
+   put tFolder & "/theirs/xtaTestShut.livecode" into tFile
+   if the platform is not "Win32" then
+      get shell("chmod 000" && quote & tFile & quote)
+   end if
+   put url ("binfile:" & tFile) into tRead
+   if tRead is not empty then
+      TestSkip "a stack file that cannot be opened loads no other", "this process reads a file it has no right to read (root, or no chmod here)"
+   else
+      put the defaultFolder into tBefore
+      set the defaultFolder to (tFolder & "/current")
+      xtaBuildAllowStackFile tFile
+      put xtaTargetStack(tFile, tStack) into tTarget
+      set the defaultFolder to tBefore
+      TestDiagnostic tTarget["problem"]
+      TestAssert "it is said that it cannot be opened", tTarget["stack"] is empty and tTarget["problem"] contains "cannot be opened"
+      TestAssert "and the one of its name in the current folder is not loaded", "xtaTestShut" is not among the lines of the mainStacks
+      get shell("chmod 600" && quote & tFile & quote)
+   end if
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAStackFileThatCannotBeOpenedLoadsNoOther

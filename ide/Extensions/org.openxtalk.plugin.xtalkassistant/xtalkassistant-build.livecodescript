@@ -449,7 +449,7 @@ end xtbPlanRisks
 --    "refuse"  it is never loaded
 constant kStackFileRule = "ask"
 
--- The stack files the user let a tool load (full paths, one per line); and,
+-- The stack files the user let a tool load (real paths, one per line); and,
 -- for the tests only, a rule in place of kStackFileRule
 local sStackFilesAllowed, sStackFileRuleSet
 
@@ -459,16 +459,17 @@ local sStackFilesAllowed, sStackFileRuleSet
 -- (the long id of the main stack the user works on). An array with
 -- "stack" (its long id), or "problem"; and with "file", beside the
 -- problem, when pName is a stack file that is not in memory and that the
--- user has not been asked about (kStackFileRule "ask"): the file's full
--- path, where pName is such a path or a name that one of the user's
--- stacks in memory lists in its stackFiles (xtbStackFileListed).
+-- user has not been asked about (kStackFileRule "ask"): the file's real
+-- path (xtbRealPath), where pName is a path of it or a name that one of
+-- the user's stacks in memory lists in its stackFiles
+-- (xtbStackFileListed).
 -- (xtaTargetStack: the same, for the plugin's tools that save a stack and
 -- look at a card.)
 function xtaTargetStack pName, pDefault
    return xtbTargetStack(pName, pDefault)
 end xtaTargetStack
 
--- The user said that a tool may load the stack file pFile (its full path,
+-- The user said that a tool may load the stack file pFile (its real path,
 -- as xtaTargetStack gave it in "file")
 command xtaBuildAllowStackFile pFile
    set the caseSensitive to true
@@ -678,8 +679,94 @@ private function xtbStackListedIn pMain, pName
    return pMain
 end xtbStackListedIn
 
+-- The main stack in memory whose file is pReal (a file's real path, as
+-- xtbRealPath gives it), by whatever path it was opened: a long id, or
+-- empty
+private function xtbStackOfFile pReal
+   local tMain, tStack, tFile, tError
+   repeat for each line tMain in the mainStacks
+      put empty into tFile
+      try
+         put the long id of stack tMain into tStack
+         put the filename of tStack into tFile
+      catch tError
+         next repeat
+      end try
+      if tFile is not empty and xtbIsSamePath(xtbRealPath(tFile), pReal) then
+         return tStack
+      end if
+   end repeat
+   return empty
+end xtbStackOfFile
+
+-- True when pA and pB are one path, read as text: without regard to case
+-- where the names of files have none (Windows, macOS)
+private function xtbIsSamePath pA, pB
+   set the caseSensitive to (the platform is not "Win32" and the platform is not "MacOS")
+   return ("x" & pA) is ("x" & pB)
+end xtbIsSamePath
+
+-- Loads the stack file pFile (pReal is its real path), which the user let
+-- a tool load: its stack, a long id; or empty, with what is wrong with
+-- the file in xWhy, as the end of a sentence about it. Of a file that is
+-- no stack, nothing stays in memory.
+private function xtbLoadStackFile pFile, pReal, @xWhy
+   local tBefore, tStack, tName, tOwn, tReason, tError
+   -- When the engine cannot open a file it goes on to look for one of that
+   -- name in the current folder and others, and loads what it finds there:
+   -- a file nobody was asked about
+   if pFile is not among the lines of the openFiles then
+      open file pFile for binary read
+      put the result into tReason
+      if tReason is not empty then
+         put "cannot be opened (" & tReason & ")" into xWhy
+         return empty
+      end if
+      close file pFile
+   end if
+   put the mainStacks into tBefore
+   try
+      -- (named once: each mention of a file that does not load loads it
+      -- again)
+      put the long id of stack pFile into tStack
+   catch tError
+      put the result into tReason
+      put empty into tStack
+   end try
+   if tStack is empty then
+      if tReason is empty or tReason is "file is not a stack" then
+         put "is not a stack file" into xWhy
+      else
+         put "could not be read as a stack (" & tReason & ")" into xWhy
+      end if
+      return empty
+   end if
+   -- The engine has one main stack of a name. For a file whose stack has
+   -- the name of one in memory it gives the one in memory: another stack
+   -- than the one the tool and the user meant. (A HyperCard stack is made
+   -- anew from its file, is named as the file is and has no file: that is
+   -- the one meant, now and when it is named again. And one of the IDE's
+   -- is refused as such by the caller.)
+   put the short name of tStack into tName
+   if tName is among the lines of tBefore and not xtbIsIDEStack(tStack) then
+      put the filename of tStack into tOwn
+      set the itemDelimiter to slash
+      if not xtbIsSamePath(xtbRealPath(tOwn), pReal) and not (tOwn is empty and tName is the last item of pReal) then
+         put "holds a stack named" && quote & tName & quote & ", and another stack of that name is in memory already (" into xWhy
+         if tOwn is empty then
+            put "it has no file)" after xWhy
+         else
+            put "its file is" && tOwn & ")" after xWhy
+         end if
+         put ". Name that stack to work on it, or ask the user to close it first" after xWhy
+         return empty
+      end if
+   end if
+   return tStack
+end xtbLoadStackFile
+
 private function xtbTargetStack pName, pDefault
-   local tResult, tMain, tStack, tSub, tRule, tFile, tListed, tBare
+   local tResult, tMain, tStack, tSub, tRule, tFile, tReal, tListed, tBare, tWhy
    put word 1 to -1 of pName into pName
    if pDefault is not empty then
       if there is a pDefault then
@@ -724,10 +811,16 @@ private function xtbTargetStack pName, pDefault
          put xtbBareStackName(pName) into tBare
          put xtbStackFileListed(tBare) into tFile
          put (tFile is not empty) into tListed
-         if tListed then
-            put xtbStackNamedInMemory(tFile, true) into tStack
-         else
+         if not tListed then
             put xtbStackFileNamed(pName) into tFile
+         end if
+         -- One file has many paths (a linked folder on the way, "..", ~).
+         -- It is known by its real one: a stack of it in memory is found,
+         -- one of the IDE's is not taken for the user's, and the user is
+         -- asked about each file once and sees where it is.
+         if tFile is not empty then
+            put xtbRealPath(tFile) into tReal
+            put xtbStackOfFile(tReal) into tStack
          end if
          if tFile is not empty and tStack is empty then
             -- A stack file that is not in memory. One of the IDE's own is
@@ -736,14 +829,18 @@ private function xtbTargetStack pName, pDefault
                put "The file" && tFile && "is one of the IDE's; the assistant changes only the user's stacks." into tResult["problem"]
                return tResult
             end if
-            if tRule is "ask" and xtbStackFileAllowed(tFile) then
-               if there is a stack tFile then
-                  put the long id of stack tFile into tStack
+            if tRule is "ask" and xtbStackFileAllowed(tReal) then
+               -- (loaded by the path it was named by, which the engine
+               -- keeps as the stack's file and finds it by again)
+               put xtbLoadStackFile(tFile, tReal, tWhy) into tStack
+               if tStack is empty then
+                  put "There is no stack named" && quote & pName & quote && "open: the file" && tReal && tWhy & "." into tResult["problem"]
+                  return tResult
                end if
             else
-               put "The stack file" && tFile && "is not open. Ask the user to open it in the IDE, then name the stack." into tResult["problem"]
+               put "The stack file" && tReal && "is not open. Ask the user to open it in the IDE, then name the stack." into tResult["problem"]
                if tRule is "ask" then
-                  put tFile into tResult["file"]
+                  put tReal into tResult["file"]
                end if
                return tResult
             end if
@@ -6014,7 +6111,8 @@ private function xtbIsIDEStackItself pStack
    return tAnswer is true
 end xtbIsIDEStackItself
 
--- True when pFile, a file's full path, is in one of the IDE's own folders.
+-- True when pFile, a file's full path, is in one of the IDE's own folders,
+-- by whatever path it is named: as it is given, or as it really is.
 -- Names of files differ by case on Linux, and not on Windows or macOS.
 function xtaBuildIsIDEFile pFile
    if pFile is empty then
@@ -6024,15 +6122,121 @@ function xtaBuildIsIDEFile pFile
 end xtaBuildIsIDEFile
 
 private function xtbIsInFolders pFile, pFolders
+   return xtbFolderAround(pFile, pFolders) is not empty
+end xtbIsInFolders
+
+-- The one of pFolders (one per line, each as given and as it really is:
+-- xtbWithRealFolders) that the file pFile is in, or empty
+private function xtbFolderAround pFile, pFolders
+   local tFolder
+   if pFile is empty then
+      return empty
+   end if
+   -- (a path that goes back up is read as it really is alone: a file
+   -- beside the IDE's folder is not in it)
+   if not (pFile contains "/../") then
+      put xtbFolderHolding(pFile, pFolders) into tFolder
+   end if
+   -- (not a name alone, which the bridge may ask about: it is no path)
+   if tFolder is empty and (pFile begins with slash or pFile begins with "~" or char 2 of pFile is ":") then
+      put xtbFolderHolding(xtbRealPath(pFile), pFolders) into tFolder
+   end if
+   return tFolder
+end xtbFolderAround
+
+-- As xtbFolderAround, by the text of the paths
+private function xtbFolderHolding pFile, pFolders
    local tFolder
    set the caseSensitive to (the platform is not "Win32" and the platform is not "MacOS")
    repeat for each line tFolder in pFolders
       if tFolder is not empty and pFile begins with (tFolder & slash) then
-         return true
+         return tFolder
       end if
    end repeat
-   return false
-end xtbIsInFolders
+   return empty
+end xtbFolderHolding
+
+-- The real path of the file pFile: whole, with every link on the way to it
+-- followed. A file may be named through a linked folder, with ".." or "//"
+-- in its path, on Linux as /proc/self/root/..., and is the same file.
+-- longFilePath follows a link that is the file itself (and gives a whole
+-- path, and on Windows the long form of a short name); the folder it is in
+-- is made real by xtbRealFolder. Where the file's folder is not there, or
+-- cannot be entered, the path as it came. (Not followed on Windows: the
+-- engine is told a linked folder's own path there.)
+private function xtbRealPath pFile
+   local tFile, tFolder, tError
+   try
+      put the longFilePath of pFile into tFile
+   catch tError
+      put empty into tFile
+   end try
+   if tFile is empty then
+      put pFile into tFile
+   end if
+   set the itemDelimiter to slash
+   put xtbRealFolder(item 1 to -2 of tFile & slash) into tFolder
+   if tFolder is empty then
+      return tFile
+   end if
+   if not (tFolder ends with slash) then
+      put slash after tFolder
+   end if
+   return tFolder & the last item of tFile
+end xtbRealPath
+
+-- Where the folder pFolder (a whole path) really is, or empty when it is
+-- not there or cannot be entered. The system follows every link on the way
+-- when a folder is made the current one, so that is done, and the current
+-- folder is put back: always, and nothing is tried when it could not be
+-- (it was deleted, or may not be entered any more).
+private function xtbRealFolder pFolder
+   local tBefore, tReal, tError
+   try
+      put the defaultFolder into tBefore
+      xtbClearResult
+      set the defaultFolder to tBefore
+      if the result is not empty then
+         return empty
+      end if
+   catch tError
+      return empty
+   end try
+   try
+      xtbClearResult
+      set the defaultFolder to pFolder
+      if the result is empty then
+         put the defaultFolder into tReal
+      end if
+   catch tError
+      put empty into tReal
+   end try
+   set the defaultFolder to tBefore
+   return tReal
+end xtbRealFolder
+
+-- Leaves the result empty, as a command that returns nothing does: a
+-- property that is set says in the result when it failed, and nothing when
+-- it did not
+private command xtbClearResult
+end xtbClearResult
+
+-- pFolders (one per line), each followed by where it really is when that
+-- is another path: the IDE may itself be installed behind a link
+private function xtbWithRealFolders pFolders
+   local tFolder, tReal, tList
+   repeat for each line tFolder in pFolders
+      if tFolder is empty then
+         next repeat
+      end if
+      put tFolder & return after tList
+      put xtbFolderPath(xtbRealFolder(xtbRealPath(tFolder) & slash)) into tReal
+      if tReal is not empty and not xtbIsSamePath(tReal, tFolder) then
+         put tReal & return after tList
+      end if
+   end repeat
+   return tList
+end xtbWithRealFolders
 
 -- The IDE's own folders, one per line, none with a slash at its end,
 -- worked out once and kept: its Toolset, Plugins, Extensions and
@@ -6069,13 +6273,14 @@ private function xtbIDEFolders
          put tFolder & return after tList
       end if
    end repeat
-   put tList into sIDEFolders
+   put xtbWithRealFolders(tList) into sIDEFolders
    put xtbFolderPath(xtbIDEFolderAsked("preferences")) into tPreferences
    put tPreferences & return into sIDERevFolders
    put xtbFolderPath(xtbIDEFolderAsked("repository")) into tRepository
    if tRepository is not empty then
       put tRepository & "/ide-support" & return & tRepository & "/extensions" & return after sIDERevFolders
    end if
+   put xtbWithRealFolders(sIDERevFolders) into sIDERevFolders
    -- Sure only with both: a stack named "rev..." outside them all is then
    -- the user's, and the IDE's own revPreferences must not pass for one
    put (tToolset is not empty and tPreferences is not empty) into sIDEFoldersSure
@@ -6160,6 +6365,8 @@ command xtaBuildTestOnlyIDEFolders pFolders, pRevFolders
          put tFolder & return after sIDERevFolders
       end if
    end repeat
+   put xtbWithRealFolders(sIDEFolders) into sIDEFolders
+   put xtbWithRealFolders(sIDERevFolders) into sIDERevFolders
    put true into sIDEFoldersSet
    put true into sIDEFoldersSure
 end xtaBuildTestOnlyIDEFolders
