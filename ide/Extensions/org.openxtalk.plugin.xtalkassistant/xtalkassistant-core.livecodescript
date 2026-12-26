@@ -3995,7 +3995,12 @@ private function xtaDictionarySearchAnswer pSearch, pType, pLibrary, pNewOnly
       if tCount > kDictionaryListLines then
          -- (one more word no longer leaves fewer entries: an entry that
          -- lacks it stays in the list, further down)
-         put return & "And" && tCount - kDictionaryListLines && "more. Give a type or a library to narrow it, or other words to bring other entries first." after tText
+         put return & "And" && tCount - kDictionaryListLines && "more. Give a type or a library to narrow it, or" after tText
+         if tRanked["least"] < tRanked["matched"] and tRanked["matched"] is tRanked["words"] then
+            put " put the words in quotes for only the entries that have them all." after tText
+         else
+            put " other words to bring other entries first." after tText
+         end if
       end if
       put return & "Give an entry's name as term, with its library, to read it whole." after tText
       put tAsked & ":" && xtaDictionaryCount(tCount) into tAnswer["summary"]
@@ -4190,20 +4195,27 @@ end xtaDictionaryField
 -- of "random number", few entries speak of random and many of a number,
 -- so the entry "random" comes before the entry "number", and both stay in
 -- the list. An entry with none of the words is not given. A name that is
--- all the words asked for comes first. pType, pLibrary and pNewOnly leave
--- only the entries of that type, of a library whose name holds pLibrary,
--- and new in OXT-Beyond's engine; with no word at all, every entry they
--- leave is given, by name. Returns "lines" (index lines), "count" (how
--- many), "words" (how many words were looked for), and "matched" and
--- "least" (the most and the fewest of them that an entry given has).
+-- all the words asked for comes first. With a quote in pQuery ("open
+-- file" in quotes), only the entries that have all of the words are given,
+-- or when none has, those with the most of them. pType, pLibrary and
+-- pNewOnly leave only the entries of that type, of a library whose name
+-- holds pLibrary, and new in OXT-Beyond's engine; with no word at all,
+-- every entry they leave is given, by name. Returns "lines" (index lines),
+-- "count" (how many), "words" (how many words were looked for), and
+-- "matched" and "least" (the most and the fewest of them that an entry
+-- given has).
 function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
    local tWords, tWordCount, tPhrase, tWanted, tWantedLibrary, tLine, tWord, tAny, tName
    local tMatched, tScore, tOne, tBest, tLeast, tList, tOut, tResult
-   local tKept, tScores, tAt, tHave, tTotal, tMiss
+   local tKept, tScores, tAt, tHave, tTotal, tMiss, tAsked, tEveryWord
    put xtaDictionaryWords(pQuery) into tWords
    put the number of lines of tWords into tWordCount
    put tWords into tPhrase
    replace return with space in tPhrase
+   put (pQuery contains quote) into tEveryWord
+   put pQuery into tAsked
+   replace quote with space in tAsked
+   put word 1 to -1 of tAsked into tAsked
    put toLower(word 1 to -1 of pType) into tWanted
    put toLower(word 1 to -1 of pLibrary) into tWantedLibrary
    put 0 into tBest
@@ -4241,9 +4253,11 @@ function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
       end if
       put 0 into tMatched
       put empty into tScores
-      if tWordCount > 1 and (tName is tPhrase or (tName contains space and xtaDictionaryPhrase(tName) is tPhrase)) then
+      if (tWordCount > 1 and (tName is tPhrase or (tName contains space and xtaDictionaryPhrase(tName) is tPhrase))) \
+            or (tAsked contains space and tName is tAsked) then
          -- The name is the whole of what was asked for ("write to file"
-         -- for "write to a file" too)
+         -- for "write to a file" too, and "spray can", of which only
+         -- "spray" is looked for)
          put tWordCount into tMatched
          put "all" into tScores
          repeat with tAt = 1 to tWordCount
@@ -4295,19 +4309,27 @@ function xtaDictionaryRank pLines, pQuery, pType, pLibrary, pNewOnly, pNear
    end repeat
    repeat for each line tLine in tKept
       put item 1 of tLine into tScore
+      put tWordCount into tMatched
       if item 2 of tLine is not "all" then
          put 0 into tAt
          repeat for each word tOne in item 2 of tLine
             add 1 to tAt
             if tOne is 0 then
+               subtract 1 from tMatched
                add tMiss[tAt] to tScore
             else
                add tOne to tScore
             end if
          end repeat
       end if
+      if tEveryWord and tMatched < tBest then
+         next repeat
+      end if
       put tScore & tab & item 3 to -1 of tLine & return after tList
    end repeat
+   if tEveryWord then
+      put tBest into tLeast
+   end if
    if the last char of tList is return then
       delete the last char of tList
    end if

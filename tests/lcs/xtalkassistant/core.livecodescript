@@ -3379,3 +3379,36 @@ on TestASearchOfSeveralWordsFindsThePlainAnswer
    TestAssert "the nearest entries keep those with one of the words too", "revMail" is among the items of TestDictionaryFirstNames(tRanked, 5) \
          and "send" is among the items of TestDictionaryFirstNames(tRanked, 5)
 end TestASearchOfSeveralWordsFindsThePlainAnswer
+
+-- A search for the name of an entry gives that entry first, also when the
+-- small words leave only one word of it: "spray can" is an entry, and
+-- "can" is not looked for, so the entry spray came before it. A search in
+-- quotes gives only the entries that have all of its words, as every
+-- search did.
+on TestANameAskedForComesFirstAndQuotesAskForEveryWord
+   local tLines, tRanked
+   put TestDictionarySearchLines() into tLines
+   put return & xtaDictionaryIndexLine("spray", "property", "LiveCode Script", "Specifies the shape used for painting with the Spray Can <tool>.", empty, empty, "1.0") after tLines
+   put return & xtaDictionaryIndexLine("spray can", "keyword", "LiveCode Script", "Designates the <paint tool> used to add airbrushed color to an <image>.", empty, empty, "1.0") after tLines
+   put return & xtaDictionaryIndexLine("is within", "operator", "LiveCode Script", "Compares a point and a rectangle.", empty, empty, "1.0") after tLines
+   put return & xtaDictionaryIndexLine("within", "function", "LiveCode Script", "Determines whether a point is inside an object.", empty, empty, "1.0") after tLines
+   put xtaDictionaryRank(tLines, "Spray Can", empty, empty, false, false) into tRanked
+   TestDiagnostic TestDictionaryNames(tRanked)
+   TestAssert "the entry of the name asked for, though one word of it is not looked for", TestDictionaryNames(tRanked) is "spray can,spray"
+   put xtaDictionaryRank(tLines, "is within", empty, empty, false, false) into tRanked
+   TestAssert "and with its small word first", TestDictionaryFirstNames(tRanked, 2) is "is within,within"
+   put xtaDictionaryRank(tLines, "spray", empty, empty, false, false) into tRanked
+   TestAssert "one word is still its own entry first", TestDictionaryNames(tRanked) is "spray,spray can"
+
+   put xtaDictionaryRank(tLines, quote & "random number" & quote, empty, empty, false, false) into tRanked
+   TestDiagnostic TestDictionaryNames(tRanked)
+   TestAssert "in quotes: only the entries that have both words", TestDictionaryNames(tRanked) is "RandomNumber,randomSeed" \
+         and tRanked["count"] is 2 and tRanked["matched"] is 2 and tRanked["least"] is 2
+   put xtaDictionaryRank(tLines, quote & "open file" & quote, empty, empty, false, false) into tRanked
+   TestDiagnostic TestDictionaryNames(tRanked)
+   TestAssert "and the entry of that name before the others", TestDictionaryNames(tRanked) is "open file,file,write to file,read from file"
+   put xtaDictionaryRank(tLines, quote & "hide button" & quote, empty, empty, false, false) into tRanked
+   TestDiagnostic TestDictionaryNames(tRanked)
+   TestAssert "no entry has them all: those with the most of them, as before", TestDictionaryNames(tRanked) is "hide,button,text" \
+         and tRanked["matched"] is 1 and tRanked["least"] is 1
+end TestANameAskedForComesFirstAndQuotesAskForEveryWord

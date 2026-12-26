@@ -5855,3 +5855,29 @@ on TestASearchListsTheEntriesWithSomeOfTheWords
          and line 2 of tAnswer["text"] begins with "JsonImport"
    TestRemoveDictionary
 end TestASearchListsTheEntriesWithSomeOfTheWords
+
+-- The answer of a search that lists more than it shows says how to have
+-- fewer: with several words, in quotes
+on TestALongListSaysThatQuotesAskForEveryWord
+   local tAnswer, tText, tIndex
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   repeat with tIndex = 1 to 30
+      dictTestAdd "Made Up Library", "sample" & tIndex, "handler", "Does thing" && tIndex & ".", empty, empty
+   end repeat
+   dictTestAdd "Made Up Library", "sampleParser", "handler", "Parse a thing.", empty, empty
+   put xtaDictionaryLookup(empty, "sample parse") into tAnswer
+   put tAnswer["text"] into tText
+   TestDiagnostic tText
+   TestAssert "several words: how many more, and that quotes leave only the entries with them all", \
+         line 1 of tText is ("33 entries of the Dictionary for" && quote & "sample parse" & quote & ", best first. The first 25:") \
+         and line 27 of tText is "And 8 more. Give a type or a library to narrow it, or put the words in quotes for only the entries that have them all."
+   put xtaDictionaryLookup(empty, quote & "sample parse" & quote) into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "and so they do", tAnswer["found"] is 1 and line 1 of tAnswer["text"] begins with "1 entry of the Dictionary for" \
+         and line 2 of tAnswer["text"] begins with "sampleParser (handler, Made Up Library)"
+   put xtaDictionaryLookup(empty, "sample banana") into tAnswer
+   TestAssert "no entry has them all: nothing is said of quotes, which would leave as many", \
+         line 27 of tAnswer["text"] is "And 6 more. Give a type or a library to narrow it, or other words to bring other entries first."
+   TestRemoveDictionary
+end TestALongListSaysThatQuotesAskForEveryWord
