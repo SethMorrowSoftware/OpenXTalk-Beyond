@@ -974,6 +974,15 @@ jobs:
         timeout-minutes: 45
         run: python tools/ci/run_engine_tests.py --bin win-x86_64-bin --jobs 4 --log "$env:RUNNER_TEMP\build-logs\engine-tests.log"
 
+      # The script tests of sockets once more, by an engine with windows,
+      # which hears of its sockets by messages to a window. Up to 0.2.10 what
+      # was still to be said about a socket that was closed was told of the
+      # next one, which ended at once (tools/ci/socket_window_check.py)
+      - name: Socket window check
+        if: ${{ !cancelled() && steps.engine_tests.conclusion != 'skipped' }}
+        timeout-minutes: 10
+        run: python tools/ci/socket_window_check.py --engine win-x86_64-bin/standalone-community.exe --log "$env:RUNNER_TEMP\build-logs\socket-window-check.log"
+
       - name: Build installer
         id: installer
         timeout-minutes: 60
@@ -1735,6 +1744,11 @@ jobs:
       - name: Engine tests
         timeout-minutes: 45
         run: python tools/ci/run_engine_tests.py --bin win-x86-bin --arch x86 --jobs 4 --log "$env:RUNNER_TEMP\build-logs\engine-tests.log"
+
+      # (see the win-x86_64 job's step of that name)
+      - name: Socket window check
+        timeout-minutes: 10
+        run: python tools/ci/socket_window_check.py --engine win-x86-bin/standalone-community.exe --log "$env:RUNNER_TEMP\build-logs\socket-window-check.log"
 
       # A standalone built from this build's runtime (standalone-community.exe)
       # by its development engine, as the IDE's builder does at its core,

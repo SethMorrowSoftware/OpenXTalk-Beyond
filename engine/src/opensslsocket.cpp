@@ -356,6 +356,8 @@ bool MCSocketsAddToFileDescriptorSets(int4 &r_maxfd, fd_set &r_rmaskfd, fd_set &
     uint2 i;
     for (i = 0 ; i < MCnsockets ; i++)
     {
+        MCsockets[i]->watched = False;
+
         int fd = MCsockets[i]->fd;
         if (!fd || MCsockets[i]->resolve_state == kMCSocketStateResolving ||
             MCsockets[i]->resolve_state == kMCSocketStateError)
@@ -391,6 +393,7 @@ bool MCSocketsAddToFileDescriptorSets(int4 &r_maxfd, fd_set &r_rmaskfd, fd_set &
             FD_SET(fd, &r_emaskfd);
         if (fd > r_maxfd)
             r_maxfd = fd;
+        MCsockets[i]->watched = True;
     }
 
     return t_handled;
@@ -404,6 +407,12 @@ void MCSocketsHandleFileDescriptorSets(fd_set &p_rmaskfd, fd_set &p_wmaskfd, fd_
         // OXT-Beyond: an orphan's descriptor number may be someone else's
         // by now; what select() said of it is not about this socket
         if (MCsockets[i]->orphaned)
+            continue;
+        // OXT-Beyond: nor is it about one that has come since. A handler can have
+        // closed the socket that it is about and opened this one, which then has the
+        // same descriptor. (In LiveCode, and in OXT-Beyond up to 0.2.10, the new
+        // connection ended at once with the news of the old one.)
+        if (!MCsockets[i]->watched)
             continue;
         if (FD_ISSET(MCsockets[i]->fd, &p_emaskfd))
         {
@@ -1005,7 +1014,7 @@ MCDataRef MCS_read_socket(MCSocket *s, MCExecContext &ctxt, uint4 length, const 
 				SetEvent(g_socket_wakeup);
 			}
 			else
-				PostMessageA(sockethwnd, WM_USER, s->fd, FD_OOB);
+				PostMessageA(sockethwnd, s->windowmessage(), s->fd, FD_OOB);
 #else
 			s->doread = True;
 #endif
@@ -1194,6 +1203,17 @@ void MCS_write_socket(const MCStringRef d, MCSocket *s, MCObject *optr, MCNameRe
     MCSocketsPollInterrupt();
 }
 
+#if defined(_WINDOWS_DESKTOP) || defined(_WINDOWS_SERVER)
+static void set_result_to_last_socket_error(void)
+{
+	int t_error = WSAGetLastError();
+	MCS_seterrno(t_error);
+	char buffer[17 + I4L];
+	sprintf(buffer, "Error %d on socket", t_error);
+	MCresult->copysvalue(buffer);
+}
+#endif
+
 MCSocket *MCS_accept(uint2 port, MCObject *object, MCNameRef message, Boolean datagram,Boolean secure,Boolean sslverify, MCStringRef sslcertfile)
 {
 	if (!MCS_init_sockets())
@@ -1260,14 +1280,9 @@ MCSocket *MCS_accept(uint2 port, MCObject *object, MCNameRef message, Boolean da
 #if defined(_WINDOWS_DESKTOP) || defined(_WINDOWS_SERVER)
 
 	if (bind(sock, (struct sockaddr *)&addr, sizeof(addr))
-	        || (!datagram && listen(sock, SOMAXCONN))
-	        || (!MCnoui && WSAAsyncSelect(sock, sockethwnd, WM_USER, datagram ? FD_READ : FD_ACCEPT))
-			|| (MCnoui && WSAEventSelect(sock, g_socket_wakeup, datagram ? FD_READ : FD_ACCEPT)))
+	        || (!datagram && listen(sock, SOMAXCONN)))
 	{
-		MCS_seterrno(WSAGetLastError());
-		char buffer[17 + I4L];
-		sprintf(buffer, "Error %d on socket", WSAGetLastError());
-		MCresult->copysvalue(buffer);
+		set_result_to_last_socket_error();
 		closesocket(sock);
 		return NULL;
 	}
@@ -1308,7 +1323,18 @@ MCSocket *MCS_accept(uint2 port, MCObject *object, MCNameRef message, Boolean da
 	if (!MCNameCreateWithNativeChars(*t_port_chars, t_length, &t_portname))
         return nil;
     
-	return new MCSocket(*t_portname, NULL, object, message, datagram, sock, True, False, secure);
+	MCSocket *t_socket = new MCSocket(*t_portname, NULL, object, message, datagram, sock, True, False, secure);
+#if defined(_WINDOWS_DESKTOP) || defined(_WINDOWS_SERVER)
+	// OXT-Beyond: the socket has to be there to ask for its own message. (A
+	// connection that has come since listen() is told of, too.)
+	if (!t_socket->askfor(datagram ? FD_READ : FD_ACCEPT))
+	{
+		set_result_to_last_socket_error();
+		delete t_socket;
+		return NULL;
+	}
+#endif
+	return t_socket;
 }
 
 // MM-2014-02-12: [[ SecureSocket ]] New secure socket command. If socket is not already secure, flag as secure to ensure future communications are encrypted.
@@ -1525,6 +1551,11 @@ MCSocket::MCSocket(MCNameRef n, MCNameRef f, MCObject *o, MCNameRef m, Boolean d
 	shared = s;
 	orphaned = False;
 	fd = sock;
+	watched = False;
+#if defined(_WINDOWS_DESKTOP) || defined(_WINDOWS_SERVER)
+	static uint4 s_last_number = 0;
+	number = ++s_last_number;
+#endif
 	closing = doread = added = waiting = False;
 	revents = NULL;
 	wevents = NULL;
@@ -2077,16 +2108,24 @@ void MCSocket::setselect(uint2 sflags)
 	if (sflags & BIONB_TESTREAD)
 		event |= FD_READ;
 
-	if (!MCnoui)
-	{
-		WSAAsyncSelect(fd, sockethwnd, WM_USER, event);
-	}
-	else
-	{
-		WSAEventSelect(fd, g_socket_wakeup, event);
-	}
+	askfor(event);
 #endif
 }
+
+#if defined(_WINDOWS_DESKTOP) || defined(_WINDOWS_SERVER)
+bool MCSocket::askfor(long p_events)
+{
+	if (MCnoui)
+		return WSAEventSelect(fd, g_socket_wakeup, p_events) == 0;
+
+	// OXT-Beyond: what Windows has posted stays in the queue when the socket is
+	// closed, and the next socket gets its descriptor. (In LiveCode, and in
+	// OXT-Beyond up to 0.2.10, all of them had one message, WM_USER. So a socket
+	// that was opened in the handler that had closed another one could end at once,
+	// with the other's error or without one.)
+	return WSAAsyncSelect(fd, sockethwnd, windowmessage(), p_events) == 0;
+}
+#endif
 
 Boolean MCSocket::init(MCSocketHandle newfd)
 {
