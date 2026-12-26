@@ -3563,12 +3563,13 @@ private function mcbToolMakeChanges pArguments
       end if
    end repeat
    -- A new stack whose rect put part of its window off the screen (0,0,...
-   -- hides its title bar above it) is moved whole onto the screen
+   -- hides its title bar above it) or under the IDE's menu bar and Tools
+   -- palette (100,100,... does) is moved to where all of it can be seen
    if tPlan["newStack"] is true and there is a stack tPlan["name"] then
-      xtaKeepOnScreen the long id of stack tPlan["name"], false
+      xtaKeepClear the long id of stack tPlan["name"]
       put the result into tMoved
       if tMoved is not empty then
-         put return & "Its window was moved to" && tMoved & ", so that all of it, its title bar too, is on the screen." after tText
+         put return & "Its window was moved to" && tMoved & ", so that all of it, its title bar too, is on the screen and clear of the IDE's menu bar and Tools palette." after tText
       end if
    end if
    put return & "This is change" && tApplied["entry"] & "; undo_changes takes it back." after tText

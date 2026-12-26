@@ -84,6 +84,10 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaBuildTestOnlyIDEFolders, xtaBuildTestOnlyStackFileRule   for tests
 --    xtaKeepOnScreen pStack, pShrink  a window moved whole onto the screen
 --    xtaOnScreenRect(pRect, pFrame, pArea, pMin)   where it goes
+--    xtaKeepClear pStack              a new stack moved from under the IDE's
+--                                     menu bar and Tools palette
+--    xtaClearRect(pRect, pFrame, pArea, pBar, pTools)   where it goes
+--    xtaFreeArea(pArea)               the part of a screen those two leave
 --    xtaThrownText(pError)           an error thrown, in words
 --    xtaBuildCleanup                  forgets all of it (turning off)
 
@@ -2190,6 +2194,111 @@ function xtaOnScreenRect pRect, pFrame, pArea, pMin
    put max(item 2 of pArea + tTitle, min(item 2 of pRect, item 4 of pArea - tEdge - tHeight)) into tTop
    return tLeft & comma & tTop & comma & (tLeft + tWidth) & comma & (tTop + tHeight)
 end xtaOnScreenRect
+
+-- Moves the window of pStack (a long id or a name), a stack that was just
+-- made, so that all of it is on the screen, as xtaKeepOnScreen does, and
+-- none of it under the IDE's own menu bar and Tools palette. Those float
+-- above every stack at the top left of the screen, where a rect such as
+-- 100,100,500,400 opens too: the new stack's title bar was under them, and
+-- it could not be dragged out by it. File > New Mainstack opens a stack
+-- beside them, and so does this. A window clear of them is not moved, and
+-- none is made smaller. Returns its new rect, or empty when it was left
+-- where it was.
+command xtaKeepClear pStack
+   local tArea, tRect
+   if pStack is empty or there is not a stack pStack then
+      return empty
+   end if
+   put line (the screen of stack pStack) of the working screenRects into tArea
+   if the number of items of tArea is not 4 then
+      put the working screenRect into tArea
+   end if
+   put xtaClearRect(the rect of stack pStack, the effective rect of stack pStack, tArea, xtbPaletteRect("revMenuBar"), xtbPaletteRect("revTools")) into tRect
+   if tRect is empty or tRect is the rect of stack pStack then
+      return empty
+   end if
+   set the rect of stack pStack to tRect
+   return the rect of stack pStack
+end xtaKeepClear
+
+-- Where xtaKeepClear puts a window: pRect, pFrame and pArea as in
+-- xtaOnScreenRect, and pBar and pTools the rects of the IDE's menu bar and
+-- Tools palette, each empty while it is not shown. Empty when pArea is no
+-- area (no screen).
+function xtaClearRect pRect, pFrame, pArea, pBar, pTools
+   local tRect, tFrame, tFree, tTitle, tEdge
+   put xtaOnScreenRect(pRect, pFrame, pArea, empty) into tRect
+   if tRect is empty then
+      return empty
+   end if
+   put max(32, item 2 of pRect - item 2 of pFrame) into tTitle
+   put max(8, item 1 of pRect - item 1 of pFrame) into tEdge
+   put (item 1 of tRect - tEdge) & comma & (item 2 of tRect - tTitle) & comma & (item 3 of tRect + tEdge) & comma & (item 4 of tRect + tEdge) into tFrame
+   if not xtbRectsMeet(tFrame, pBar) and not xtbRectsMeet(tFrame, pTools) then
+      return tRect
+   end if
+   put xtbFreeOf(pArea, pBar, pTools) into tFree
+   -- One too wide or too tall for the room they leave stays where it is
+   -- that way: its place on the screen comes first
+   if item 3 of tFree - item 1 of tFree < item 3 of tFrame - item 1 of tFrame then
+      put item 1 of pArea into item 1 of tFree
+      put item 3 of pArea into item 3 of tFree
+   end if
+   if item 4 of tFree - item 2 of tFree < item 4 of tFrame - item 2 of tFrame then
+      put item 2 of pArea into item 2 of tFree
+      put item 4 of pArea into item 4 of tFree
+   end if
+   return xtaOnScreenRect(pRect, pFrame, tFree, empty)
+end xtaClearRect
+
+-- The part of pArea (the working area of a screen) that the IDE's menu bar
+-- and Tools palette leave free
+function xtaFreeArea pArea
+   return xtbFreeOf(pArea, xtbPaletteRect("revMenuBar"), xtbPaletteRect("revTools"))
+end xtaFreeArea
+
+-- pArea less the room of the menu bar, at its top, and of the Tools
+-- palette, at its left or, where the user has it there, its right. One
+-- that is on another screen, or in the middle of this one, takes nothing.
+-- (With the 32 and 8 pixels xtaOnScreenRect leaves for a title bar and a
+-- frame, a window is then where File > New Mainstack opens one: 40 below
+-- the bar and 20 beside the palette)
+private function xtbFreeOf pArea, pBar, pTools
+   local tMiddle
+   if xtbRectsMeet(pArea, pBar) and item 4 of pBar < (item 2 of pArea + item 4 of pArea) / 2 then
+      put item 4 of pBar + 8 into item 2 of pArea
+   end if
+   if xtbRectsMeet(pArea, pTools) then
+      put (item 1 of pArea + item 3 of pArea) / 2 into tMiddle
+      if item 3 of pTools < tMiddle then
+         put item 3 of pTools + 12 into item 1 of pArea
+      else if item 1 of pTools > tMiddle then
+         put item 1 of pTools - 12 into item 3 of pArea
+      end if
+   end if
+   return pArea
+end xtbFreeOf
+
+-- The rect of the IDE's palette pName with its title bar and border, or
+-- empty when there is no such window on the screen
+private function xtbPaletteRect pName
+   if pName is not among the lines of the openStacks then
+      return empty
+   end if
+   if not the visible of stack pName or the iconic of stack pName then
+      return empty
+   end if
+   return the effective rect of stack pName
+end xtbPaletteRect
+
+-- True when two rects have a part in common; an empty one has none
+private function xtbRectsMeet pOne, pOther
+   if the number of items of pOne is not 4 or the number of items of pOther is not 4 then
+      return false
+   end if
+   return item 1 of pOne < item 3 of pOther and item 3 of pOne > item 1 of pOther \
+         and item 2 of pOne < item 4 of pOther and item 4 of pOne > item 2 of pOther
+end xtbRectsMeet
 
 -- Empty when every object pPlan names is still there, else what is not
 private function xtbStillThere pPlan

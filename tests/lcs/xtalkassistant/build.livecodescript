@@ -948,6 +948,45 @@ on TestWindowsAreKeptOnScreen
    TestAssert "no screen, no move", xtaOnScreenRect("0,0,400,300", "0,0,400,300", "0,0,0,0", empty) is empty
 end TestWindowsAreKeptOnScreen
 
+-- A new stack is also kept from under the IDE's menu bar and Tools palette
+-- (xtaClearRect), which float above it at the top left of the screen: a
+-- rect such as 100,100,... had its title bar under them. It goes where File
+-- > New Mainstack would put it; one that is clear of them stays, and what
+-- they leave no room for is only kept on the screen
+on TestANewStackIsClearOfTheIDEsPalettes
+   local tArea, tBar, tTools
+   put "0,0,1600,1000" into tArea
+   put "0,0,926,75" into tBar
+   put "12,84,214,1005" into tTools
+   TestAssert "under both: moved right and down", \
+         xtaClearRect("100,100,620,460", "100,100,620,460", tArea, tBar, tTools) is "234,115,754,475"
+   TestAssert "under the palette alone: moved right, its top as it was", \
+         xtaClearRect("100,300,620,660", "99,280,621,661", tArea, tBar, tTools) is "234,300,754,660"
+   TestAssert "under the bar alone: moved down, its left as it was", \
+         xtaClearRect("500,60,900,360", "500,60,900,360", tArea, tBar, tTools) is "500,115,900,415"
+   TestAssert "clear of both: left where it is", \
+         xtaClearRect("400,200,800,500", "399,180,801,501", tArea, tBar, tTools) is "400,200,800,500"
+   TestAssert "beside the bar, at the top: left where it is", \
+         xtaClearRect("1000,40,1400,340", "1000,40,1400,340", tArea, tBar, tTools) is "1000,40,1400,340"
+   TestAssert "off the screen and under them", \
+         xtaClearRect("0,0,400,300", "0,0,400,300", tArea, tBar, tTools) is "234,115,634,415"
+   TestAssert "no palettes shown: on the screen, as before", \
+         xtaClearRect("0,0,400,300", "0,0,400,300", tArea, empty, empty) is "8,32,408,332"
+   TestAssert "the palette at the right of the screen", \
+         xtaClearRect("1200,300,1500,600", "1200,300,1500,600", tArea, tBar, "1380,84,1590,900") is "1060,300,1360,600"
+   TestAssert "the palette in the middle: nothing is known to be free", \
+         xtaClearRect("700,300,1000,600", "700,300,1000,600", tArea, tBar, "700,300,900,900") is "700,300,1000,600"
+   TestAssert "one too tall for the room below the bar moves right only", \
+         xtaClearRect("100,40,500,940", "100,40,500,940", tArea, tBar, tTools) is "234,40,634,940"
+   TestAssert "one too wide for the room beside the palette moves down only", \
+         xtaClearRect("20,60,1580,660", "20,60,1580,660", tArea, tBar, tTools) is "20,115,1580,715"
+   TestAssert "palettes on another screen are not in its way", \
+         xtaClearRect("1700,100,2100,400", "1700,100,2100,400", "1600,0,3200,1000", tBar, tTools) is "1700,100,2100,400"
+   TestAssert "no screen, no move", xtaClearRect("100,100,500,400", "100,100,500,400", "0,0,0,0", tBar, tTools) is empty
+   -- With no palettes on the screen (as in these tests) all of it is free
+   TestAssert "the free part of the screen without the IDE", xtaFreeArea(tArea) is tArea
+end TestANewStackIsClearOfTheIDEsPalettes
+
 --------------------------------------------------------------------------------
 -- Which stacks are the IDE's own (xtaBuildIsIDEStack), and the stack a
 -- tool names (xtaTargetStack)

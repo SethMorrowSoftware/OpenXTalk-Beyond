@@ -5628,7 +5628,7 @@ end xtaToolSaveStack
 -- applied only when the user presses Apply. A batch with mistakes goes
 -- back to the model without asking the user.
 private function xtaToolMakeChanges pInput
-   local tWork, tPlan, tWhat, tTitle, tAnswer, tApplied, tResult, tDetail, tRisks, tMain, tMainName, tGone
+   local tWork, tPlan, tWhat, tTitle, tAnswer, tApplied, tResult, tDetail, tRisks, tMain, tMainName, tGone, tMoved
    put xtaWorkStack() into tWork
    xtaPhase "tool", "Checking the changes the model asks for"
    put xtaBuildPlan(pInput, tWork["stack"]) into tPlan
@@ -5699,17 +5699,16 @@ private function xtaToolMakeChanges pInput
    if tPlan["notes"] is not empty then
       put return & "Note:" && tPlan["notes"] after tResult["text"]
    end if
-   -- A new stack opens where the assistant's window may cover it
+   -- A new stack opens where the IDE's menu bar and Tools palette, or the
+   -- assistant's window, may cover it
    if tPlan["newStack"] is true and there is a stack tPlan["name"] then
+      xtaKeepClear the long id of stack tPlan["name"]
+      put the result into tMoved
       put xtaPlaceBeside(the long id of stack tPlan["name"]) into tWhat
       if tWhat is not empty then
          put return & "Its window was put beside the assistant's, at" && tWhat & ", so as not to be under it." after tResult["text"]
-      else
-         xtaKeepOnScreen the long id of stack tPlan["name"], false
-         put the result into tWhat
-         if tWhat is not empty then
-            put return & "Its window was moved to" && tWhat & ", so that all of it, its title bar too, is on the screen." after tResult["text"]
-         end if
+      else if tMoved is not empty then
+         put return & "Its window was moved to" && tMoved & ", so that all of it, its title bar too, is on the screen and clear of the IDE's menu bar and Tools palette." after tResult["text"]
       end if
    end if
    put false into tResult["error"]
@@ -5723,10 +5722,11 @@ end xtaToolMakeChanges
 -- Moves pStack (a long id), a stack the assistant has just made, beside
 -- the assistant's window when the two overlap: to its left, else to its
 -- right, where the screen has room, its top level with the window's, the
--- whole of it on the screen (xtaKeepOnScreen). Returns its new rect, or
--- empty when it was left where it was.
+-- whole of it on the screen (xtaKeepOnScreen), and clear of the IDE's menu
+-- bar and Tools palette where there is room for that (xtaFreeArea).
+-- Returns its new rect, or empty when it was left where it was.
 private function xtaPlaceBeside pStack
-   local tWindow, tRect, tScreen, tLine, tWidth, tHeight, tLeft, tTop
+   local tWindow, tRect, tScreen, tLine, tWidth, tHeight, tLeft, tTop, tClear
    if there is not a stack kWindow or there is not a pStack then
       return empty
    end if
@@ -5747,20 +5747,37 @@ private function xtaPlaceBeside pStack
    end repeat
    put the width of pStack into tWidth
    put the height of pStack into tHeight
-   -- 24 pixels apart, for the windows' frames
-   if item 1 of tWindow - 24 - tWidth >= item 1 of tScreen then
-      put item 1 of tWindow - 24 - tWidth into tLeft
-   else if item 3 of tWindow + 24 + tWidth <= item 3 of tScreen then
-      put item 3 of tWindow + 24 into tLeft
-   else
+   put xtaLeftBeside(tWindow, tWidth, xtaFreeArea(tScreen)) into tLeft
+   put (tLeft is not empty) into tClear
+   if not tClear then
+      put xtaLeftBeside(tWindow, tWidth, tScreen) into tLeft
+   end if
+   if tLeft is empty then
       return empty
    end if
    put max(item 2 of tScreen, min(item 2 of tWindow, item 4 of tScreen - tHeight)) into tTop
    set the rect of pStack to tLeft, tTop, tLeft + tWidth, tTop + tHeight
    -- Its title bar too
-   xtaKeepOnScreen pStack, false
+   if tClear then
+      xtaKeepClear pStack
+   else
+      xtaKeepOnScreen pStack, false
+   end if
    return the rect of pStack
 end xtaPlaceBeside
+
+-- Where the left of a window pWidth wide goes to stand beside the one at
+-- the rect pWindow, inside pArea: to its left, else to its right, 24
+-- pixels apart for the windows' frames; empty when neither has the room
+private function xtaLeftBeside pWindow, pWidth, pArea
+   if item 1 of pWindow - 24 - pWidth >= item 1 of pArea then
+      return item 1 of pWindow - 24 - pWidth
+   end if
+   if item 3 of pWindow + 24 + pWidth <= item 3 of pArea then
+      return item 3 of pWindow + 24
+   end if
+   return empty
+end xtaLeftBeside
 
 -- run_code: the code is checked and shown in the window's bar, and runs
 -- when the user presses Run, or at once where they allowed runs for the
