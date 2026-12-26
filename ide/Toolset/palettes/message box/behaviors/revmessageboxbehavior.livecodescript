@@ -223,6 +223,7 @@ end setUpDataView
 on ideSystemAppearanceChanged
    local tOldDefault
    __RecolorizeMessages
+   __UpdateMessageHilite
    switch lSelectedCard
       case "Front Scripts"
       case "Back Scripts"
@@ -562,6 +563,7 @@ on idePreferenceChanged pPreference, pValue
          break
       case "cScriptEditor,editor,backgroundcolor"
          __UpdateMessageColors
+         __UpdateMessageHilite
          break
       case "cScriptEditor,editor,hilitecolor"
          __UpdateMessageHilite
@@ -602,8 +604,10 @@ end __UpdateMessageColors
 -- Single Line message and the Multiple Lines script) is drawn in the
 -- Script Editor's highlight colour, its "editor,hilitecolor" preference
 -- as the Script Editor reads it (revSEGetPreference: the one saved, or
--- its default, empty on macOS and 178,180,191 elsewhere). Empty is the
--- engine's own highlight, which follows the appearance. Before, both
+-- its default, empty on macOS and 178,180,191 elsewhere, which on a dark
+-- background is a dark grey-blue). Empty is the engine's own highlight,
+-- which follows the appearance. So it is asked for again when the
+-- appearance or the background changes. Before, both
 -- fields kept a hiliteColor saved in the stack, much too light under the
 -- dark scheme's light words in the dark appearance (bwmilby, the forum,
 -- 2026-11-09). With no Script Editor library loaded the colour is empty.
