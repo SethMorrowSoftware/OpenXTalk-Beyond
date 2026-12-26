@@ -238,6 +238,31 @@ class PluginPackages(unittest.TestCase):
         # The main stack's name is the manifest's
         self.assertTrue(check(zip_of([('manifest.xml', MANIFEST), ('c.livecodescript', b'script "x"\n')])))
 
+    def test_bridge_readme_says_what_its_switches_do(self):
+        """The README that goes with the bridge names the switches of the
+        bridge's menu by the words on their buttons, and the tools that
+        Read Only refuses are those the bridge refuses."""
+        zf = zipfile.ZipFile(io.BytesIO(self.read('org.openxtalk.plugin.mcpbridge')))
+        readme = zf.read('mcp/README.md').decode('utf-8')
+        bridge = zf.read('mcpbridge.livecodescript').decode('utf-8')
+        tools = zf.read('mcpbridge-tools.livecodescript').decode('utf-8')
+        self.assertIn('\n### Read Only, and a switch for each tool\n', readme)
+        section = readme.split('\n### Read Only, and a switch for each tool\n', 1)[1]
+        section = re.split(r'\n#{2,3} ', section, 1)[0]
+        for button in ('Read Only', 'Allow Changes', 'Tools...'):
+            # The words on the button, and the same words in the README
+            self.assertIn('"%s"' % button, bridge)
+            self.assertIn('**%s**' % button, section)
+        every = re.search(r'(?m)^constant kTools = "([^"]*)"$', tools).group(1).split(',')
+        reading = re.search(r'(?m)^constant kReadingTools = "([^"]*)"$', tools).group(1).split(',')
+        refused = [name for name in every if name not in reading]
+        self.assertTrue(refused)
+        # The tools the section names are the ones refused, all of them
+        named = [name for name in re.findall(r'`([a-z_]+)`', section) if name in every]
+        self.assertEqual(sorted(named), sorted(refused))
+        self.assertNotIn('!', section)
+        self.assertNotIn('\u2014', section)
+
 
 if __name__ == '__main__':
     unittest.main()

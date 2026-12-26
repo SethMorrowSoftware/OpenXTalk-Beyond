@@ -192,6 +192,26 @@ Claude with `undo_changes` or by you with **Undo Last Change** under
 *Development > Plugins > xTalk MCP Bridge*. This works until the bridge
 is turned off.
 
+### Read Only, and a switch for each tool
+
+The bridge's menu (*Development > Plugins > xTalk MCP Bridge*, while
+the bridge is on) has two switches, both off to begin with:
+
+- **Read Only** lets Claude go on reading and looking: your stacks and
+  their scripts, pictures of cards, the Dictionary, a script paused in
+  the debugger. It refuses every tool that changes something or acts
+  for you: `make_changes`, `edit_script`, `set_script_from_file`,
+  `run_code`, `save_stack`, `undo_changes`, `close_stack`,
+  `import_hypercard`, `stop_paused_script`, `answer_dialog`,
+  `set_asking`, `set_quiet` and `restart_ide`. **Allow Changes**, in
+  the same place, turns it off again.
+- **Tools...** opens a window with a tick for each tool. A tool without
+  its tick is refused.
+
+A tool that is refused does nothing, and Claude is told that you turned
+it off and where. Both switches are kept when the bridge is turned off
+and on again, and Claude has no tool that sets either.
+
 To keep the bridge off on a computer for good, set the environment
 variable `OXTBEYOND_MCP_BRIDGE` to `off`.
 
