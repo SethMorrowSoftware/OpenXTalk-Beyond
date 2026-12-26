@@ -6312,6 +6312,7 @@ function xtaCodeScan pCode
          or matchText(tAll, "\brev(copy|delete|move)(file|folder)\b") or matchText(tAll, "\bthe\s+(defaultfolder|directory)\b") \
          or matchText(tAll, "\b(export|import)\b[^\n]*\bfile\b") or matchText(tAll, "\brevzip") \
          or matchText(tAll, "\bset\s+(the\s+)?filename\b") or matchText(tAll, "\brevxml[a-z0-9_]*file") \
+         or matchText(tAll, "(?m)^\s*(record|_internal)\b(?!\s*(pause|resume)\b)") \
          or xtbScanBuiltIn(tAll, "files|folders|directories|drives|volumes|setresource|deleteresource|copyresource|getresource|getresources") then
       put "files" & return after tRisks
    end if

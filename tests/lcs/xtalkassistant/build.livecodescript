@@ -4968,3 +4968,12 @@ on TestAllowanceAsksWhenAnObjectOfTheStackPassesItOn
    put TestUnasked("call `ownBeep` of field `Notes`" & return & "put field `Notes`", tStack, tRun) into tRan
    TestAssert "a call of an object is answered by it, and not by the card" & TestWhy(tRan["text"]), tRan["ok"] is true and tRan["held"] is false and tRan["output"] is "beeped"
 end TestAllowanceAsksWhenAnObjectOfTheStackPassesItOn
+
+-- record writes the sound it records as a file, and _internal, which the
+-- engine takes in the IDE alone, builds and signs standalones
+on TestRiskScanNamesRecordAndInternal
+   TestAssert "a sound recorded", "files" is among the lines of TestRisks("record sound file tPath")
+   TestAssert "one recorded after another statement", "files" is among the lines of TestRisks("get 1 record sound file `a.wav`")
+   TestAssert "a standalone built", "files" is among the lines of TestRisks("_internal deploy linux tParams")
+   TestAssert "the word in a name or a text is none", TestRisks("put the cRecord of me & `record sound` into tRecord") is empty
+end TestRiskScanNamesRecordAndInternal
