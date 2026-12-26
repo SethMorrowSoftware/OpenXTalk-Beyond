@@ -28,6 +28,9 @@ constant kTools = "org.openxtalk.plugin.mcpbridge-tools"
 constant kUserStack = "mcbTestUserStack"
 
 local sInfoFile, sReply
+-- The copies close_stack kept of the stacks this test's calls closed (their
+-- paths, one per line): TestTeardown removes them
+local sClosedCopies
 
 on TestSetup
    local tFolder, tStub, tName
@@ -82,14 +85,32 @@ on TestSetup
          set the _ideoverride of stack tName to true
       end if
    end repeat
-   put specialFolderPath("temporary") & "/mcbtest-" & the milliseconds & "/mcp-bridge.json" into sInfoFile
+   -- A folder of this test's own, which TestTeardown removes: the engine's
+   -- process id is in its name, since tests run several at a time, each in
+   -- an engine of its own, and two may begin in the same millisecond
+   put specialFolderPath("temporary") & "/mcbtest-" & the milliseconds & "-" & the processID & "/mcp-bridge.json" into sInfoFile
+   put empty into sClosedCopies
 end TestSetup
 
 on TestTeardown
+   local tFile
    if the long id of stack kTools is among the lines of TestStacksInUse() then
       mcbServerStop
       mcbLinkStop
    end if
+   -- What this test made in the temporary folder, and nothing of a test
+   -- that runs at the same time: the folder of the bridge's file (the file
+   -- that names the server, and the log of what ran unasked, stay in it
+   -- when the bridge stops), and the copies close_stack kept of the stacks
+   -- this test's own calls closed (TestCall)
+   set the itemDelimiter to slash
+   TestRemoveTree item 1 to -2 of sInfoFile
+   repeat for each line tFile in sClosedCopies
+      if tFile begins with (specialFolderPath("temporary") & "/oxt-mcp-closed-") and there is a file tFile then
+         delete file tFile
+      end if
+   end repeat
+   put empty into sClosedCopies
 end TestTeardown
 
 private function TestStacksInUse
@@ -116,7 +137,7 @@ end TestToken
 
 -- A call as the MCP server sends it, answered: the parsed answer
 private function TestCall pTool, pArgumentsJson
-   local tLine
+   local tLine, tReply, tCopy
    if pArgumentsJson is empty then
       put "{}" into pArgumentsJson
    end if
@@ -124,7 +145,12 @@ private function TestCall pTool, pArgumentsJson
    put "{" & quote & "id" & quote & ":7," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
          quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & pTool & quote & "," & \
          quote & "arguments" & quote & ":" & pArgumentsJson & "}" into tLine
-   return xtaJsonParse(mcbHandleLine(tLine))
+   put xtaJsonParse(mcbHandleLine(tLine)) into tReply
+   -- (the copy close_stack keeps of a stack it closed, for TestTeardown)
+   if pTool is "close_stack" and matchText(xtaJsonText(xtaJsonMember(tReply, "text")), "A copy is in (.+\.oxtstack), in case", tCopy) then
+      put tCopy & return after sClosedCopies
+   end if
+   return tReply
 end TestCall
 
 private function TestText pReply
@@ -1324,6 +1350,21 @@ on TestImportHyperCard
    put TestCall("import_hypercard", "{`file`:`" & tFile & "`}") into tReply
    TestAssert "an HFS+ volume, imported", TestIsError(tReply) and TestText(tReply) contains "The disk image cannot be read: an HFS+ volume"
    delete file tFile
+   -- After a HyperCard stack was imported, the engine no longer finds the
+   -- handlers of this script that it had not called before, and a dispatch
+   -- to it comes back unhandled (seen here; the cause is not known, and
+   -- the bridge's own handlers are found as before). So the runner's
+   -- TestTearDown does not run after this test, and what the test made
+   -- (TestTeardown) is removed here, by statements alone
+   local tFolder, tName
+   mcbServerStop
+   mcbLinkStop
+   set the itemDelimiter to slash
+   put item 1 to -2 of sInfoFile into tFolder
+   repeat for each line tName in files(tFolder)
+      delete file (tFolder & slash & tName)
+   end repeat
+   delete folder tFolder
 end TestImportHyperCard
 
 --------------------------------------------------------------------------------
@@ -4428,3 +4469,46 @@ on TestTheWebMenuSaysWhenTheServerIsOlder
    TestAssert "the server the page gives is not older than itself", the result is empty
    delete stack "org.openxtalk.plugin.mcpbridge"
 end TestTheWebMenuSaysWhenTheServerIsOlder
+
+--------------------------------------------------------------------------------
+-- The tests remove what they make
+--
+-- Each test's bridge writes its file in a folder of the temporary folder,
+-- and the file that names the server stays there when the bridge stops:
+-- nothing removed the folder, and the temporary folder came to hold
+-- thousands of them. TestTeardown removes it, and the copies close_stack
+-- kept of the stacks the test closed. Tests run several at a time, each in
+-- an engine of its own, so the folder's name has that engine's process id,
+-- and nothing that another test made is touched.
+on TestTheTestsRemoveWhatTheyMake
+   local tFolder, tOther, tOtherCopy, tReply, tCopy
+   TestStart
+   set the itemDelimiter to slash
+   put item 1 to -2 of sInfoFile into tFolder
+   TestAssert "the bridge's file is in a folder of this test's own", there is a file sInfoFile \
+         and tFolder begins with (specialFolderPath("temporary") & "/mcbtest-") and tFolder ends with ("-" & the processID)
+   -- What another test, running now, would have in the temporary folder
+   -- (under a process id that no engine has, so that it is nobody's)
+   put specialFolderPath("temporary") & "/mcbtest-" & the milliseconds & "-0" into tOther
+   create folder tOther
+   put "x" into url ("binfile:" & tOther & "/mcp-bridge-server.json")
+   put specialFolderPath("temporary") & "/oxt-mcp-closed-" & the seconds & "-other" & random(100000) & ".oxtstack" into tOtherCopy
+   put "x" into url ("binfile:" & tOtherCopy)
+   -- A stack this test's calls made, closed: the bridge keeps a copy
+   put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`mcbCleanMade`,`rect`:[100,100,400,300]}]}") into tReply
+   put TestCall("close_stack", "{`stack`:`mcbCleanMade`}") into tReply
+   put empty into tCopy
+   get matchText(TestText(tReply), "A copy is in (.+\.oxtstack), in case", tCopy)
+   TestAssert "a stack the test made is closed, and a copy kept", not TestIsError(tReply) and tCopy is not empty and there is a file tCopy
+   TestAssert "the folder holds what stays when the bridge stops", there is a file (tFolder & "/mcp-bridge-server.json")
+   -- The end of a test, as the runner calls it (it calls it once more
+   -- after this handler, which then finds nothing left to do)
+   TestTeardown
+   TestAssert "the test's folder is removed, with all in it", there is not a folder tFolder
+   TestAssert "the copy of the stack it closed is removed", tCopy is not empty and there is not a file tCopy
+   TestAssert "another test's folder is left alone", there is a file (tOther & "/mcp-bridge-server.json")
+   TestAssert "another test's copy is left alone", there is a file tOtherCopy
+   delete file (tOther & "/mcp-bridge-server.json")
+   delete folder tOther
+   delete file tOtherCopy
+end TestTheTestsRemoveWhatTheyMake
