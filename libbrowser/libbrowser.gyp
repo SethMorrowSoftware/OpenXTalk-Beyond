@@ -359,6 +359,7 @@
                         'libraries':
                         [
                             '-luser32',
+                            '-lgdi32',
                         ],
 
                         'msvs_settings':
