@@ -55,6 +55,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 PLUGIN = os.path.join(REPO, 'ide', 'Extensions', 'org.openxtalk.plugin.mcpbridge')
@@ -463,6 +464,19 @@ const timer = setInterval(() => {
   }
 }, 20);
 '''
+
+# Why a test that runs PAGE_HARNESS skips itself under a Node.js that has
+# no WebSocket built in: the page's script is made for a browser, which
+# has one, and Node.js has one from 22 on. server.js needs none (it runs
+# on Node.js 16), so every other test runs there.
+PAGE_NEEDS = 'the web IDE\'s page script runs only under a Node.js with WebSocket built in (22 or later)'
+
+
+def node_has_websocket():
+    """Whether Node.js, as the tests start it, has WebSocket built in."""
+    asked = subprocess.run([NODE, '-e', "process.exit(typeof WebSocket === 'function' ? 0 : 1)"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    return asked.returncode == 0
 
 
 class McpBridgeServerBase(unittest.TestCase):
@@ -1599,7 +1613,9 @@ class McpBridgeWebServerTest(McpBridgeServerBase):
         """Runs the page's own script (mcp/web-link.js) under Node, which has
         WebSocket and the browser's crypto, until it is connected and has
         answered calls requests, or 8 seconds pass; its last state, and the
-        requests it queued."""
+        requests it queued. Skips the test under a Node.js too old for it."""
+        if not node_has_websocket():
+            self.skipTest(PAGE_NEEDS)
         harness = os.path.join(self.folder, 'page.js')
         with open(harness, 'w') as f:
             f.write(PAGE_HARNESS)
@@ -3966,6 +3982,41 @@ class McpBridgeServerSmallFaultsTest(McpBridgeServerBase):
         result = self.call('pending_result', {'request': 2, 'wait_seconds': '0'})
         self.assertLess(time.time() - started, 15)
         self.assertIn('Call 2 (run_code) is not done yet', result['content'][0]['text'])
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeWebPageOnAnOlderNodeTest(unittest.TestCase):
+    """The three tests that run the web IDE's page script under Node.js
+    need a WebSocket built into it, which Node.js has from 22 on. The
+    server itself runs on Node.js 16, and under one that old those tests
+    ended in errors (the page script's output was no JSON) where they have
+    nothing to say: they skip themselves, and say why."""
+
+    #: Node.js 22 and later, started so, has no WebSocket: as one before 22
+    WITHOUT = '--no-experimental-websocket'
+
+    def outcome(self, name):
+        """What came of the test name of McpBridgeWebServerTest, run here."""
+        result = unittest.TestResult()
+        McpBridgeWebServerTest(name).run(result)
+        self.assertEqual([text for _, text in result.errors + result.failures], [], name)
+        return [reason for _, reason in result.skipped]
+
+    def test_the_page_tests_skip_themselves_where_node_has_no_websocket(self):
+        env = {}
+        if node_has_websocket():
+            started = subprocess.run([NODE, self.WITHOUT, '-e', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            if started.returncode != 0:
+                self.skipTest('this Node.js cannot be started without its WebSocket')
+            env['NODE_OPTIONS'] = (os.environ.get('NODE_OPTIONS', '') + ' ' + self.WITHOUT).strip()
+        with unittest.mock.patch.dict(os.environ, env):
+            self.assertFalse(node_has_websocket())
+            for name in ('test_web_the_page_script_connects_to_its_server',
+                         'test_web_the_page_script_refuses_a_server_with_another_key',
+                         'test_web_the_page_script_refuses_another_program_on_the_port'):
+                self.assertEqual(self.outcome(name), [PAGE_NEEDS], name)
+            # A test that runs no page script is not skipped there
+            self.assertEqual(self.outcome('test_web_a_call_goes_to_the_page_without_a_token'), [])
 
 
 if __name__ == '__main__':
