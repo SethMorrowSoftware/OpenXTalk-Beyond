@@ -4014,7 +4014,7 @@ end mcbTellIDEOfClose
 -- "problem". It replaces no file but the stack's own: a path Claude was
 -- misled into giving, or got wrong, takes nothing the user has.
 private function mcbSaveAsFile pPath, pStack
-   local tResult, tPath, tFolder, tLower, tExtension, tFound
+   local tResult, tPath, tFolder, tLower, tExtension, tFound, tError
    put pPath into tPath
    replace backslash with slash in tPath
    if not (char 1 of tPath is slash or matchText(tPath, "^[A-Za-z]:/")) then
@@ -4052,6 +4052,20 @@ private function mcbSaveAsFile pPath, pStack
    end if
    if there is a folder tPath then
       put quote & tPath & quote && "is a folder." into tResult["problem"]
+      return tResult
+   end if
+   -- A stack whose file is in one of the IDE's own folders counts as the
+   -- IDE's (mcbIsIDEStack): saved there, the user's stack would be out
+   -- of reach of every tool from then on, this one too
+   put false into tFound
+   try
+      put xtaBuildIsIDEFile(tPath) into tFound
+   catch tError
+      put false into tFound
+   end try
+   if tFound is true then
+      put "the folder" && quote & tFolder & quote && "is one of the IDE's own, and a stack saved there would count as the IDE's: " & \
+            "these tools could not read, change or save it again. Save it in another folder, or ask the user to save it there themselves." into tResult["problem"]
       return tResult
    end if
    if there is a file tPath and not mcbSamePath(tPath, the effective filename of pStack) then

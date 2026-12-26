@@ -4231,3 +4231,35 @@ on TestAnAnswerGoesOnlyToTheConnectionThatAsked
    TestAssert "the user is told so", mcbTestAsked() contains "too late"
    TestAssert "and the other connection is sent nothing", sLines[sTwinSecond] is empty
 end TestAnAnswerGoesOnlyToTheConnectionThatAsked
+
+-- A stack whose file is in one of the IDE's own folders counts as the
+-- IDE's. save_stack saved the user's stack as a file there and said only
+-- that it was saved: from then on no tool would read, change, save or
+-- close the stack the user was working on, and list_stacks left it out.
+on TestSaveStackKeepsOutOfTheIDEsFolders
+   local tReply, tFolder, tStack, tFile, tAsked
+   TestStart
+   put TestIDEFolders() into tFolder
+   put TestUserStack() into tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put tFolder & "/Toolset/palettes/mine.oxtstack" into tFile
+   put mcbTestAsked() into tAsked
+   put TestCall("save_stack", "{`stack`:`" & kUserStack & "`,`file`:`" & tFile & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a file in a folder of the IDE's is refused, and says why", TestIsError(tReply) and TestText(tReply) contains "Nothing was saved" \
+         and TestText(tReply) contains "the IDE's own"
+   TestAssert "the user is not asked about it", mcbTestAsked() is tAsked
+   TestAssert "nothing is saved there", there is not a file tFile and the effective filename of tStack is empty
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "and the stack is still the user's to work on", not TestIsError(tReply)
+   -- In a folder of the user's it is saved as before
+   put tFolder & "/Documents/mine.oxtstack" into tFile
+   put TestCall("save_stack", "{`stack`:`" & kUserStack & "`,`file`:`" & tFile & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "in another folder it is saved as before", not TestIsError(tReply) and there is a file tFile and mcbTestAsked() is not tAsked
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "and stays the user's", not TestIsError(tReply)
+   delete stack kUserStack
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestSaveStackKeepsOutOfTheIDEsFolders
