@@ -2308,10 +2308,16 @@ end xtbBehaviorOf
 -- goes to that card meanwhile, and a closed stack is opened hidden and
 -- closed again, all with messages locked. xObject is the control's long
 -- id, and is its new one after.
-private command xtbSetLayer @xObject, pLevel
-   local tStack, tCard, tCurrent, tOpened, tWasVisible, tOldRelayer, tError, tNow
+-- pGroup, where undo gives it: the id of the group the control was in, or
+-- 0 for none. The engine also puts a control in a group when its layer is
+-- the one after the group's last control, so a card's button right above
+-- a background came back inside the background, and on every card that
+-- shows it. With 0 the control is taken out again and put above the group.
+private command xtbSetLayer @xObject, pLevel, pGroup
+   local tStack, tCard, tCurrent, tOpened, tWasVisible, tOldRelayer, tError, tNow, tId
    put xtbStackOf(xObject) into tStack
    put xtbCardOf(xObject) into tCard
+   put the id of xObject into tId
    put false into tOpened
    put the relayerGroupedControls into tOldRelayer
    lock screen
@@ -2329,6 +2335,22 @@ private command xtbSetLayer @xObject, pLevel
       end if
       set the relayerGroupedControls to true
       set the layer of xObject to pLevel
+      if pGroup is 0 then
+         put the long id of control id tId of tStack into tNow
+         if word 1 of the long id of the owner of tNow is "group" then
+            -- Layer 1 is in no group. From there, and with the
+            -- relayerGroupedControls false, its layer is the one above
+            -- the group; where the group is the last thing on the card
+            -- the engine puts it under the group, so it goes to the top
+            set the layer of tNow to 1
+            put the long id of control id tId of tStack into tNow
+            set the relayerGroupedControls to false
+            set the layer of tNow to pLevel
+            if the layer of tNow < pLevel then
+               set the layer of tNow to the number of controls of tCard + 1
+            end if
+         end if
+      end if
    catch tError
    end try
    set the relayerGroupedControls to tOldRelayer
@@ -3069,8 +3091,18 @@ end xtbUndoStep
 -- Everything a change can set on pObject: its properties, script and
 -- custom properties (every set)
 private function xtbSnapshot pObject
-   local tSnap, tSet
+   local tSnap, tSet, tOwner
    put the properties of pObject into tSnap["properties"]
+   -- The group a control is in, or 0: its layer alone does not say
+   -- (xtbSetLayer)
+   if word 1 of pObject is not among the items of "stack,card" then
+      put the long id of the owner of pObject into tOwner
+      if word 1 of tOwner is "group" then
+         put the id of tOwner into tSnap["group"]
+      else
+         put 0 into tSnap["group"]
+      end if
+   end if
    put the script of pObject into tSnap["script"]
    put the customPropertySets of pObject into tSnap["sets"]
    put the customProperties of pObject into tSnap["custom"]
@@ -3126,7 +3158,7 @@ private command xtbRestore pObject, pSnap, pNames, pExtras
       if tName is among the keys of pSnap["properties"] then
          try
             if tName is "layer" and tIsControl then
-               xtbSetLayer pObject, pSnap["properties"][tName]
+               xtbSetLayer pObject, pSnap["properties"][tName], pSnap["group"]
             else
                set tName of pObject to pSnap["properties"][tName]
             end if
@@ -3142,7 +3174,7 @@ private command xtbRestore pObject, pSnap, pNames, pExtras
       if xtbValueText(tNow[tName]) is not xtbValueText(pSnap["properties"][tName]) then
          try
             if tName is "layer" and tIsControl then
-               xtbSetLayer pObject, pSnap["properties"][tName]
+               xtbSetLayer pObject, pSnap["properties"][tName], pSnap["group"]
             else
                set tName of pObject to pSnap["properties"][tName]
             end if
@@ -3308,7 +3340,11 @@ private command xtbRestoreDeleted pRecord
       set the id of tNew to pRecord["id"]
       put the long id of control id pRecord["id"] of tStack into tNew
       xtbRestoreIds tNew, pRecord["ids"]
-      xtbSetLayer tNew, pRecord["layer"]
+      if pRecord["group"] is not empty then
+         xtbSetLayer tNew, pRecord["layer"], pRecord["group"]
+      else
+         xtbSetLayer tNew, pRecord["layer"], 0
+      end if
       if pRecord["cards"] is an array then
          xtbRestoreTextsByCard tStack, pRecord["cards"]
       end if

@@ -2384,3 +2384,54 @@ on TestUndoOfARunOnAScriptOnlyStackKeepsWhatItHolds
    unlock messages
    TestDeleteFolder tFolder
 end TestUndoOfARunOnAScriptOnlyStackKeepsWhatItHolds
+
+--------------------------------------------------------------------------------
+-- A control right above a group
+
+-- The engine puts a control whose layer is the one after a group's last
+-- control in that group. Undo of a delete, and of a change of layer, set
+-- the layer the control had, so a card's button right above a background
+-- came back inside the background, and so on every card that shows it
+on TestUndoPutsAControlBackAboveAGroupNotInIt
+   local tStack, tCard, tGroup, tId, tApplied, tUndone
+   put TestNewStack("xtaBuildAbove") into tStack
+   put the long id of card 1 of tStack into tCard
+   create group "Background" in tCard
+   put it into tGroup
+   create field "Name" in tGroup
+   set the backgroundBehavior of tGroup to true
+   set the defaultStack to the short name of tStack
+   create card
+   create button "Only Here" in tCard
+   put the id of button "Only Here" of tCard into tId
+   create button "Top" in tCard
+   -- Between the background and another control
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & tId & "}]}", tStack)) into tApplied
+   TestAssert "the button is deleted", tApplied["ok"] is true and there is not a button "Only Here" of tCard
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "undone", tUndone["ok"] is true
+   TestAssert "the button is back on its card, not in the background", word 1 of the long id of the owner of button "Only Here" of tCard is "card"
+   TestAssert "at its layer", the layer of button "Only Here" of tCard is 3 and the layer of button "Top" of tCard is 4
+   TestAssert "with its id", the id of button "Only Here" of tCard is tId
+   TestAssert "and the other card has no button", the number of buttons of card 2 of tStack is 0
+   -- A change of its layer, undone
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tId & ",`properties`:{`layer`:4}}]}", tStack)) into tApplied
+   TestAssert "its layer is changed", tApplied["ok"] is true and the layer of button "Only Here" of tCard is 4
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "the change of layer is undone", tUndone["ok"] is true and the layer of button "Only Here" of tCard is 3
+   TestAssert "and the button is on its card still", word 1 of the long id of the owner of button "Only Here" of tCard is "card"
+   -- As the last control of its card
+   delete button "Top" of tCard
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & tId & "}]}", tStack)) into tApplied
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "the last control of the card is undone", tApplied["ok"] is true and tUndone["ok"] is true
+   TestAssert "and is on its card, above the background", word 1 of the long id of the owner of button "Only Here" of tCard is "card" and the layer of button "Only Here" of tCard is 3
+   TestAssert "and the other card has no button still", the number of buttons of card 2 of tStack is 0
+   -- A control of the group stays in the group
+   create button "Inside" in tGroup
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of button "Inside" of tCard & "}]}", tStack)) into tApplied
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "the last control of a group is undone", tApplied["ok"] is true and tUndone["ok"] is true
+   TestAssert "and is in its group", word 1 of the long id of the owner of button "Inside" of tCard is "group" and the layer of button "Inside" of tCard is 3
+   TestAssert "under the card's button", word 1 of the long id of the owner of button "Only Here" of tCard is "card" and the layer of button "Only Here" of tCard is 4
+end TestUndoPutsAControlBackAboveAGroupNotInIt
