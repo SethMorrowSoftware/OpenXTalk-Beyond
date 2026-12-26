@@ -685,7 +685,8 @@ class TheFiles(unittest.TestCase):
 
     def test_the_notes(self):
         text = nightly.notes(HEAD, CUT, '0.2.9', {'windows': '1', 'macos': '2', 'linux': '3'},
-                             'https://github.com', 'o/r', generated='* A fix by @someone in #720',
+                             'https://github.com', 'o/r',
+                             generated='* A fix by @someone in https://github.com/o/r/pull/720',
                              sums='abc  OXT-Beyond-0.2.9-mac-universal.dmg')
         self.assertEqual(nightly.marked({'body': text}), (HEAD, CUT))
         self.assertIn('not a release', text)
@@ -696,8 +697,11 @@ class TheFiles(unittest.TestCase):
         # where a Core nightly's components come from
         self.assertIn('Tools > Components... installs them from the nightly it came from', text)
         self.assertIn('OXT-Beyond-0.2.9-mac-universal.dmg', text)
-        # a community effort: no bylines (the project's rule)
+        # a community effort: no bylines (the project's rule), GitHub's
+        # list of changes included
         self.assertNotIn('Seth', text)
+        self.assertNotIn('@someone', text)
+        self.assertIn('* A fix (https://github.com/o/r/pull/720)', text)
 
     def test_the_notes_name_each_build_s_commit(self):
         # an IDE finds its nightly by the commit it was built from, which
@@ -752,6 +756,7 @@ class TheWorkflow(unittest.TestCase):
             self.assertIn(workflow(name)['name'], self.on['workflow_run']['workflows'])
         self.assertIn('.github/workflows/nightly.yml', self.on['pull_request']['paths'])
         self.assertIn('tools/ci/nightly.py', self.on['pull_request']['paths'])
+        self.assertIn('tools/ci/release_notes.py', self.on['pull_request']['paths'])
 
     def test_any_run_on_main_takes_an_owed_cutoff(self):
         # 2026-12-13 and 2026-12-14: GitHub never started the 06:23 run,

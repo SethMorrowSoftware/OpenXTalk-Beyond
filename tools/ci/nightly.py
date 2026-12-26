@@ -99,7 +99,8 @@ Tools > Components... has its own nightly's to add.
 
 notes writes the release's notes: what the nightly is, the commit and
 cutoff, the runs it took, the changes since the last release (GitHub's
-generated list, --generated) and the SHA256SUMS.
+generated list, --generated, without the authors it names, as in a
+release's notes) and the SHA256SUMS.
 
 The publish run uploads the files to the draft and publishes it where it
 stands; then retire deletes the published nightlies but the newest two,
@@ -133,6 +134,7 @@ sys.path.insert(0, HERE)
 import android_runs  # noqa: E402  (gh_api, matches, names)
 import mac_nightly  # noqa: E402  (decide, start, paths_ignore)
 import release_assets  # noqa: E402  (expected, check_artifact, SUMS)
+import release_notes  # noqa: E402  (without_authors)
 
 # the rolling tag of the first design (2026-12-10), which GitHub would not
 # let the workflow make; retire removes one should it be there
@@ -733,7 +735,7 @@ def notes(commit, when, version, runs, server, repo, generated='', sums='', buil
            '%s.' % (version, NIGHTLY_PAGE % (server, repo)),
            '']
     if generated.strip():
-        out += ['## Changes since the last release', '', generated.strip(), '']
+        out += ['## Changes since the last release', '', release_notes.without_authors(generated).strip(), '']
     if sums.strip():
         out += ['## SHA256SUMS', '', '```', sums.strip(), '```', '']
     return '\n'.join(out)
