@@ -63,6 +63,15 @@ on editorResize
    
    local tButtonWidth
    put (the width of me - kControlGap) / 2 into tButtonWidth
+   
+   -- OXT-Beyond: in a narrow row (Row behavior of a data grid's form) the
+   -- words "Inspect object" were cut off at both ends: there the button
+   -- says "Inspect"
+   set the label of button "Inspect object" of me to empty
+   if the formattedWidth of button "Inspect object" of me > tButtonWidth then
+      set the label of button "Inspect object" of me to "Inspect"
+   end if
+   
    set the rect of button "Edit script" of me to 0,0,tButtonWidth,kButtonHeight
    set the rect of button "Inspect object" of me to 0,0,tButtonWidth,kButtonHeight
    
