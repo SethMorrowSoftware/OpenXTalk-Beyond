@@ -61,6 +61,8 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaBuildApply(pPlan)             makes it, all or nothing
 --    xtaBuildUndo(pEntry, pForce), xtaBuildUndoAll(pForce)
 --    xtaBuildEntries()                the journal, for the window
+--    xtaBuildStackGone pStack         a stack was closed: its entries go
+--    xtaBuildStackRenamed pOld, pNew  a stack has a new name: they follow
 --    xtaRunPlan(pInput, pStack), xtaRunCode(pRun), xtaRiskScan(pCode)
 --    xtaCheckpointSave(pStack), xtaCheckpointRestore(pPath, pStack)
 --    xtaDebugState()                  a paused script, for the model
@@ -111,14 +113,17 @@ constant kObjectNameError = 353
 constant kAbortErrors = "98,160,171,240,251,324,470,488,538,604,624"
 
 -- The journal: entries 1 to N, each an array with "number", "kind"
--- ("changes" or "run"), "state" ("applied" or "undone"), "main" (the name
--- of the main stack it changed), "stack" (the long id of the stack),
+-- ("changes" or "run"), "state" ("applied", "undone", or "closed" once its
+-- stack was closed), "main" (the name of the main stack it changed),
+-- "mainId" (that stack's long id), "stack" (the long id of the stack),
 -- "summary" (a line for the user), "steps" (what to undo, in order),
 -- "prints" (how it left each object, by long id), "before" (how the
 -- objects of the entries before it on the same stack were when it was
 -- made, by long id), "after" (how it left those same objects), and for a
 -- run "checkpoint" (the file it reverts to)
 local sJournal
+-- True once the IDE was asked to say when a stack is closed or renamed
+local sWatching
 -- This session's folder of checkpoints, and how many it has
 local sCheckpointFolder, sCheckpointCount
 -- True while xtaBuildPlan checks a batch whose scripts are only compiled
@@ -1393,6 +1398,9 @@ function xtaBuildApply pPlan
    put pPlan["stack"] into tStack
    put "changes" into tEntry["kind"]
    if tStack is not empty then
+      -- The entries made earlier name the stack as it is named now, before
+      -- any of their ids is used
+      get xtbAnchorEntries(the short name of xtbMainStackOf(tStack))
       put xtbBeforePrints(the short name of xtbMainStackOf(tStack)) into tEntry["before"]
    end if
    lock screen
@@ -1422,7 +1430,8 @@ function xtaBuildApply pPlan
    end if
 
    put tStack into tEntry["stack"]
-   put the short name of xtbMainStackOf(tStack) into tEntry["main"]
+   put xtbMainStackOf(tStack) into tEntry["mainId"]
+   put the short name of tEntry["mainId"] into tEntry["main"]
    put "applied" into tEntry["state"]
    put the number of elements of sJournal + 1 into tEntry["number"]
    -- The cards made are opened, the last one last to show the user what was
@@ -1444,6 +1453,7 @@ function xtaBuildApply pPlan
       put "Applied" && the number of elements of pPlan["changes"] && "changes to the stack" && quote & tEntry["main"] & quote into tEntry["summary"]
    end if
    put tEntry into sJournal[tEntry["number"]]
+   xtbWatchStacks
    put tEntry["number"] into tResult["entry"]
    put tEntry["summary"] into tResult["summary"]
    put tEntry["summary"] & ":" into tResult["text"]
@@ -1520,7 +1530,18 @@ private function xtbStillThere pPlan
       end if
       return empty
    end if
-   if pPlan["stack"] is empty or there is not a pPlan["stack"] then
+   if pPlan["stack"] is empty then
+      return "the stack" && quote & pPlan["name"] & quote && "is no longer open."
+   end if
+   -- Asked first, and without evaluating the id the plan took: one of a
+   -- file the stack no longer has would make the engine read that file
+   if xtbIsStaleStack(pPlan["stack"]) then
+      if pPlan["name"] is among the lines of the mainStacks then
+         return "the stack" && quote & pPlan["name"] & quote && "was saved as another file since the batch was checked: send the batch again."
+      end if
+      return "the stack" && quote & pPlan["name"] & quote && "is no longer open."
+   end if
+   if there is not a pPlan["stack"] then
       return "the stack" && quote & pPlan["name"] & quote && "is no longer open."
    end if
    repeat with tIndex = 1 to the number of elements of pPlan["changes"]
@@ -1533,6 +1554,32 @@ private function xtbStillThere pPlan
    end repeat
    return empty
 end xtbStillThere
+
+-- True when pStack (the long id of a stack, as it was taken earlier) names
+-- no stack in memory now: its main stack was closed, renamed or saved as
+-- another file since. Asked without evaluating pStack: the id of a file
+-- the stack no longer has would make the engine read that file again
+private function xtbIsStaleStack pStack
+   local tMain, tName
+   put xtbMainRefOf(pStack) into tMain
+   repeat for each line tName in the mainStacks
+      if the long id of stack tName is tMain then
+         return false
+      end if
+   end repeat
+   return true
+end xtbIsStaleStack
+
+-- The main stack's part of the long id of a stack: the whole of a main
+-- stack's, the end of a substack's (stack "Sub" of stack "Main")
+private function xtbMainRefOf pStack
+   local tAt
+   put offset(quote & " of stack " & quote, pStack) into tAt
+   if tAt > 0 then
+      return char tAt + 5 to -1 of pStack
+   end if
+   return pStack
+end xtbMainRefOf
 
 -- Makes one change. xStack is the long id of the batch's stack (set by a
 -- create stack), xRefs the long ids of what the batch made, by ref, and
@@ -1820,11 +1867,13 @@ end xtaBuildEntries
 -- wrong (nothing is renamed then). For the MCP bridge's save_stack, which
 -- names a stack never saved at its first save.
 function xtaBuildRenameStack pStack, pNew
-   local tOld, tOldPrint, tNewStack, tNewPrint, tIndex, tError
+   local tOld, tOldRef, tOldPrint, tNewStack, tNewPrint, tIndex, tError
    if there is not a pStack then
       return "the stack is no longer open"
    end if
    put the short name of pStack into tOld
+   get xtbAnchorEntries(tOld)
+   put the long id of pStack into tOldRef
    put xtbPrint(pStack) into tOldPrint
    lock messages
    try
@@ -1838,32 +1887,237 @@ function xtaBuildRenameStack pStack, pNew
    put xtbPrint(tNewStack) into tNewPrint
    repeat for each key tIndex in sJournal
       if sJournal[tIndex]["main"] is tOld then
-         put xtbRenamedEntry(sJournal[tIndex], tOld, pNew, tOldPrint, tNewPrint, tNewStack) into sJournal[tIndex]
-         put pNew into sJournal[tIndex]["main"]
+         put xtbRenamedEntry(sJournal[tIndex], tOldRef, tNewStack, tOld, pNew, tOldPrint, tNewPrint) into sJournal[tIndex]
       end if
    end repeat
    return empty
 end xtaBuildRenameStack
 
--- The journal entry pEntry of the stack renamed from pOld to pNew, with
--- each reference to an object in it naming the stack by its new name: the
--- entry's stack, the keys of its prints, the objects its steps made,
--- changed or deleted, the name of a step that made the stack, and the
--- stack's own print taken again. What a step kept of an object (its
--- snapshot: the user's properties and custom properties) is left as it
--- was, so that undo puts back what was there, but for the stack's own
--- name. A run's checkpoint file keeps the old name inside it, which undo
--- puts right (checkpointName).
-private function xtbRenamedEntry pEntry, pOld, pNew, pOldPrint, pNewPrint, pNewStack
+-- Tells the journal that the stack named pOld is named pNew now (the user
+-- renamed it; the IDE's ideNameChanged says so): its entries follow, as
+-- xtaBuildRenameStack makes them, so that they can still be undone. A
+-- print of the stack itself is left as it was taken, so Undo asks about
+-- the stack the user renamed. pOld and pNew are short names, or names as
+-- the nameChanged message gives them (stack "Name"). The result is how
+-- many entries followed.
+command xtaBuildStackRenamed pOld, pNew
+   local tIndex, tCount, tRef, tOldRef, tNewRef, tError
+   put xtbPlainStackName(pOld) into pOld
+   put xtbPlainStackName(pNew) into pNew
+   put 0 into tCount
+   if pOld is empty or pNew is empty or pOld is pNew then
+      return tCount
+   end if
+   if pNew is among the lines of the mainStacks then
+      xtbFollowRename pOld, pNew
+      return the result
+   end if
+   -- A substack: the entries made in it, when their main stack has one of
+   -- the new name now
+   repeat for each key tIndex in sJournal
+      put sJournal[tIndex]["stack"] into tRef
+      if sJournal[tIndex]["state"] is not "applied" or not (tRef begins with ("stack" && quote & pOld & quote && "of stack ")) then
+         next repeat
+      end if
+      if xtbAnchorEntries(sJournal[tIndex]["main"]) is not empty then
+         next repeat
+      end if
+      put sJournal[tIndex]["stack"] into tOldRef
+      put "stack" && quote & pNew & quote && "of" && sJournal[tIndex]["mainId"] into tNewRef
+      try
+         if there is a tNewRef then
+            put xtbRenamedEntry(sJournal[tIndex], tOldRef, tNewRef, empty, empty, empty, empty) into sJournal[tIndex]
+            put xtbMainRefOf(tNewRef) into sJournal[tIndex]["mainId"]
+            add 1 to tCount
+         end if
+      catch tError
+      end try
+   end repeat
+   return tCount
+end xtaBuildStackRenamed
+
+-- Tells the journal that pStack (a main stack or a substack: its short
+-- name, or the long id it had) was closed and taken out of memory: the
+-- entries still applied there can never be undone, so they are "closed"
+-- from now on, and a new stack of the same name is not undone into. The
+-- bridge's close_stack calls it. The result is how many entries went.
+command xtaBuildStackGone pStack
+   local tName, tIndex, tCount, tEntry
+   put xtbPlainStackName(pStack) into tName
+   put 0 into tCount
+   if pStack is empty then
+      return tCount
+   end if
+   repeat for each key tIndex in sJournal
+      put sJournal[tIndex] into tEntry
+      if tEntry["state"] is not "applied" then
+         next repeat
+      end if
+      if tEntry["main"] is tName or xtbEntryMainRef(tEntry) is pStack or tEntry["stack"] is pStack \
+            or tEntry["stack"] begins with ("stack" && quote & tName & quote && "of stack ") then
+         xtbCloseEntry tIndex
+         add 1 to tCount
+      end if
+   end repeat
+   return tCount
+end xtaBuildStackGone
+
+-- The entry pIndex can never be undone: its stack is gone
+private command xtbCloseEntry pIndex
+   put "closed" into sJournal[pIndex]["state"]
+   -- A run's checkpoint has nothing left to revert
+   if sJournal[pIndex]["checkpoint"] is not empty then
+      if there is a file sJournal[pIndex]["checkpoint"] then
+         delete file sJournal[pIndex]["checkpoint"]
+      end if
+   end if
+end xtbCloseEntry
+
+-- Asks the IDE, once, to say when a stack is taken out of memory and when
+-- one is renamed (ideDestroyStack and ideNameChanged, below), so that the
+-- journal hears of what the user does to a stack outside the assistant.
+-- Where there is no IDE nothing answers, and nothing is asked again.
+private command xtbWatchStacks
+   local tError
+   if sWatching is true then
+      exit xtbWatchStacks
+   end if
+   put true into sWatching
+   try
+      dispatch "revIDESubscribe" to me with "ideDestroyStack"
+      dispatch "revIDESubscribe" to me with "ideNameChanged"
+   catch tError
+   end try
+end xtbWatchStacks
+
+-- The IDE took a stack out of memory. It names the stack it was asked to
+-- close, which may be a substack of the main stack that went with it, so
+-- the journal is gone through instead: an entry still applied whose main
+-- stack is not in memory any more, or whose substack is not in its main
+-- stack, is closed. Asked by name, never with an id the entry took.
+on ideDestroyStack pStack
+   local tIndex, tMain, tRef, tAt
+   repeat for each key tIndex in sJournal
+      if sJournal[tIndex]["state"] is not "applied" then
+         next repeat
+      end if
+      put sJournal[tIndex]["main"] into tMain
+      if tMain is not among the lines of the mainStacks then
+         xtbCloseEntry tIndex
+         next repeat
+      end if
+      put sJournal[tIndex]["stack"] into tRef
+      put offset(quote & " of stack " & quote, tRef) into tAt
+      if tAt > 8 then
+         if char 8 to tAt - 1 of tRef is not among the lines of the substacks of stack tMain then
+            xtbCloseEntry tIndex
+         end if
+      end if
+   end repeat
+   pass ideDestroyStack
+end ideDestroyStack
+
+-- The IDE passes on every nameChanged: the old and the new name as "the
+-- name" gives them (stack "Name"), and the object. A stack's entries follow.
+on ideNameChanged pOldName, pNewName, pObject
+   if word 1 of pOldName is "stack" and word 1 of pNewName is "stack" then
+      xtaBuildStackRenamed pOldName, pNewName
+   end if
+   pass ideNameChanged
+end ideNameChanged
+
+-- A stack's short name from pName: a short name as it is, or the name
+-- between the quotes of stack "Name"
+private function xtbPlainStackName pName
+   put word 1 to -1 of pName into pName
+   if pName begins with ("stack" && quote) and char -1 of pName is quote and not (pName contains (quote && "of stack" && quote)) then
+      return char 8 to -2 of pName
+   end if
+   return pName
+end xtbPlainStackName
+
+-- Makes the entries still applied on the main stack named pMain name it,
+-- and all that is in it, as it is named now. A long id ends with the
+-- stack's name while it has no file and with its file once it has one, so
+-- a first save, Save As or a new name leaves the ids an entry took stale:
+-- undo then found nothing to undo and said it had undone it, and the id of
+-- a file the stack no longer has made the engine read that file again (in
+-- the IDE, a question whether to purge the open stack, for every id). So
+-- the stack is found by its name among the main stacks in memory, never by
+-- an old id, and the ends of the ids are rewritten. Returns empty, or why
+-- the entries cannot be used now (no main stack of that name is in
+-- memory: it was closed, or renamed by the user): they are left as they
+-- are, still applied.
+private function xtbAnchorEntries pMain
+   local tNow, tIndex, tOld
+   if pMain is empty then
+      return empty
+   end if
+   if pMain is not among the lines of the mainStacks then
+      return "The stack" && quote & pMain & quote && "is not open any more (it was closed, or given another name), so what was changed in it cannot be undone now."
+   end if
+   put the long id of stack pMain into tNow
+   repeat for each key tIndex in sJournal
+      if sJournal[tIndex]["main"] is not pMain or sJournal[tIndex]["state"] is not "applied" then
+         next repeat
+      end if
+      put xtbEntryMainRef(sJournal[tIndex]) into tOld
+      if tOld is empty or tOld is tNow then
+         next repeat
+      end if
+      put xtbRenamedEntry(sJournal[tIndex], tOld, tNow, pMain, pMain, empty, empty) into sJournal[tIndex]
+   end repeat
+   return empty
+end xtbAnchorEntries
+
+-- The long id an entry knows its main stack by: the one it keeps, or for
+-- an entry made without one, the main stack's part of its stack's long id
+private function xtbEntryMainRef pEntry
+   if pEntry["mainId"] is not empty then
+      return pEntry["mainId"]
+   end if
+   return xtbMainRefOf(pEntry["stack"])
+end xtbEntryMainRef
+
+-- The entries still applied on the main stack that was named pOld follow
+-- it to its new name pNew (a main stack in memory). The result is how many.
+private command xtbFollowRename pOld, pNew
+   local tIndex, tCount, tNewRef
+   put 0 into tCount
+   put the long id of stack pNew into tNewRef
+   repeat for each key tIndex in sJournal
+      if sJournal[tIndex]["main"] is pOld and sJournal[tIndex]["state"] is "applied" then
+         put xtbRenamedEntry(sJournal[tIndex], xtbEntryMainRef(sJournal[tIndex]), tNewRef, pOld, pNew, empty, empty) into sJournal[tIndex]
+         add 1 to tCount
+      end if
+   end repeat
+   return tCount
+end xtbFollowRename
+
+-- The journal entry pEntry of the main stack whose long id was pOldRef and
+-- is pNewRef now, and whose name was pOldName and is pNewName (the same
+-- when only its file changed), with each reference to an object in it
+-- naming the stack as it is now: the entry's stack, the keys of its
+-- prints, the objects its steps made, changed or deleted, the name of a
+-- step that made the stack, and the stack's own print taken again
+-- (pOldPrint, when given, is replaced by pNewPrint). What a step kept of an
+-- object (its snapshot: the user's properties and custom properties) is
+-- left as it was, so that undo puts back what was there, but for the
+-- stack's own name. A run's checkpoint file keeps the old name inside it,
+-- which undo puts right (checkpointName).
+private function xtbRenamedEntry pEntry, pOldRef, pNewRef, pOldName, pNewName, pOldPrint, pNewPrint
    local tKind, tKey, tNewKey, tMap, tIndex, tStep
-   put xtbRenamedRef(pEntry["stack"], pOld, pNew) into pEntry["stack"]
+   put xtbRenamedRef(pEntry["stack"], pOldRef, pNewRef) into pEntry["stack"]
+   put pNewRef into pEntry["mainId"]
    repeat for each item tKind in "prints,before,after"
       put empty into tMap
       repeat for each key tKey in pEntry[tKind]
-         put xtbRenamedRef(tKey, pOld, pNew) into tNewKey
+         put xtbRenamedRef(tKey, pOldRef, pNewRef) into tNewKey
          put pEntry[tKind][tKey] into tMap[tNewKey]
-         if tNewKey is pNewStack and tMap[tNewKey] is pOldPrint then
-            put pNewPrint into tMap[tNewKey]
+         if pOldPrint is not empty and tNewKey is pNewRef then
+            if xtbSamePrint(tMap[tNewKey], pOldPrint) then
+               put pNewPrint into tMap[tNewKey]
+            end if
          end if
       end repeat
       if pEntry[tKind] is an array then
@@ -1872,32 +2126,42 @@ private function xtbRenamedEntry pEntry, pOld, pNew, pOldPrint, pNewPrint, pNewS
    end repeat
    repeat with tIndex = 1 to the number of elements of pEntry["steps"]
       put pEntry["steps"][tIndex] into tStep
-      put xtbRenamedRef(tStep["object"], pOld, pNew) into tStep["object"]
+      put xtbRenamedRef(tStep["object"], pOldRef, pNewRef) into tStep["object"]
       if tStep["record"] is an array then
-         put xtbRenamedRef(tStep["record"]["stack"], pOld, pNew) into tStep["record"]["stack"]
+         put xtbRenamedRef(tStep["record"]["stack"], pOldRef, pNewRef) into tStep["record"]["stack"]
       end if
-      if tStep["op"] is "createdStack" and tStep["name"] is pOld then
-         put pNew into tStep["name"]
-      end if
-      -- A change to the stack itself: undo keeps the name the user gave it
-      if tStep["op"] is "changed" and tStep["object"] is pNewStack and tStep["snapshot"]["properties"]["name"] is pOld then
-         put pNew into tStep["snapshot"]["properties"]["name"]
+      if pOldName is not pNewName then
+         if tStep["op"] is "createdStack" and tStep["name"] is pOldName then
+            put pNewName into tStep["name"]
+         end if
+         -- A change to the stack itself: undo keeps the name the user gave it
+         if tStep["op"] is "changed" and tStep["object"] is pNewRef and tStep["snapshot"]["properties"]["name"] is pOldName then
+            put pNewName into tStep["snapshot"]["properties"]["name"]
+         end if
       end if
       put tStep into pEntry["steps"][tIndex]
    end repeat
-   if pEntry["kind"] is "run" and pEntry["checkpointName"] is empty then
-      put pOld into pEntry["checkpointName"]
+   if pOldName is not pNewName then
+      if pEntry["kind"] is "run" and pEntry["checkpointName"] is empty then
+         put pOldName into pEntry["checkpointName"]
+      end if
+      put pNewName into pEntry["main"]
    end if
    return pEntry
 end xtbRenamedEntry
 
--- pRef (the long id of an object) naming the stack pOld by pNew instead;
--- anything else as it is
+-- pRef (the long id of an object, or of a stack) naming the stack whose
+-- long id was pOld by pNew instead: pOld is the end of the ids of all that
+-- is in that stack. Anything else as it is.
 private function xtbRenamedRef pRef, pOld, pNew
-   local tTail
-   put "stack" && quote & pOld & quote into tTail
-   if pRef ends with tTail then
-      return char 1 to -(the number of chars of tTail + 1) of pRef & "stack" && quote & pNew & quote
+   if pOld is empty or pRef is empty then
+      return pRef
+   end if
+   if pRef is pOld then
+      return pNew
+   end if
+   if pRef ends with (space & pOld) then
+      return char 1 to -(the number of chars of pOld + 1) of pRef & pNew
    end if
    return pRef
 end xtbRenamedRef
@@ -1906,9 +2170,16 @@ end xtbRenamedRef
 -- newest first. Unless pForce, nothing is undone when the user changed
 -- what they made since: then "changed" lists what, for the plugin to ask
 -- about. Returns "ok", "undone" (the entries, one per line), "summary"
--- (for the user), "changed", or "error".
+-- (for the user), "changed", or "error". "left" is the part of "error"
+-- that is about entries not undone, which stay applied (their stack is
+-- not open now), one reason per line.
 function xtaBuildUndo pEntry, pForce
    local tResult, tList, tIndex, tMain
+   if pEntry is an integer and sJournal[pEntry]["state"] is "closed" then
+      put false into tResult["ok"]
+      put "The stack it changed was closed since, so it cannot be undone any more." into tResult["error"]
+      return tResult
+   end if
    if pEntry is not an integer or sJournal[pEntry]["state"] is not "applied" then
       put false into tResult["ok"]
       put "That was undone already." into tResult["error"]
@@ -1940,8 +2211,30 @@ function xtaBuildUndoAll pForce
 end xtaBuildUndoAll
 
 private function xtbUndoEntries pList, pForce
-   local tResult, tIndex, tChanged, tOldDefault, tProblems, tCount
+   local tResult, tIndex, tChanged, tOldDefault, tProblems, tCount, tMain, tAsked, tWhy, tList
    put false into tResult["ok"]
+   -- Each stack is found again by its name before any id an entry took is
+   -- used. The entries of a stack that is not in memory under that name
+   -- are not undone, and stay applied: that is said, not passed over
+   repeat for each line tIndex in pList
+      put sJournal[tIndex]["main"] into tMain
+      if tAsked[tMain] is not true then
+         put true into tAsked[tMain]
+         put xtbAnchorEntries(tMain) into tWhy[tMain]
+         if tWhy[tMain] is not empty then
+            put tWhy[tMain] & return after tResult["error"]
+            put tWhy[tMain] & return after tResult["left"]
+         end if
+      end if
+      if tWhy[tMain] is empty then
+         put tIndex & return after tList
+      end if
+   end repeat
+   put tList into pList
+   if pList is empty then
+      delete the last char of tResult["error"]
+      return tResult
+   end if
    if pForce is not true then
       put xtbChangedSince(pList) into tChanged
       if tChanged is not empty then
@@ -2529,6 +2822,33 @@ function xtaCheckpointRestore pPath, pStack, pFileName
    return tProblem
 end xtaCheckpointRestore
 
+-- The name the main stack that was named pName (its long id pRef) has
+-- after a run on it: the same while a main stack of that name is in
+-- memory; the new one when the run renamed it (a stack with a file is
+-- found by its long id, which is its file; one with no file as the one
+-- main stack, not the IDE's, that is new since pMains listed them); or
+-- empty when it cannot be found (the run closed it)
+private function xtbNameAfterRun pName, pRef, pMains
+   local tName, tNew
+   if pName is among the lines of the mainStacks then
+      return pName
+   end if
+   repeat for each line tName in the mainStacks
+      if the long id of stack tName is pRef then
+         return tName
+      end if
+      if tName is not among the lines of pMains then
+         if not xtbIsIDEStack(the long id of stack tName) then
+            put tName & return after tNew
+         end if
+      end if
+   end repeat
+   if pRef is ("stack" && quote & pName & quote) and the number of lines of tNew is 1 then
+      return line 1 of tNew
+   end if
+   return empty
+end xtbNameAfterRun
+
 --------------------------------------------------------------------------------
 -- Runs
 --
@@ -2658,13 +2978,21 @@ function xtaRunCode pRun
    end if
    put pRun["where"] into tWhere
    if tWhere is "stack" then
-      if there is not a pRun["stack"] or there is not a pRun["target"] then
+      -- The first is asked without evaluating the id the plan took: one of
+      -- a file the stack no longer has would make the engine read that file
+      if xtbIsStaleStack(pRun["stack"]) or there is not a pRun["stack"] or there is not a pRun["target"] then
          put "The stack or the object to run it as is no longer open." into tResult["error"]
          put "Did not run: the stack is no longer open" into tResult["summary"]
          put tResult["error"] into tResult["text"]
          return tResult
       end if
-      put xtbBeforePrints(the short name of xtbMainStackOf(pRun["stack"])) into tEntry["before"]
+      -- What the stack is known by before the run, which may rename it
+      local tMainWas, tMainRefWas, tMainsWas, tMainNow, tMainRefNow
+      put xtbMainStackOf(pRun["stack"]) into tMainRefWas
+      put the short name of tMainRefWas into tMainWas
+      put the mainStacks into tMainsWas
+      get xtbAnchorEntries(tMainWas)
+      put xtbBeforePrints(tMainWas) into tEntry["before"]
       put xtbDumpPrint(pRun["stack"]) into tBeforeRun
       put xtaCheckpointSave(pRun["stack"]) into tCheckpoint
       if tCheckpoint is empty then
@@ -2725,31 +3053,50 @@ function xtaRunCode pRun
    -- checkpoint and makes no entry: there is nothing to undo
    put true into tKept
    if tWhere is "stack" then
-      if there is a pRun["stack"] then
+      -- The run may have renamed its stack, saved it as another file or
+      -- closed it. It is found again by name, never by the id taken before
+      -- the run, and what the journal and the run know it by follows: a
+      -- run that renamed a stack never saved once made this handler throw
+      put xtbNameAfterRun(tMainWas, tMainRefWas, tMainsWas) into tMainNow
+      put "run" into tEntry["kind"]
+      put tMainWas into tEntry["main"]
+      put tMainRefWas into tEntry["mainId"]
+      if tMainNow is not empty then
+         if tMainNow is not tMainWas then
+            xtbFollowRename tMainWas, tMainNow
+         end if
+         get xtbAnchorEntries(tMainNow)
+         put the long id of stack tMainNow into tMainRefNow
+         put xtbRenamedRef(pRun["stack"], tMainRefWas, tMainRefNow) into pRun["stack"]
+         put xtbRenamedRef(pRun["target"], tMainRefWas, tMainRefNow) into pRun["target"]
+         put xtbRenamedEntry(tEntry, tMainRefWas, tMainRefNow, tMainWas, tMainNow, empty, empty) into tEntry
          -- Digests, compared as text whose case counts
          set the caseSensitive to true
-         put ("d" & xtbDumpPrint(pRun["stack"])) is ("d" & tBeforeRun) into tSame
+         put ("d" & xtbDumpPrint(tMainRefNow)) is ("d" & tBeforeRun) into tSame
          set the caseSensitive to false
          if tSame then
             put false into tKept
             delete file tCheckpoint
-            put the short name of xtbMainStackOf(pRun["stack"]) into tEntry["main"]
          end if
       end if
    end if
    if tWhere is "stack" and tKept then
-      put "run" into tEntry["kind"]
-      put "applied" into tEntry["state"]
       put tCheckpoint into tEntry["checkpoint"]
-      put xtbMainStackOf(pRun["stack"]) into tEntry["stack"]
-      put the short name of tEntry["stack"] into tEntry["main"]
       put the number of elements of sJournal + 1 into tEntry["number"]
       put "Ran code on the stack" && quote & tEntry["main"] & quote into tEntry["summary"]
-      if there is a tEntry["stack"] then
+      if tMainNow is empty then
+         -- The run closed its stack: there is nothing to put the
+         -- checkpoint back into, and another stack of its name is not it
+         put "closed" into tEntry["state"]
+         put tMainRefWas into tEntry["stack"]
+      else
+         put "applied" into tEntry["state"]
+         put tMainRefNow into tEntry["stack"]
          put xtbPrint(tEntry["stack"]) into tEntry["prints"][tEntry["stack"]]
+         xtbTakeAfterPrints tEntry
       end if
-      xtbTakeAfterPrints tEntry
       put tEntry into sJournal[tEntry["number"]]
+      xtbWatchStacks
       put tEntry["number"] into tResult["entry"]
    end if
 
@@ -3755,8 +4102,16 @@ end xtbCut
 -- Forgets the journal and deletes the hidden stacks and the checkpoints:
 -- what was applied stays as it is, and can no longer be undone
 command xtaBuildCleanup
-   local tFile
+   local tFile, tError
    put empty into sJournal
+   if sWatching is true then
+      put false into sWatching
+      try
+         dispatch "revIDEUnsubscribe" to me with "ideDestroyStack"
+         dispatch "revIDEUnsubscribe" to me with "ideNameChanged"
+      catch tError
+      end try
+   end if
    lock messages
    if there is a stack kHoldStack then
       delete stack kHoldStack

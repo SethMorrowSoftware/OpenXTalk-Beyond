@@ -1102,3 +1102,257 @@ on TestUndoAsksOnlyAboutWhatTheUserChanged
    TestAssert "nothing changed, so undone without asking" & TestWhy(tUndone["error"] & return & tUndone["changed"]), tUndone["ok"] is true
    TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
 end TestUndoAsksOnlyAboutWhatTheUserChanged
+
+-- A stand-in for the IDE's backscript, which counts the reloadStack
+-- messages the engine sends when a file is read whose stack is in memory
+-- under another file: in the IDE each one is a question whether to purge
+-- the open stack
+private command TestCatchReloads
+   create invisible stack "xtaTestBack"
+   set the script of stack "xtaTestBack" to "local sSeen" & return & "on reloadStack pName, pFile" & return & \
+         "add 1 to sSeen" & return & "end reloadStack" & return & \
+         "function xtaTestReloads" & return & "return sSeen + 0" & return & "end xtaTestReloads"
+   insert the script of stack "xtaTestBack" into back
+end TestCatchReloads
+
+-- The user renames a stack never saved, whose long id is its name: undo
+-- no longer answers "undone" with nothing undone and the entry spent. It
+-- says that the stack is not there under its name and keeps the entry, and
+-- once told of the new name (xtaBuildStackRenamed) it undoes as before
+on TestUndoAfterTheUserRenamesTheStack
+   local tStack, tApplied, tUndone, tEntries
+   put TestUserStack() into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`A1`}," & \
+         "{`action`:`set`,`object`:" & the id of field "Notes" of card 1 of tStack & ",`properties`:{`text`:`by the model`}}]}", tStack)) into tApplied
+   TestAssert "applied", tApplied["ok"] is true
+   set the name of stack kUserStack to "xtaRenamedByUser"
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "undo says it could not, and why", tUndone["ok"] is false and tUndone["undone"] is empty \
+         and tUndone["error"] contains kUserStack and tUndone["error"] contains "not open any more"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the entry is still applied", tEntries[1]["state"] is "applied"
+   TestAssert "and nothing was undone", there is a button "A1" of card 1 of stack "xtaRenamedByUser"
+   -- Told of the new name, the journal follows
+   xtaBuildStackRenamed kUserStack, "xtaRenamedByUser"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the journal names the stack as it is named now", tEntries[1]["main"] is "xtaRenamedByUser"
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   TestAssert "the button is gone and the field as it was", there is not a button "A1" of card 1 of stack "xtaRenamedByUser" \
+         and field "Notes" of card 1 of stack "xtaRenamedByUser" is "hello"
+   TestAssert "the stack keeps the user's name", there is a stack "xtaRenamedByUser" and there is not a stack kUserStack
+end TestUndoAfterTheUserRenamesTheStack
+
+-- After Save As the ids an entry took name a file the stack no longer
+-- has. The next batch and an undo read no old file (each read was a
+-- reloadStack message: in the IDE, a question whether to purge the open
+-- stack), and undo puts the stack back, in the file it has now
+on TestUndoAfterSaveAs
+   local tStack, tApplied, tUndone, tA, tB, tDump
+   TestCatchReloads
+   put TestUserStack() into tStack
+   put specialFolderPath("temporary") & "/xtaTest-a-" & the milliseconds & ".livecode" into tA
+   put specialFolderPath("temporary") & "/xtaTest-b-" & the milliseconds & ".livecode" into tB
+   save tStack as tA
+   put the long id of stack kUserStack into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Mine`}," & \
+         "{`action`:`set`,`object`:" & the id of field "Notes" of card 1 of tStack & ",`properties`:{`text`:`by the model`}}," & \
+         "{`action`:`delete`,`object`:" & the id of button "Go" of card 1 of tStack & "}]}", tStack)) into tApplied
+   TestAssert "applied", tApplied["ok"] is true
+   -- File > Save As (or the bridge's save_stack with a file)
+   save stack kUserStack as tB
+   put the long id of stack kUserStack into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Second`}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "the next batch is applied", tApplied["ok"] is true
+   TestAssert "and read no old file" && "(" & xtaTestReloads() && "reads)", xtaTestReloads() is 0
+   put xtaBuildUndo(1, true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "both undone", tUndone["ok"] is true and tUndone["undone"] is ("2" & return & "1" & return)
+   TestAssert "with no old file read" && "(" & xtaTestReloads() && "reads)", xtaTestReloads() is 0
+   TestAssert "what was made is gone", there is not a button "Mine" of card 1 of stack kUserStack \
+         and there is not a button "Second" of card 1 of stack kUserStack
+   TestAssert "what was changed and deleted is back", field "Notes" of card 1 of stack kUserStack is "hello" \
+         and there is a button "Go" of card 1 of stack kUserStack
+   TestAssert "the stack keeps the file it was saved as", the fileName of stack kUserStack is tB
+   TestAssert "and is in memory once", the number of lines of the mainStacks is the number of lines of xtaTestUnique(the mainStacks)
+   delete file tA
+   delete file tB
+end TestUndoAfterSaveAs
+
+function xtaTestUnique pLines
+   local tSeen, tLine, tList
+   repeat for each line tLine in pLines
+      if tSeen[tLine] is not true then
+         put true into tSeen[tLine]
+         put tLine & return after tList
+      end if
+   end repeat
+   delete the last char of tList
+   return tList
+end xtaTestUnique
+
+-- A stack that was closed takes its entries with it (xtaBuildStackGone,
+-- which the bridge's close_stack calls): a new stack of the same name is
+-- not undone into
+on TestEntriesOfAClosedStackAreNotUndoneIntoANewOne
+   local tStack, tApplied, tUndone, tEntries
+   put TestNewStack("xtaTestUntitled") into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of card 1 of tStack & ",`script`:`on openCard\n  beep\nend openCard`}," & \
+         "{`action`:`create`,`kind`:`button`,`name`:`Old`}]}", tStack)) into tApplied
+   TestAssert "applied", tApplied["ok"] is true
+   lock messages
+   delete stack "xtaTestUntitled"
+   unlock messages
+   xtaBuildStackGone "xtaTestUntitled"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the entry is no longer applied", tEntries[1]["state"] is "closed"
+   -- The user's new stack of the same name, with their own card script
+   -- and a button that gets the ids the old ones had
+   put TestNewStack("xtaTestUntitled") into tStack
+   set the script of card 1 of tStack to "on openCard" & return & "  -- the user's own work" & return & "end openCard"
+   create button "Users" in card 1 of tStack
+   put xtaBuildUndoAll(true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "there is nothing to undo", tUndone["ok"] is false and tUndone["undone"] is empty and tUndone["error"] contains "nothing to undo"
+   put xtaBuildUndo(1, true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "and that entry says why", tUndone["ok"] is false and tUndone["error"] contains "closed"
+   TestAssert "the user's card script is theirs", the script of card 1 of tStack contains "the user's own work"
+   TestAssert "and their button is still there", there is a button "Users" of card 1 of tStack
+end TestEntriesOfAClosedStackAreNotUndoneIntoANewOne
+
+-- A run that renames the stack it runs on (one never saved, whose long id
+-- is its name) is still a run that can be undone: it threw after the code
+-- had run, with no entry made. The entries before it follow the new name.
+on TestARunThatRenamesItsStack
+   local tStack, tApplied, tRan, tUndone, tError, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Before`}]}", tStack)) into tApplied
+   TestAssert "a change before the run", tApplied["ok"] is true
+   try
+      put xtaRunCode(TestRunPlan("{`code`:`set the name of this stack to \`xtaRenamedInRun\`\nput 5 into field \`Notes\``,`where`:`stack`}", tStack)) into tRan
+   catch tError
+      TestDiagnostic "xtaRunCode threw:" && tError
+   end try
+   TestDiagnostic tRan["text"]
+   TestAssert "the run is answered for", tError is empty and tRan["ok"] is true
+   TestAssert "the stack has its new name", there is a stack "xtaRenamedInRun" and there is not a stack kUserStack
+   put xtaBuildEntries() into tEntries
+   TestAssert "the run is in the journal, under the new name", tRan["entry"] is 2 and tEntries[2]["kind"] is "run" \
+         and tEntries[2]["main"] is "xtaRenamedInRun"
+   TestAssert "and the entry before it follows", tEntries[1]["main"] is "xtaRenamedInRun"
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "both are undone", tUndone["ok"] is true and tUndone["undone"] is ("2" & return & "1" & return)
+   TestAssert "the field is as it was, and the button gone", field "Notes" of card 1 of stack "xtaRenamedInRun" is "hello" \
+         and there is not a button "Before" of card 1 of stack "xtaRenamedInRun"
+   TestAssert "the stack is still unsaved", the fileName of stack "xtaRenamedInRun" is empty
+end TestARunThatRenamesItsStack
+
+-- The library asks the IDE, once it has an entry, to say when a stack is
+-- taken out of memory or renamed, and follows what it is told: a stack the
+-- user renames in the IDE can still be undone, and the entries of one the
+-- user closes there are closed with it. The IDE is a stand-in here that
+-- records what it was asked; its two messages are sent as it sends them.
+on TestTheIDETellsTheJournalOfAStackClosedOrRenamed
+   local tStack, tApplied, tEntries, tUndone
+   create invisible stack "xtaTestBack"
+   set the script of stack "xtaTestBack" to "local sAsked" & return & "on revIDESubscribe pMessage" & return & \
+         "put pMessage && the short name of the target & return after sAsked" & return & "end revIDESubscribe" & return & \
+         "on revIDEUnsubscribe pMessage" & return & \
+         "put " & quote & "not" & quote & " && pMessage && the short name of the target & return after sAsked" & return & "end revIDEUnsubscribe" & return & \
+         "function xtaTestAsked" & return & "return sAsked" & return & "end xtaTestAsked"
+   insert the script of stack "xtaTestBack" into back
+   put TestUserStack() into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`A1`}]}", tStack)) into tApplied
+   TestAssert "applied", tApplied["ok"] is true
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`A2`}]}", tStack)) into tApplied
+   TestDiagnostic xtaTestAsked()
+   TestAssert "the IDE is asked about both, once", xtaTestAsked() is ("ideDestroyStack" && kBuild & return & "ideNameChanged" && kBuild & return)
+
+   -- The user renames the stack: the IDE passes the nameChanged on
+   set the name of stack kUserStack to "xtaRenamedInIDE"
+   dispatch "ideNameChanged" to stack kBuild with ("stack" && quote & kUserStack & quote), ("stack" && quote & "xtaRenamedInIDE" & quote), \
+         the long id of stack "xtaRenamedInIDE"
+   -- A control renamed is nothing to the journal
+   dispatch "ideNameChanged" to stack kBuild with ("button" && quote & "A1" & quote), ("button" && quote & "A9" & quote), \
+         the long id of button "A1" of card 1 of stack "xtaRenamedInIDE"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the entries follow the new name", tEntries[1]["main"] is "xtaRenamedInIDE" and tEntries[2]["main"] is "xtaRenamedInIDE"
+   put xtaBuildUndo(2, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "and can be undone there", tUndone["ok"] is true and there is not a button "A2" of card 1 of stack "xtaRenamedInIDE" \
+         and there is a button "A1" of card 1 of stack "xtaRenamedInIDE"
+
+   -- The user closes it and it leaves memory: the IDE says so
+   lock messages
+   delete stack "xtaRenamedInIDE"
+   unlock messages
+   dispatch "ideDestroyStack" to stack kBuild with ("stack" && quote & "xtaRenamedInIDE" & quote)
+   put xtaBuildEntries() into tEntries
+   TestAssert "the entry still applied is closed", tEntries[1]["state"] is "closed" and tEntries[2]["state"] is "undone"
+   put xtaBuildUndoAll(true) into tUndone
+   TestAssert "and there is nothing to undo", tUndone["ok"] is false and tUndone["error"] contains "nothing to undo"
+
+   xtaBuildCleanup
+   TestAssert "turning off stops the asking", xtaTestAsked() ends with ("not ideDestroyStack" && kBuild & return & "not ideNameChanged" && kBuild & return)
+end TestTheIDETellsTheJournalOfAStackClosedOrRenamed
+
+-- A substack renamed is followed too, and one deleted alone takes the
+-- entries made in it and leaves those of its main stack
+on TestTheIDETellsTheJournalOfASubstack
+   local tStack, tSub, tApplied, tEntries, tUndone
+   put TestUserStack() into tStack
+   create invisible stack "xtaTestSub"
+   set the mainStack of stack "xtaTestSub" to kUserStack
+   put the long id of stack "xtaTestSub" into tSub
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`InMain`}]}", tStack)) into tApplied
+   TestAssert "applied to the main stack", tApplied["ok"] is true
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`InSub`}]}", tSub)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied to the substack", tApplied["ok"] is true and there is a button "InSub" of card 1 of stack "xtaTestSub"
+   set the name of stack "xtaTestSub" to "xtaTestSubNew"
+   dispatch "ideNameChanged" to stack kBuild with ("stack" && quote & "xtaTestSub" & quote), ("stack" && quote & "xtaTestSubNew" & quote), \
+         the long id of stack "xtaTestSubNew"
+   put xtaBuildUndo(2, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "what was made in the renamed substack is undone", tUndone["ok"] is true \
+         and there is not a button "InSub" of card 1 of stack "xtaTestSubNew"
+   put the long id of stack "xtaTestSubNew" into tSub
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`InSubAgain`}]}", tSub)) into tApplied
+   TestAssert "applied to the substack again", tApplied["ok"] is true
+   lock messages
+   delete stack "xtaTestSubNew"
+   unlock messages
+   dispatch "ideDestroyStack" to stack kBuild with tSub
+   put xtaBuildEntries() into tEntries
+   TestAssert "the substack's entry is closed, the main stack's is not", tEntries[3]["state"] is "closed" and tEntries[1]["state"] is "applied"
+end TestTheIDETellsTheJournalOfASubstack
+
+-- A batch checked before the stack was saved as another file is not
+-- applied through the ids it took: it is refused, and nothing reads the
+-- old file
+on TestABatchCheckedBeforeSaveAsIsRefused
+   local tStack, tA, tB, tPlan, tApplied
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put the tempName & "-a.livecode" into tA
+   put the tempName & "-b.livecode" into tB
+   save stack kUserStack as tA
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Late`}]}", the long id of stack kUserStack) into tPlan
+   TestAssert "checked", tPlan["ok"] is true
+   save stack kUserStack as tB
+   TestCatchReloads
+   put xtaBuildApply(tPlan) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "refused, with what to do", tApplied["ok"] is false and tApplied["error"] contains "saved as another file" \
+         and tApplied["error"] contains "send the batch again"
+   TestAssert "the old file was not read", xtaTestReloads() is 0
+   TestAssert "nothing was made", there is not a button "Late" of card 1 of stack kUserStack
+   delete file tA
+   delete file tB
+end TestABatchCheckedBeforeSaveAsIsRefused
