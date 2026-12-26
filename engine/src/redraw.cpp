@@ -1514,8 +1514,9 @@ void MCRedrawCatchUpScreen(void)
 // Keeps the result, and what kind of result it is, while the screen is
 // updated. A window update on macOS 11 and later runs the run loop for a
 // moment (MCMacPlatformWindow::DoUpdate), and a message that comes in there
-// (a window that has been minimized or restored, one that takes the focus)
-// runs its handler at once; every handler starts by emptying the result.
+// (suspendStack and resumeStack, when a window that was minimized, restored
+// or shown has moved the focus) runs its handler at once; every handler
+// starts by emptying the result.
 // Now that an update can come after any later statement
 // (MCRedrawIsScreenUpdateDue), it can come after a return and before the
 // caller has the value, which was then empty, and before the caller looks

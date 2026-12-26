@@ -13562,36 +13562,41 @@ end tour_minimize_restore
 -- could come after a return and before the caller had the value: the step
 -- minimize-restore once stopped on "invalid_type: general", because the
 -- list of the IDE's metadata types had come back empty while the menu bar
--- was being restored, and its own unIconifyStack ran just then.
+-- was being restored, and the windows it shows took the focus in turn.
 --
--- So here a window is minimized and restored, twice, by a script that waits
--- for nothing. It changes a field of another window twice before each call
--- of a function and of a command whose return works for a tenth of a second.
--- The first change is on the screen at once, or with the next one; the
--- second has to wait for its turn, which comes in the return. So does what
--- the system had for the first window meanwhile, its iconifyStack or
--- unIconifyStack. The INFO lines say in which handler each ran: where that
--- is neither tourKeptValue nor tourKeptCommand, the step had nothing to
--- catch. The Mac alone: elsewhere an update lets nothing in
+-- So here a window is minimized and restored by a script that waits for
+-- nothing and calls a function at once, again and again, and then the same
+-- with a command. What it changed in another window just before each call
+-- has to wait for its turn (the first few changes after a wait are shown at
+-- once, so there are more), and the return works for about as long as an
+-- update is ever put off, so that the update comes in the return. macOS
+-- moves the focus from one window to the other in one of the first updates,
+-- most often in the second call's, and the windows' suspendStack and
+-- resumeStack run there. The INFO lines say so: where the first of them did
+-- not come in a return, there was nothing to catch. Without what
+-- MCRedrawKeepResult does, OXT-Beyond 0.2.10 lost the value every time it
+-- did. The Mac alone: elsewhere an update lets nothing in
 constant kKeptWindow = "oxt_result_kept"
 constant kKeptScreen = "oxt_result_kept_screen"
 
 on tour_result_kept
    global gTourKeptRan
-   local tArea, tDefault, tBytes, tIconic, tMessage, tStarted, tCalls, tValues, tResults, tFails, tError
+   local tArea, tDefault, tScript, tMessage, tBytes, tKind, tIconic, tStarted, tCalls, tChange, tKept, tLost, tSaid, tFails, tError
    if the platform is not "MacOS" then
       tourRecord "INFO result-kept: the Mac only"
       exit tour_result_kept
    end if
+   -- both windows note the first message that comes, and what was running
+   repeat for each item tMessage in "suspendStack,resumeStack,focusIn,focusOut,iconifyStack,unIconifyStack"
+      put "on" && tMessage & return & "global gTourKeptRan" & return & \
+            "if gTourKeptRan is empty then put" && quote & tMessage & quote && \
+            "& return & the executionContexts into gTourKeptRan" & return & \
+            "pass" && tMessage & return & "end" && tMessage & return after tScript
+   end repeat
    put line 1 of the working screenRects into tArea
-   -- the window that is minimized; its card notes the handlers running
-   tourTbMake kKeptWindow, item 1 of tArea + 360, item 2 of tArea + 100, \
-         "on iconifyStack" & return & "global gTourKeptRan" & return & \
-         "put the executionContexts into gTourKeptRan" & return & "end iconifyStack" & return & \
-         "on unIconifyStack" & return & "global gTourKeptRan" & return & \
-         "put the executionContexts into gTourKeptRan" & return & "end unIconifyStack"
-   -- the window whose field changes
-   tourTbMake kKeptScreen, item 1 of tArea + 360, item 2 of tArea + 360, empty
+   -- the window that is minimized, and the one whose field changes
+   tourTbMake kKeptWindow, item 1 of tArea + 360, item 2 of tArea + 100, tScript
+   tourTbMake kKeptScreen, item 1 of tArea + 360, item 2 of tArea + 360, tScript
    put the defaultStack into tDefault
    lock messages
    set the defaultStack to kKeptScreen
@@ -13602,38 +13607,38 @@ on tour_result_kept
    try
       go stack kKeptScreen
       go stack kKeptWindow
-      tourWait 800
       put tourKeptBytes() into tBytes
-      repeat for each item tIconic in "true,false,true,false"
-         if tIconic then put "iconifyStack" into tMessage
-         else put "unIconifyStack" into tMessage
-         put empty into gTourKeptRan
-         put 0 into tCalls
-         put 0 into tValues
-         put 0 into tResults
-         put the milliseconds into tStarted
-         set the iconic of stack kKeptWindow to tIconic
-         -- no wait in here: a wait lets the message in as well
-         repeat while gTourKeptRan is empty and the milliseconds - tStarted < 4000
-            add 1 to tCalls
-            set the text of field "Count" of stack kKeptScreen to tCalls
-            set the text of field "Count" of stack kKeptScreen to tCalls && "function"
-            if tourKeptValue(tBytes) is not "kept" then add 1 to tValues
-            set the text of field "Count" of stack kKeptScreen to tCalls && "called"
-            set the text of field "Count" of stack kKeptScreen to tCalls && "command"
-            tourKeptCommand tBytes
-            if the result is not "kept" then add 1 to tResults
+      repeat for each item tKind in "function,command"
+         repeat for each item tIconic in "true,false"
+            tourWait 1000
+            -- with the screen locked there is no update to come in a return
+            tourUnlockScreen "result-kept"
+            put empty into gTourKeptRan
+            put 0 into tCalls
+            put 0 into tLost
+            put the milliseconds into tStarted
+            -- no wait in here: a wait lets the messages in as well
+            repeat while gTourKeptRan is empty and the milliseconds - tStarted < 4000
+               add 1 to tCalls
+               repeat with tChange = 1 to 6
+                  set the text of field "Count" of stack kKeptScreen to tKind && tCalls && tChange
+               end repeat
+               if tCalls is 1 then set the iconic of stack kKeptWindow to tIconic
+               if tKind is "function" then
+                  put tourKeptValue(tBytes) into tKept
+               else
+                  tourKeptCommand tBytes
+                  put the result into tKept
+               end if
+               if tKept is not "kept" then add 1 to tLost
+            end repeat
+            if tIconic then put "minimized" into tSaid
+            else put "restored" into tSaid
+            put ", the" && tKind & ": lost in" && tLost && "of" && tCalls && "calls," && \
+                  tourKeptWhen(gTourKeptRan) & "," && the milliseconds - tStarted && "ms" after tSaid
+            tourRecord "INFO result-kept:" && tSaid
+            if tLost > 0 then put tSaid & return after tFails
          end repeat
-         if tValues > 0 then \
-               put "a function's value was lost in" && tValues && "of" && tCalls && "calls," && \
-               tMessage && "running in" && tourKeptWhere(gTourKeptRan) & return after tFails
-         if tResults > 0 then \
-               put "a command's result was lost in" && tResults && "of" && tCalls && "calls," && \
-               tMessage && "running in" && tourKeptWhere(gTourKeptRan) & return after tFails
-         tourRecord "INFO result-kept:" && tMessage && "ran in" && tourKeptWhere(gTourKeptRan) && \
-               "after" && tCalls && "calls," && the milliseconds - tStarted && "ms; values lost" && tValues & \
-               ", results lost" && tResults
-         tourWait 1000
       end repeat
    catch tError
       put tError & return after tFails
@@ -13642,22 +13647,21 @@ on tour_result_kept
    if there is a stack kKeptWindow then delete stack kKeptWindow
    if there is a stack kKeptScreen then delete stack kKeptScreen
    unlock messages
-   if tFails is not empty then throw "failed:" && tourJoin(line 1 to -1 of tFails)
+   if tFails is not empty then throw "what a return gave was gone while a window was" && tourJoin(line 1 to -1 of tFails)
 end tour_result_kept
 
--- "kept", from a return that works for a tenth of a second and more, with
+-- "kept", from a return that works for a fifth of a second and more, with
 -- the bytes of tourKeptBytes: a function's value, and a command's result
 function tourKeptValue pBytes
-   return char 1 to 4 of ("kept" & md5Digest(pBytes))
+   return char 1 to 4 of ("kept" & md5Digest(pBytes) & md5Digest(pBytes) & md5Digest(pBytes))
 end tourKeptValue
 
 command tourKeptCommand pBytes
-   return char 1 to 4 of ("kept" & md5Digest(pBytes))
+   return char 1 to 4 of ("kept" & md5Digest(pBytes) & md5Digest(pBytes) & md5Digest(pBytes))
 end tourKeptCommand
 
--- As many bytes as md5Digest works on for a tenth of a second: longer than
--- an update waits after a quick one (a sixtieth, or twice the time the
--- last one took)
+-- As many bytes as md5Digest works on for a tenth of a second, the first
+-- time it is given them
 function tourKeptBytes
    local tBytes, tStarted, tDigest
    put format("%1048576s", "x") into tBytes
@@ -13670,17 +13674,15 @@ function tourKeptBytes
    return tBytes
 end tourKeptBytes
 
--- The handler that ran when a message came, from the executionContexts the
--- message's own handler noted (their last line is that handler's own)
-function tourKeptWhere pContexts
-   if pContexts is empty then return "no handler"
-   if the number of lines of pContexts < 2 then return "no other handler"
-   get line -2 of pContexts
-   repeat for each item tItem in it
-      if tItem begins with "tour" then return tItem
-   end repeat
-   return it
-end tourKeptWhere
+-- When the first message came, from what its handler noted: its name, and
+-- the executionContexts. These have a line for each handler that was
+-- calling another, and one for the noting handler; so the last but one is
+-- the step's own where the message came in a handler the step was calling
+function tourKeptWhen pRan
+   if pRan is empty then return "no message came"
+   if line -2 of pRan contains ",tour_result_kept," then return line 1 of pRan && "came in the return"
+   return line 1 of pRan && "came outside the return"
+end tourKeptWhen
 
 on tour_screen_end
    tourShotScreen "99-screen-end"
