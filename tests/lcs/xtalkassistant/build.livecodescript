@@ -1839,6 +1839,130 @@ on xtaTestDeleteWhileWaiting
    put true into sLate["done"]
 end xtaTestDeleteWhileWaiting
 
+-- What a batch made is deleted by Undo, also when it was made as one not to
+-- be deleted, or holds a group that is: the engine refused that, so the
+-- batch could never be undone, and no batch before it either
+on TestUndoDeletesWhatWasMadeToBeKept
+   local tStack, tDump, tApplied, tUndone, tTry
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`group`,`name`:`Outer`,`ref`:`outer`,`properties`:{`cantDelete`:true}}," & \
+         "{`action`:`create`,`kind`:`group`,`name`:`Inner2`,`group`:`outer`,`properties`:{`cantDelete`:true}}," & \
+         "{`action`:`create`,`kind`:`card`,`name`:`Third`,`ref`:`third`,`properties`:{`cantDelete`:true}}," & \
+         "{`action`:`create`,`kind`:`group`,`name`:`OnThird`,`card`:`third`,`properties`:{`cantDelete`:true}}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "they are made", tApplied["ok"] is true and the cantDelete of group "Outer" of card 1 of tStack and the cantDelete of card "Third" of tStack
+   put xtaBuildUndo(tApplied["entry"], true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "Undo takes them away", tUndone["ok"] is true
+   TestAssertSameDump "and the stack is as it was", tDump, xtaStackDump(tStack)
+
+   -- A batch that fails is taken back in the same way
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`group`,`name`:`Outer`,`ref`:`outer`,`properties`:{`cantDelete`:true}}," & \
+         "{`action`:`delete`,`object`:`outer`}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "a batch that fails after making one", tApplied["ok"] is false and tApplied["error"] contains "Nothing was changed" \
+         and not (tApplied["error"] contains "did not all work")
+   TestAssertSameDump "leaves nothing behind", tDump, xtaStackDump(tStack)
+
+   -- A stack made so
+   repeat with tTry = 1 to 2
+      put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`xtaTestKeptStack`,`properties`:{`cantDelete`:true}}]}", tStack)) into tApplied
+      TestDiagnostic tApplied["error"]
+      TestAssert "a stack is made", tApplied["ok"] is true and the cantDelete of stack "xtaTestKeptStack"
+      TestAssert "and nothing it was tried on is left", there is not a stack (kStandInStack & "Stack")
+      put xtaBuildUndo(tApplied["entry"], true) into tUndone
+      TestDiagnostic tUndone["error"]
+      TestAssert "Undo takes it away", tUndone["ok"] is true and there is not a stack "xtaTestKeptStack"
+   end repeat
+end TestUndoDeletesWhatWasMadeToBeKept
+
+-- While its script runs the engine deletes nothing: what was made is left
+-- as it was, set not to be deleted, and so is a shared group on a card
+-- that goes
+on TestUndoThatIsRefusedLeavesCantDelete
+   local tStack, tButton, tShared, tApplied, tUndone
+   put TestUserStack() into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`group`,`name`:`Outer`,`ref`:`outer`,`properties`:{`cantDelete`:true}}," & \
+         "{`action`:`create`,`kind`:`button`,`name`:`Waits`,`group`:`outer`,`script`:`on xtaTestWait\nwait 600 milliseconds with messages\nend xtaTestWait`}]}", tStack)) into tApplied
+   TestAssert "the group is made", tApplied["ok"] is true
+   put the long id of button "Waits" of group "Outer" of card 1 of tStack into tButton
+   put empty into sLate
+   put tApplied["entry"] into sLate["entry"]
+   send "xtaTestUndoWhileWaiting" to me in 100 milliseconds
+   send "xtaTestWait" to tButton
+   TestDiagnostic sLate["undone"]["error"]
+   TestAssert "Undo was refused while the handler waited", sLate["done"] is true and sLate["undone"]["ok"] is false
+   TestAssert "the group is there, set not to be deleted", the cantDelete of group "Outer" of card 1 of tStack is true
+   put xtaBuildUndo(tApplied["entry"], true) into tUndone
+   TestAssert "and goes once the handler has ended", tUndone["ok"] is true and there is not a group "Outer" of card 1 of tStack
+
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`card`,`name`:`Third`}]}", tStack)) into tApplied
+   put the long id of group "Box" of card 1 of tStack into tShared
+   set the sharedBehavior of tShared to true
+   set the cantDelete of tShared to true
+   place group "Box" of card 1 of tStack onto card "Third" of tStack
+   TestAssert "the shared group is on both cards", the number of lines of the cardIds of tShared is 2
+   put xtaBuildUndo(tApplied["entry"], true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "the card goes", tUndone["ok"] is true and there is not a card "Third" of tStack
+   TestAssert "and the group is as the user set it", the cantDelete of group "Box" of card 1 of tStack is true
+end TestUndoThatIsRefusedLeavesCantDelete
+
+on xtaTestUndoWhileWaiting
+   put xtaBuildUndo(sLate["entry"], true) into sLate["undone"]
+   put true into sLate["done"]
+end xtaTestUndoWhileWaiting
+
+-- Code in the sandbox can set the sandbox not to be deleted. The engine
+-- then refused to delete it after the run: the run failed with messages
+-- locked, and so did every run after it.
+on TestTheSandboxGoesWhenItIsSetNotToBeDeleted
+   local tRan, tError, tTry
+   repeat with tTry = 1 to 2
+      put empty into tRan
+      put empty into tError
+      try
+         put xtaRunCode(TestRunPlan("{`code`:`set the cantDelete of this stack to true\nset the cantDelete of me to true\nput 7`}", empty)) into tRan
+      catch tError
+      end try
+      TestDiagnostic tError
+      TestAssert "the run is answered", tError is empty and tRan["ok"] is true and tRan["output"] is 7
+      TestAssert "the sandbox is gone", there is not a stack kSandboxStack
+      TestAssert "and no messages are locked", the lockMessages is false
+   end repeat
+end TestTheSandboxGoesWhenItIsSetNotToBeDeleted
+
+-- The assistant or the bridge can be turned off while code in the sandbox
+-- waits. The engine does not delete the sandbox then, and that ended the
+-- clean-up half way, with messages locked.
+on TestTheCleanUpWhileCodeInTheSandboxWaits
+   local tStack, tFolder, tRan
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   TestAssert "there is a folder of checkpoints", there is a folder tFolder
+   put empty into sLate
+   send "xtaTestCleanUpNow" to me in 100 milliseconds
+   put xtaRunCode(TestRunPlan("{`code`:`wait 500 milliseconds with messages\nput 7`}", empty)) into tRan
+   TestDiagnostic sLate["thrown"]
+   TestAssert "the clean-up comes to its end", sLate["done"] is true and sLate["thrown"] is empty
+   TestAssert "with no messages locked", sLate["locked"] is false
+   TestAssert "and no checkpoints left", there is not a folder tFolder
+   TestAssert "the run is answered", tRan["ok"] is true and tRan["output"] is 7
+   TestAssert "and its sandbox goes with it", there is not a stack kSandboxStack
+end TestTheCleanUpWhileCodeInTheSandboxWaits
+
+on xtaTestCleanUpNow
+   local tError
+   try
+      xtaBuildCleanup
+   catch tError
+      put tError into sLate["thrown"]
+   end try
+   put the lockMessages into sLate["locked"]
+   put true into sLate["done"]
+end xtaTestCleanUpNow
+
 -- A batch deletes a control and the user then takes the stack back to its
 -- file, where the control still is: Undo once copied it in a second time
 -- (its id was taken, so the copy stayed under a new one)
@@ -2484,7 +2608,7 @@ end TestHears
 -- Message Box at each run. What the code of a run on a stack puts it is
 -- told of, as before
 on TestARunDoesNotOpenTheMessageBox
-   local tStack, tHeard, tRan, tError
+   local tStack, tHeard, tRan
    put TestUserStack() into tStack
    -- (a stand-in for the IDE's script, which is in front: it hears of a
    -- change before the object that made it)
@@ -2540,23 +2664,33 @@ on TestARunDoesNotOpenTheMessageBox
    TestAssert "and then what the box holds again", line 2 of tHeard ends with ": the user's own" and msg is "the user's own"
    TestAssert "and is the run's too, in its place" & TestWhy(tRan["output"]), tRan["output"] is ("1" & return & "from the stack" & return & "2")
 
-   -- A run that could not begin leaves the box as it was
-   create invisible stack "revXTalkAssistantSandbox"
-   set the cantDelete of stack "revXTalkAssistantSandbox" to true
-   put empty into tError
-   try
-      get xtaRunCode(TestRunPlan("{`code`:`put 1`}", empty))
-   catch tError
-   end try
+   -- A run that could not begin leaves the box as it was: the sandbox of
+   -- the run before cannot be deleted while a script of it is running
+   create invisible stack kSandboxStack
+   TestSetScript the long id of stack kSandboxStack, "on xtaTestCall pTo" & return & "dispatch `xtaTestRunNow` to pTo" & return & "end xtaTestCall"
+   put empty into sLate
+   dispatch "xtaTestCall" to stack kSandboxStack with the long id of me
    put value("heard()", stack "xtaTestHears") into tHeard
-   TestAssert "nor does one that could not begin" & TestWhy(tHeard), tError is not empty and tHeard is empty and msg is "the user's own"
-   TestAssert "which leaves no messages locked", the lockMessages is false
-   set the cantDelete of stack "revXTalkAssistantSandbox" to false
-   delete stack "revXTalkAssistantSandbox"
+   TestDiagnostic sLate["thrown"]
+   TestAssert "nor does one that could not begin" & TestWhy(tHeard), sLate["done"] is true and sLate["thrown"] is not empty \
+         and tHeard is empty and msg is "the user's own"
+   TestAssert "which leaves no messages locked", sLate["locked"] is false and the lockMessages is false
+   delete stack kSandboxStack
    TestAssert "no script is left in front but the stand-in", the frontScripts is the long id of stack "xtaTestHears"
    remove the script of stack "xtaTestHears" from front
    delete stack "xtaTestHears"
 end TestARunDoesNotOpenTheMessageBox
+
+on xtaTestRunNow
+   local tError
+   try
+      put xtaRunCode(TestRunPlan("{`code`:`put 1`}", empty)) into sLate["ran"]
+   catch tError
+      put tError into sLate["thrown"]
+   end try
+   put the lockMessages into sLate["locked"]
+   put true into sLate["done"]
+end xtaTestRunNow
 
 -- A member that nothing reads is left out as before, and the plan says so
 -- with the nearest member that is read

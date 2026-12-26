@@ -1891,9 +1891,7 @@ private function xtbTryOnStandInStack pChange
    put the defaultStack into tOldDefault
    lock messages
    try
-      if there is a stack tStandIn then
-         delete stack tStandIn
-      end if
+      xtbDeleteOwnStack tStandIn
       create invisible stack tStandIn
       set the _ideoverride of stack tStandIn to true
    catch tError
@@ -1915,7 +1913,7 @@ private function xtbTryOnStandInStack pChange
          end try
       end repeat
       try
-         delete stack tStandIn
+         xtbDeleteOwnStack tStandIn
       catch tError
       end try
       set the defaultStack to tOldDefault
@@ -2055,7 +2053,7 @@ end xtbStandInStack
 private command xtbStandInCleanup
    if there is a stack kStandInStack then
       lock messages
-      delete stack kStandInStack
+      xtbDeleteOwnStack kStandInStack
       unlock messages
    end if
 end xtbStandInCleanup
@@ -3738,13 +3736,13 @@ private command xtbUndoStep pStep
    switch pStep["op"]
       case "createdStack"
          if there is a stack pStep["name"] then
-            delete stack pStep["name"]
+            xtbDeleteMade the long id of stack pStep["name"]
          end if
          break
       case "created"
          put xtbFind(tObject) into tObject
          if tObject is not empty then
-            delete tObject
+            xtbDeleteMade tObject
          end if
          break
       case "changed"
@@ -3952,22 +3950,59 @@ private function xtbKeepForUndo pObject
 end xtbKeepForUndo
 
 -- Deletes pCopy, a copy kept for undo that is not needed after all. What it
--- was made of may be set not to be deleted, or hold a group that is; then
--- so is the copy, which would stay, and its error took the place of the
--- one that says what was refused.
+-- was made of may be set not to be deleted, and then so is the copy. (An
+-- error here took the place of the one that says what was refused.)
 private command xtbDropCopy pCopy
-   local tIndex, tError
+   local tError
    try
-      if word 1 of pCopy is among the items of "card,group" then
-         set the cantDelete of pCopy to false
-         repeat with tIndex = 1 to the number of groups of pCopy
-            set the cantDelete of group tIndex of pCopy to false
-         end repeat
-      end if
-      delete pCopy
+      xtbDeleteMade pCopy
    catch tError
    end try
 end xtbDropCopy
+
+-- Deletes pObject, a long id of what this library or a batch made, also
+-- when it is set not to be deleted (cantDelete) or holds a group that is:
+-- the engine refuses those. What is still there afterwards is as it was
+-- set: pObject itself, when the engine refused it for another reason (its
+-- script is running), and a shared group of a card that went.
+private command xtbDeleteMade pObject
+   local tStack, tKept, tIds, tId, tIndex, tRefused, tError
+   put false into tKept
+   put false into tRefused
+   put xtbStackOf(pObject) into tStack
+   if word 1 of pObject is among the items of "stack,card,group" then
+      put the cantDelete of pObject into tKept
+   end if
+   if word 1 of pObject is among the items of "card,group" then
+      repeat with tIndex = 1 to the number of groups of pObject
+         if the cantDelete of group tIndex of pObject is true then
+            put the id of group tIndex of pObject & return after tIds
+         end if
+      end repeat
+   end if
+   try
+      if tKept is true then
+         set the cantDelete of pObject to false
+      end if
+      repeat for each line tId in tIds
+         set the cantDelete of control id tId of tStack to false
+      end repeat
+      delete pObject
+   catch tError
+      put true into tRefused
+   end try
+   if tRefused is true and tKept is true then
+      set the cantDelete of pObject to true
+   end if
+   repeat for each line tId in tIds
+      if there is a control id tId of tStack then
+         set the cantDelete of control id tId of tStack to true
+      end if
+   end repeat
+   if tRefused is true then
+      throw tError
+   end if
+end xtbDeleteMade
 
 -- A control in a group that several cards show (a background, as every
 -- stack brought in from HyperCard has) can hold a text for each card, and
@@ -4166,13 +4201,28 @@ private command xtbMakeClosedStack pStack
    set the lockMessages to tLocked
 end xtbMakeClosedStack
 
+-- Deletes the stack pStack, one of this script's own, also when it is set
+-- not to be deleted: code in the sandbox can set its stack so, and a value
+-- of a batch is tried on another. An error is thrown on when the engine
+-- refuses it all the same (its script is running), with the lockMessages
+-- as it was: messages stayed locked in the whole IDE.
 private command xtbDeleteOwnStack pStack
-   local tLocked
-   if there is a stack pStack then
-      put the lockMessages into tLocked
-      lock messages
+   local tLocked, tRefused, tError
+   if there is not a stack pStack then
+      exit xtbDeleteOwnStack
+   end if
+   put the lockMessages into tLocked
+   put false into tRefused
+   lock messages
+   try
+      set the cantDelete of stack pStack to false
       delete stack pStack
-      set the lockMessages to tLocked
+   catch tError
+      put true into tRefused
+   end try
+   set the lockMessages to tLocked
+   if tRefused is true then
+      throw tError
    end if
 end xtbDeleteOwnStack
 
@@ -5585,7 +5635,7 @@ end xtbRunBegin
 -- "watched" say the rest (xtbSandboxWatchEnd).
 function xtaRunCode pRun
    local tResult, tDone, tCheckpoint, tOldDefault, tError, tValue, tOutput, tHandlersLines, tEntry, tWhere, tBeforeRun, tKept, tSame
-   local tPuts, tGuarded, tLeft, tWatch, tMainWas, tMainRefWas, tMainsWas, tMainNow, tMainRefNow
+   local tPuts, tGuarded, tLeft, tWatch, tMainWas, tMainRefWas, tMainsWas, tMainNow, tMainRefNow, tStays
    put false into tResult["ok"]
    put false into tResult["ran"]
    if pRun["ok"] is not true then
@@ -5640,8 +5690,12 @@ function xtaRunCode pRun
       put tDone["msg"] into msg
    end if
    xtbPutsEnd
-   if tWhere is "sandbox" and there is a stack kSandboxStack then
-      delete stack kSandboxStack
+   if tWhere is "sandbox" then
+      -- (one that cannot go now goes before the next run)
+      try
+         xtbDeleteOwnStack kSandboxStack
+      catch tStays
+      end try
    end if
    unlock messages
    xtbRestoreDefaultStack tOldDefault
@@ -6196,9 +6250,7 @@ end xtbQuotedList
 -- puts into the Message Box from opening it
 private command xtbMakeSandbox pHandlers, pCode
    local tOldDefault, tScript, tLines
-   if there is a stack kSandboxStack then
-      delete stack kSandboxStack
-   end if
+   xtbDeleteOwnStack kSandboxStack
    put the defaultStack into tOldDefault
    create invisible stack kSandboxStack
    set the _ideoverride of stack kSandboxStack to true
@@ -8349,7 +8401,7 @@ end xtbCut
 -- Forgets the journal and deletes the hidden stacks and the checkpoints:
 -- what was applied stays as it is, and can no longer be undone
 command xtaBuildCleanup
-   local tFile, tError
+   local tFile, tStack, tError
    put empty into sJournal
    if sWatching is true then
       put false into sWatching
@@ -8360,15 +8412,13 @@ command xtaBuildCleanup
       end try
    end if
    lock messages
-   if there is a stack kHoldStack then
-      delete stack kHoldStack
-   end if
-   if there is a stack kStandInStack then
-      delete stack kStandInStack
-   end if
-   if there is a stack kSandboxStack then
-      delete stack kSandboxStack
-   end if
+   -- (the sandbox stays while code in it waits, and goes when that ends)
+   repeat for each item tStack in (kHoldStack & comma & kStandInStack & comma & kSandboxStack)
+      try
+         xtbDeleteOwnStack tStack
+      catch tError
+      end try
+   end repeat
    unlock messages
    if sCheckpointFolder is not empty and there is a folder sCheckpointFolder then
       repeat for each line tFile in files(sCheckpointFolder)

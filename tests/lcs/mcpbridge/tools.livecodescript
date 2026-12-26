@@ -31,6 +31,8 @@ local sInfoFile, sReply
 -- The copies close_stack kept of the stacks this test's calls closed (their
 -- paths, one per line): TestTeardown removes them
 local sClosedCopies
+-- What close_stack answered while a script of the stack was running
+local sCloseReply
 
 on TestSetup
    local tFolder, tStub, tName
@@ -772,6 +774,50 @@ on TestCloseStack
    put TestCall("close_stack", "{`stack`:`mcbTestIDE`}") into tReply
    TestAssert "the IDE's stacks are not closed", TestIsError(tReply) and there is a stack "mcbTestIDE"
 end TestCloseStack
+
+-- The engine closes no stack that is set not to be deleted. close_stack
+-- asked the user all the same, and then answered with the numbers of the
+-- engine's error.
+on TestCloseOfAStackSetNotToBeDeleted
+   local tReply, tStack, tAsked
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestUserStack() into tStack
+   set the cantDelete of tStack to true
+   put mcbTestAsked() into tAsked
+   put TestCall("close_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "it is refused, and the reason named", TestIsError(tReply) and TestText(tReply) contains "its cantDelete is true"
+   TestAssert "without a question", mcbTestAsked() is tAsked
+   TestAssert "and the stack is there", there is a stack kUserStack
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`cantDelete`:false}}]}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "what it says to do can be done", not TestIsError(tReply) and the cantDelete of tStack is false
+   put TestCall("close_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "and then it closes", not TestIsError(tReply) and there is not a stack kUserStack
+end TestCloseOfAStackSetNotToBeDeleted
+
+-- One whose script is running is refused by the engine, which is told in
+-- words
+on TestCloseOfAStackWhoseScriptRuns
+   local tReply, tStack
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestUserStack() into tStack
+   set the script of tStack to "on mcbTestCloseMe pTo" & return & "dispatch " & quote & "mcbTestCloseNow" & quote & " to pTo" & return & "end mcbTestCloseMe"
+   dispatch "mcbTestCloseMe" to tStack with the long id of me
+   put sCloseReply into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "it is not closed", TestIsError(tReply) and there is a stack kUserStack
+   -- (the message itself is in the IDE's engine alone)
+   TestAssert "and the reason is in words", TestText(tReply) contains "was not closed:" and TestText(tReply) contains "error 347" \
+         and not (TestText(tReply) contains "347,0")
+   TestAssert "with no messages locked", the lockMessages is false
+end TestCloseOfAStackWhoseScriptRuns
+
+on mcbTestCloseNow
+   put TestCall("close_stack", "{`stack`:`" & kUserStack & "`}") into sCloseReply
+end mcbTestCloseNow
 
 -- close_stack asks whether a saved stack loses changes in any of its
 -- stacks: the IDE marks the stack an object is in, so a substack's changes

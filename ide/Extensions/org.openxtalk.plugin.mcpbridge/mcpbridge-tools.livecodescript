@@ -4042,6 +4042,11 @@ private function mcbToolCloseStack pStackName
    end if
    put mcbMainStackOf(tTarget["stack"]) into tMain
    put the short name of tMain into tName
+   if the cantDelete of tMain is true then
+      -- (the engine refused it once the user had been asked)
+      return mcbResult("Nothing was closed: the stack" && quote & tName & quote && "is set not to be deleted (its cantDelete is true), and" && \
+            "the engine does not close such a stack. If the user wants it closed, set that to false first (make_changes).", true)
+   end if
    put the effective filename of tMain into tFile
    put (mcbIsMade(tName) and tFile is empty) into tMade
    if not tMade then
@@ -4087,7 +4092,7 @@ private function mcbToolCloseStack pStackName
       unlock messages
    catch tError
       unlock messages
-      return mcbResult("The stack" && quote & tName & quote && "was not closed:" && line 1 of tError, true)
+      return mcbResult("The stack" && quote & tName & quote && "was not closed:" && xtaThrownText(tError), true)
    end try
    mcbTellIDEOfClose false, tMain, tStacks
    -- What was changed in it can no longer be undone, and must not be
