@@ -86,7 +86,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,search-wide,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 -- the card's own colour in the step controls (tourNearCardColour)
@@ -109,6 +109,8 @@ constant kXtaMemory = "revXTalkAssistantMemory"
 constant kChatMain = "org.openxtalk.plugin.xtalkchat"
 constant kChatCore = "org.openxtalk.plugin.xtalkchat-core"
 constant kChatWindow = "revXTalkChat"
+-- The stack that the step search-wide searches
+constant kSearched = "OXT Tour Customer Database"
 -- The stack of the step background-default, with a default button
 constant kBackground = "OXT Tour Background"
 -- The colour of the mark on that stack's card (the brand's orange): the
@@ -9774,6 +9776,73 @@ on tour_search
    close stack tStack
    if tFails is not empty then throw line 1 to -1 of tFails
 end tour_search
+
+-- Find and Replace made wider (#793; tools/oxt/ide-stack-patches/
+-- revsearch-wider-window-scripts.txt): what it finds in a stack with long
+-- names, which its 450 pixels cut off, is whole at 900, as are its buttons'
+-- words and its labels, and as narrow again as it was it looks as it did
+-- (ide/tests/search/widerwindow.livecodescript compares every control)
+on tour_search_wide
+   local tStack, tCard, tFound, tFails, tDefault, tColumn, tNeed, i
+   put revIDEPaletteToStackName("search") into tStack
+   revIDEOpenPalette "search"
+   tourWait 1000
+   if tStack is empty or there is not a stack tStack then throw "no stack for the palette search"
+   put the long id of card 1 of stack tStack into tCard
+   if the maxWidth of stack tStack <= 450 then
+      close stack tStack
+      throw "it cannot be made wider"
+   end if
+
+   put the defaultStack into tDefault
+   -- (hidden, so that it covers nothing; the search finds it all the same)
+   create invisible stack kSearched
+   set the defaultStack to kSearched
+   set the name of this card to "Invoices and their payments"
+   create field "Invoice address: street, town"
+   repeat with i = 1 to 9
+      create button ("Show the invoice of customer" && i)
+   end repeat
+   set the defaultStack to tDefault
+
+   try
+      dispatch "menuPick" to button "Search In" of tCard with "Specific open stack file"
+      put kSearched into field "Specific Stack" of tCard
+      put "invoice" into field "Search Term" of tCard
+      enable button "Search" of tCard
+      dispatch "mouseUp" to button "Search" of tCard
+      tourWait 500
+      put the number of lines of field "Type" of tCard into tFound
+      if tFound is not 11 then put "it found" && tFound && "objects, not 11" & return after tFails
+
+      repeat for each item i in "450,900,450"
+         set the width of stack tStack to i
+         tourWait 500
+         if i is 900 then
+            tourShotStack tStack, "20b-search-wide"
+            put tourButtonsWhole(tStack) after tFails
+            put tourFieldsWhole(tStack) after tFails
+         end if
+         repeat for each item tColumn in "Name,Card,Stack"
+            put the formattedWidth of field tColumn of tCard into tNeed
+            -- (its lines go on, out of sight, with the objects' long ids)
+            if tColumn is "Stack" then
+               put the formattedWidth of word 1 to (the number of words of kSearched) of line 1 of field tColumn of tCard into tNeed
+            end if
+            tourRecord "INFO search-wide:" && i && "wide, the column" && tColumn && "needs" && tNeed & ", is" && the width of field tColumn of tCard
+            if i is 900 and tNeed > the width of field tColumn of tCard then
+               put "at 900 pixels the column" && tColumn && "cuts its names off: it is" && the width of field tColumn of tCard && \
+                     "wide, they need" && tNeed & return after tFails
+            end if
+         end repeat
+      end repeat
+   catch tError
+      put tError & return after tFails
+   end try
+   close stack tStack
+   delete stack kSearched
+   if tFails is not empty then throw line 1 to -1 of tFails
+end tour_search_wide
 
 -- The buttons of the card of the stack pStack whose words do not show
 -- whole. A check box's or a radio button's words must fit in what shows
