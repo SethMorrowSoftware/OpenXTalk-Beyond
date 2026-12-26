@@ -173,6 +173,9 @@ const WEB_ORIGINS = ['https://sethmorrow.com'].concat((process.env.OXT_MCP_WEB_O
   .map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean));
 const WEB_MAX_MESSAGE = 64 * 1024 * 1024;
 const WEB_PROOF_TIMEOUT_MS = 10000;
+// How often a server that found the port taken looks whether the server
+// holding it is still there (WebLink.watch); 0: never, as before 0.4.0
+const WEB_WATCH_MS = envMs('OXT_MCP_WEB_WATCH_MS', 3000);
 // How far a relayed call's time may be from this computer's clock, and the
 // largest call a server relays (its arguments: a script, a batch of changes)
 const RELAY_WINDOW_MS = 60000;
@@ -1272,6 +1275,7 @@ class WebLink {
     this.tab = null;        // the tab's socket
     this.problem = '';      // why it is not listening, when it is not
     this.taken = false;     // another server listens on the port: calls go to it
+    this.watching = null;   // the timer that looks whether that server is still there
     this.onMessage = () => {};
     this.onClose = () => {};
     this.onRelay = () => Promise.reject(new BridgeError(WEB_NOT_CONNECTED));
@@ -1323,6 +1327,9 @@ class WebLink {
           'web IDE\'s cMcpBridge,webPort preference, then Claude Setup... there again, which gives it to this server too.)'
         : 'This MCP server could not listen for the web IDE on port ' + this.port + ': ' + e.message;
       log(this.problem);
+      if (this.taken) {
+        this.watch();
+      }
     });
     server.listen(this.port, '127.0.0.1', () => log('waiting for the web IDE on ws://127.0.0.1:' + this.port));
   }
@@ -1342,6 +1349,41 @@ class WebLink {
       this.problem = '';
       this.listen();
     }
+  }
+
+  // While another server holds the port, this one looks every few seconds
+  // whether anything still listens there, and takes the port once nothing
+  // does, so that the web IDE's page finds a server at its next try. Until
+  // 0.4.0 the port was taken only by a call that found it free: when
+  // Claude's app closed the first of its two servers, the page stayed
+  // disconnected until Claude called a tool, and that call failed. It only
+  // connects and lets go: nothing is sent to what listens there.
+  watch() {
+    if (this.watching || !(WEB_WATCH_MS > 0)) {
+      return;
+    }
+    let looking = false;
+    this.watching = setInterval(() => {
+      if (!this.taken) {
+        clearInterval(this.watching);
+        this.watching = null;
+        return;
+      }
+      if (looking) {
+        return;
+      }
+      looking = true;
+      const socket = net.createConnection({ host: '127.0.0.1', port: this.port });
+      socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy());
+      socket.once('connect', () => socket.destroy());
+      socket.once('error', (e) => {
+        if (e.code === 'ECONNREFUSED') {
+          this.takeOver();
+        }
+      });
+      socket.once('close', () => { looking = false; });
+    }, WEB_WATCH_MS);
+    this.watching.unref();
   }
 
   // A call another server of this computer relays (see the top of this

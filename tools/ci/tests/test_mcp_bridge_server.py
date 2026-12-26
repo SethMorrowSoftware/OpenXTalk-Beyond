@@ -1890,6 +1890,53 @@ class McpBridgeWebServerTest(McpBridgeServerBase):
         self.assertTrue(reply['result']['content'][0]['text'].startswith('run_code'))
         self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], ['run_code'])
 
+    def listening(self):
+        """Whether anything listens on the web IDE's port now."""
+        try:
+            socket.create_connection(('127.0.0.1', self.port), timeout=2).close()
+            return True
+        except OSError:
+            return False
+
+    def test_web_a_second_server_takes_the_port_by_itself(self):
+        # Claude's app closed the first of its two servers. The second took
+        # the port only when a call found it free, and that call failed: a
+        # page had no server to connect to until then.
+        self.start_web()
+        self.initialize()
+        first = self.second_server(OXT_MCP_WEB_WATCH_MS='200')
+        self.assertTrue(self.listening())
+        self.end(first)
+        self.assertTrue(self.wait_for(self.listening, 5), 'the second server listens on the port, with no call made')
+        tab = self.tab(lambda r: {'ok': True, 'isError': False, 'text': 'stacks'})
+        self.assertTrue(tab.server_ok)
+        self.assertTrue(tab.accepted)
+        # The first call after it is answered by the page
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'stacks')
+
+    def test_web_a_second_server_leaves_the_port_to_the_first(self):
+        # While the first is there, looking changes nothing: calls go to it
+        self.start_web()
+        self.initialize()
+        tab = self.tab(lambda r: {'ok': True, 'isError': False, 'text': 'stacks'})
+        self.assertTrue(tab.server_ok)
+        self.second_server(OXT_MCP_WEB_WATCH_MS='100')
+        time.sleep(0.6)
+        self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'stacks')
+        self.assertFalse(tab.closed)
+        self.assertNotIn('is gone', errors_of(self.proc))
+
+    def test_web_watch_0_takes_the_port_only_when_a_call_finds_it_free(self):
+        # As before 0.4.0, for whoever wants it so
+        self.start_web()
+        self.initialize()
+        first = self.second_server(OXT_MCP_WEB_WATCH_MS='0')
+        self.end(first)
+        time.sleep(1)
+        self.assertFalse(self.listening())
+        self.assertIn('not connected', self.call('list_stacks')['content'][0]['text'])
+        self.assertTrue(self.wait_for(self.listening, 5))
+
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
 class McpBridgeServerFaultsTest(McpBridgeServerBase):
