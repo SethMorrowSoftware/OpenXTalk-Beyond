@@ -5810,7 +5810,9 @@ private command xtaEndNote pWhy
    else if not (sTurns[tCount]["cut"] contains pWhy) then
       put space & pWhy after sTurns[tCount]["cut"]
    end if
-   if sTurns[tCount]["refused"] is not true then
+   -- (not under an answer that is not sent back, nor under one that its
+   -- own note says would be cut off the same way: a full context)
+   if sTurns[tCount]["refused"] is not true and sTurns[tCount]["goOn"] is not false then
       put true into sTurns[tCount]["goOn"]
    end if
 end xtaEndNote

@@ -2920,3 +2920,29 @@ on TestATaskThatStopsSaysWhy
    TestAssert "with Go on, once", line tLine + 1 of tConversation is "Go on" and TestCount(tConversation, return & "Go on" & return) is 1
    TestAssert "the status line says who stopped it", field "Status" of stack kWindow contains "you stopped it"
 end TestATaskThatStopsSaysWhy
+
+-- "Go on" is not offered under an answer that going on would cut off the
+-- same way: one that filled the model's context, here after the tools of
+-- the question were used up. The note of the tools used to bring the link
+-- back.
+on TestNoGoOnWhenTheContextIsFull
+   local tPort, tCalls, tConversation
+   put "last_error" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   repeat 10 times
+      TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   end repeat
+   TestQueueAnswer "200 OK", TestStopAnswer(TestTextBlock("Ten things are done."), "model_context_window_exceeded")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   dispatch "xtaSetToolBudget" to stack kMain with 10
+   put "What went wrong?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "ten tools, one not run, and the last answer", sServed is 12 and tConversation contains "Ten things are done."
+   TestAssert "the window says the context is full", tConversation contains "(its context is full). Press New to start a new conversation"
+   TestAssert "and that the tools are used up", tConversation contains "Stopped here: the assistant has used the 10 tools it may use for one question."
+   TestAssert "Go on is not offered", "Go on" is not among the lines of tConversation
+   revIDESetPreference "cXTalkAssistant,toolCalls", empty
+end TestNoGoOnWhenTheContextIsFull
