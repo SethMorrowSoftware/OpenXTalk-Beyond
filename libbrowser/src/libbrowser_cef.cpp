@@ -928,11 +928,11 @@ public:
 		return true;
 	}
 
-	void CancelAuthRequests()
+	void ResetAuthRequests(bool p_page_left)
 	{
 		std::lock_guard<std::recursive_mutex> t_lock(m_owner_mutex);
 		if (m_owner != nil)
-			m_owner->PlatformCancelAuthRequests();
+			m_owner->PlatformResetAuthRequests(p_page_left);
 	}
 
 	void SetPendingSource(const CefString &p_url, const std::string &p_html)
@@ -1249,9 +1249,10 @@ public:
 		}
 
 		// OXT-Beyond: another page comes, so the one there is needs no login
-		// any more, nor does one that was still to load
-		if (p_frame->IsMain())
-			CancelAuthRequests();
+		// any more, nor does one that was still to load. (Or the user has
+		// clicked a link in a frame.)
+		if (p_frame->IsMain() || p_user_gesture)
+			ResetAuthRequests(p_frame->IsMain());
 
 		bool t_cancel;
 		t_cancel = false;

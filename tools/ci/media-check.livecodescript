@@ -353,7 +353,9 @@ command checkLogin pUrl
    put empty into sEvents
    set the url of widget "Login" of card 1 of stack "MediaCheck" to tPage
    put loginBox("cancel") into tClosed
-   checkLoginPage "without a login it is the page the server has for that", tPage, "no entry to south", tClosed
+   -- (a picture on that page needs the same login: a second box for it would
+   -- keep the page from being loaded)
+   checkLoginPage "without a login it is the page the server has for that, which asks no more", tPage, "no entry to south", tClosed
 
    set the url of widget "Login" of card 1 of stack "MediaCheck" to tServer & "/login/east/"
    put loginBox("look") into tBox

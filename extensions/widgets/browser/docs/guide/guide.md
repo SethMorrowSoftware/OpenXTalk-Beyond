@@ -31,7 +31,8 @@ chunks of html within the browser object.
 On Windows, a page whose server wants a name and a password asks for them
 in a box. Your scripts go on while the box is open. The page is loaded, and
 its messages are sent, once the name and the password are typed. If the box
-is cancelled, it is the page that the server has for that.
+is cancelled, it is the page that the server has for that, and that page
+does not ask for them again.
 
 To load such a page without the box, put the name and the password into its
 address:

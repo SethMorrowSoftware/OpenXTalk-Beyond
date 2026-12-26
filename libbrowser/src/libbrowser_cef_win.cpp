@@ -64,7 +64,7 @@ public:
 	virtual bool PlatformSetRect(const MCBrowserRect &p_rect);
 
 	virtual bool PlatformRequestAuthCredentials(const MCCefAuthRequest &p_request);
-	virtual void PlatformCancelAuthRequests();
+	virtual void PlatformResetAuthRequests(bool p_page_left);
 
 	virtual bool PlatformGetAllowUserInteraction(bool &r_allow_interaction);
 	virtual bool PlatformSetAllowUserInteraction(bool p_allow_interaction);
@@ -91,6 +91,8 @@ private:
 	// What this browser's pages need a name and a password for. The box, if it
 	// is open, asks for the first.
 	std::list<MCCefAuthRequest> m_auth_requests;
+	// What the user has cancelled the box for on the page that there is
+	std::list<MCCefAuthRequest> m_auth_cancelled;
 	HWND m_auth_dialog = nil;
 	// What had the focus before it
 	HWND m_auth_focus = nil;
@@ -286,7 +288,7 @@ HINSTANCE MCWin32BrowserGetHINSTANCE();
 #define MCCEFWIN32_MESSAGE_BROWSER_NAVIGATION_EVENT (WM_USER + 0)
 #define MCCEFWIN32_MESSAGE_JAVASCRIPT_CALL (WM_USER + 1)
 #define MCCEFWIN32_MESSAGE_AUTH_REQUEST (WM_USER + 2)
-#define MCCEFWIN32_MESSAGE_CANCEL_AUTH_REQUESTS (WM_USER + 3)
+#define MCCEFWIN32_MESSAGE_RESET_AUTH_REQUESTS (WM_USER + 3)
 #define MCCEFWIN32_MESSAGE_OPEN_AUTH_DIALOG (WM_USER + 4)
 // (to the box itself: a dialog has messages of its own from WM_USER on)
 #define MCCEFWIN32_MESSAGE_CLOSE_AUTH_DIALOG (WM_APP + 0)
@@ -550,8 +552,10 @@ LRESULT CALLBACK MCCefWin32MessageWndProc(HWND p_hwnd, UINT p_message, WPARAM p_
 		}
 		break;
 
-	case MCCEFWIN32_MESSAGE_CANCEL_AUTH_REQUESTS:
-		t_browser->CancelAuthRequests();
+	case MCCEFWIN32_MESSAGE_RESET_AUTH_REQUESTS:
+		t_browser->m_auth_cancelled.clear();
+		if (p_wparam)
+			t_browser->CancelAuthRequests();
 		break;
 
 	case MCCEFWIN32_MESSAGE_OPEN_AUTH_DIALOG:
@@ -633,13 +637,35 @@ bool MCCefWin32Browser::PlatformRequestAuthCredentials(const MCCefAuthRequest &p
 	return true;
 }
 
-void MCCefWin32Browser::PlatformCancelAuthRequests()
+void MCCefWin32Browser::PlatformResetAuthRequests(bool p_page_left)
 {
-	PostMessage(m_message_window, MCCEFWIN32_MESSAGE_CANCEL_AUTH_REQUESTS, 0, 0);
+	PostMessage(m_message_window, MCCEFWIN32_MESSAGE_RESET_AUTH_REQUESTS, p_page_left, 0);
+}
+
+// Whether what opens the one opens the other
+static bool MCCefAuthRequestsMatch(const MCCefAuthRequest &p_left, const MCCefAuthRequest &p_right)
+{
+	return p_left.is_proxy == p_right.is_proxy &&
+		p_left.host == p_right.host &&
+		p_left.port == p_right.port &&
+		p_left.realm == p_right.realm &&
+		p_left.scheme == p_right.scheme;
 }
 
 void MCCefWin32Browser::AddAuthRequest(const MCCefAuthRequest &p_request)
 {
+	// Once the user has cancelled the box, a page does not ask for the same
+	// login again: it can have a hundred pictures that need it, of which six
+	// are loaded at a time, or one that it loads anew every second
+	for (const MCCefAuthRequest &t_cancelled : m_auth_cancelled)
+	{
+		if (MCCefAuthRequestsMatch(t_cancelled, p_request))
+		{
+			p_request.callback->Cancel();
+			return;
+		}
+	}
+
 	m_auth_requests.push_back(p_request);
 
 	OpenAuthDialog();
@@ -681,9 +707,11 @@ void MCCefWin32Browser::OpenAuthDialog()
 	m_auth_focus = GetFocus();
 
 	// Nothing of this object after this: the stack loses the focus to the box,
-	// and a handler that runs as it does can close the browser
+	// and a handler that runs as it does can close the browser, or the stack
+	// and the box with it
 	ShowWindow(t_dialog, SW_SHOW);
-	SetFocus(GetDlgItem(t_dialog, IDC_AUTH_USERNAME));
+	if (IsWindow(t_dialog))
+		SetFocus(GetDlgItem(t_dialog, IDC_AUTH_USERNAME));
 }
 
 // The box is no longer this browser's, and closes when the engine next handles
@@ -697,16 +725,6 @@ void MCCefWin32Browser::CloseAuthDialog()
 	SetWindowLongPtrW(m_auth_dialog, DWLP_USER, 0);
 	PostMessageW(m_auth_dialog, MCCEFWIN32_MESSAGE_CLOSE_AUTH_DIALOG, (WPARAM)m_auth_focus, 0);
 	m_auth_dialog = nil;
-}
-
-// Whether what opens the one opens the other
-static bool MCCefAuthRequestsMatch(const MCCefAuthRequest &p_left, const MCCefAuthRequest &p_right)
-{
-	return p_left.is_proxy == p_right.is_proxy &&
-		p_left.host == p_right.host &&
-		p_left.port == p_right.port &&
-		p_left.realm == p_right.realm &&
-		p_left.scheme == p_right.scheme;
 }
 
 static CefString GetDlgItemTextAsCefString(HWND p_dialog, int p_item)
@@ -733,6 +751,8 @@ void MCCefWin32Browser::AnswerAuthDialog(bool p_login)
 	// page, say), so that the user gives it once
 	MCCefAuthRequest t_answered;
 	t_answered = m_auth_requests.front();
+	if (!p_login)
+		m_auth_cancelled.push_back(t_answered);
 
 	std::list<MCCefAuthRequest>::iterator t_iter;
 	t_iter = m_auth_requests.begin();

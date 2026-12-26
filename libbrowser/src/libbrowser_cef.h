@@ -179,8 +179,10 @@ public:
 	// request's callback once they are typed. Called on a thread of CEF's, so it
 	// does not wait for them. False if the platform has no way to ask.
 	virtual bool PlatformRequestAuthCredentials(const MCCefAuthRequest &p_request) = 0;
-	// The page that asked for them is left. Called on a thread of CEF's too.
-	virtual void PlatformCancelAuthRequests() = 0;
+	// The user goes to another page, which may ask again for what was cancelled
+	// on this one. If p_page_left, this one needs none any more; else it is only
+	// a frame that gets another page. Called on a thread of CEF's too.
+	virtual void PlatformResetAuthRequests(bool p_page_left) = 0;
 
 	virtual bool PlatformGetAllowUserInteraction(bool &r_allow_interaction) = 0;
 	virtual bool PlatformSetAllowUserInteraction(bool p_allow_interaction) = 0;

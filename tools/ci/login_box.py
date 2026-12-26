@@ -40,7 +40,8 @@ import threading
 import time
 
 # PATH/AREA/ is a page that opens with this login, and each area asks for it
-# anew
+# anew. Without it there is a page that has a picture of the same area, for
+# which nobody must be asked again.
 PATH = '/login/'
 NAME, WORD = 'oxt', 'sesame'
 SECONDS = 15
@@ -53,7 +54,8 @@ def login_page(path, authorization):
     login = base64.b64encode(('%s:%s' % (NAME, WORD)).encode('ascii')).decode('ascii')
     if authorization == 'Basic ' + login:
         return 200, {}, '<h1>welcome to %s</h1>' % area
-    return 401, {'WWW-Authenticate': 'Basic realm="the area %s"' % area}, '<h1>no entry to %s</h1>' % area
+    return (401, {'WWW-Authenticate': 'Basic realm="the area %s"' % area},
+            '<h1>no entry to %s</h1><img src="%s%s/picture">' % (area, PATH, area))
 
 
 class Boxes:

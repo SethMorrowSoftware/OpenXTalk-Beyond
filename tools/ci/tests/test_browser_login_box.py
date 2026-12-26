@@ -95,7 +95,9 @@ class Pages(unittest.TestCase):
 
     def test_each_area_asks_for_a_login_of_its_own(self):
         self.assertEqual(self.get('/login/north/'),
-                         (401, 'Basic realm="the area north"', '<h1>no entry to north</h1>'))
+                         (401, 'Basic realm="the area north"',
+                          '<h1>no entry to north</h1><img src="/login/north/picture">'))
+        self.assertEqual(self.get('/login/north/picture')[:2], (401, 'Basic realm="the area north"'))
         self.assertEqual(self.get('/login/south/', 'oxt:wrong')[:2], (401, 'Basic realm="the area south"'))
         self.assertEqual(self.get('/login/north/', 'oxt:sesame'), (200, None, '<h1>welcome to north</h1>'))
 
@@ -222,13 +224,14 @@ class Sources(unittest.TestCase):
         asked = self.body(self.cef, 'virtual bool GetAuthCredentials(')
         self.assertIn('return m_owner->PlatformRequestAuthCredentials(t_request);', asked)
         self.assertIn('t_request.callback = p_callback;', asked)
-        self.assertIn('PlatformCancelAuthRequests();', self.body(self.cef, 'void CancelAuthRequests()'))
+        self.assertIn('PlatformResetAuthRequests(p_page_left);', self.body(self.cef, 'void ResetAuthRequests('))
         self.assertRegex(self.body(self.cef, 'virtual bool OnBeforeBrowse('),
-                         r'if \(p_frame->IsMain\(\)\)\s+CancelAuthRequests\(\);')
+                         r'if \(p_frame->IsMain\(\) \|\| p_user_gesture\)\s+'
+                         r'ResetAuthRequests\(p_frame->IsMain\(\)\);')
         # Both are called on CEF's threads, with the lock held that closing a
         # browser waits for: they post to the engine's thread, and that is all
         for method, message in (('bool MCCefWin32Browser::PlatformRequestAuthCredentials(', 'AUTH_REQUEST'),
-                                ('void MCCefWin32Browser::PlatformCancelAuthRequests(', 'CANCEL_AUTH_REQUESTS')):
+                                ('void MCCefWin32Browser::PlatformResetAuthRequests(', 'RESET_AUTH_REQUESTS')):
             body = self.body(self.windows, method)
             self.assertIn('PostMessage(m_message_window, MCCEFWIN32_MESSAGE_%s, ' % message, body)
             self.assertEqual(set(re.findall(r'\b(\w+)\(', body)) - {'if', 'nothrow', 'MCCefAuthRequest'},
@@ -247,6 +250,17 @@ class Sources(unittest.TestCase):
         self.assertIn('callback->Cancel();', answer)
         # (an empty password is a password)
         self.assertNotIn('empty()', answer.split('Continue(')[0])
+
+    def test_what_was_cancelled_is_not_asked_for_again(self):
+        # Only six pictures of a page are loaded at a time: with twenty of them
+        # Cancel had to be pressed four times. Another page asks again.
+        self.assertRegex(self.body(self.windows, 'void MCCefWin32Browser::AnswerAuthDialog('),
+                         r'if \(!p_login\)\s+m_auth_cancelled\.push_back\(t_answered\);')
+        add = self.body(self.windows, 'void MCCefWin32Browser::AddAuthRequest(')
+        self.assertLess(add.index('MCCefAuthRequestsMatch(t_cancelled, p_request)'), add.index('OpenAuthDialog();'))
+        self.assertRegex(self.windows, r'case MCCEFWIN32_MESSAGE_RESET_AUTH_REQUESTS:\s+'
+                                       r't_browser->m_auth_cancelled\.clear\(\);\s+'
+                                       r'if \(p_wparam\)\s+t_browser->CancelAuthRequests\(\);')
 
     def test_the_box_goes_with_its_browser(self):
         end = self.body(self.windows, 'MCCefWin32Browser::~MCCefWin32Browser(')

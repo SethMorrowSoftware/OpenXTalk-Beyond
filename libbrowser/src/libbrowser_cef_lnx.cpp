@@ -44,7 +44,7 @@ public:
 	virtual bool PlatformGetRect(MCBrowserRect &r_rect);
 	virtual bool PlatformSetRect(const MCBrowserRect &p_rect);
 	virtual bool PlatformRequestAuthCredentials(const MCCefAuthRequest &p_request);
-	virtual void PlatformCancelAuthRequests();
+	virtual void PlatformResetAuthRequests(bool p_page_left);
 
 	virtual bool PlatformGetAllowUserInteraction(bool &r_allow_interaction);
 	virtual bool PlatformSetAllowUserInteraction(bool p_allow_interaction);
@@ -220,7 +220,7 @@ bool MCCefLinuxBrowser::PlatformRequestAuthCredentials(const MCCefAuthRequest &p
 	return false;
 }
 
-void MCCefLinuxBrowser::PlatformCancelAuthRequests()
+void MCCefLinuxBrowser::PlatformResetAuthRequests(bool p_page_left)
 {
 }
 
