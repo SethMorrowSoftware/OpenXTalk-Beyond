@@ -208,6 +208,10 @@ public:
 	//ssl methods
 	//ssl specific
 
+	// OXT-Beyond: what went wrong with the connection, from when it did until the
+	// script is told of it (sslgraberror)
+	MCAutoStringRef sslerror;
+	void sslkeeperror();
 	char *sslgraberror();
 	Boolean secure;
 	Boolean initsslcontext();

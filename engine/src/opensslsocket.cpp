@@ -124,7 +124,6 @@ extern bool MCNetworkGetHostFromSocketId(MCStringRef p_socket, MCStringRef& r_ho
 
 extern real8 curtime;
 
-static MCStringRef sslerror = NULL;
 static long post_connection_check(SSL *ssl, char *host, bool p_is_client = false);
 static int verify_callback(int ok, X509_STORE_CTX *store);
 
@@ -2151,6 +2150,29 @@ void MCSocket::close()
 	}
 }
 
+// OXT-Beyond: OpenSSL has one queue of errors for all connections, and
+// SSL_get_error takes whatever is in it for an error of the connection that it
+// is asked about. So each call that it is asked about starts with an empty
+// queue (ERR_clear_error), and what such a call left there is kept with the
+// socket until the script is told. In LiveCode (and OXT-Beyond up to 0.2.10) a
+// server that closed the connection without saying so first, as many do, or
+// whose certificate was refused, made another connection fail, with its error.
+// tools/ci/tls_errors_check.py holds this.
+
+// Keeps what OpenSSL says of the call that has just failed. The first error is
+// the reason of those after it, so that one stays.
+void MCSocket::sslkeeperror()
+{
+	unsigned long t_code;
+	t_code = ERR_get_error();
+	if (t_code == 0 || sslerror.IsSet())
+		return;
+
+	char t_text[256];
+	ERR_error_string_n(t_code, t_text, sizeof(t_text));
+	/* UNCHECKED */ MCStringCreateWithCString(t_text, &sslerror);
+}
+
 // MM-2014-02-12: [[ SecureSocket ]] Updated to pass in if this write should be encrypted, rather than checking against socket.
 int4 MCSocket::write(const char *buffer, uint4 towrite, Boolean securewrite)
 {
@@ -2209,6 +2231,7 @@ int4 MCSocket::write(const char *buffer, uint4 towrite, Boolean securewrite)
 		if (!_ssl_conn)
 			return 0;
 
+		ERR_clear_error();
 		rc = SSL_write(_ssl_conn, buffer, towrite);
 
 		if (rc < 0)
@@ -2216,6 +2239,7 @@ int4 MCSocket::write(const char *buffer, uint4 towrite, Boolean securewrite)
 			errno = SSL_get_error(_ssl_conn, rc);
 			if ((errno != SSL_ERROR_WANT_READ) && (errno != SSL_ERROR_WANT_WRITE))
 			{
+				sslkeeperror();
 				errno = EPIPE;
 				return rc;
 			}
@@ -2279,14 +2303,28 @@ int4 MCSocket::read(char *buffer, uint4 toread, Boolean secureread)
 
 		if (!_ssl_conn)
 			return 0;
+		ERR_clear_error();
 		int4 rc = SSL_read(_ssl_conn, buffer, toread);
+		if (rc == 0)
+		{
+			// OXT-Beyond: the end of the connection. If the other end did not
+			// say so first, errno decides in MCSocket::readsome whether the
+			// script is told of that
+			int t_errno = errno;
+			sslkeeperror();
+			errno = t_errno;
+		}
 		if (rc < 0)
 		{
 			int err;
 			err = SSL_get_error(_ssl_conn, rc);
 			errno = err;
 			if ((errno != SSL_ERROR_WANT_READ) && (errno != SSL_ERROR_WANT_WRITE))
+			{
+				sslkeeperror();
+				errno = err;
 				return rc;
+			}
 			else
 			{
 				if (errno == SSL_ERROR_WANT_WRITE)
@@ -2310,30 +2348,18 @@ int4 MCSocket::read(char *buffer, uint4 toread, Boolean secureread)
 
 //
 
+// OXT-Beyond: what the script is told, or NULL when there was no error
 char *MCSocket::sslgraberror()
 {
-	char *terror = NULL;
-
 	if (!sslinited)
 		return strclone("cannot load SSL library");
-	if (sslerror != nil)
-	{
-		char *t_sslerror;
-        /* UNCHECKED */ MCStringConvertToCString(sslerror, t_sslerror);
-        terror = t_sslerror;
-		sslerror = NULL;
-	}
-	else
-	{
-		unsigned long ecode = 0;
-		ecode = ERR_get_error();
-		if (ecode != 0)
-		{
-			terror = new (nothrow) char[256];
-			ERR_error_string_n(ecode,terror,255);
-		}
-	}
-	return terror;
+	if (!sslerror.IsSet())
+		return NULL;
+
+	MCAutoStringRefAsCString t_error;
+	/* UNCHECKED */ t_error.Lock(*sslerror);
+	sslerror.Reset();
+	return strclone(*t_error);
 }
 
 Boolean MCSocket::sslinit()
@@ -2359,10 +2385,11 @@ Boolean MCSocket::initsslcontext()
 	
 	bool t_success = true;
 	
+	ERR_clear_error();
 	t_success = NULL != (_ssl_context = SSL_CTX_new(TLS_method()));
 	
 	if (t_success)
-		t_success = MCSSLContextLoadCertificates(_ssl_context, &sslerror);
+		t_success = MCSSLContextLoadCertificates(_ssl_context, &(&sslerror));
 	
 	if (t_success)
 	{
@@ -2375,6 +2402,8 @@ Boolean MCSocket::initsslcontext()
         SSL_CTX_set_verify_depth(_ssl_context, 9);
 #endif
 	}
+	else
+		sslkeeperror();
 	return t_success;
 }
 
@@ -2393,6 +2422,7 @@ Boolean MCSocket::sslconnect()
 		_ssl_conn = SSL_new(_ssl_context);
 		SSL_set_connect_state(_ssl_conn);
 		SSL_set_fd(_ssl_conn, fd);
+		SSL_set_app_data(_ssl_conn, this); // for verify_callback
 	}
 
     MCAutoStringRef t_hostname;
@@ -2421,6 +2451,7 @@ Boolean MCSocket::sslconnect()
 	// MW-2005-02-17: Implement the post-connection check suggested by the SSL Book.
 	//	The implementation takes the hostname from the string used to open the
 	//	socket.
+	ERR_clear_error();
 	int4 rc = SSL_connect(_ssl_conn);
 	if (rc == 1)
 	{
@@ -2428,7 +2459,7 @@ Boolean MCSocket::sslconnect()
 		{
 #if defined(TARGET_SUBPLATFORM_ANDROID)
             // MM-2015-06-04: [[ MobileSockets ]] On the mobile platforms we verify the certificate ourselves rather than using OpenSSL
-            if (!MCSSLVerifyCertificate(_ssl_conn, *t_hostname, sslerror))
+            if (!MCSSLVerifyCertificate(_ssl_conn, *t_hostname, &sslerror))
             {
                 sslstate |= SSTATE_FATALERROR;
                 errno = EPIPE;
@@ -2439,9 +2470,8 @@ Boolean MCSocket::sslconnect()
             
             if (rc != X509_V_OK)
             {
-                MCAutoStringRef t_message;
-                /* UNCHECKED */ MCStringCreateWithCString(X509_verify_cert_error_string(rc), &t_message);
-                sslerror = MCValueRetain(*t_message);
+                sslerror.Reset();
+                /* UNCHECKED */ MCStringCreateWithCString(X509_verify_cert_error_string(rc), &sslerror);
                 // OXT-Beyond: SSL_connect has finished, so the connection
                 // would carry data if anything read or wrote it again; the
                 // flag makes the refusal final (MCSocket::readsome).
@@ -2460,6 +2490,9 @@ Boolean MCSocket::sslconnect()
 	errno = SSL_get_error(_ssl_conn, rc);
 	if ((errno != SSL_ERROR_WANT_READ) && (errno != SSL_ERROR_WANT_WRITE))
 	{
+		int t_ssl_error = errno;
+		sslkeeperror();
+		errno = t_ssl_error;
 		sslstate |= SSTATE_FATALERROR;
 		return False;
 	}
@@ -2655,6 +2688,7 @@ Boolean MCSocket::sslaccept()
 		_ssl_conn = SSL_new(_ssl_context);
 		SSL_set_accept_state(_ssl_conn);
 		SSL_set_fd(_ssl_conn, fd);
+		SSL_set_app_data(_ssl_conn, this); // for verify_callback
 	}
 
 	// Start the SSL connection
@@ -2663,6 +2697,7 @@ Boolean MCSocket::sslaccept()
 	//	The implementation takes the hostname from the string used to open the
 	//	socket.
 	sslstate &= ~SSTATE_RETRYACCEPT;
+	ERR_clear_error();
 	int4 rc = SSL_accept(_ssl_conn);
 	if (rc == 1)
 	{
@@ -2678,7 +2713,7 @@ Boolean MCSocket::sslaccept()
 			
 #if defined(TARGET_SUBPLATFORM_ANDROID)
             // MM-2015-06-04: [[ MobileSockets ]] On the mobile platforms we verify the certificate ourselves rather than using OpenSSL
-            if (!MCSSLVerifyCertificate(_ssl_conn, *t_hostname, sslerror))
+            if (!MCSSLVerifyCertificate(_ssl_conn, *t_hostname, &sslerror))
             {
                 sslstate |= SSTATE_FATALERROR;
                 errno = EPIPE;
@@ -2706,6 +2741,9 @@ Boolean MCSocket::sslaccept()
 	errno = SSL_get_error(_ssl_conn, rc);
 	if ((errno != SSL_ERROR_WANT_READ) && (errno != SSL_ERROR_WANT_WRITE))
 	{
+		int t_ssl_error = errno;
+		sslkeeperror();
+		errno = t_ssl_error;
 		sslstate |= SSTATE_FATALERROR;
 		return False;
 	}
@@ -2739,27 +2777,34 @@ void MCSocket::sslclose()
 	}
 }
 
+// OXT-Beyond: keeps what is wrong with a certificate for the script of the socket
+// that it was sent to
 static int verify_callback(int ok, X509_STORE_CTX *store)
 {
 	char data[256];
 
 	if (!ok)
 	{
+		SSL *t_connection = (SSL *)X509_STORE_CTX_get_ex_data(store, SSL_get_ex_data_X509_STORE_CTX_idx());
+		MCSocket *t_socket = (MCSocket *)SSL_get_app_data(t_connection);
+
 		X509 *cert = X509_STORE_CTX_get_current_cert(store);
 		int  depth = X509_STORE_CTX_get_error_depth(store);
 		int  err = X509_STORE_CTX_get_error(store);
 		
-		/* UNCHECKED */ MCStringCreateMutable(0, sslerror);
-		/* UNCHECKED */ MCStringAppendFormat(sslerror, "-Error with certificate at depth: %i\n", depth);
+		MCAutoStringRef t_message;
+		/* UNCHECKED */ MCStringCreateMutable(0, &t_message);
+		/* UNCHECKED */ MCStringAppendFormat(*t_message, "-Error with certificate at depth: %i\n", depth);
 		X509_NAME_oneline(X509_get_issuer_name(cert), data, 256);
 		
-		/* UNCHECKED */ MCStringAppendFormat(sslerror, "  issuer   = %s\n", data);
+		/* UNCHECKED */ MCStringAppendFormat(*t_message, "  issuer   = %s\n", data);
 		X509_NAME_oneline(X509_get_subject_name(cert), data, 256);
 		
-		/* UNCHECKED */ MCStringAppendFormat(sslerror, "  subject  = %s\n", data);
-		/* UNCHECKED */ MCStringAppendFormat(sslerror, "  err %i:%s\n", err, X509_verify_cert_error_string(err));
+		/* UNCHECKED */ MCStringAppendFormat(*t_message, "  subject  = %s\n", data);
+		/* UNCHECKED */ MCStringAppendFormat(*t_message, "  err %i:%s\n", err, X509_verify_cert_error_string(err));
 		
-		/* UNCHECKED */ MCStringCopyAndRelease(sslerror, sslerror);
+		/* UNCHECKED */ t_message.MakeImmutable();
+		t_socket->sslerror.Reset(*t_message);
 	}
 
 	return ok;

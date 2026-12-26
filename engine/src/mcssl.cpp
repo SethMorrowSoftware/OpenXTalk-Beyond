@@ -768,7 +768,7 @@ bool MCSSLContextLoadCertificates(SSL_CTX *p_ssl_ctx, MCStringRef *r_error)
 		if (!ssl_set_default_certificates(p_ssl_ctx))
 		{
 			if (r_error != nil)
-				*r_error = MCSTR("Error loading default CAs");
+				*r_error = MCValueRetain(MCSTR("Error loading default CAs"));
 			
 			t_success = false;
 		}
