@@ -112,6 +112,9 @@ constant kMaxScriptChars = 60000
 -- How the last line of an open script that was sent cut begins (the rest
 -- of the line says how much of the script it is)
 constant kScriptCutMark = "-- (the rest of the script was left out"
+-- How near its end, in pixels, the conversation counts as being at its
+-- end, and so goes on to the end of what is added to it
+constant kEndSlack = 8
 -- How many times, by default and at most, code that does not compile goes
 -- back to the model for each question
 constant kDefaultFixRounds = 5
@@ -267,6 +270,11 @@ local sUndone
 -- asked about would set, by object (xtaScriptKey), until it is applied or
 -- not (xtaNoteScriptsWritten)
 local sContextShown, sScriptsSet
+-- How the conversation was left when it was last shown
+-- (xtaShowConversation): its "scroll", whether that was its end ("end"),
+-- whether it was the welcome ("welcome"), and the turn of its last
+-- question ("question")
+local sShown
 -- The main stack the question that is being answered was sent about (a
 -- long id; empty when the user had no stack of their own open), which its
 -- tools work on until it is answered (xtaWorkStack)
@@ -1675,6 +1683,7 @@ end xtaCounted
 
 private command xtaShowConversation
    local tDoc, tEntries, tStates, tIndex, tTurn, tSpeaker, tQuestion, tText, tNew
+   local tWelcome, tScroll, tFollow, tEnd
    if there is not a stack kWindow then
       exit xtaShowConversation
    end if
@@ -1731,14 +1740,54 @@ private command xtaShowConversation
       xtaDocMeta tDoc, tQuestion
       xtaDocAdd tDoc, empty, empty
    end if
+   -- The conversation is shown at its end when it is another one than was
+   -- shown before (or the welcome), when a question was just added to it,
+   -- and when it was at its end: left there the last time and not scrolled
+   -- since (the field is made shorter and taller meanwhile, for the
+   -- activity row and the bar), or scrolled there by the user. Otherwise it
+   -- stays where the user is reading: before, every redraw (each step of
+   -- the tools, Remember, Dismiss, Undo, a switch of the appearance) went
+   -- to its end.
+   put (the number of elements of sTurns is 0) into tWelcome
+   put tQuestion + 0 into tQuestion
    lock screen
    lock messages
+   put the vScroll of field "Conversation" of stack kWindow into tScroll
+   put (sShown is not an array or tWelcome is not sShown["welcome"] or tQuestion > sShown["question"]) into tFollow
+   if not tFollow then
+      put (sShown["end"] is true and tScroll is sShown["scroll"]) into tFollow
+   end if
+   if not tFollow then
+      put (tScroll >= xtaConversationEnd() - kEndSlack) into tFollow
+   end if
    set the styledText of field "Conversation" of stack kWindow to tDoc
    unlock messages
    xtaFitScrollbar
-   set the vScroll of field "Conversation" of stack kWindow to the formattedHeight of field "Conversation" of stack kWindow
+   lock messages
+   put xtaConversationEnd() into tEnd
+   if not tFollow then
+      -- (what there is now may end before where the user was)
+      if tScroll >= tEnd - kEndSlack then
+         put true into tFollow
+      else
+         set the vScroll of field "Conversation" of stack kWindow to tScroll
+      end if
+   end if
+   unlock messages
+   put tWelcome into sShown["welcome"]
+   put tQuestion into sShown["question"]
+   put tFollow into sShown["end"]
+   put the vScroll of field "Conversation" of stack kWindow into sShown["scroll"]
    unlock screen
 end xtaShowConversation
+
+-- Scrolls the conversation to its end, and returns its scroll there: the
+-- engine keeps a field's vScroll within what there is to scroll. (The
+-- caller locks the messages.)
+private function xtaConversationEnd
+   set the vScroll of field "Conversation" of stack kWindow to the formattedHeight of field "Conversation" of stack kWindow
+   return the vScroll of field "Conversation" of stack kWindow
+end xtaConversationEnd
 
 -- The conversation's scrollbar, only while it has more than it shows
 -- (measured with the scrollbar, so that taking it away cannot make the

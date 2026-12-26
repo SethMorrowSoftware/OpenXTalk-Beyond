@@ -3838,3 +3838,109 @@ on TestANewStackIsTheQuestionsStackFromThenOn
    end if
    delete stack "xtaTestWork"
 end TestANewStackIsTheQuestionsStackFromThenOn
+
+--------------------------------------------------------------------------------
+-- Where the conversation is shown
+
+-- Where the conversation was when the bar asked (xtaTestScrollUpWhileAsked)
+local sScrolledAt
+
+-- As soon as the bar asks, the user scrolls the conversation up to read,
+-- and then the bar is answered (Apply)
+on xtaTestScrollUpWhileAsked
+   if there is not a stack kWindow then
+      exit xtaTestScrollUpWhileAsked
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send "xtaTestScrollUpWhileAsked" to me in 20 milliseconds
+      exit xtaTestScrollUpWhileAsked
+   end if
+   put the vScroll of field "Conversation" of stack kWindow into sScrolledAt["before"]
+   set the vScroll of field "Conversation" of stack kWindow to 120
+   put the vScroll of field "Conversation" of stack kWindow into sScrolledAt["to"]
+   TestAnswerAsks "yes"
+end xtaTestScrollUpWhileAsked
+
+-- The scroll of the conversation at its end, found as a user finds it: by
+-- scrolling as far as it goes. It is put back where it was.
+private function TestConversationEnd
+   local tWas, tEnd
+   put the vScroll of field "Conversation" of stack kWindow into tWas
+   lock messages
+   set the vScroll of field "Conversation" of stack kWindow to 1000000
+   put the vScroll of field "Conversation" of stack kWindow into tEnd
+   set the vScroll of field "Conversation" of stack kWindow to tWas
+   unlock messages
+   return tEnd
+end TestConversationEnd
+
+-- The conversation stays where the user is reading when it is drawn again,
+-- and goes on to its end only when it was there, or when a question is
+-- sent
+on TestTheConversationStaysWhereItIsRead
+   local tPort, tLong, tIndex, tCalls, tEnd
+   repeat with tIndex = 1 to 80
+      put "Paragraph" && tIndex && "of a long answer." & return & return after tLong
+   end repeat
+   put "make_changes" into tCalls[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "}]}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestAnswer(tLong)) into tPort
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("There is your button.")
+   TestQueueAnswer "200 OK", TestAnswer("A last answer.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+
+   -- A long answer is shown at its end, as before
+   put "Tell me a long story" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestConversationEnd() into tEnd
+   TestDiagnostic "the end:" && tEnd & ", the height:" && the height of field "Conversation" of stack kWindow & ", the formatted height:" && \
+         the formattedHeight of field "Conversation" of stack kWindow
+   TestAssert "the conversation has more than it shows", tEnd > 300
+   TestAssert "and is shown at its end", the vScroll of field "Conversation" of stack kWindow is tEnd
+
+   -- The user scrolls up to read, and the window is drawn again
+   set the vScroll of field "Conversation" of stack kWindow to 100
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestAssert "drawn again, it stays where the user reads", the vScroll of field "Conversation" of stack kWindow is 100
+
+   -- A question is sent: it is shown; then the user scrolls up while the
+   -- bar asks, and the steps after that leave the conversation there
+   put empty into sScrolledAt
+   put "Add a button" into field "Prompt" of stack kWindow
+   send "xtaTestScrollUpWhileAsked" to me in 20 milliseconds
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic "when the bar asked:" && sScrolledAt["before"] & ", scrolled to:" && sScrolledAt["to"] & ", after the answer:" && \
+         the vScroll of field "Conversation" of stack kWindow & ", the end:" && TestConversationEnd()
+   TestAssert "the question that was sent was shown", sScrolledAt["before"] > tEnd
+   TestAssert "the button was made", there is a button "Hello" of stack "xtaTestWork"
+   TestAssert "what the tools did and the answer left it where the user reads", the vScroll of field "Conversation" of stack kWindow is 120
+
+   -- Undo draws it again too
+   dispatch "xtaConversationLink" to stack kMain with "undo,1"
+   TestAssert "Undo leaves it there", there is not a button "Hello" of stack "xtaTestWork" \
+         and the vScroll of field "Conversation" of stack kWindow is 120
+
+   -- Back at its end, it goes on to the end of what comes
+   set the vScroll of field "Conversation" of stack kWindow to TestConversationEnd()
+   put TestConversationEnd() into tEnd
+   put "And a last question" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic "the end before:" && tEnd & ", after:" && TestConversationEnd() & ", shown at:" && the vScroll of field "Conversation" of stack kWindow
+   TestAssert "at its end, it goes on to the end of what is added", TestConversationEnd() > tEnd \
+         and the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
+
+   -- Left at its end, it is still shown there after the field was made
+   -- shorter (as the bar and the activity row make it, and the user the
+   -- window), which leaves its last lines out of sight
+   put TestConversationEnd() into tEnd
+   set the height of field "Conversation" of stack kWindow to the height of field "Conversation" of stack kWindow - 120
+   TestDiagnostic "made shorter: at" && the vScroll of field "Conversation" of stack kWindow & ", the end:" && TestConversationEnd()
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestAssert "left at its end and made shorter, it is shown at its end", TestConversationEnd() > tEnd \
+         and the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
+   delete stack "xtaTestWork"
+end TestTheConversationStaysWhereItIsRead
