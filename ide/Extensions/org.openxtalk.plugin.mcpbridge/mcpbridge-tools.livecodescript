@@ -1320,6 +1320,13 @@ function mcbDesktopConfigTextWith pOld, pName, pServerPath, pBridgeFile, pNode
       put "its mcpServers is not an object" into tResult["problem"]
       return tResult
    end if
+   -- JSON's names count the case of their letters, and an array's keys
+   -- here do not: of two settings or two servers named alike but for
+   -- that, the later one's value would be written for both
+   if mcbNamedAlike(tRoot) or (xtaJsonType(tServers) is "object" and mcbNamedAlike(tServers)) then
+      put "two of its names differ only in capital letters" into tResult["problem"]
+      return tResult
+   end if
    -- The servers already there, bar an older entry of this name
    put empty into tParts
    repeat with tIndex = 1 to xtaJsonCount(tServers)
@@ -1350,6 +1357,20 @@ function mcbDesktopConfigTextWith pOld, pName, pServerPath, pBridgeFile, pNode
    put tText into tResult["text"]
    return tResult
 end mcbDesktopConfigTextWith
+
+-- True when two of the names of the JSON object pNode differ only in
+-- the case of their letters
+private function mcbNamedAlike pNode
+   local tIndex, tName, tSeen
+   repeat with tIndex = 1 to xtaJsonCount(pNode)
+      put pNode["names"][tIndex] into tName
+      if tSeen[tName] is not empty and not mcbSameName(tSeen[tName], tName) then
+         return true
+      end if
+      put tName into tSeen[tName]
+   end repeat
+   return false
+end mcbNamedAlike
 
 -- Two JSON member names compared as text whose case counts
 private function mcbSameName pA, pB

@@ -4110,3 +4110,25 @@ on TestASettingsFileThatCannotBeReadIsNotWrittenOver
    delete stack "org.openxtalk.plugin.mcpbridge"
    TestRemoveTree tRoot
 end TestASettingsFileThatCannotBeReadIsNotWrittenOver
+
+-- JSON's names count their capitals, and the keys of an array here do
+-- not: of two servers named "Notes" and "notes" the file was written
+-- back with the second one's entry under both names.
+on TestSettingsNamedAlikeButForCapitalsAreLeftToTheUser
+   local tOld, tNew
+   TestStart
+   put "{" & quote & "mcpServers" & quote & ": {" & quote & "Notes" & quote & ": {" & quote & "command" & quote & ": " & quote & "one" & quote & "}, " & \
+         quote & "notes" & quote & ": {" & quote & "command" & quote & ": " & quote & "two" & quote & "}}}" into tOld
+   put mcbDesktopConfigTextWith(tOld, "oxt-beyond", "/opt/server.js", empty, "node") into tNew
+   TestDiagnostic tNew["problem"]
+   TestAssert "two servers named alike but for capitals: the file is left to the user", tNew["problem"] is not empty and tNew["text"] is empty
+   put "{" & quote & "Theme" & quote & ": 1, " & quote & "theme" & quote & ": 2}" into tOld
+   put mcbDesktopConfigTextWith(tOld, "oxt-beyond", "/opt/server.js", empty, "node") into tNew
+   TestAssert "two settings named alike but for capitals: the same", tNew["problem"] is not empty and tNew["text"] is empty
+   -- One name twice is no trouble: the later one counts, in Claude too
+   put "{" & quote & "theme" & quote & ": 1, " & quote & "theme" & quote & ": 2}" into tOld
+   put mcbDesktopConfigTextWith(tOld, "oxt-beyond", "/opt/server.js", empty, "node") into tNew
+   TestAssert "one name twice is written as before", tNew["problem"] is empty \
+         and xtaJsonText(xtaJsonMember(xtaJsonParse(tNew["text"]), "theme")) is 2 \
+         and xtaJsonText(xtaJsonGet(xtaJsonParse(tNew["text"]), "mcpServers/oxt-beyond/command")) is "node"
+end TestSettingsNamedAlikeButForCapitalsAreLeftToTheUser
