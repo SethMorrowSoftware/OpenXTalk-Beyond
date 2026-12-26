@@ -4230,3 +4230,51 @@ on TestASandboxRunThatChangedStacksHasUndo
    delete stack "xtaTestWork"
    delete stack "xtaTestOther"
 end TestASandboxRunThatChangedStacksHasUndo
+
+-- What ends the question of the test below on a build that asks in a
+-- closed window: Stop, as the user would press on finding the bar there
+local sClosedAsk
+
+on xtaTestEndTheClosedAsk
+   if there is a stack kWindow then
+      put "asked, the bar shown:" && the visible of graphic "AskPanel" of stack kWindow into sClosedAsk
+      dispatch "xtaSendOrStop" to stack kMain
+   end if
+end xtaTestEndTheClosedAsk
+
+-- The window is closed while the model answers, and the answer asks for
+-- changes, which only the bar in the window can allow. Nobody can answer
+-- a bar in a closed window: it is answered as Stop would, as it is when
+-- the window is closed while it asks. Before, the bar asked in the closed
+-- window (which stays in memory while a question runs), and the question
+-- stayed busy until the user opened the window again and found it.
+on TestAClosedWindowIsNotAsked
+   local tPort, tCalls, tWatch
+   put "make_changes" into tCalls[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "," & TestQ("rect") & ":[10,10,110,34]}]}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   put 500 into sDelay
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   TestCloseTheWindowIn 150
+   -- (so that a build that asks fails here, rather than waits for ever)
+   send "xtaTestEndTheClosedAsk" to me in 3000 milliseconds
+   put the result into tWatch
+   put "Add a button" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   cancel tWatch
+   TestDiagnostic sClosedAsk
+   TestAssert "the closed window did not ask", sClosedAsk is empty
+   TestAssert "asked the model once", sServed is 1
+   TestAssert "nothing was changed", there is not a button "Hello" of stack "xtaTestWork"
+   TestTheEngineIsIdle
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "the window, open again, says where it stopped", field "Conversation" of stack kWindow contains "Did not apply the changes" \
+         and field "Conversation" of stack kWindow contains "Stopped here: the window was closed."
+   TestAssert "and asks nothing", the visible of graphic "AskPanel" of stack kWindow is false \
+         and the label of button "Send" of stack kWindow is "Send"
+   delete stack "xtaTestWork"
+end TestAClosedWindowIsNotAsked

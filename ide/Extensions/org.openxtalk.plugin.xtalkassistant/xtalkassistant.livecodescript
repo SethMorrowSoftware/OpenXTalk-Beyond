@@ -5352,9 +5352,13 @@ end xtaReadAllowed
 -- closed the window or turned the assistant off. pKind is what is asked
 -- ("changes", "run" or "read"); pSession is the label of the button that
 -- allows it for the session, empty for none.
+-- A window the user closed while the model answered is not asked: nobody
+-- sees its bar, and the question would wait for an answer until the user
+-- happened to open the window again. (It is still in memory then, so
+-- "there is not a stack" did not see it: xtaWindowIsOpen.)
 private function xtaAskUser pKind, pTitle, pDetail, pYes, pSession, pNo
    local tShutDowns, tAnswer
-   if there is not a stack kWindow or sStopAsked is true then
+   if not xtaWindowIsOpen() or sStopAsked is true then
       return "stop"
    end if
    put pKind into sAsk["kind"]
@@ -5362,7 +5366,7 @@ private function xtaAskUser pKind, pTitle, pDetail, pYes, pSession, pNo
    xtaShowAsk pTitle, pDetail, pYes, pSession, pNo
    put sShutDowns into tShutDowns
    repeat while sAsk["answer"] is empty
-      if sShutDowns is not tShutDowns or there is not a stack kWindow or sStopAsked is true then
+      if sShutDowns is not tShutDowns or not xtaWindowIsOpen() or sStopAsked is true then
          put "stop" into sAsk["answer"]
          exit repeat
       end if
