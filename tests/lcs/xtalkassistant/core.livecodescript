@@ -2916,3 +2916,58 @@ on TestALongScriptIsCutAtALineAndCounted
    TestAssert "nor is no script", tShown["cut"] is false and tShown["chars"] is 0
    delete stack "xtaReadMain"
 end TestALongScriptIsCutAtALineAndCounted
+
+-- A server that keeps its answer back for most of a second, and another
+-- script that reads, meanwhile, what libURL recorded of the last request
+local sSlowSeen
+
+on xtaTestSlowAccept pSocket
+   read from socket pSocket until crlf & crlf with message "xtaTestSlowHead"
+end xtaTestSlowAccept
+
+on xtaTestSlowHead pSocket, pData
+   local tLine, tLength
+   repeat for each line tLine in pData
+      if tLine begins with "Content-Length:" then
+         put word 2 of tLine into tLength
+      end if
+   end repeat
+   read from socket pSocket for tLength bytes with message "xtaTestSlowBody"
+end xtaTestSlowHead
+
+on xtaTestSlowBody pSocket, pData
+   put libURLLastHTTPHeaders() into sSlowSeen["written"]
+   send "xtaTestSlowPeek" to me in 500 milliseconds
+   send "xtaTestSlowAnswer" && quote & pSocket & quote to me in 800 milliseconds
+end xtaTestSlowBody
+
+on xtaTestSlowPeek
+   put libURLLastHTTPHeaders() into sSlowSeen["waiting"]
+end xtaTestSlowPeek
+
+on xtaTestSlowAnswer pSocket
+   write TestLoopAnswer("200 OK", TestLoopHello("Hi")) to socket pSocket
+   close socket pSocket
+end xtaTestSlowAnswer
+
+-- libURL records the head of the request it wrote, key and all, and any
+-- script can read it with libURLLastHTTPHeaders(). The key was taken out
+-- of the record when the answer had come, which for a long answer is
+-- minutes later: it is taken out while the request waits.
+on TestTheKeyLeavesLibURLsRecordWhileTheAnswerIsWaitedFor
+   local tSettings, tReply
+   delete variable sSlowSeen
+   TestSkipIfNot "sockets"
+   accept connections on port 0 with message "xtaTestSlowAccept"
+   put it & return after sServers
+   put TestLoopSettings() into tSettings
+   put "http://127.0.0.1:" & it into tSettings["baseUrl"]
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestDiagnostic "when the request was written:" && sSlowSeen["written"]
+   TestDiagnostic "half a second later:" && sSlowSeen["waiting"]
+   TestAssert "the answer came", tReply["ok"] is true and tReply["text"] is "Hi"
+   TestAssert "the record is the head of the assistant's request", sSlowSeen["waiting"] begins with "POST /v1/messages"
+   TestAssert "the key is not in it while the answer is waited for", not (sSlowSeen["waiting"] contains "sk-loop-secret") \
+         and not (sSlowSeen["waiting"] contains "x-api-key")
+   TestAssert "nor when the answer has come", not (libURLLastHTTPHeaders() contains "sk-loop-secret")
+end TestTheKeyLeavesLibURLsRecordWhileTheAnswerIsWaitedFor

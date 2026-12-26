@@ -2129,6 +2129,10 @@ local sHttpSaved, sHttpRestore
 -- none is), whether xtaHttpCancel ended it, and whether it ended any
 -- request since xtaAsk began
 local sHttpUrl, sHttpCancelled, sHttpStopAsked
+-- The headers of the request that is waiting for its answer, and the
+-- pending message that takes them out of libURL's record of the request
+-- meanwhile (xtaHttpForgetWaiting)
+local sHttpWaiting, sHttpForgetting
 
 function xtaHttpPost pUrl, pHeaders, pBody, pTimeout
    return xtaHttp("post", pUrl, pHeaders, pBody, pTimeout)
@@ -2141,7 +2145,7 @@ end xtaHttpGet
 -- pTimeout: how many seconds the request may go without data, or empty
 -- for kRequestTimeoutMilliseconds
 private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
-   local tOldTimeout, tData, tResult, tError, tAnswer, tOuterUrl, tOuterCancelled, tCancelled
+   local tOldTimeout, tData, tResult, tError, tAnswer, tOuterUrl, tOuterCancelled, tCancelled, tOuterWaiting
    put the socketTimeoutInterval into tOldTimeout
    -- (a request made while another waits is refused by libURL at once: the
    -- one that waits is still the one that xtaHttpCancel ends)
@@ -2149,6 +2153,12 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    put sHttpCancelled into tOuterCancelled
    put word 1 to -1 of pUrl into sHttpUrl
    put false into sHttpCancelled
+   put sHttpWaiting into tOuterWaiting
+   put pHeaders into sHttpWaiting
+   if sHttpForgetting is empty then
+      send "xtaHttpForgetWaiting" to me in 200 milliseconds
+      put the result into sHttpForgetting
+   end if
    xtaHttpHold pHeaders
    if pTimeout is an integer and pTimeout > 0 then
       set the socketTimeoutInterval to pTimeout * 1000
@@ -2170,6 +2180,11 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    xtaHttpRestore
    set the socketTimeoutInterval to tOldTimeout
    xtaHttpForget pHeaders
+   put tOuterWaiting into sHttpWaiting
+   if sHttpWaiting is empty and sHttpForgetting is not empty then
+      cancel sHttpForgetting
+      put empty into sHttpForgetting
+   end if
    put (sHttpCancelled is true) into tCancelled
    put tOuterUrl into sHttpUrl
    put tOuterCancelled into sHttpCancelled
@@ -2334,6 +2349,22 @@ private command xtaHttpForget pHeaders
    catch tError
    end try
 end xtaHttpForget
+
+-- libURL writes that record when it writes the request, and the answer
+-- can be minutes away: all that time any script could read the key there.
+-- While a request waits for its answer, this message looks five times a
+-- second and takes out of the record what xtaHttpForget takes out when
+-- the answer has come. (It goes on looking until then, so that a request
+-- libURL had to write a second time is covered too.)
+on xtaHttpForgetWaiting
+   put empty into sHttpForgetting
+   if sHttpWaiting is empty then
+      exit xtaHttpForgetWaiting
+   end if
+   xtaHttpForget sHttpWaiting
+   send "xtaHttpForgetWaiting" to me in 200 milliseconds
+   put the result into sHttpForgetting
+end xtaHttpForgetWaiting
 
 -- How many seconds a request may go without data: pTimeout when the user
 -- set it; otherwise kRequestTimeoutMilliseconds, or longer for a request
