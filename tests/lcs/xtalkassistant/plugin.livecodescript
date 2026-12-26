@@ -4780,6 +4780,11 @@ private function TestSettingsOverlaps
                and the short name of control tSecond of card 1 of stack kSettings begins with "ui" then
             next repeat
          end if
+         -- (a menu's button lies on its own chip and arrow, xtaUiMenu)
+         if TestMenuOf(the short name of control tFirst of card 1 of stack kSettings) \
+               is TestMenuOf(the short name of control tSecond of card 1 of stack kSettings) then
+            next repeat
+         end if
          put the rect of control tSecond of card 1 of stack kSettings into tB
          if item 1 of tA < item 3 of tB and item 1 of tB < item 3 of tA \
                and item 2 of tA < item 4 of tB and item 2 of tB < item 4 of tA then
@@ -4790,6 +4795,17 @@ private function TestSettingsOverlaps
    end repeat
    return tPairs
 end TestSettingsOverlaps
+
+-- The menu that the control pName is part of: its chip, its arrow or its
+-- button (else the name itself, and no two controls have the same)
+private function TestMenuOf pName
+   repeat for each item tMenu in "Services,Local"
+      if pName is among the items of (tMenu & comma & tMenu & "Chip," & tMenu & "Arrow") then
+         return tMenu
+      end if
+   end repeat
+   return pName
+end TestMenuOf
 
 -- The visible controls of the dialog's card that reach outside it, and
 -- the labels, notes and buttons whose one line of words is wider than
@@ -4861,6 +4877,315 @@ on TestTheSettingsFitWithEveryProvider
    send "mouseUp 1" to button "Cancel" of stack kSettings
    dispatch function "xtaSettingsDone" to stack kMain
 end TestTheSettingsFitWithEveryProvider
+
+-- The buttons that open a menu (More in the window, Services and Local in
+-- the Settings) look like the flat buttons beside them: a chip in their
+-- colours, its words in bold, with an arrow at its right end that points
+-- down. They were the engine's pull-down buttons, raised on Windows and
+-- grey squares on Linux, and nothing there said that they open a menu.
+on TestTheMenuButtonsLookLikeTheOthers
+   -- (on a phone every stack is as large as the screen)
+   TestSkipIf "mobile"
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMenuButton kWindow, "More", "Models"
+   -- (chip, arrow and menu stay together as the window is resized)
+   set the width of stack kWindow to 700
+   TestDiagnostic the width of stack kWindow
+   TestMenuButton kWindow, "More", "Models"
+   TestAssert "More is at the right edge of the wider window", the right of button "More" of stack kWindow is the width of stack kWindow - 16
+   set the width of stack kWindow to the minWidth of stack kWindow
+   TestMenuButton kWindow, "More", "Models"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestMenuButton kSettings, "Services", "Forget Key"
+   TestMenuButton kSettings, "Local", "Get Models"
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+end TestTheMenuButtonsLookLikeTheOthers
+
+-- The menu button pName of stack pStack, which looks like the flat button
+-- pBeside
+private command TestMenuButton pStack, pName, pBeside
+   local tChip, tArrow, tMenu, tOne, tOther, tProperty, tDifferent, tWordsEnd, tPoint, tTop, tTip
+   TestAssert pName & ": it has a chip and an arrow", there is a button (pName & "Chip") of stack pStack \
+         and there is a graphic (pName & "Arrow") of stack pStack
+   if there is not a button (pName & "Chip") of stack pStack or there is not a graphic (pName & "Arrow") of stack pStack then
+      exit TestMenuButton
+   end if
+   put the long id of button (pName & "Chip") of stack pStack into tChip
+   put the long id of graphic (pName & "Arrow") of stack pStack into tArrow
+   put the long id of button pName of stack pStack into tMenu
+
+   put the properties of tChip into tOne
+   put the properties of button pBeside of stack pStack into tOther
+   repeat for each item tProperty in "style,textFont,textSize,textStyle,foregroundColor,backgroundColor,topColor,bottomColor,hiliteColor,threeD,showBorder,borderWidth,opaque,height"
+      if tOne[tProperty] is not tOther[tProperty] then
+         put tProperty && quote & tOne[tProperty] & quote && "/" && quote & tOther[tProperty] & quote & return after tDifferent
+      end if
+   end repeat
+   if tDifferent is not empty then
+      TestDiagnostic tDifferent
+   end if
+   TestAssert pName & ": it looks like" && pBeside && "beside it", tDifferent is empty
+   TestAssert pName & ": the chip says so, and is not a button to go to by itself", the label of tChip is pName and not the traversalOn of tChip
+
+   -- The arrow: its two upper points on a line, its tip under their
+   -- middle, right of the words (which are in the middle of what the
+   -- chip's margins leave) and in the middle of the chip's height
+   put the left of tChip + item 1 of the margins of tChip \
+         + (the width of tChip - item 1 of the margins of tChip - item 3 of the margins of tChip \
+         + the formattedWidth of tChip - item 1 of the margins of tChip - item 3 of the margins of tChip) / 2 into tWordsEnd
+   TestDiagnostic pName & ":" && the rect of tChip & ", its words end at" && tWordsEnd & ", the arrow:" && replaceText(the points of tArrow, return, " ")
+   repeat for each line tPoint in the points of tArrow
+      if tTop is empty or item 2 of tPoint < tTop then
+         put item 2 of tPoint into tTop
+      end if
+      if tTip is empty or item 2 of tPoint > item 2 of tTip then
+         put tPoint into tTip
+      end if
+   end repeat
+   TestAssert pName & ": the arrow points down", line 1 of the points of tArrow is (item 1 of tTip - 4) & comma & tTop \
+         and line 2 of the points of tArrow is (item 1 of tTip + 4) & comma & tTop and item 2 of tTip > tTop
+   TestAssert pName & ": right of the words, on the chip", item 1 of tTip - 4 >= tWordsEnd + 3 and item 1 of tTip + 4 <= the right of tChip - 6
+   TestAssert pName & ": in the middle of its height", abs((tTop + item 2 of tTip) / 2 - (the top of tChip + the bottom of tChip) / 2) <= 0.5
+   TestAssert pName & ": in the colour of the words", the filled of tArrow and the backgroundColor of tArrow is the foregroundColor of tChip
+
+   -- The menu's own button: over the chip and the arrow, it draws nothing
+   TestAssert pName & ": the menu's button lies over all of it", the rect of tMenu is the rect of tChip \
+         and the layer of tMenu > the layer of tArrow and the layer of tArrow > the layer of tChip
+   TestAssert pName & ": and opens a menu", the style of tMenu is "menu" and the menuMode of tMenu is "pulldown" and the text of tMenu is not empty
+   TestAssert pName & ": it draws nothing itself", not the opaque of tMenu and the borderWidth of tMenu is 0 and word 1 to -1 of the label of tMenu is empty
+   TestAssert pName & ": with the border that macOS wants for the system's own menu", the showBorder of tMenu
+   TestAssert pName & ": the menu's items are not bold", not (the textStyle of tMenu contains "bold")
+end TestMenuButton
+
+-- What cannot be pressed or chosen now can still be read, in the light
+-- appearance and in the dark one. In the dark, Insert Code was nearly
+-- black on its dark chip until there was code to insert, and so were the
+-- lines of the More menu that had nothing to do yet. (Windows and Linux
+-- draw disabled words in the topColor, and over that in the bottomColor,
+-- a menu's in those of its button; a Mac draws them grey.)
+on TestDisabledWordsCanBeRead
+   local tScript, tDark, tLook, tName, tButton, tGround, tContrast
+   TestSkipIf "mobile"
+   TestOpenTheWindow "http://127.0.0.1:1"
+   -- (the appearance is the desktop's: the plugin gets a handler that
+   -- paints its window in the one that is asked for)
+   put the script of stack kMain into tScript
+   put return & "on xtaTestPaint pDark" & return & "put pDark into sUiDark" & return & "xtaPaintWindow" & return & "end xtaTestPaint" & return after tScript
+   set the script of stack kMain to tScript
+   TestAssert "the plugin takes the handler", the result is empty
+   repeat for each item tDark in "false,true"
+      dispatch "xtaTestPaint" to stack kMain with tDark
+      if tDark then
+         put "dark" into tLook
+         TestAssert "the dark page", the backgroundColor of card 1 of stack kWindow is "16,22,36"
+      else
+         put "light" into tLook
+         TestAssert "the light page", the backgroundColor of card 1 of stack kWindow is "241,245,249"
+      end if
+      repeat for each item tName in "Insert,Models,MoreChip,New,Send,More"
+         put the long id of button tName of stack kWindow into tButton
+         if tName is "More" then
+            put the backgroundColor of card 1 of stack kWindow into tGround
+         else
+            put the backgroundColor of tButton into tGround
+         end if
+         put TestContrast(the bottomColor of tButton, tGround) into tContrast
+         TestDiagnostic tLook && tName & ":" && tGround & ", disabled words" && the topColor of tButton && "and" && the bottomColor of tButton & ", contrast" && tContrast
+         TestAssert tLook & "," && tName & ": what is drawn first is not seen on the ground", the topColor of tButton is tGround
+         TestAssert tLook & "," && tName & ": what is drawn over it can be read", tContrast >= 2.5
+      end repeat
+      -- As the engine draws it: in that one colour (it was white and black
+      -- on Windows, for a raised look, and black on Linux)
+      put the long id of button "Insert" of stack kWindow into tButton
+      TestAssert tLook & ": there is no code to insert yet", not the enabled of tButton
+      put TestContrastAsDrawn(tButton) into tContrast
+      TestDiagnostic tLook & ": Insert Code as it is drawn, contrast" && tContrast
+      TestAssert tLook & ": Insert Code can be read as it is drawn", tContrast >= 2.2
+      if the platform is not "MacOS" then
+         TestAssert tLook & ": and nothing of it stands out more than its colour", \
+               tContrast <= TestContrast(the bottomColor of tButton, the backgroundColor of tButton) + 0.3
+      end if
+   end repeat
+end TestDisabledWordsCanBeRead
+
+-- How far two colours stand apart, as the Web Content Accessibility
+-- Guidelines measure it: 1 (the same) to 21 (black and white)
+private function TestContrast pOne, pOther
+   local tOne, tOther
+   put TestLuminance(pOne) into tOne
+   put TestLuminance(pOther) into tOther
+   return (max(tOne, tOther) + 0.05) / (min(tOne, tOther) + 0.05)
+end TestContrast
+
+private function TestLuminance pColor
+   local tItem, tPart, tLuminance
+   put 0 into tLuminance
+   repeat with tItem = 1 to 3
+      put item tItem of pColor / 255 into tPart
+      if tPart <= 0.03928 then
+         put tPart / 12.92 into tPart
+      else
+         put ((tPart + 0.055) / 1.055) ^ 2.4 into tPart
+      end if
+      add tPart * item tItem of "0.2126,0.7152,0.0722" to tLuminance
+   end repeat
+   return tLuminance
+end TestLuminance
+
+-- The contrast between the flat button pButton's ground and the pixel of
+-- its words, as they are drawn, that is furthest from it
+private function TestContrastAsDrawn pButton
+   local tPicture, tOldDefault, tData, tWidth, tHeight, tX, tY, tAt, tGround, tColor, tContrast, tMost
+   export snapshot from pButton to tPicture as PNG
+   put the defaultStack into tOldDefault
+   set the defaultStack to "xtaTestIDE"
+   create image "drawn"
+   set the text of image "drawn" to tPicture
+   put the width of image "drawn" into tWidth
+   put the height of image "drawn" into tHeight
+   put the imageData of image "drawn" into tData
+   delete image "drawn"
+   set the defaultStack to tOldDefault
+   put 1 into tMost
+   -- (between the round corners; the ground is above the words)
+   repeat with tY = tHeight div 6 to tHeight - tHeight div 6 - 1
+      repeat with tX = tWidth div 8 to tWidth - tWidth div 8 - 1
+         put (tY * tWidth + tX) * 4 into tAt
+         put byteToNum(byte tAt + 2 of tData) & comma & byteToNum(byte tAt + 3 of tData) & comma & byteToNum(byte tAt + 4 of tData) into tColor
+         if tGround is empty then
+            put tColor into tGround
+         end if
+         if tColor is tGround then
+            next repeat
+         end if
+         put TestContrast(tColor, tGround) into tContrast
+         if tContrast > tMost then
+            put tContrast into tMost
+         end if
+      end repeat
+   end repeat
+   return tMost
+end TestContrastAsDrawn
+
+-- The provider's name has its room beside the arrow of its menu, in the
+-- window and in the Settings: "OpenAI (or compatible)" was written over
+-- the arrow, in menus that Anthropic's name fits. Anthropic's is as wide
+-- as it was, and the model beside it keeps its room, at the window's
+-- least width too.
+on TestTheProvidersNameHasItsRoom
+   local tWidth, tProvider, tName, tItem, tBefore, tButton
+   TestSkipIf "mobile"
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestAssert "Anthropic's menu is as wide as it was", the width of button "Provider" of stack kWindow is 150
+   repeat for each item tWidth in (the width of stack kWindow & comma & the minWidth of stack kWindow)
+      set the width of stack kWindow to tWidth
+      repeat for each line tProvider in the text of button "Provider" of stack kWindow
+         -- (as a choice from the menu goes: the engine shows it on the
+         -- button first)
+         set the label of button "Provider" of stack kWindow to tProvider
+         dispatch "menuPick" to button "Provider" of stack kWindow with tProvider
+         put tProvider && "in a window" && tWidth && "wide" into tName
+         TestDiagnostic tName & ":" && the formattedWidth of button "Provider" of stack kWindow && "/" && the rect of button "Provider" of stack kWindow && "/" && the rect of button "Model" of stack kWindow
+         TestAssert tName & ": it is the one shown", the label of button "Provider" of stack kWindow is tProvider
+         TestAssert tName & ": its name has its room beside the arrow", \
+               the width of button "Provider" of stack kWindow >= the formattedWidth of button "Provider" of stack kWindow + 20
+         TestAssert tName & ": the model has its room", the width of button "Model" of stack kWindow >= 110
+         put 8 into tBefore
+         repeat for each item tItem in "Provider,Model,Models,More"
+            put the long id of button tItem of stack kWindow into tButton
+            TestAssert tName & ":" && tItem && "is right of what is before it", the left of tButton >= tBefore + 8
+            put the right of tButton into tBefore
+         end repeat
+         TestAssert tName & ": all of it in the window", tBefore <= the width of stack kWindow - 16
+      end repeat
+   end repeat
+
+   -- A window that opens with the longer name has room for it at once
+   -- (with a key and a model: it asks for them otherwise, and waits)
+   put "sk-from-env" into $OPENAI_API_KEY
+   revIDESetPreference "cXTalkAssistant,model,openai", "test-model"
+   put line -1 of the text of button "Provider" of stack kWindow into tProvider
+   set the label of button "Provider" of stack kWindow to tProvider
+   dispatch "menuPick" to button "Provider" of stack kWindow with tProvider
+   close stack kWindow
+   if there is a stack kWindow then
+      delete stack kWindow
+   end if
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestAssert "opened with" && tProvider & ": it is the one shown", the label of button "Provider" of stack kWindow is tProvider
+   TestDiagnostic the formattedWidth of button "Provider" of stack kWindow && "/" && the width of button "Provider" of stack kWindow
+   TestAssert "opened with" && tProvider & ": its name has its room", \
+         the width of button "Provider" of stack kWindow >= the formattedWidth of button "Provider" of stack kWindow + 20
+
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   repeat for each item tItem in "Provider,Effort"
+      put the long id of button tItem of stack kSettings into tButton
+      repeat for each line tName in the text of tButton
+         set the label of tButton to tName
+         TestDiagnostic "Settings," && tItem && tName & ":" && the formattedWidth of tButton && "/" && the width of tButton
+         TestAssert "Settings," && tItem & ":" && tName && "has its room beside the arrow", the width of tButton >= the formattedWidth of tButton + 20
+      end repeat
+   end repeat
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+end TestTheProvidersNameHasItsRoom
+
+-- What a row of the Settings says stands on one line: its label, what is
+-- typed in its box, and the note beside the box, each in the middle of
+-- the box's height (what was typed and the note stood at its top)
+on TestTheSettingsRowsAreOneLine
+   local tName, tBox, tMiddle, tPart, tField, tRect
+   TestSkipIf "mobile"
+   TestOpenTheWindow "http://127.0.0.1:1"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   repeat for each item tName in "Context Length:Context length,Max Tokens:Longest answer,Fix Rounds:Fix rounds,Tool Calls:Tool limit,Timeout:Wait for an answer,Key:API key,Base URL:Base URL"
+      set the itemDelimiter to ":"
+      put "Label" && item 2 of tName into tPart
+      put item 1 of tName into tName
+      set the itemDelimiter to comma
+      put the long id of field tName of stack kSettings into tBox
+      put (the top of tBox + the bottom of tBox) / 2 into tMiddle
+      set the text of tBox to "12"
+      repeat for each item tField in (tPart & comma & tName & comma & tName && "Note")
+         -- (the notes of the key and the URL are under their boxes)
+         if tField is among the items of "Key Note,Base URL Note" then
+            next repeat
+         end if
+         put the formattedRect of char 1 of field tField of stack kSettings into tRect
+         TestDiagnostic tName & ", the middle of its box" && tMiddle & "," && tField && "from" && item 2 of tRect && "to" && item 4 of tRect
+         TestAssert tName & ": the words of" && tField && "are in the middle of its height", abs((item 2 of tRect + item 4 of tRect) / 2 - tMiddle) <= 1
+         TestAssert tName & ": the words of" && tField && "are whole", item 2 of tRect >= the top of field tField of stack kSettings \
+               and item 4 of tRect <= the bottom of field tField of stack kSettings
+      end repeat
+   end repeat
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+end TestTheSettingsRowsAreOneLine
+
+-- The words of every label and note of the Settings begin in their field:
+-- the engine starts them 2 points left of the left margin, and the notes,
+-- with a margin of 1, lost the left edge of each line's first letter
+on TestTheSettingsWordsBeginInTheirFields
+   local tIndex, tField, tNotes
+   TestSkipIf "mobile"
+   TestOpenTheWindow "http://127.0.0.1:1"
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   repeat with tIndex = 1 to the number of fields of card 1 of stack kSettings
+      put the long id of field tIndex of card 1 of stack kSettings into tField
+      if not the lockText of tField or the text of tField is empty then
+         next repeat
+      end if
+      TestDiagnostic the short name of tField & ":" && the rect of tField & ", its first letter" && the formattedRect of char 1 of tField
+      TestAssert the short name of tField & ": its words begin in it", item 1 of the formattedRect of char 1 of tField >= the left of tField
+      if the short name of tField ends with "Note" then
+         add 1 to tNotes
+      end if
+   end repeat
+   TestAssert "the notes are among them", tNotes >= 7
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+end TestTheSettingsWordsBeginInTheirFields
 
 -- The tools for one question in the dialog: empty unless the user set a
 -- number (so the usual 25 stay for anyone who does not), checked as the
