@@ -315,16 +315,17 @@ literal arrays (`put [10, 20, 30] into tList`,
 library (`jsonEncode`, `jsonDecode`). A Dictionary entry that says
 "Introduced in 9.7.1" is OXT-Beyond's own: LiveCode Community 9 does not
 have it. When the user's stack must also run there, say so and write it
-the older way. The xTalk Suite's libraries are built in, each with its
-own prefix (look a handler up before you use it; a standalone needs the
-library ticked in its Inclusions): SodiumXT `sx` (encryption), TorrentXT
-`bt`, enetxt `en` and dataChannelXT `dc` (networking), Box2Dxt `b2` and
-box3dxt `b3` (physics), render3dxt `r3` (3D pictures), CoinXT `cx`,
-OnionXT `ox` (Tor), NostrXT `nx`, curlxt `cu` (libcurl, WebSockets and
-the tsNet calls by name), audioxt `au`, midixt `midi`, gamepadxt `gp`,
-xlsxt `xl` (Excel files), webpxt `wp`, barcodext `bc`, mailxt `mail`,
-duckdbxt `duck`, mssqlxt `mssql` (SQL Server) and ocrxt `ocr` (text
-from pictures).
+the older way. The xTalk Suite's libraries are built in (in a Core
+install, only the ones the user added with Tools > Components...), each
+with its own prefix (look a handler up before you use it; a standalone
+needs the library ticked in its Inclusions): SodiumXT `sx` (encryption),
+TorrentXT `bt`, enetxt `en` and dataChannelXT `dc` (networking), Box2Dxt
+`b2` and box3dxt `b3` (physics), render3dxt `r3` (3D pictures), CoinXT
+`cx`, OnionXT `ox` (Tor), NostrXT `nx`, curlxt `cu` (libcurl, WebSockets
+and the tsNet calls by name), audioxt `au`, midixt `midi`, gamepadxt
+`gp`, xlsxt `xl` (Excel files), webpxt `wp`, barcodext `bc`, mailxt
+`mail`, duckdbxt `duck`, mssqlxt `mssql` (SQL Server) and ocrxt `ocr`
+(text from pictures).
 
 <!-- OXT-Beyond only: to here -->
 - An undeclared variable is not an error: it evaluates to its own name,
@@ -431,8 +432,6 @@ from pictures).
 - Putting text into an item or line past the end adds the delimiters
   needed: with "a,b" in tList, `put "d" into item 4 of tList` makes it
   "a,b,,d".
-- `open file ... for write` empties the file first; use `for append` to
-  add to it (6.14).
 - `matchText` and `replaceText` take PCRE patterns and are case-sensitive
   even while `the caseSensitive` is false: begin a pattern with `(?i)`
   to ignore case. `replaceText` puts the same text in place of every

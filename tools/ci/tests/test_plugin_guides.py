@@ -154,6 +154,19 @@ class PluginGuideTests(unittest.TestCase):
         self.assertNotIn('BeyondEngine', self.bridge_guide)
         self.assertIn('9.7.1-BeyondEngine', self.block())
 
+    def test_the_guide_does_not_promise_the_suite_libraries_to_a_core_install(self):
+        # A Core download leaves the xTalk Suite's extensions out
+        # (tools/oxt/components.py, core_keeps), and Tools > Components...
+        # adds the ones the user wants: a guide that called them built in,
+        # and no more, had a model call handlers that are not there
+        block = flat(self.block())
+        self.assertIn("The xTalk Suite's libraries are built in (in a Core install, only the ones "
+                      'the user added with Tools > Components...), each with its own prefix', block)
+        # The menu item, by the name the guide gives it, in the Tools menu
+        self.assertIn('put "Components..." & return after tTools',
+                      read(ROOT, 'ide', 'Toolset', 'palettes', 'menubar', 'revmenubar.livecodescript'))
+        self.assertIn('def core_keeps(', read(ROOT, 'tools', 'oxt', 'components.py'))
+
 
 if __name__ == '__main__':
     unittest.main()

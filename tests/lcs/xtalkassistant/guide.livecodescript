@@ -1072,3 +1072,10 @@ on TestGuideConvertReadsUSDates
    TestAssert "the guide says so", guideFlat(guidePart("## 2.")) contains ("`convert` reads dates in the US forms that `the date` writes (" & quote & "3/15/26" & quote & ", not " & quote & "15/3/26" & quote & ") and leaves")
    TestAssert "and no longer that it reads them as the system writes them", not (guideFlat(guideText()) contains "as the system writes them")
 end TestGuideConvertReadsUSDates
+
+-- What made room for the sentence on a Core install: the note that open
+-- for write empties a file, which part 2 says where it lists the forms
+on TestGuideSaysOnceWhatOpenForWriteDoes
+   TestAssert "part 2 says that open for write empties the file", guideFlat(guidePart("## 2.")) contains "(or `for write`, which empties the file, or `for append`)"
+   TestAssert "and the guide says it once", guideCount("empties the file", guideFlat(guideText())) is 1
+end TestGuideSaysOnceWhatOpenForWriteDoes
