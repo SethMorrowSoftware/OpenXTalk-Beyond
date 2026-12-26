@@ -282,9 +282,11 @@ on TestTheActivityRowWhileItWorks
          and the textSize of line -1 of field "Conversation" of stack kWindow is 10
 end TestTheActivityRowWhileItWorks
 
--- Escape stops the assistant while it answers, as Stop does: the tools
--- the answer then asks for are not used. With nothing to stop, the key
--- goes on.
+-- Escape stops the assistant while it answers, as Stop does: the request
+-- that is on its way is ended at once, and the question is back in the
+-- prompt. (Until 0.2.9 the answer was waited for, and only the tools it
+-- asked for were not used: TestStopWaitsWhereARequestCannotBeEnded.) With
+-- nothing to stop, the key goes on.
 on TestEscapeStopsIt
    local tPort, tCalls
    put "last_error" into tCalls[1]["name"]
@@ -298,11 +300,12 @@ on TestEscapeStopsIt
    put "What went wrong?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
    TestDiagnostic sDuring[1]["escaped"]["status"] && "/" && sDuring[1]["escaped"]["activity"]
-   TestAssert "Escape asks it to stop", sDuring[1]["escaped"]["status"] begins with "Stopping after the answer" \
-         and sDuring[1]["escaped"]["activity"] begins with "Stopping after the answer"
+   TestAssert "Escape asks it to stop", sDuring[1]["escaped"]["status"] is "Stopping..." \
+         and sDuring[1]["escaped"]["activity"] is "Stopping"
    TestAssert "asked once", sServed is 1
    TestDiagnostic field "Conversation" of stack kWindow
-   TestAssert "the tool was not used", "Did not use last_error: you pressed Stop" is among the lines of field "Conversation" of stack kWindow
+   TestAssert "the answer was not waited for, and no tool was used", not (field "Conversation" of stack kWindow contains "last_error")
+   TestAssert "the question is back in the prompt", field "Prompt" of stack kWindow is "What went wrong?"
    TestDiagnostic field "Status" of stack kWindow
    TestAssert "the status line says it was stopped", field "Status" of stack kWindow contains "you stopped it"
    TestAssert "Send is Send again", the label of button "Send" of stack kWindow is "Send" and the enabled of button "Send" of stack kWindow
@@ -2483,3 +2486,143 @@ on TestToolsWaitForTheirStopReason
    dispatch "xtaSendPrompt" to stack kMain
    TestAssert "and one that says nothing", sServed is 2 and TestCount(field "Conversation" of stack kWindow, "Looked up") is 2
 end TestToolsWaitForTheirStopReason
+
+-- What the activity row and the status line said while a request waited to
+-- be asked again, a line each as they changed (xtaTestLook)
+local sLooks, sLooking
+
+on xtaTestLook
+   local tLine
+   if sLooking is not true or there is not a stack kWindow then
+      exit xtaTestLook
+   end if
+   put field "Activity" of stack kWindow && "/" && field "Status" of stack kWindow into tLine
+   if tLine contains "trying again" and tLine is not line -1 of sLooks then
+      put tLine & return after sLooks
+   end if
+   send "xtaTestLook" to me in 50 milliseconds
+end xtaTestLook
+
+-- Stop, as the user presses it, pMilliseconds from now
+private command TestPressStopIn pMilliseconds
+   send "xtaTestPressStop" to me in pMilliseconds milliseconds
+end TestPressStopIn
+
+on xtaTestPressStop
+   if there is a stack kWindow then
+      TestNoteTheWindow "before stop"
+      dispatch "xtaSendOrStop" to stack kMain
+      TestNoteTheWindow "stopped"
+   end if
+end xtaTestPressStop
+
+-- The answer of a provider that cannot take the request now: pStatus, with
+-- pHeaders as more header lines, in place of the answer to request pNumber
+private command TestQueueError pNumber, pStatus, pType, pHeaders
+   local tBytes, tHead, tLine
+   put textEncode("{" & TestQ("type") & ":" & TestQ("error") & "," & TestQ("error") & ":{" & TestQ("type") & ":" & TestQ(pType) & "," & \
+         TestQ("message") & ":" & TestQ("The provider said so") & "}}", "UTF-8") into tBytes
+   put "HTTP/1.1" && pStatus & crlf & "Content-Type: application/json" & crlf into tHead
+   repeat for each line tLine in pHeaders
+      put tLine & crlf after tHead
+   end repeat
+   put tHead & "Content-Length:" && the number of bytes of tBytes & crlf & "Connection: close" & crlf & crlf & tBytes into sResponses[pNumber]
+end TestQueueError
+
+-- An overloaded provider is asked again after the moment it says to wait,
+-- and the window says so meanwhile. Before, the question failed at once.
+on TestAnOverloadedProviderIsAskedAgain
+   local tPort
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestQueueError 1, "529 Overloaded", "overloaded_error", "retry-after: 1"
+   TestQueueAnswer "200 OK", TestAnswer("Hello.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put empty into sLooks
+   put true into sLooking
+   send "xtaTestLook" to me in 50 milliseconds
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put false into sLooking
+   TestDiagnostic sLooks
+   TestAssert "asked again", sServed is 2
+   TestAssert "the window said it would be, and when", \
+         "The provider is overloaded: trying again in 1 second / The provider is overloaded: trying again in 1 second" is among the lines of sLooks
+   TestDiagnostic sDuring[2]["asked"]["activity"]
+   TestAssert "and that it was", sDuring[2]["asked"]["activity"] is "Trying again: waiting for test-model"
+   TestAssert "the answer is shown", field "Conversation" of stack kWindow contains "Hello."
+   TestAssert "as an answer, with no question left in the prompt", field "Prompt" of stack kWindow is empty \
+         and field "Status" of stack kWindow begins with "Answered in"
+end TestAnOverloadedProviderIsAskedAgain
+
+-- It is asked again three times and no more; a request the provider
+-- refused is not asked again at all
+on TestAskingAgainGivesUp
+   local tPort, tStart
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestQueueError 1, "401 Unauthorized", "authentication_error"
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put the milliseconds into tStart
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "a key that was not accepted is not tried again", sServed is 1 and the milliseconds - tStart < 1500
+   TestAssert "the question is back in the prompt", field "Prompt" of stack kWindow is "Hi"
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestQueueError 1, "503 Service Unavailable", "api_error", "retry-after-ms: 300"
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   put "sk-from-env" into $ANTHROPIC_API_KEY
+   put "Hi again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic field "Status" of stack kWindow
+   TestAssert "a server that stays unready is asked four times in all", sServed is 4
+   TestAssert "and then the question is back in the prompt", field "Prompt" of stack kWindow is "Hi again" \
+         and the label of button "Send" of stack kWindow is "Send"
+end TestAskingAgainGivesUp
+
+-- Stop ends the wait before a request is asked again, at once, and the
+-- question is back in the prompt
+on TestStopEndsTheWaitToAskAgain
+   local tPort, tStart
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestQueueError 1, "429 Too Many Requests", "rate_limit_error", "retry-after: 30"
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestPressStopIn 400
+   put the milliseconds into tStart
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sDuring[1]["before stop"]["activity"] && "/" && sDuring[1]["stopped"]["activity"] && "/" && field "Status" of stack kWindow
+   TestAssert "it was waiting to ask again", sDuring[1]["before stop"]["activity"] begins with "Too many requests: trying again in"
+   TestAssert "Stop says it is stopping", sDuring[1]["stopped"]["activity"] is "Stopping"
+   TestAssert "and it stops at once, without asking again", sServed is 1 and the milliseconds - tStart < 5000
+   TestAssert "the question is back in the prompt", field "Prompt" of stack kWindow is "Hi"
+   TestAssert "the status line says who stopped it", field "Status" of stack kWindow begins with "You stopped it."
+   TestAssert "Send is Send again", the label of button "Send" of stack kWindow is "Send" and not the visible of field "Activity" of stack kWindow
+end TestStopEndsTheWaitToAskAgain
+
+-- Where libURL has no way to end a request (an older one, or another
+-- engine's), Stop works as it did: the answer on its way is waited for,
+-- and the tools it asks for are not used
+on TestStopWaitsWhereARequestCannotBeEnded
+   local tPort, tCalls
+   create invisible stack "xtaTestNoCancel"
+   set the script of stack "xtaTestNoCancel" to "on ulCancelRequest" & return & "throw " & quote & "no such handler" & quote & return & "end ulCancelRequest"
+   insert the script of stack "xtaTestNoCancel" into front
+   put "last_error" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put true into sPressEscape
+   put "What went wrong?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   remove the script of stack "xtaTestNoCancel" from front
+   TestDiagnostic sDuring[1]["escaped"]["status"] && "/" && sDuring[1]["escaped"]["activity"]
+   TestAssert "Escape asks it to stop", sDuring[1]["escaped"]["status"] begins with "Stopping after the answer" \
+         and sDuring[1]["escaped"]["activity"] begins with "Stopping after the answer"
+   TestAssert "asked once", sServed is 1
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "the tool was not used", "Did not use last_error: you pressed Stop" is among the lines of field "Conversation" of stack kWindow
+   TestDiagnostic field "Status" of stack kWindow
+   TestAssert "the status line says it was stopped", field "Status" of stack kWindow contains "you stopped it"
+   TestAssert "Send is Send again", the label of button "Send" of stack kWindow is "Send" and the enabled of button "Send" of stack kWindow
+   TestAssert "and the row is gone", not the visible of field "Activity" of stack kWindow
+end TestStopWaitsWhereARequestCannotBeEnded

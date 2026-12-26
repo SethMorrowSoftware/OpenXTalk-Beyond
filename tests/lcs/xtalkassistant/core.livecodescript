@@ -2054,6 +2054,11 @@ end xtaTestLoopRelease
 -- does not wait, one that does, and a look at the httpHeaders
 on xtaTestLoopMeanwhile
    put the httpHeaders into sLoopSeen["headers"]
+   if sLoopSeen["stop"] is true then
+      -- (TestStopEndsTheRequest) Stop, as the user presses it
+      put xtaHttpCancel() into sLoopSeen["cancelled"]
+      exit xtaTestLoopMeanwhile
+   end if
    if sLoopSeen["again"] is true then
       -- (TestAskWhileAnotherRequestWaits)
       put xtaAsk(TestLoopSettings(), empty, TestTurns()) into sLoopSeen["reply"]
@@ -2156,3 +2161,114 @@ on TestAskLeavesNoKeyInTheLastHeaders
    TestAssert "nor the bearer token", tLast contains "POST /chat/completions" \
          and not (tLast contains "sk-loop-secret") and not (tLast contains "Authorization")
 end TestAskLeavesNoKeyInTheLastHeaders
+
+-- A request the provider could not take just then is asked again after a
+-- moment; one it refused is not
+on TestRetryWait
+   local tReply
+   put false into tReply["ok"]
+   put true into tReply["retry"]
+   TestAssert "after 2, 4 and 8 seconds", xtaRetryWait(tReply, 0) is 2 and xtaRetryWait(tReply, 1) is 4 and xtaRetryWait(tReply, 2) is 8
+   TestAssert "three times, and no more", xtaRetryWait(tReply, 3) is empty and xtaRetryWait(tReply, 9) is empty
+   TestAssert "from the first, when it is not said which", xtaRetryWait(tReply, empty) is 2
+   put 7 into tReply["retryAfter"]
+   TestAssert "as long as the provider says", xtaRetryWait(tReply, 0) is 7 and xtaRetryWait(tReply, 2) is 7
+   put 0.2 into tReply["retryAfter"]
+   TestAssert "a second at least", xtaRetryWait(tReply, 0) is 1
+   put 7.5 into tReply["retryAfter"]
+   TestAssert "in whole seconds, rounded up", xtaRetryWait(tReply, 0) is 8
+   put 60 into tReply["retryAfter"]
+   TestAssert "up to a minute", xtaRetryWait(tReply, 0) is 60
+   put 61 into tReply["retryAfter"]
+   TestAssert "not when it says longer: the user is told instead", xtaRetryWait(tReply, 0) is empty
+   put empty into tReply["retryAfter"]
+   put false into tReply["retry"]
+   TestAssert "not a request that was refused", xtaRetryWait(tReply, 0) is empty
+   put true into tReply["retry"]
+   put true into tReply["ok"]
+   TestAssert "nor one that was answered", xtaRetryWait(tReply, 0) is empty
+   TestAssert "nor nothing at all", xtaRetryWait(empty, 0) is empty
+end TestRetryWait
+
+-- An error of the provider as JSON, with pMessage as what it says
+private function TestLoopError pType, pMessage
+   return "{" & TestQ("type") & ":" & TestQ("error") & "," & TestQ("error") & ":{" & TestQ("type") & ":" & TestQ(pType) & "," & \
+         TestQ("message") & ":" & TestQ(pMessage) & "}}"
+end TestLoopError
+
+-- What xtaAsk says of an answer of pStatus (with pHeaders as more header
+-- lines and pBody, or an error of Anthropic's when empty): whether to ask
+-- again, a comma, and how long the provider said to wait
+private function TestLoopRetry pStatus, pHeaders, pBody
+   local tReply
+   if pBody is empty then
+      put TestLoopError("api_error", "Something") into pBody
+   end if
+   put sLoopAsked + 1 into tReply
+   put TestLoopAnswer(pStatus, pBody, pHeaders) into sLoopAnswers[tReply]
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   TestDiagnostic pStatus & ":" && tReply["retry"] & "," & tReply["retryAfter"] && "/" && tReply["error"]
+   return (tReply["retry"] is true) & comma & tReply["retryAfter"] & comma & (tReply["ok"] is true)
+end TestLoopRetry
+
+on TestAskSaysWhetherToAskAgain
+   local tPort, tReply
+   put TestLoopServer() into tPort
+   TestAssert "an overloaded provider (529)", TestLoopRetry("529 Overloaded") is "true,,false"
+   TestAssert "too many requests (429), and how long to wait", TestLoopRetry("429 Too Many Requests", "retry-after: 7") is "true,7,false"
+   TestAssert "in milliseconds too", TestLoopRetry("429 Too Many Requests", "retry-after-ms: 1500" & return & "retry-after: 2") is "true,1.5,false"
+   TestAssert "an error of the provider's own (500)", TestLoopRetry("500 Internal Server Error") is "true,,false"
+   TestAssert "also 502, 503 and 504", TestLoopRetry("502 Bad Gateway") is "true,,false" \
+         and TestLoopRetry("503 Service Unavailable", empty, "{" & TestQ("error") & ":" & TestQ("Loading model") & "}") is "true,,false" \
+         and TestLoopRetry("504 Gateway Timeout") is "true,,false"
+   TestAssert "not a request it could not read (400)", TestLoopRetry("400 Bad Request") is "false,,false"
+   TestAssert "nor a key it did not accept (401)", TestLoopRetry("401 Unauthorized") is "false,,false"
+   TestAssert "nor 403 and 404", TestLoopRetry("403 Forbidden") is "false,,false" and TestLoopRetry("404 Not Found") is "false,,false"
+   TestAssert "even when it says to", TestLoopRetry("400 Bad Request", "x-should-retry: true") is "false,,false"
+   TestAssert "its x-should-retry decides the others", TestLoopRetry("529 Overloaded", "x-should-retry: false") is "false,,false" \
+         and TestLoopRetry("409 Conflict", "X-Should-Retry: true") is "true,,false"
+   TestAssert "not an account that is out of credit", \
+         TestLoopRetry("429 Too Many Requests", empty, TestLoopError("insufficient_quota", "You exceeded your current quota")) is "false,,false"
+   put TestLoopAnswer("429 Too Many Requests", TestLoopError("rate_limit_error", "Slow down"), "retry-after: 300") into sLoopAnswers[sLoopAsked + 1]
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   TestDiagnostic tReply["error"]
+   TestAssert "a wait too long to sit through is told to the user", xtaRetryWait(tReply, 0) is empty \
+         and tReply["error"] contains "The provider says to wait 300 seconds before the next request."
+   put TestLoopAnswer("200 OK", TestLoopHello("Hi")) into sLoopAnswers[sLoopAsked + 1]
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   TestAssert "an answer says nothing of it", tReply["ok"] is true and tReply["retry"] is empty
+   close socket tPort
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   TestDiagnostic tReply["error"]
+   TestAssert "a server that is not there is not asked again", tReply["ok"] is false and tReply["retry"] is not true
+end TestAskSaysWhetherToAskAgain
+
+-- Stop ends the request that waits for its answer: it returns at once, as
+-- stopped, and the next request goes as any other. Before, there was no
+-- way to end one but to wait for its answer.
+on TestStopEndsTheRequest
+   local tPort, tReply, tStart, tTook
+   put TestLoopServer() into tPort
+   put TestLoopAnswer("200 OK", TestLoopHello("Too late")) into sLoopAnswers[1]
+   put TestLoopAnswer("200 OK", TestLoopHello("Next")) into sLoopAnswers[2]
+   put 1 into sLoopHold
+   put true into sLoopSeen["stop"]
+   set the httpHeaders to "X-Before: 1"
+   TestAssert "nothing to end before a request", xtaHttpCancel() is false
+   put the milliseconds into tStart
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   put the milliseconds - tStart into tTook
+   TestDiagnostic "took" && tTook && "ms:" && tReply["error"]
+   TestAssert "libURL was asked to end it", sLoopSeen["cancelled"] is true
+   TestAssert "the request ended, stopped", tReply["ok"] is false and tReply["stopped"] is true
+   -- (the server would have answered after five seconds)
+   TestAssert "at once", tTook < 3000
+   TestAssert "it is not to be asked again", xtaRetryWait(tReply, 0) is empty
+   TestAssert "the user's headers are there", the httpHeaders is "X-Before: 1"
+   TestAssert "nothing to end after it", xtaHttpCancel() is false
+   put empty into sLoopSeen["stop"]
+   put xtaAsk(TestLoopSettings(), empty, TestTurns()) into tReply
+   TestDiagnostic tReply["error"]
+   TestAssert "the next request is answered", tReply["ok"] is true and tReply["text"] is "Next"
+   set the httpHeaders to empty
+end TestStopEndsTheRequest

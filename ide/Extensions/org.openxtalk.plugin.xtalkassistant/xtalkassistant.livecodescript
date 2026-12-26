@@ -1292,15 +1292,15 @@ private command xtaRefreshWindow
    unlock screen
 end xtaRefreshWindow
 
--- While a question is being answered, Send is Stop, which ends the rounds
--- of corrections after the answer that is on its way.
+-- While a question is being answered, Send is Stop, which ends the request
+-- that is on its way and the rounds of corrections (xtaSendOrStop).
 private command xtaUpdateButtons
    if there is not a stack kWindow then
       exit xtaUpdateButtons
    end if
    if sBusy is true then
       set the label of button "Send" of stack kWindow to "Stop"
-      set the tooltip of button "Send" of stack kWindow to "Stop after the answer that is on its way (Escape)"
+      set the tooltip of button "Send" of stack kWindow to "Stop (Escape)"
       set the enabled of button "Send" of stack kWindow to (sStopAsked is not true)
    else
       set the label of button "Send" of stack kWindow to "Send"
@@ -1539,6 +1539,12 @@ on xtaActivityTick
    end if
    if sWork["kind"] is not "ask" then
       put (sWork["angle"] + 30) mod 360 into sWork["angle"]
+   end if
+   -- Stop pressed while a request was still connecting, or between two
+   -- requests: libURL can end it only once it is on its way, so it is
+   -- asked again until the request has ended
+   if sStopAsked is true then
+      get xtaStopRequest()
    end if
    xtaPaintActivity
    xtaStartTicking
@@ -5214,17 +5220,40 @@ private command xtaCopyConversation
    xtaStatus "Copied the conversation to the clipboard.", "ok"
 end xtaCopyConversation
 
--- Send, or Stop while a question is being answered
+-- Send, or Stop while a question is being answered. Stop ends the request
+-- that is waiting for its answer at once (xtaStopRequest), and a wait
+-- before a request is tried again; before, the answer was waited for, ten
+-- minutes or more, and paid for. Where libURL cannot end a request, it
+-- still is, and the window says so.
 on xtaSendOrStop
    if sBusy is true then
       put true into sStopAsked
       xtaUpdateButtons
-      xtaPhase "stop", "Stopping after the answer that is on its way"
-      xtaStatus "Stopping after the answer that is on its way..."
+      if xtaStopRequest() or sWork["kind"] is "retry" then
+         xtaPhase "stop", "Stopping"
+         xtaStatus "Stopping..."
+      else
+         xtaPhase "stop", "Stopping after the answer that is on its way"
+         xtaStatus "Stopping after the answer that is on its way..."
+      end if
       exit xtaSendOrStop
    end if
    xtaSendPrompt
 end xtaSendOrStop
+
+-- Ends the request that is waiting for its answer, when there is one and
+-- libURL can be asked to (the core's xtaHttpCancel): true then. The
+-- request returns "stopped", and the question ends as one the user stopped.
+private function xtaStopRequest
+   local tEnded, tError
+   put false into tEnded
+   try
+      put xtaHttpCancel() into tEnded
+   catch tError
+      put false into tEnded
+   end try
+   return tEnded is true
+end xtaStopRequest
 
 -- Escape, in the window: Stop while a question is being answered. The
 -- result is false when there is nothing to stop, and the window passes
@@ -5255,6 +5284,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
    local tIn, tOut, tCached, tAnswered, tError, tTools, tCalls, tCall, tResults
    local tToolCalls, tRefusals, tRefusedNow, tSpent, tKind, tQuestion, tStats, tStopped
    local tSettings, tRoom, tMore, tAgain, tCutNote, tCallName, tRefused, tCrash
+   local tTries
    if sBusy is true or there is not a stack kWindow then
       exit xtaSendPrompt
    end if
@@ -5320,6 +5350,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
    put xtaToolsToSend(tProvider) into tTools
    put 0 into tRound
    put 0 into tToolCalls
+   put 0 into tTries
    put 0 into tRefusals
    put false into tSpent
    put 0 into tIn
@@ -5362,8 +5393,21 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
             put empty into tTools
             next repeat
          end if
+         -- The provider could not take the request just then (too many
+         -- requests, overloaded, an error of its own, a model still
+         -- loading): it is asked again after a moment, a few times, and
+         -- the window says so while it waits. Stop ends the wait at once.
+         if xtaRetryPause(tReply, tTries) then
+            add 1 to tTries
+            put "Trying again: waiting for" && xtaModel(tProvider) into tAgain
+            next repeat
+         end if
+         if sShutDowns is not tShutDowns then
+            exit xtaSendPrompt
+         end if
          exit repeat
       end if
+      put 0 into tTries
       add tReply["inputTokens"] to tIn
       add tReply["outputTokens"] to tOut
       add tReply["cachedTokens"] to tCached
@@ -5532,7 +5576,11 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       put "The question stopped on an error in the xTalk Assistant:" && tCrash & "." & return & return & \
             "What was answered before it stays in the conversation; you can ask again." into tError
    else if tReply["ok"] is not true then
-      put tReply["error"] into tError
+      -- A request the user stopped is no error: nothing is to be said
+      -- about it but that it stopped
+      if tReply["stopped"] is not true and not (tStopped and tReply["retry"] is true) then
+         put tReply["error"] into tError
+      end if
       -- The turn that was not answered is taken back: the question stays in
       -- the prompt, to send again; a compile check is dropped, and the
       -- answer before it stays. The results of tools stay, as their calls
@@ -5591,6 +5639,8 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
          put "warn" into tKind
       end if
       xtaStatus tStatus, tKind
+   else if tStopped and tError is empty and tCrash is empty then
+      xtaStatus "You stopped it. Your question is below, to send again."
    else
       xtaStatus xtaSettingsLine()
    end if
@@ -5702,6 +5752,53 @@ private function xtaStopNote pStop, pCallName
    end if
    return "The model asked for" && pCallName & ", but the provider ended the answer there (" & pStop & ") and did not wait for it, so nothing it asked for was done. Ask the assistant to go on."
 end xtaStopNote
+
+-- Waits before a request that failed is asked again, when it is to be (the
+-- core's xtaRetryWait: pReply is what xtaAsk returned, pTries how often it
+-- was asked again already), and says so in the window, second by second.
+-- True when the wait is over and the request is to be sent again; false
+-- when it is not to be, or when the user pressed Stop, closed the window
+-- or turned the assistant off meanwhile.
+private function xtaRetryPause pReply, pTries
+   local tWait, tUntil, tLeft, tWhy, tText, tShutDowns
+   if sStopAsked is true or pReply["stopped"] is true or there is not a stack kWindow then
+      return false
+   end if
+   put xtaRetryWait(pReply, pTries) into tWait
+   if tWait is empty then
+      return false
+   end if
+   put xtaRetryWhy(pReply["status"]) into tWhy
+   put sShutDowns into tShutDowns
+   put the milliseconds + tWait * 1000 into tUntil
+   repeat while the milliseconds < tUntil
+      put (tUntil - the milliseconds + 999) div 1000 into tLeft
+      put tWhy & ": trying again in" && tLeft && xtaCounted(tLeft, "second", "seconds") into tText
+      if tText is not sWork["phase"] then
+         xtaPhase "retry", tText
+         xtaStatus tText
+      end if
+      wait 100 milliseconds with messages
+      if sShutDowns is not tShutDowns or sStopAsked is true or there is not a stack kWindow then
+         return false
+      end if
+   end repeat
+   return true
+end xtaRetryPause
+
+-- Why a request answered with pStatus is asked again, in a few words for
+-- the activity row
+private function xtaRetryWhy pStatus
+   switch pStatus
+      case 429
+         return "Too many requests"
+      case 503
+         return "The server is not ready"
+      case 529
+         return "The provider is overloaded"
+   end switch
+   return "The provider had an error (" & pStatus & ")"
+end xtaRetryWhy
 
 -- The conversation as it is sent: the open script goes with the latest
 -- question that had one, so that it is sent once rather than with every

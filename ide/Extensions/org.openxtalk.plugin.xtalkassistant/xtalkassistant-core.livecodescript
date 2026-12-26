@@ -72,6 +72,10 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --    xtaHttpGet(pUrl, pHeaders, pTimeout)
 --    xtaHttpRestore                        a request's message to itself
 --                                          (see "HTTP")
+--    xtaHttpCancel()                       ends the request that waits for
+--                                          its answer, for Stop
+--    xtaRetryWait(pReply, pTries)          how long to wait before a failed
+--                                          request is tried again, if at all
 --    xtaRequestWait(pTimeout, pMaxTokens)  how long a request may go
 --                                          without data, in seconds
 --    xtaAsk(pSettings, pSystem, pTurns, pTools)  one round trip, as
@@ -138,6 +142,12 @@ constant kRequestTimeoutMilliseconds = 600000
 constant kTokensAnHour = 128000
 -- Asking for the models takes a moment, so it is not given as long
 constant kListTimeoutSeconds = 180
+-- A request the provider could not take just then (xtaRetryWait) is tried
+-- again this many times, after 2, 4 and 8 seconds or as long as the
+-- provider says to wait; when it says more than kRetryLongestSeconds, the
+-- user is told instead
+constant kRetryTimes = 3
+constant kRetryLongestSeconds = 60
 -- How long LM Studio's list of the loaded models may take to come, and a
 -- model to load (a big one takes a minute or more from a slow disk), when
 -- the user set a context length (xtaEnsureContext)
@@ -1601,12 +1611,17 @@ end xtaModelMenu
 -- step an HTTPS proxy needs too.) The socketTimeoutInterval is read by
 -- the engine every time libURL reads from the server, so it stays set
 -- until the answer has come. Returns an array: status (the HTTP status,
--- or empty when no answer came), body (the answer as text) and error (why
--- there was no answer).
+-- or empty when no answer came), body (the answer as text), headers (the
+-- head of the answer, when libURL has it), error (why there was no answer)
+-- and stopped (true when xtaHttpCancel ended the request).
 
 -- While the httpHeaders hold a request's headers: what they held before,
 -- and the pending message that puts it back (xtaHttpRestore)
 local sHttpSaved, sHttpRestore
+-- The address of the request that is waiting for its answer (empty when
+-- none is), whether xtaHttpCancel ended it, and whether it ended any
+-- request since xtaAsk began
+local sHttpUrl, sHttpCancelled, sHttpStopAsked
 
 function xtaHttpPost pUrl, pHeaders, pBody, pTimeout
    return xtaHttp("post", pUrl, pHeaders, pBody, pTimeout)
@@ -1619,8 +1634,14 @@ end xtaHttpGet
 -- pTimeout: how many seconds the request may go without data, or empty
 -- for kRequestTimeoutMilliseconds
 private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
-   local tOldTimeout, tData, tResult, tError, tAnswer
+   local tOldTimeout, tData, tResult, tError, tAnswer, tOuterUrl, tOuterCancelled, tCancelled
    put the socketTimeoutInterval into tOldTimeout
+   -- (a request made while another waits is refused by libURL at once: the
+   -- one that waits is still the one that xtaHttpCancel ends)
+   put sHttpUrl into tOuterUrl
+   put sHttpCancelled into tOuterCancelled
+   put word 1 to -1 of pUrl into sHttpUrl
+   put false into sHttpCancelled
    xtaHttpHold pHeaders
    if pTimeout is an integer and pTimeout > 0 then
       set the socketTimeoutInterval to pTimeout * 1000
@@ -1642,6 +1663,9 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    xtaHttpRestore
    set the socketTimeoutInterval to tOldTimeout
    xtaHttpForget pHeaders
+   put (sHttpCancelled is true) into tCancelled
+   put tOuterUrl into sHttpUrl
+   put tOuterCancelled into sHttpCancelled
 
    -- libURL leaves the result empty for a success; an HTTP error answer
    -- gives "error <status> <reason>" with the answer's body in "it".
@@ -1653,7 +1677,10 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
       put word 2 of tResult into tAnswer["status"]
    else
       put empty into tAnswer["status"]
-      if tResult contains "timeout" then
+      if tCancelled then
+         put true into tAnswer["stopped"]
+         put "The request was stopped." into tAnswer["error"]
+      else if tResult contains "timeout" then
          put "The server did not answer in time." into tAnswer["error"]
       else if tResult contains "Previous request not completed" then
          -- libURL waits for one answer at a time: another script's "get
@@ -1669,8 +1696,46 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    catch tError
       put tData into tAnswer["body"]
    end try
+   put xtaHttpAnswerHead(tAnswer["status"]) into tAnswer["headers"]
    return tAnswer
 end xtaHttp
+
+-- The head of the answer that just came with pStatus, as libURL keeps it
+-- (the status line, then the headers); empty where libURL keeps none, or
+-- when what it keeps is the head of another answer
+private function xtaHttpAnswerHead pStatus
+   local tHead, tError
+   try
+      put libURLLastRHHeaders() into tHead
+   catch tError
+      return empty
+   end try
+   if word 2 of line 1 of tHead is not pStatus then
+      return empty
+   end if
+   return tHead
+end xtaHttpAnswerHead
+
+-- Ends the request that is waiting for its answer, for Stop: libURL closes
+-- its connection and the request returns at once, "stopped". True when
+-- libURL was asked to; false when no request is waiting, or libURL has no
+-- way to end one (Stop then takes effect when the answer has come, as
+-- before). Asked while the connection is still being made, libURL does
+-- nothing yet: it can be asked again.
+function xtaHttpCancel
+   local tError
+   if sHttpUrl is empty then
+      return false
+   end if
+   try
+      ulCancelRequest sHttpUrl
+   catch tError
+      return false
+   end try
+   put true into sHttpCancelled
+   put true into sHttpStopAsked
+   return true
+end xtaHttpCancel
 
 -- Sets the httpHeaders to pHeaders for the request that begins next, and
 -- queues the message that puts back what they held. The message is due a
@@ -1784,7 +1849,15 @@ end xtaRequestWait
 function xtaAsk pSettings, pSystem, pTurns, pTools
    local tProvider, tHeaders, tBody, tAnswer, tReply, tError, tTokensName, tContext
    put pSettings["provider"] into tProvider
+   put false into sHttpStopAsked
    put xtaEnsureContext(pSettings) into tContext
+   if sHttpStopAsked is true then
+      -- Stopped while the model was being loaded: nothing more is sent
+      put false into tReply["ok"]
+      put true into tReply["stopped"]
+      put "The request was stopped." into tReply["error"]
+      return tReply
+   end if
    -- OpenAI's own API takes the limit as max_completion_tokens (its newer
    -- models refuse max_tokens); a server of the user's own, as max_tokens
    if tProvider is "openai" and pSettings["baseUrl"] is not empty then
@@ -1804,8 +1877,21 @@ function xtaAsk pSettings, pSystem, pTurns, pTools
    if tAnswer["status"] is empty then
       put false into tReply["ok"]
       put tAnswer["error"] into tReply["error"]
+      if tAnswer["stopped"] is true then
+         put true into tReply["stopped"]
+         return tReply
+      end if
    else
       put xtaParseReply(tProvider, tAnswer["status"], tAnswer["body"]) into tReply
+   end if
+   if tReply["ok"] is not true then
+      -- Whether asking again in a moment may help, and how long the
+      -- provider says to wait (xtaRetryWait)
+      put xtaRetryable(tAnswer["status"], tAnswer["headers"], tAnswer["body"]) into tReply["retry"]
+      put xtaRetryAfter(tAnswer["headers"]) into tReply["retryAfter"]
+      if tReply["retry"] is true and tReply["retryAfter"] is a number and tReply["retryAfter"] > kRetryLongestSeconds then
+         put return & "The provider says to wait" && xtaRetrySeconds(tReply["retryAfter"]) && "seconds before the next request." after tReply["error"]
+      end if
    end if
    if tReply["ok"] is not true and tProvider is "openai" then
       -- Why the model was not loaded with the context asked for says more
@@ -1821,6 +1907,92 @@ function xtaAsk pSettings, pSystem, pTurns, pTools
    end if
    return tReply
 end xtaAsk
+
+-- Whether a request that was answered with pStatus may be asked again in a
+-- moment: when the provider had too many requests (429), had an error of
+-- its own or was not ready (500, 502, 503, 504; a server of the user's own
+-- answers 503 while its model loads) or was overloaded (529). Its
+-- "x-should-retry" header decides when it sends one. A request it refused
+-- (400, 401, 403, 404) is never asked again, nor is one refused because
+-- the account is out of credit or over its spending limit, and neither is
+-- one that got no answer.
+private function xtaRetryable pStatus, pHeaders, pBody
+   local tShould
+   if pStatus is empty or pStatus is among the items of "400,401,403,404" then
+      return false
+   end if
+   put xtaHeaderValue(pHeaders, "x-should-retry") into tShould
+   if tShould is "true" or tShould is "false" then
+      return tShould
+   end if
+   if pStatus is not among the items of "429,500,502,503,504,529" then
+      return false
+   end if
+   if pStatus is 429 and (pBody contains "insufficient_quota" or pBody contains "spend_limit" or pBody contains "billing") then
+      return false
+   end if
+   return true
+end xtaRetryable
+
+-- How many seconds the answer's headers say to wait before the next
+-- request ("retry-after-ms", or "retry-after" when it is a number), or empty
+private function xtaRetryAfter pHeaders
+   local tValue
+   put xtaHeaderValue(pHeaders, "retry-after-ms") into tValue
+   if tValue is a number and tValue >= 0 then
+      return tValue / 1000
+   end if
+   put xtaHeaderValue(pHeaders, "retry-after") into tValue
+   if tValue is a number and tValue >= 0 then
+      return tValue
+   end if
+   return empty
+end xtaRetryAfter
+
+-- pSeconds as whole seconds, rounded up
+private function xtaRetrySeconds pSeconds
+   if trunc(pSeconds) < pSeconds then
+      return trunc(pSeconds) + 1
+   end if
+   return trunc(pSeconds)
+end xtaRetrySeconds
+
+-- The value of the header pName in the head of an answer, or empty
+private function xtaHeaderValue pHeaders, pName
+   local tLine
+   repeat for each line tLine in pHeaders
+      if tLine begins with (pName & ":") then
+         replace numToChar(13) with empty in tLine
+         return word 1 to -1 of (char (the number of chars of pName + 2) to -1 of tLine)
+      end if
+   end repeat
+   return empty
+end xtaHeaderValue
+
+-- How many seconds to wait before a request that failed is asked again, or
+-- empty when it is not to be. pReply is what xtaAsk returned (its "retry"
+-- says whether asking again may help, its "retryAfter" how long the
+-- provider says to wait), and pTries how often the request was asked again
+-- already: after kRetryTimes it is not. Without word from the provider the
+-- wait is 2, 4 and then 8 seconds.
+function xtaRetryWait pReply, pTries
+   if pReply["ok"] is true or pReply["retry"] is not true then
+      return empty
+   end if
+   if pTries is not an integer or pTries < 0 then
+      put 0 into pTries
+   end if
+   if pTries >= kRetryTimes then
+      return empty
+   end if
+   if pReply["retryAfter"] is a number and pReply["retryAfter"] > 0 then
+      if pReply["retryAfter"] > kRetryLongestSeconds then
+         return empty
+      end if
+      return max(1, xtaRetrySeconds(pReply["retryAfter"]))
+   end if
+   return 2 ^ (pTries + 1)
+end xtaRetryWait
 
 -- The model names the provider offers, as xtaParseModels returns them.
 function xtaListModels pSettings
