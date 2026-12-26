@@ -121,7 +121,7 @@ end __Luminance
 -- (pBackground is the editor's: the colours to start from are those of the
 -- window for a dark one, and the light scheme's for a light one)
 private command __ColoursAreKept pPlatform, pFile, pBackground
-   local tKept, tLine, tStart, tScheme, tWorst
+   local tKept, tLine, tStart, tScheme, tWorst, tEnd
 
    if pBackground is empty then put "30,30,30" into pBackground
    revIDESetPreference "cScriptEditor,editor,backgroundcolor", pBackground
@@ -150,13 +150,15 @@ private command __ColoursAreKept pPlatform, pFile, pBackground
    -- The editor may be the first to ask. There are no colours yet
    TestAssert "no colours before any are picked:" && pPlatform, __Loaded() is "its own"
 
-   -- The window opens with the colours to start from, and keeps them
+   -- The window opens with the colours to start from, and keeps them. It
+   -- picks its first line a moment later, by a message that comes after those
+   -- the IDE had waiting: by the clock, as a busy machine takes seconds
    lock messages
    open stack "CustomScriptCol"
    unlock messages
    send "mousedown" to button "update" of sPopup
-   repeat 60 times
-      if the cClickedPart of graphic "cSwatch" of sPopup is not empty then exit repeat
+   put the seconds + 30 into tEnd
+   repeat while the cClickedPart of graphic "cSwatch" of sPopup is empty and the seconds < tEnd
       wait 50 milliseconds with messages
    end repeat
    put URL ("file:" & sFolder & pFile) into tKept

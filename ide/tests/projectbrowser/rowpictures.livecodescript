@@ -31,7 +31,7 @@ constant kDarkAlternate = "42,42,42"
 local sBrowser, sRow, sButton
 
 on TestSetup
-   local tList
+   local tList, tEnd
    create stack kStack
    set the defaultStack to kStack
    create button "First"
@@ -39,11 +39,18 @@ on TestSetup
    put revIDEPaletteToStackName("project browser") into sBrowser
    revIDEOpenPalette "project browser"
    wait 500 milliseconds with messages
+   TestSendWaitingMessages
    revIDEShowInProjectBrowser sButton
-   wait 500 milliseconds with messages
    put the long id of group "objectList" of card "list" of stack sBrowser into tList
-   dispatch function "getVisibleRow" to card "list" of stack sBrowser with sButton
-   put the dvControlOfRow[the result] of tList into sRow
+   -- (messages fill the list: on a busy machine that takes longer)
+   put the seconds + 30 into tEnd
+   repeat
+      wait 500 milliseconds with messages
+      TestSendWaitingMessages
+      dispatch function "getVisibleRow" to card "list" of stack sBrowser with sButton
+      put the dvControlOfRow[the result] of tList into sRow
+      if sRow is not empty or the seconds > tEnd then exit repeat
+   end repeat
 end TestSetup
 
 on TestTeardown
@@ -140,6 +147,7 @@ on TestTheEyeCanStillBeSwitched
    repeat for each item tDark in "false,true"
       set the visible of sButton to true
       wait 300 milliseconds with messages
+      TestSendWaitingMessages
       colorRow false, empty, tDark
       TestAssert "dark" && tDark & ": the eye is on", pictureName("visible") is "visible_on"
       dispatch "toggleVisible" to sRow

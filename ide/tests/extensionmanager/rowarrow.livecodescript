@@ -49,6 +49,7 @@ on TestTheArrowOfARow
       if tStack is not empty and there is a stack tStack then close stack tStack
       revIDEOpenPalette "extension manager"
       wait 500 milliseconds with messages
+      TestSendWaitingMessages
       put the foregroundColor of widget "ActionIcon" of group "extensionRow" of card "templates" of stack tStack into tTemplate
       put the dvControlOfRow[1] of group "extensionList" of card "list" of stack tStack into tRow
       TestAssert "dark" && tDark & ": the list has a row", tRow is not empty and there is a tRow

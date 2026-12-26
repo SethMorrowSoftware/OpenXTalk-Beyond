@@ -68,6 +68,7 @@ on TestTheArrowOfTheMenu
       if tStack is among the lines of the mainStacks then delete stack tStack
       revIDEOpenPalette "search"
       wait 300 milliseconds with messages
+      TestSendWaitingMessages
       if tDark then
          TestAssert "dark: the arrow is the one for the dark", __Showing(tStack, kDarkOffset + kArrow) > 0
          TestAssert "dark: and none is the dark one", __Showing(tStack, kArrow) is 0

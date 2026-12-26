@@ -75,6 +75,7 @@ private command __Fail
    revIDESetPreference "cErrorDisplayScreenRect", empty
    revIDEErrorDialog tError, empty
    wait 500 milliseconds with messages
+   TestSendWaitingMessages
 end __Fail
 
 private command __CancelWaiting

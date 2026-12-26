@@ -69,8 +69,10 @@ private command __Open pCard
    if there is a stack "revStandaloneSettings" then close stack "revStandaloneSettings"
    revIDEStandaloneSettingsForStack the long id of stack kStack
    wait 500 milliseconds with messages
+   TestSendWaitingMessages
    dispatch "navigateToCard" to stack "revStandaloneSettings" with pCard
    wait 500 milliseconds with messages
+   TestSendWaitingMessages
 end __Open
 
 -- How well the colour pOne is seen on pOther, 1 to 21 (WCAG 2)

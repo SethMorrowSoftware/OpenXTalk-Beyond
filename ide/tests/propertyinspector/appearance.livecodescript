@@ -86,12 +86,15 @@ private function __Inspector pSection, pObject
    if pObject is empty then put __ButtonID() into pObject
    if word 1 of pObject is not "stack" then revIDESelectObjects pObject
    wait 200 milliseconds with messages
+   TestSendWaitingMessages
    revIDEInspectObjects pObject
    wait 500 milliseconds with messages
+   TestSendWaitingMessages
    repeat for each line tStack in the openStacks
       if tStack begins with "revPropertyInspector" then
          dispatch "inspectorSectionChanged" to stack tStack with pSection
          wait 500 milliseconds with messages
+         TestSendWaitingMessages
          return tStack
       end if
    end repeat
@@ -227,6 +230,7 @@ end TestTheLinesOfLists
 private command __Switch
    ideMessageSend "ideSystemAppearanceChanged"
    wait 300 milliseconds with messages
+   TestSendWaitingMessages
 end __Switch
 
 on TestTheTreeIsMadeAgain
