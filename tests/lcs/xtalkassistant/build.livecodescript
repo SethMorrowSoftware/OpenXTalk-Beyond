@@ -3616,3 +3616,175 @@ on TestUndoAsksAboutWhatARunThatCannotBeUndoneChanged
    TestAssert "told to, it undoes the change and not the run", tUndone["undone"] is ("1" & return) and tUndone["lost"] is ("2" & return) \
          and tEntries[1]["state"] is "undone" and tEntries[2]["state"] is "lost" and there is not a button "Made" of card 1 of tStack
 end TestUndoAsksAboutWhatARunThatCannotBeUndoneChanged
+
+-- Asked to undo a run whose checkpoint is gone, Undo first took back the
+-- changes made after it, to make way for a run it then could not undo:
+-- that work was lost for nothing. Nothing is undone now.
+on TestUndoOfARunThatCannotBeUndoneKeepsWhatCameAfterIt
+   local tStack, tFolder, tApplied, tRan, tUndone, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`After`}]}", tStack)) into tApplied
+   TestAssert "a run, then a change", tRan["entry"] is 1 and there is a file tRan["file"] and tApplied["entry"] is 2
+   delete file tRan["file"]
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "nothing is undone", tUndone["ok"] is false and tUndone["undone"] is empty and tUndone["summary"] is empty
+   TestAssert "the change after the run is still there", there is a button "After" of card 1 of tStack and tEntries[2]["state"] is "applied"
+   TestAssert "the run is named as what could not be undone", tUndone["lost"] is ("1" & return) and tEntries[1]["state"] is "lost" \
+         and tUndone["error"] contains "saved before the run is gone"
+   put xtaBuildUndo(2, false) into tUndone
+   TestAssert "and the change after it can still be undone", tUndone["ok"] is true and there is not a button "After" of card 1 of tStack
+end TestUndoOfARunThatCannotBeUndoneKeepsWhatCameAfterIt
+
+-- A batch that made its stack takes the whole stack away again, with all
+-- that a later run changed there: the run is undone with it, whatever
+-- became of its checkpoint. (It was said that the run could not be undone,
+-- and that what it changed stays, of a stack that was gone.)
+on TestARunWhoseCheckpointIsGoneGoesWithTheStackABatchMade
+   local tStack, tFolder, tApplied, tRan, tUndone, tEntries
+   TestSkipIfNot "shell"
+   put TestCheckpointFolder(TestUserStack()) into tFolder
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`xtaTestMade`},{`action`:`create`,`kind`:`button`,`name`:`OK`}]}", empty)) \
+         into tApplied
+   TestAssert "a batch makes a stack", tApplied["ok"] is true and tApplied["entry"] is 1
+   put TestRunWithCheckpoint(the long id of stack "xtaTestMade", 1, tFolder) into tRan
+   TestAssert "a run changes it", tRan["entry"] is 2 and there is a file tRan["file"]
+   delete file tRan["file"]
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"] && "/" && tUndone["changed"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "both are undone, with no question", tUndone["ok"] is true and tUndone["undone"] is ("2" & return & "1" & return) \
+         and tUndone["lost"] is empty and tUndone["summary"] is "Undid 2 sets of changes"
+   TestAssert "and the journal says so", tEntries[1]["state"] is "undone" and tEntries[2]["state"] is "undone"
+   TestAssert "the stack is gone", "xtaTestMade" is not among the lines of the mainStacks
+end TestARunWhoseCheckpointIsGoneGoesWithTheStackABatchMade
+
+-- A run that could not be undone is undone after all when an earlier run
+-- of its stack goes back to its checkpoint. It was still listed as what
+-- cannot be undone, with its changes gone. The journal follows such a run
+-- when the stack is renamed, as it follows those that can be undone.
+on TestARunThatCouldNotBeUndoneIsUndoneByAnEarlierOne
+   local tStack, tFolder, tFirst, tSecond, tUndone, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tFirst
+   put TestRunWithCheckpoint(tStack, 2, tFolder) into tSecond
+   delete file tSecond["file"]
+   put xtaBuildUndo(2, false) into tUndone
+   put xtaBuildEntries() into tEntries
+   TestAssert "the second run cannot be undone", tFirst["entry"] is 1 and tSecond["entry"] is 2 and tEntries[1]["state"] is "applied" \
+         and tEntries[2]["state"] is "lost"
+   set the name of tStack to "xtaRenamedInIDE"
+   xtaBuildStackRenamed kUserStack, "xtaRenamedInIDE"
+   put xtaBuildEntries() into tEntries
+   TestAssert "both follow the stack to its new name", tEntries[1]["main"] is "xtaRenamedInIDE" and tEntries[2]["main"] is "xtaRenamedInIDE"
+   put xtaBuildUndo(1, true) into tUndone
+   TestDiagnostic tUndone["error"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "the first takes the stack back past both", tUndone["ok"] is true and the cRan of stack "xtaRenamedInIDE" is empty
+   TestAssert "and the second is undone with it", tEntries[2]["state"] is "undone" and tUndone["undone"] is ("2" & return & "1" & return) \
+         and tUndone["summary"] is "Undid 2 sets of changes"
+   delete stack "xtaRenamedInIDE"
+end TestARunThatCouldNotBeUndoneIsUndoneByAnEarlierOne
+
+-- The same run, when its stack is closed: it is closed as the others are,
+-- and a new stack of that name has nothing to do with it
+on TestARunThatCouldNotBeUndoneIsClosedWithItsStack
+   local tStack, tFolder, tRan, tUndone, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   delete file tRan["file"]
+   put xtaBuildUndo(1, false) into tUndone
+   put xtaBuildEntries() into tEntries
+   TestAssert "a run cannot be undone", tEntries[1]["state"] is "lost"
+   lock messages
+   delete stack kUserStack
+   unlock messages
+   dispatch "ideDestroyStack" to stack kBuild with ("stack" && quote & kUserStack & quote)
+   put xtaBuildEntries() into tEntries
+   TestAssert "it is closed with its stack", tEntries[1]["state"] is "closed"
+end TestARunThatCouldNotBeUndoneIsClosedWithItsStack
+
+-- The engine takes a stack out of memory before it reads the file it
+-- reverts to. With a checkpoint that was cut short or written over, Undo
+-- took the user's stack away, put nothing back, and said it was undone.
+-- Such a checkpoint is no way back: the stack is not touched.
+on TestADamagedCheckpointIsNotGoneBackTo
+   local tStack, tFolder, tRan, tUndone, tEntries, tDump
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   TestAssert "a run, with its checkpoint", tRan["entry"] is 1 and there is a file tRan["file"]
+   put xtaStackDump(tStack) into tDump
+   put char 1 to 200 of url ("binfile:" & tRan["file"]) into url ("binfile:" & tRan["file"])
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "the stack is still in memory", kUserStack is among the lines of the mainStacks
+   TestAssertSameDump "as the run left it", tDump, xtaStackDump(tStack)
+   TestAssert "nothing is said to be undone", tUndone["ok"] is false and tUndone["undone"] is empty and tUndone["summary"] is empty \
+         and tEntries[1]["state"] is "lost"
+   TestAssert "and the answer says why", tUndone["error"] contains "could not be undone" and tUndone["error"] contains "saved before the run is damaged"
+end TestADamagedCheckpointIsNotGoneBackTo
+
+-- When the engine reads nothing back all the same, that is not called
+-- undone, and the copy is kept and named: it may be all there is of the
+-- stack
+on TestAStackNotReadBackIsNotCalledUndone
+   local tStack, tFolder, tRan, tUndone, tEntries, tJunk, tSize
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tRan
+   put the number of bytes of url ("binfile:" & tRan["file"]) into tSize
+   repeat tSize times
+      put "x" after tJunk
+   end repeat
+   put tJunk into url ("binfile:" & tRan["file"])
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "the engine put nothing back", tSize > 200 and kUserStack is not among the lines of the mainStacks
+   TestAssert "this is not called undone, nor something to try later", tUndone["ok"] is false and tUndone["undone"] is empty \
+         and tUndone["summary"] is empty and tUndone["left"] is empty and tEntries[1]["state"] is "closed"
+   TestAssert "the copy is kept, and named", there is a file tRan["file"] and tUndone["error"] contains tRan["file"]
+   dispatch "ideDestroyStack" to stack kBuild with ("stack" && quote & "xtaTestAnother" & quote)
+   TestAssert "also when the user closes another stack", there is a file tRan["file"]
+end TestAStackNotReadBackIsNotCalledUndone
+
+-- An earlier run that would take the stack back past a run whose
+-- checkpoint is gone, and that the engine refuses for now: both stay on
+-- the list, and go together once it can be done
+on TestARunWaitsForAnEarlierOneThatIsRefusedForNow
+   local tStack, tFolder, tButton, tFirst, tSecond, tUndone, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put TestRunWithCheckpoint(tStack, 1, tFolder) into tFirst
+   put TestRunWithCheckpoint(tStack, 2, tFolder) into tSecond
+   delete file tSecond["file"]
+   put the long id of button "Go" of card 1 of tStack into tButton
+   set the script of tButton to "on xtaTestWait" & return & "wait 600 milliseconds with messages" & return & "end xtaTestWait"
+   put empty into sLate
+   put 1 into sLate["entry"]
+   put true into sLate["force"]
+   send "xtaTestUndoNow" to me in 100 milliseconds
+   send "xtaTestWait" to tButton
+   put sLate["undone"] into tUndone
+   TestDiagnostic tUndone["error"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "refused while a handler of the stack waits", sLate["done"] is true and tUndone["ok"] is false and tUndone["undone"] is empty \
+         and tUndone["left"] is not empty
+   TestAssert "neither run is given up", tUndone["lost"] is empty and tEntries[1]["state"] is "applied" and tEntries[2]["state"] is "applied"
+   put xtaBuildUndo(1, true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "both are undone after it", tUndone["ok"] is true and tUndone["undone"] is ("2" & return & "1" & return)
+end TestARunWaitsForAnEarlierOneThatIsRefusedForNow

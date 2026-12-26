@@ -1691,7 +1691,8 @@ private command xtaShowConversation
    if there is not a stack kWindow then
       exit xtaShowConversation
    end if
-   -- What became of what the tools changed: applied or undone, by entry
+   -- What became of what the tools changed, by entry: applied, undone, or
+   -- what cannot be undone any more (its stack closed, its copy gone)
    if xtaBuildLoaded() then
       put xtaBuildEntries() into tEntries
       repeat with tIndex = 1 to the number of elements of tEntries
@@ -1897,6 +1898,10 @@ private command xtaDocTools @xDoc, pResults, pStates, pNew
             xtaRunAdd tRuns, "Undo", tLink
          else if pStates[tEntry] is "undone" then
             xtaRunAdd tRuns, "    (undone)", tStyle
+         else if pStates[tEntry] is "lost" or pStates[tEntry] is "closed" then
+            -- (its saved copy is gone, or its stack was closed: Undo went
+            -- without a word)
+            xtaRunAdd tRuns, "    (cannot be undone)", tStyle
          end if
       end if
       put empty into tPara
@@ -1947,6 +1952,8 @@ private command xtaDocUndoEach @xRuns, pResult, pStates, pStyle, @xEntry
          xtaRunAdd xRuns, "Undo" && tName, tLink
       else if pStates[tEntry] is "undone" then
          xtaRunAdd xRuns, "    (" & tName && "undone)", pStyle
+      else if pStates[tEntry] is "lost" or pStates[tEntry] is "closed" then
+         xtaRunAdd xRuns, "    (" & tName && "cannot be undone)", pStyle
       end if
    end repeat
 end xtaDocUndoEach

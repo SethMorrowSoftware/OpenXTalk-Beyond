@@ -6343,3 +6343,71 @@ on TestAListedStackIsAskedAboutAndReadByItsName
    delete file tPalette
    delete folder tFolder
 end TestAListedStackIsAskedAboutAndReadByItsName
+
+--------------------------------------------------------------------------------
+-- Undo: what the window says
+
+-- The line of the conversation that begins with pBegins (the last one)
+private function TestConversationLine pBegins
+   local tLine, tFound
+   repeat for each line tLine in field "Conversation" of stack kWindow
+      if tLine begins with pBegins then
+         put tLine into tFound
+      end if
+   end repeat
+   return tFound
+end TestConversationLine
+
+-- What cannot be undone any more kept no word about it: once the copy
+-- saved before a run was gone, or the stack was closed, the line of the
+-- conversation lost its Undo and said nothing. It says so now, and the
+-- model is not told that it was undone.
+on TestTheConversationSaysWhatCannotBeUndone
+   local tPort, tCalls, tFile, tFolder, tName, tText
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("where") & ":" & TestQ("stack") & "," & TestQ("code") & ":" & TestQ("set the cCount of this stack to 5") & "}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("The count is 5.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("It is 5 again.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Set the count to 5" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "a run changed the stack, with Undo", the cCount of stack "xtaTestWork" is 5 \
+         and TestConversationLine("Ran the code on the stack") ends with "Undo"
+   -- The copies saved before runs are taken away, as a clean-up of the
+   -- temporary folder does (one saved here shows where they are)
+   put xtaCheckpointSave(the long id of stack "xtaTestWork") into tFile
+   set the itemDelimiter to "/"
+   put item 1 to -2 of tFile into tFolder
+   set the itemDelimiter to comma
+   repeat for each line tName in files(tFolder)
+      delete file (tFolder & "/" & tName)
+   end repeat
+   dispatch "xtaConversationLink" to stack kMain with "undo,1"
+   TestDiagnostic field "Status" of stack kWindow
+   TestAssert "Undo says that it could not, and why", field "Status" of stack kWindow contains "could not be undone" \
+         and field "Status" of stack kWindow contains "saved before the run is gone"
+   TestDiagnostic TestConversationLine("Ran the code on the stack")
+   TestAssert "the conversation says so in place of Undo", TestConversationLine("Ran the code on the stack") ends with "(cannot be undone)"
+   TestAssert "what the run did stays", the cCount of stack "xtaTestWork" is 5
+   set the cCount of stack "xtaTestWork" to 4
+   put "And again" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestRequestBody() into tText
+   TestAssert "the model is not told that it was undone", not (tText contains "I undid what follows")
+   TestAssert "a second run has its Undo", TestConversationLine("Ran the code on the stack") ends with "Undo"
+   -- The stack is closed
+   lock messages
+   delete stack "xtaTestWork"
+   unlock messages
+   xtaBuildStackGone "xtaTestWork"
+   dispatch "xtaConversationLink" to stack kMain with "undo,2"
+   TestDiagnostic TestConversationLine("Ran the code on the stack")
+   TestAssert "nor can what was done to a stack that was closed", TestConversationLine("Ran the code on the stack") ends with "(cannot be undone)" \
+         and field "Status" of stack kWindow contains "was closed"
+end TestTheConversationSaysWhatCannotBeUndone

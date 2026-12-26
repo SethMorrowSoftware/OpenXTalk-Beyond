@@ -117,7 +117,8 @@ constant kAbortErrors = "98,160,171,240,251,324,470,488,538,604,624"
 -- The journal: entries 1 to N, each an array with "number", "kind"
 -- ("changes" or "run"), "state" ("applied", "undone", "closed" once its
 -- stack was closed, or "lost" for a run that could not be undone because
--- its checkpoint was gone), "main" (the name of the main stack it changed),
+-- its checkpoint was gone, until an earlier entry that takes the whole
+-- stack back is undone), "main" (the name of the main stack it changed),
 -- "mainId" (that stack's long id), "stack" (the long id of the stack),
 -- "summary" (a line for the user), "steps" (what to undo, in order),
 -- "prints" (how it left each object, by long id), "before" (how the
@@ -137,6 +138,8 @@ local sCheckpointFolder, sCheckpointCount
 -- The checkpoints of stacks that were script-only when they were saved,
 -- by file
 local sCheckpointScriptOnly
+-- The size each checkpoint was saved with, by file (xtbCheckpointIsGood)
+local sCheckpointSize
 -- True while xtaBuildPlan checks a batch whose scripts are only compiled
 -- (its pCompileOnly)
 local sCompileOnly
@@ -2735,6 +2738,14 @@ command xtaBuildStackRenamed pOld, pNew
    return tCount
 end xtaBuildStackRenamed
 
+-- True for the state of an entry whose stack the journal follows, through
+-- a new name, another file and its closing: one that can be undone, and a
+-- run that could not be ("lost"), which an earlier entry may still take
+-- back with it
+private function xtbIsFollowed pState
+   return pState is "applied" or pState is "lost"
+end xtbIsFollowed
+
 -- Tells the journal that pStack (a main stack or a substack: its short
 -- name, or the long id it had) was closed and taken out of memory: the
 -- entries still applied there can never be undone, so they are "closed"
@@ -2749,7 +2760,7 @@ command xtaBuildStackGone pStack
    end if
    repeat for each key tIndex in sJournal
       put sJournal[tIndex] into tEntry
-      if tEntry["state"] is not "applied" then
+      if not xtbIsFollowed(tEntry["state"]) then
          next repeat
       end if
       if tEntry["main"] is tName or xtbEntryMainRef(tEntry) is pStack or tEntry["stack"] is pStack \
@@ -2797,7 +2808,7 @@ end xtbWatchStacks
 on ideDestroyStack pStack
    local tIndex, tMain, tRef, tAt
    repeat for each key tIndex in sJournal
-      if sJournal[tIndex]["state"] is not "applied" then
+      if not xtbIsFollowed(sJournal[tIndex]["state"]) then
          next repeat
       end if
       put sJournal[tIndex]["main"] into tMain
@@ -2857,7 +2868,7 @@ private function xtbAnchorEntries pMain
    end if
    put the long id of stack pMain into tNow
    repeat for each key tIndex in sJournal
-      if sJournal[tIndex]["main"] is not pMain or sJournal[tIndex]["state"] is not "applied" then
+      if sJournal[tIndex]["main"] is not pMain or not xtbIsFollowed(sJournal[tIndex]["state"]) then
          next repeat
       end if
       put xtbEntryMainRef(sJournal[tIndex]) into tOld
@@ -2885,7 +2896,7 @@ private command xtbFollowRename pOld, pNew
    put 0 into tCount
    put the long id of stack pNew into tNewRef
    repeat for each key tIndex in sJournal
-      if sJournal[tIndex]["main"] is pOld and sJournal[tIndex]["state"] is "applied" then
+      if sJournal[tIndex]["main"] is pOld and xtbIsFollowed(sJournal[tIndex]["state"]) then
          put xtbRenamedEntry(sJournal[tIndex], xtbEntryMainRef(sJournal[tIndex]), tNewRef, pOld, pNew, empty, empty) into sJournal[tIndex]
          add 1 to tCount
       end if
@@ -2974,7 +2985,8 @@ end xtbRenamedRef
 -- later (their stack is not open now, or a script that undoing would
 -- replace is running), one reason per line. "lost" has the runs that
 -- could not be undone because their checkpoints were gone, one per line:
--- they are not among "undone", and can never be undone.
+-- they are not among "undone". Asked for such a run itself, nothing is
+-- undone: what came after it would only go to make way for it.
 function xtaBuildUndo pEntry, pForce
    local tResult, tList, tIndex, tMain
    if pEntry is an integer and sJournal[pEntry]["state"] is "closed" then
@@ -2990,6 +3002,12 @@ function xtaBuildUndo pEntry, pForce
    if pEntry is not an integer or sJournal[pEntry]["state"] is not "applied" then
       put false into tResult["ok"]
       put "That was undone already." into tResult["error"]
+      return tResult
+   end if
+   if sJournal[pEntry]["kind"] is "run" and not xtbCheckpointIsGood(sJournal[pEntry]["checkpoint"]) then
+      put false into tResult["ok"]
+      put pEntry & return into tResult["lost"]
+      put xtbLoseRun(pEntry) into tResult["error"]
       return tResult
    end if
    put sJournal[pEntry]["main"] into tMain
@@ -3019,7 +3037,7 @@ end xtaBuildUndoAll
 
 private function xtbUndoEntries pList, pForce
    local tResult, tIndex, tChanged, tOldDefault, tProblems, tCount, tMain, tAsked, tWhy, tList, tBlocked, tKeep, tWas
-   local tChecked, tWaiting, tStill, tGone
+   local tChecked, tWaiting, tStill, tGone, tWhole, tWith
    put false into tResult["ok"]
    -- Each stack is found again by its name before any id an entry took is
    -- used. The entries of a stack that is not in memory under that name
@@ -3070,46 +3088,42 @@ private function xtbUndoEntries pList, pForce
    lock screen
    lock messages
    put 0 into tCount
-   put empty into tList
-   put empty into tWaiting
    repeat for each line tIndex in pList
       put false into tKeep
       put empty into tProblems
+      put xtbTakesStackBack(tIndex) into tWhole
       if sJournal[tIndex]["kind"] is "run" then
          -- Its checkpoint is gone: nothing is put back, so it is not
          -- undone (it was once marked undone, and counted). It waits: when
-         -- an earlier run of its stack, later on this list, goes back to
-         -- its own checkpoint, the stack is as it was before both
-         if there is not a file sJournal[tIndex]["checkpoint"] then
+         -- an earlier entry of its stack, later on this list, takes the
+         -- whole stack back, the stack is as it was before both
+         if not tWhole then
             put tIndex & return after tWaiting
             next repeat
          end if
          put xtbPrint(sJournal[tIndex]["stack"]) into tWas
          put xtaCheckpointRestore(sJournal[tIndex]["checkpoint"], sJournal[tIndex]["stack"], sJournal[tIndex]["checkpointName"]) into tProblems
-         -- The engine would not revert the stack (a handler of it is
-         -- running, for one): the stack is as it was and the checkpoint
-         -- is still good, so the run can be undone later
-         if tProblems is not empty and there is a file sJournal[tIndex]["checkpoint"] then
+         if tProblems is not empty and xtbIsStaleStack(sJournal[tIndex]["stack"]) then
+            -- The engine took the stack out of memory and could not read
+            -- the checkpoint back. That is not undone: the entry is closed,
+            -- as its stack is, and the copy is left where it is, and named,
+            -- since it may be all there is of the stack. The entries before
+            -- it are not tried: an id in a stack that is gone from memory
+            -- would make the engine read its file
+            put "closed" into sJournal[tIndex]["state"]
+            put "The stack" && quote & sJournal[tIndex]["main"] & quote && "is not open any more: it could not be read back from the copy saved before the run. That copy is still in the file" && \
+                  quote & sJournal[tIndex]["checkpoint"] & quote & "." & return after tResult["error"]
+            exit repeat
+         else if tProblems is not empty and there is a file sJournal[tIndex]["checkpoint"] then
+            -- The engine would not revert the stack (a handler of it is
+            -- running, for one): the stack is as it was and the checkpoint
+            -- is still good, so the run can be undone later
             if there is a sJournal[tIndex]["stack"] then
                put xtbSamePrint(xtbPrint(sJournal[tIndex]["stack"]), tWas) into tKeep
             end if
-         end if
-         if tKeep then
-            put "The stack could not be taken back to how it was before the run (" & tProblems & "). If one of its scripts is running, stop it, then undo again." into tProblems
-         end if
-         if tProblems is empty and tWaiting is not empty then
-            -- The stack is as it was before this run, so the later runs
-            -- on it whose own checkpoints were gone are undone with it
-            put empty into tStill
-            repeat for each line tGone in tWaiting
-               if sJournal[tGone]["main"] is sJournal[tIndex]["main"] then
-                  put "undone" into sJournal[tGone]["state"]
-                  add 1 to tCount
-               else
-                  put tGone & return after tStill
-               end if
-            end repeat
-            put tStill into tWaiting
+            if tKeep then
+               put "The stack could not be taken back to how it was before the run (" & tProblems & "). If one of its scripts is running, stop it, then undo again." into tProblems
+            end if
          end if
       else
          xtbUndoSteps sJournal[tIndex]["steps"]
@@ -3128,25 +3142,46 @@ private function xtbUndoEntries pList, pForce
       end if
       put "undone" into sJournal[tIndex]["state"]
       add 1 to tCount
+      if tWhole and tProblems is empty then
+         -- The stack is as it was before this entry, so the later runs on
+         -- it that could not be undone, now or before, are undone with it
+         repeat with tGone = tIndex + 1 to the number of elements of sJournal
+            if sJournal[tGone]["main"] is not sJournal[tIndex]["main"] then
+               next repeat
+            end if
+            if sJournal[tGone]["state"] is "lost" or (sJournal[tGone]["state"] is "applied" and tGone is among the lines of tWaiting) then
+               put "undone" into sJournal[tGone]["state"]
+               put tGone & return after tWith
+               add 1 to tCount
+            end if
+         end repeat
+      end if
    end repeat
    unlock messages
    xtbRestoreDefaultStack tOldDefault
    unlock screen
    -- What was undone, newest first as it was asked for (every entry of
    -- the list was applied until now)
-   repeat for each line tIndex in pList
-      if sJournal[tIndex]["state"] is "undone" then
+   put empty into tList
+   repeat with tIndex = the number of elements of sJournal down to 1
+      if sJournal[tIndex]["state"] is "undone" and (tIndex is among the lines of pList or tIndex is among the lines of tWith) then
          put tIndex & return after tList
       end if
    end repeat
-   -- A run that waited in vain was not undone and never can be: it gets a
-   -- state of its own, and the answer says so (the words are read by the
-   -- user in the Assistant's window, and by a model through the bridge)
+   -- A run that waited in vain was not undone, and the answer says so. One
+   -- before which an entry is still applied that will take the stack back
+   -- past it (that was refused for now) stays applied, to go with it.
+   repeat for each line tIndex in pList
+      if sJournal[tIndex]["state"] is "applied" then
+         put tIndex & return after tStill
+      end if
+   end repeat
+   put xtbWithoutLostRuns(tStill) into tStill
    repeat for each line tGone in tWaiting
-      put "lost" into sJournal[tGone]["state"]
-      put tGone & return after tResult["lost"]
-      put "The run that changed the stack" && quote & sJournal[tGone]["main"] & quote && "could not be undone:" && \
-            "the copy of the stack that was saved before the run is gone. What that run changed stays as it is." & return after tResult["error"]
+      if sJournal[tGone]["state"] is "applied" and tGone is not among the lines of tStill then
+         put tGone & return after tResult["lost"]
+         put xtbLoseRun(tGone) & return after tResult["error"]
+      end if
    end repeat
    put tList into pList
    repeat for each line tIndex in pList
@@ -3170,25 +3205,53 @@ private function xtbUndoEntries pList, pForce
 end xtbUndoEntries
 
 -- pList (entries, newest first) without the runs that have nothing to go
--- back to: those whose checkpoint file is gone, unless an earlier run of
--- the same stack, later on the list, still has its file (going back to
--- that one takes the stack back past both)
+-- back to: those whose checkpoint is gone, unless an earlier entry of the
+-- same stack, later on the list, takes the whole stack back past them
 private function xtbWithoutLostRuns pList
    local tLine, tIndex, tMain, tCovered, tList
    repeat with tLine = the number of lines of pList down to 1
       put line tLine of pList into tIndex
       put sJournal[tIndex]["main"] into tMain
-      if sJournal[tIndex]["kind"] is "run" then
-         if there is a file sJournal[tIndex]["checkpoint"] then
-            put true into tCovered[tMain]
-         else if tCovered[tMain] is not true then
-            next repeat
-         end if
+      if xtbTakesStackBack(tIndex) then
+         put true into tCovered[tMain]
+      else if sJournal[tIndex]["kind"] is "run" and tCovered[tMain] is not true then
+         next repeat
       end if
       put tIndex & return before tList
    end repeat
    return tList
 end xtbWithoutLostRuns
+
+-- True when undoing the entry pIndex takes its whole stack back to before
+-- it, with all that came after it there: a run that has its checkpoint,
+-- and the batch that made the stack (which goes again)
+private function xtbTakesStackBack pIndex
+   local tStep
+   if sJournal[pIndex]["kind"] is "run" then
+      return xtbCheckpointIsGood(sJournal[pIndex]["checkpoint"])
+   end if
+   repeat for each element tStep in sJournal[pIndex]["steps"]
+      if tStep["op"] is "createdStack" then
+         return true
+      end if
+   end repeat
+   return false
+end xtbTakesStackBack
+
+-- Marks the run pIndex as one that could not be undone, its checkpoint
+-- being gone or damaged: "lost", a state of its own, so that it is neither
+-- called undone nor tried again. Returns the words for it, which the user
+-- reads in the Assistant's window, and a model through the bridge.
+private function xtbLoseRun pIndex
+   local tWhy
+   put "gone" into tWhy
+   if there is a file sJournal[pIndex]["checkpoint"] then
+      put "damaged" into tWhy
+   end if
+   put "lost" into sJournal[pIndex]["state"]
+   return "The run that changed the stack" && quote & sJournal[pIndex]["main"] & quote && "could not be undone:" && \
+         "the copy of the stack that was saved before the run is" && tWhy & ". What that run changed stays as it is."
+end xtbLoseRun
 
 -- Empty, or why the entries of pList cannot be undone now: the script of
 -- an object that undoing would set back or delete is running (the debugger
@@ -3956,6 +4019,36 @@ end xtbValueText
 -- file set to the checkpoint for the moment. The files go when the
 -- assistant is turned off.
 
+-- True while the checkpoint pFile can be gone back to: its file is there,
+-- with the size it was saved with. A revert takes the stack out of memory
+-- before it reads the file, so one cut short or written over since would
+-- take the user's stack away and put nothing back.
+private function xtbCheckpointIsGood pFile
+   if pFile is empty or there is not a file pFile then
+      return false
+   end if
+   return sCheckpointSize[pFile] is empty or sCheckpointSize[pFile] is xtbFileSize(pFile)
+end xtbCheckpointIsGood
+
+-- The size of the file pFile in bytes, or empty when the system does not
+-- say
+private function xtbFileSize pFile
+   local tFolder, tLine, tError
+   set the itemDelimiter to slash
+   put item 1 to -2 of pFile into tFolder
+   put item -1 of pFile into pFile
+   set the itemDelimiter to comma
+   try
+      repeat for each line tLine in files(tFolder, "detailed")
+         if urlDecode(item 1 of tLine) is pFile then
+            return item 2 of tLine
+         end if
+      end repeat
+   catch tError
+   end try
+   return empty
+end xtbFileSize
+
 -- Saves a checkpoint of the main stack of pStack; returns its file, or
 -- empty with the reason in the result
 function xtaCheckpointSave pStack
@@ -4004,6 +4097,7 @@ function xtaCheckpointSave pStack
       end if
       return tProblem for error
    end if
+   put xtbFileSize(tFile) into sCheckpointSize[tFile]
    return tFile
 end xtaCheckpointSave
 
@@ -4053,6 +4147,9 @@ function xtaCheckpointRestore pPath, pStack, pFileName
          end if
          xtbPutWindowsBack the long id of stack tName, tWindows
       end if
+   else if tProblem is empty then
+      -- (the engine says nothing when it reads no stack back)
+      put "the stack could not be read back from the checkpoint" into tProblem
    end if
    unlock messages
    if tOldDefault is not empty and there is a stack tOldDefault then
@@ -6660,4 +6757,5 @@ command xtaBuildCleanup
    put empty into sCheckpointFolder
    put 0 into sCheckpointCount
    put empty into sCheckpointScriptOnly
+   put empty into sCheckpointSize
 end xtaBuildCleanup
