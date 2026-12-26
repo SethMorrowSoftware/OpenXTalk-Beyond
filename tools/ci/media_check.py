@@ -34,15 +34,15 @@ That engine then runs tools/ci/media-check.livecodescript, which
 
   - loads the browser widget from the layout's Extensions, opens a page
     this script serves on 127.0.0.1, and checks that the page loads, that
-    its JavaScript calls a handler of the script (javascriptHandlers) and
+    its JavaScript calls a handler of the script (javascriptHandlers),
+    that a page which uses WebGL draws (on Windows with CEF; elsewhere
+    Chromium needs a graphics card, so it is only written down) and
     that the widget's htmlText is the page after its JavaScript ran. With
     CEF it also asks for the htmlText while another handler runs scripts in
     the page, which must still be the page, and while the page is too busy
     to answer and is replaced or its browser closed, which must not leave
-    the handler waiting; it closes the browser while its page calls a
-    handler; and it opens a page that draws with WebGL, which must draw on
-    Windows (elsewhere what came of it is only written down: Chromium
-    needs a graphics card there);
+    the handler waiting; and it closes the browser while its page calls a
+    handler;
   - does the same with revBrowser (revBrowserOpenCef; on macOS
     revBrowserOpen), loaded from the runtime's Externals by a stack's
     externals property, as in a standalone;
