@@ -3317,3 +3317,55 @@ on TestAServerOfTheUsersOwnIsNotToldHowToReason
    revIDESetPreference "cXTalkAssistant,model,openai", empty
    put empty into $OPENAI_API_KEY
 end TestAServerOfTheUsersOwnIsNotToldHowToReason
+
+--------------------------------------------------------------------------------
+-- Under an answer, after what the question took: about what it cost, when
+-- the model's price is known, and how full the model's context is, when
+-- the provider's list said how much it holds
+
+-- An answer as Anthropic gives it, with what it took
+private function TestUsageAnswer pText, pIn, pOut, pRead, pWritten
+   return "{" & TestQ("content") & ":[" & TestTextBlock(pText) & "]," & TestQ("stop_reason") & ":" & TestQ("end_turn") & "," & \
+         TestQ("usage") & ":{" & TestQ("input_tokens") & ":" & pIn & "," & TestQ("cache_creation_input_tokens") & ":" & pWritten & "," & \
+         TestQ("cache_read_input_tokens") & ":" & pRead & "," & TestQ("output_tokens") & ":" & pOut & "}}"
+end TestUsageAnswer
+
+on TestCostAndContextUnderTheAnswer
+   local tPort, tLine
+   -- The list says what the model holds; Send asks for it, as no model is chosen
+   put TestStartServer("200 OK", "{" & TestQ("data") & ":[{" & TestQ("id") & ":" & TestQ("claude-sonnet-5-6") & "," & \
+         TestQ("created_at") & ":" & TestQ("2026-11-10T00:00:00Z") & "," & TestQ("max_input_tokens") & ":1000000," & \
+         TestQ("max_tokens") & ":128000}]," & TestQ("has_more") & ":false}") into tPort
+   -- Two requests: the model asks for a tool, then answers
+   TestQueueAnswer "200 OK", "{" & TestQ("content") & ":[" & TestCallBlock("last_error", "{}", 1) & "]," & \
+         TestQ("stop_reason") & ":" & TestQ("tool_use") & "," & TestQ("usage") & ":{" & TestQ("input_tokens") & ":100000," & \
+         TestQ("cache_creation_input_tokens") & ":100000," & TestQ("cache_read_input_tokens") & ":400000," & TestQ("output_tokens") & ":20000}}"
+   TestQueueAnswer "200 OK", TestUsageAnswer("Hello.", 1000, 500, 620000, 0)
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   revIDESetPreference "cXTalkAssistant,model,anthropic", empty
+   set the label of button "Model" of stack kWindow to empty
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the list, then two requests", sServed is 3 and the label of button "Model" of stack kWindow is "claude-sonnet-5-6"
+   put line -1 of field "Conversation" of stack kWindow into tLine
+   TestDiagnostic tLine
+   -- 0.69 for the first request; 1000 in, 500 out and 620000 from the
+   -- cache for the second: 0.002 + 0.005 + 0.062
+   TestAssert "about what the question cost", tLine contains "about $0.76"
+   TestAssert "how full the context is after it", tLine contains "context 62% full"
+   TestAssert "after what it took", tLine contains "1221000 tokens in (83% read from the cache), 20500 out" \
+         and offset("tokens in", tLine) < offset("about $", tLine) and offset("about $", tLine) < offset("context", tLine)
+
+   -- A model whose price is not known, and of which the list said nothing
+   put TestStartServer("200 OK", TestUsageAnswer("Hello again.", 1000, 500, 0, 0)) into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   set the label of button "Model" of stack kWindow to "test-model"
+   put "Hi again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put line -1 of field "Conversation" of stack kWindow into tLine
+   TestDiagnostic tLine
+   TestAssert "what it took, as before", tLine contains "1000 tokens in, 500 out"
+   TestAssert "no cost is guessed", not (tLine contains "$")
+   TestAssert "nor how full the context is", not (tLine contains "context")
+   TestAssert "the first question's stay", TestCount(the text of field "Conversation" of stack kWindow, "about $0.76") is 1
+end TestCostAndContextUnderTheAnswer

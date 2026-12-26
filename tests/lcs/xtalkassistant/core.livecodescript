@@ -2756,3 +2756,43 @@ on TestNoToolsNote
    put xtaNoToolsNote("openai", empty, "gpt-6-astra", tReply["error"]) into tNote
    TestAssert "many words are cut short", tNote contains "...)" and the number of chars of tNote < 420
 end TestNoToolsNote
+
+--------------------------------------------------------------------------------
+-- About what a request cost, at Anthropic's prices for the model
+
+private function TestUsage pIn, pOut, pRead, pWritten
+   local tReply
+   put pIn into tReply["inputTokens"]
+   put pOut into tReply["outputTokens"]
+   put pRead into tReply["cachedTokens"]
+   put pWritten into tReply["cacheWriteTokens"]
+   return tReply
+end TestUsage
+
+on TestReplyCost
+   local tReply
+   -- 100000 tokens of input as they are, 400000 read from the cache and
+   -- 100000 written to it, and 20000 of output
+   put TestUsage(600000, 20000, 400000, 100000) into tReply
+   TestAssert "Sonnet 5.6", abs(xtaReplyCost("anthropic", "claude-sonnet-5-6", tReply) - 0.69) < 0.000001
+   TestAssert "Opus 5.6", abs(xtaReplyCost("anthropic", "claude-opus-5-6", tReply) - 1.38) < 0.000001
+   TestAssert "Fable 5.2", abs(xtaReplyCost("anthropic", "claude-fable-5-2", tReply) - 2.68) < 0.000001
+   TestAssert "Haiku 5.5, at its price for a long request", abs(xtaReplyCost("anthropic", "claude-haiku-5-5", tReply) - 0.1825) < 0.000001
+   put TestUsage(60000, 2000, 40000, 10000) into tReply
+   TestAssert "and for a short one", abs(xtaReplyCost("anthropic", "claude-haiku-5-5", tReply) - 0.00365) < 0.000001
+   TestAssert "by a name with a date after it", abs(xtaReplyCost("anthropic", "claude-sonnet-5-6-20261101", tReply) - 0.069) < 0.000001
+   TestAssert "a model with no price here has no estimate", xtaReplyCost("anthropic", "claude-sonnet-9", tReply) is empty \
+         and xtaReplyCost("anthropic", "claude-fable-5-20260801", tReply) is empty \
+         and xtaReplyCost("anthropic", "test-model", tReply) is empty
+   TestAssert "nor has another provider's", xtaReplyCost("openai", "gpt-6-luna", tReply) is empty \
+         and xtaReplyCost("openai", "claude-sonnet-5-6", tReply) is empty
+   put TestUsage(1000, 500, empty, empty) into tReply
+   TestAssert "nothing from the cache", abs(xtaReplyCost("anthropic", "claude-opus-5-6", tReply) - 0.014) < 0.000001
+   put TestUsage(empty, empty, empty, empty) into tReply
+   TestAssert "an answer that did not say what it took", xtaReplyCost("anthropic", "claude-opus-5-6", tReply) is empty
+
+   TestAssert "said as about so much", xtaCostText(0.69) is "about $0.69" and xtaCostText(1.38) is "about $1.38" \
+         and xtaCostText(12.5) is "about $12.50" and xtaCostText(0.014) is "about $0.01"
+   TestAssert "less than a cent", xtaCostText(0.00365) is "under $0.01"
+   TestAssert "nothing for nothing", xtaCostText(0) is empty and xtaCostText(empty) is empty
+end TestReplyCost

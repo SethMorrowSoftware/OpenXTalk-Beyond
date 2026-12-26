@@ -1992,8 +1992,10 @@ end xtaDocThinking
 
 -- At the end of a question's last block: how long the answer took, how
 -- many requests it made and the tokens they cost (its "stats", kept when
--- it was answered). Before that, in amber, that the tools were left out
--- and why, when the server refused them (its "noTools").
+-- it was answered), then about what that cost and how full the model's
+-- context is, where those are known (its "spent"). Before that, in amber,
+-- that the tools were left out and why, when the server refused them (its
+-- "noTools").
 private command xtaDocMeta @xDoc, pQuestion
    local tStats, tRun, tPara
    if pQuestion is 0 or pQuestion is empty then
@@ -2014,8 +2016,58 @@ private command xtaDocMeta @xDoc, pQuestion
    put xtaUi("Muted") into tRun["textColor"]
    put 10 into tRun["textSize"]
    put 4 into tPara["spaceAbove"]
-   xtaDocLine xDoc, xtaStatsLine(tStats), tRun, tPara
+   xtaDocLine xDoc, xtaStatsLine(tStats) & xtaSpentText(sTurns[pQuestion]["spent"]), tRun, tPara
 end xtaDocMeta
+
+-- What follows what a question took (xtaStatsLine) in the small print
+-- under its answer, from its "spent" (xtaNoteUsage): about what it cost,
+-- when the price of every request was known, and how full the model's
+-- context is after it, when the provider's list said how much it holds
+private function xtaSpentText pSpent
+   local tText
+   if pSpent["noPrice"] is not true and xtaCostText(pSpent["cost"]) is not empty then
+      put xtaDot() & xtaCostText(pSpent["cost"]) after tText
+   end if
+   if pSpent["contextMax"] is a number and pSpent["contextMax"] > 0 and pSpent["context"] > 0 then
+      put xtaDot() & "context" && xtaShare(pSpent["context"], pSpent["contextMax"]) && "full" after tText
+   end if
+   return tText
+end xtaSpentText
+
+-- With each answer to the question being asked (pReply, as xtaParseReply
+-- gives it), kept with the question as its "spent": about what the
+-- question cost so far in dollars, where the model's price is known
+-- (xtaReplyCost; one request without a price and there is no estimate),
+-- and how many tokens the conversation now takes of how many the model
+-- holds, where the provider's list said that.
+private command xtaNoteUsage pReply
+   local tQuestion, tSettings, tCost
+   put xtaNewestQuestion() into tQuestion
+   if tQuestion is 0 then
+      exit xtaNoteUsage
+   end if
+   put xtaSettings() into tSettings
+   put xtaReplyCost(tSettings["provider"], tSettings["model"], pReply) into tCost
+   if tCost is empty then
+      put true into sTurns[tQuestion]["spent"]["noPrice"]
+   else
+      add tCost to sTurns[tQuestion]["spent"]["cost"]
+   end if
+   put pReply["inputTokens"] + pReply["outputTokens"] into sTurns[tQuestion]["spent"]["context"]
+   put tSettings["modelInfo"]["maxInput"] into sTurns[tQuestion]["spent"]["contextMax"]
+end xtaNoteUsage
+
+-- The newest question of the conversation, by its number among the
+-- turns (the one being answered, while one is); 0 when there is none
+private function xtaNewestQuestion
+   local tIndex
+   repeat with tIndex = the number of elements of sTurns down to 1
+      if sTurns[tIndex]["role"] is "user" and sTurns[tIndex]["kind"] is empty then
+         return tIndex
+      end if
+   end repeat
+   return 0
+end xtaNewestQuestion
 
 -- What a question took, for the conversation and the status line: "12 s,
 -- 2 requests, 1200 tokens in (80% read from the cache), 300 out". The
@@ -4270,15 +4322,13 @@ end xtaToolsRefused
 -- refused them for this model: its "noTools", which xtaDocMeta shows
 -- under the answer. Up to 0.2.9 the tools were left out without a word.
 private command xtaNoteNoTools pProvider
-   local tIndex, tModel
+   local tQuestion, tModel
    put xtaModel(pProvider) into tModel
-   repeat with tIndex = the number of elements of sTurns down to 1
-      if sTurns[tIndex]["role"] is "user" and sTurns[tIndex]["kind"] is empty then
-         put xtaNoToolsNote(pProvider, xtaBaseUrl(pProvider), tModel, sNoTools["why"][pProvider & comma & tModel]) \
-               into sTurns[tIndex]["noTools"]
-         exit repeat
-      end if
-   end repeat
+   put xtaNewestQuestion() into tQuestion
+   if tQuestion > 0 then
+      put xtaNoToolsNote(pProvider, xtaBaseUrl(pProvider), tModel, sNoTools["why"][pProvider & comma & tModel]) \
+            into sTurns[tQuestion]["noTools"]
+   end if
 end xtaNoteNoTools
 
 -- Carries out one call the model asked for (pCall, as xtaParseReply gives
@@ -5656,6 +5706,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
       add tReply["inputTokens"] to tIn
       add tReply["outputTokens"] to tOut
       add tReply["cachedTokens"] to tCached
+      xtaNoteUsage tReply
       put tIn into sWork["in"]
       put tOut into sWork["out"]
       put tCached into sWork["cached"]

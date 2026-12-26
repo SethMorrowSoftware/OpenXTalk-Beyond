@@ -1372,6 +1372,71 @@ function xtaParseReply pProvider, pStatus, pBody
    return tReply
 end xtaParseReply
 
+-- What Anthropic asks for a million tokens with the model pModel, in
+-- dollars, by items: input, output, input read from its cache, and input
+-- written to it (for five minutes, as the assistant asks). From its price
+-- list of December 2026, for Claude's current models and the ones before
+-- them; empty for a model whose price is not known here. Haiku 5.5 costs
+-- five times as much in a request with more than 100000 tokens of input
+-- (pInputTokens).
+private function xtaPrices pModel, pInputTokens
+   local tModel
+   put toLower(word 1 to -1 of pModel) into tModel
+   if matchText(tModel, "^claude-(fable|mythos)-5-2($|-)") then
+      return "8,40,0.2,10"
+   else if matchText(tModel, "^claude-(fable|mythos)-5-1($|-)") then
+      return "10,50,0.25,12.5"
+   else if matchText(tModel, "^claude-opus-5-[56]($|-)") then
+      return "4,20,0.2,5"
+   else if matchText(tModel, "^claude-sonnet-5-[56]($|-)") then
+      return "2,10,0.1,2.5"
+   else if matchText(tModel, "^claude-haiku-5-5($|-)") then
+      if pInputTokens > 100000 then
+         return "0.5,2.5,0.05,0.625"
+      end if
+      return "0.1,0.5,0.01,0.125"
+   end if
+   return empty
+end xtaPrices
+
+-- About what a request cost, in dollars, from what its answer says it
+-- took (pReply, as xtaParseReply gives it), at Anthropic's prices for the
+-- model: empty when the price is not known here (xtaPrices), or the
+-- answer did not say what it took. An estimate: the provider's bill is
+-- what counts.
+function xtaReplyCost pProvider, pModel, pReply
+   local tPrices, tPlain
+   if pProvider is not "anthropic" then
+      return empty
+   end if
+   if pReply["inputTokens"] is not a number and pReply["outputTokens"] is not a number then
+      return empty
+   end if
+   put xtaPrices(pModel, pReply["inputTokens"]) into tPrices
+   if tPrices is empty then
+      return empty
+   end if
+   -- (the input counts what was read from the cache and written to it)
+   put pReply["inputTokens"] - pReply["cachedTokens"] - pReply["cacheWriteTokens"] into tPlain
+   if tPlain < 0 then
+      put 0 into tPlain
+   end if
+   return (tPlain * item 1 of tPrices + pReply["outputTokens"] * item 2 of tPrices + \
+         pReply["cachedTokens"] * item 3 of tPrices + pReply["cacheWriteTokens"] * item 4 of tPrices) / 1000000
+end xtaReplyCost
+
+-- pDollars as the window says an estimate of cost: "about $0.07", and
+-- "under $0.01" for less than a cent; empty for none
+function xtaCostText pDollars
+   if pDollars is not a number or pDollars <= 0 then
+      return empty
+   end if
+   if pDollars < 0.01 then
+      return "under $0.01"
+   end if
+   return "about $" & format("%.2f", pDollars)
+end xtaCostText
+
 -- pText without the thinking a model put before its answer. Local models
 -- that think (Qwen3, DeepSeek R1, Gemma's thinking ones) may write it in
 -- the answer itself, between <think> and </think>, when the server does
