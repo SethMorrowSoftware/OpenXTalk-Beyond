@@ -140,6 +140,9 @@ local sJournal
 local sWatching
 -- How many steps the last xtbUndoSteps could not undo
 local sStepsFailed
+-- The controls it gave their layer back, but not their group, as that is
+-- gone: where each is now, a sentence, by the control's id
+local sPutElsewhere
 -- The ids of the objects xtbRestoreDeleted has put back and whose
 -- behaviors are still to be given again (xtbRebindBehaviors), by stack
 local sPutBack
@@ -2532,7 +2535,9 @@ end xtbBehaviorOf
 -- a background came back inside the background, and on every card that
 -- shows it. With 0 the control is taken out again and put above the group.
 -- A control right above a group that is itself in a group came back in
--- that inner group: with an id it goes to the group it was in.
+-- that inner group: with an id it goes to the group it was in. When that
+-- is gone (the user has ungrouped or deleted it since), undo says where
+-- the control is (sPutElsewhere).
 private command xtbSetLayer @xObject, pLevel, pGroup
    local tStack, tCard, tCurrent, tOpened, tWasVisible, tOldRelayer, tError, tNow, tId
    put xtbStackOf(xObject) into tStack
@@ -2593,7 +2598,33 @@ private command xtbSetLayer @xObject, pLevel, pGroup
    if tNow is not empty then
       put tNow into xObject
    end if
+   if pGroup is not empty and pGroup is not 0 then
+      delete variable sPutElsewhere[tId]
+      put the long id of the owner of xObject into tNow
+      if word 1 of tNow is not "group" then
+         put xtbLabel(xObject) && "is on its card now, and not in the group it was in" into sPutElsewhere[tId]
+      else if the id of tNow is not pGroup then
+         put xtbLabel(xObject) && "is in" && xtbLabel(tNow) && "now, and not in the group it was in" into sPutElsewhere[tId]
+      end if
+   end if
 end xtbSetLayer
+
+-- Whether the group with the id pId is on a card of pStack. One that was
+-- ungrouped stays in the stack, on no card, and nothing can be copied into
+-- it. (Its long id, "bkgnd id N of stack S", does not find it: "control id
+-- N" does.)
+private function xtbGroupIsThere pId, pStack
+   local tOwner
+   if there is not a control id pId of pStack then
+      return false
+   end if
+   put the long id of the owner of control id pId of pStack into tOwner
+   repeat while word 1 of tOwner is not among the items of "card,stack"
+      put word 3 of tOwner into pId
+      put the long id of the owner of control id pId of pStack into tOwner
+   end repeat
+   return the cardIds of control id pId of pStack is not empty
+end xtbGroupIsThere
 
 -- Moves a control that has its layer again, and is not in the group it was
 -- in (the id pGroup), into that group: right after the control before it.
@@ -2609,6 +2640,8 @@ private command xtbPutInGroup pObject, pGroup, pCard
    if there is not a control id pGroup of pCard then
       exit xtbPutInGroup
    end if
+   -- (one that was ungrouped is in the stack still, a "bkgnd", and one
+   -- that is on another card only is found through this one)
    put the long id of control id pGroup of pCard into tGroup
    put tGroup into tOwner
    repeat while word 1 of tOwner is "group"
@@ -2617,6 +2650,9 @@ private command xtbPutInGroup pObject, pGroup, pCard
       end if
       put the long id of the owner of tOwner into tOwner
    end repeat
+   if word 1 of tOwner is not "card" or the id of tOwner is not the id of pCard then
+      exit xtbPutInGroup
+   end if
    if the layer of pObject > 1 then
       -- What it goes after: the control before it, or the one in the group
       -- that holds that control
@@ -3443,11 +3479,12 @@ private function xtbRunsIn pRunning, pObject, pHolds
 end xtbRunsIn
 
 -- Undoes the steps of an entry, the last first. The result is what could
--- not be undone, if anything.
+-- not be undone, if anything, or not to where it was.
 private command xtbUndoSteps pSteps
-   local tIndex, tError, tProblems
+   local tIndex, tError, tProblems, tElsewhere
    put 0 into sStepsFailed
    put empty into sPutBack
+   put empty into sPutElsewhere
    repeat with tIndex = the number of elements of pSteps down to 1
       try
          xtbUndoStep pSteps[tIndex]
@@ -3457,7 +3494,11 @@ private command xtbUndoSteps pSteps
       end try
    end repeat
    xtbRebindBehaviors
-   return tProblems
+   repeat for each key tIndex in sPutElsewhere
+      put sPutElsewhere[tIndex] & return after tElsewhere
+   end repeat
+   sort lines of tElsewhere
+   return tProblems & tElsewhere
 end xtbUndoSteps
 
 -- An object whose behavior was deleted goes on naming it, but the engine
@@ -3844,8 +3885,14 @@ private command xtbRestoreDeleted pRecord
       end if
    else
       if pRecord["group"] is not empty then
+         if not xtbGroupIsThere(pRecord["group"], tStack) then
+            throw "the deleted" && pRecord["type"] && "was in a group that is not there any more"
+         end if
          put the long id of control id pRecord["group"] of tStack into tInto
       else
+         if there is not a card id pRecord["card"] of tStack then
+            throw "the deleted" && pRecord["type"] && "was on a card that is not there any more"
+         end if
          put the long id of card id pRecord["card"] of tStack into tInto
       end if
       copy tCopy to tInto

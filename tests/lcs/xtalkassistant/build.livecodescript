@@ -4348,7 +4348,7 @@ on TestUndoPutsAControlBackInItsGroupWhenOthersAreGone
       delete group "Outer" of tCard
       TestAssert "the group is gone from every card:" && tHow, there is not a group "Outer" of tCard and there is not a group "Outer" of tOther
       put xtaBuildUndo(tEntry, true) into tUndone
-      TestDiagnostic tUndone["ok"] && line 1 of tUndone["problems"] && "|" && replaceText(TestPlaces(tCard), return, "; ")
+      TestDiagnostic replaceText(TestPlaces(tCard), return, "; ")
       TestAssert "and nothing else is lost with the group gone:" && tHow, TestPlaces(tCard) contains "Top in card" and TestPlaces(tCard) contains "Topmost in card"
       lock messages
       delete stack "xtaBuildInnerGone"
@@ -4448,3 +4448,104 @@ private command TestAssertSame pDescription, pActual, pExpected
    end if
    TestAssert pDescription, pActual is pExpected
 end TestAssertSame
+
+--------------------------------------------------------------------------------
+-- A control whose group, or card, the user has taken away since
+
+-- A change of layer was then undone, and the answer was that the stack is
+-- as it was. The control has its layer again, but not its group: undo says
+-- where it is
+on TestUndoOfALayerSaysWhereAControlIsWithItsGroupGone
+   local tStack, tCard, tId, tInner, tEntry, tUndone
+   put TestNewStack("xtaBuildUngrouped") into tStack
+   put the long id of card 1 of tStack into tCard
+   create group "Outer" in tCard
+   create button "A" in group "Outer" of tCard
+   create button "B" in group "Outer" of tCard
+   put the id of button "B" of tCard into tId
+   create button "C" in group "Outer" of tCard
+   create button "Top" in tCard
+   put TestTakeOut(tStack, tCard, tId, false) into tEntry
+   go tCard
+   ungroup group "Outer" of tCard
+   put xtaBuildUndo(tEntry, true) into tUndone
+   TestDiagnostic tUndone["error"] && replaceText(TestPlaces(tCard), return, "; ")
+   TestAssert "undone, with its group ungrouped", tUndone["count"] is 1 and the layer of button "B" of tCard is 3
+   TestAssertSame "and the answer says where it is", word 1 to -1 of tUndone["error"], \
+         "button" && quote & "B" & quote && "(id" && tId & ") is on its card now, and not in the group it was in"
+
+   -- With its group there, there is nothing to say
+   create group "Around" in tCard
+   create group "Inner" in group "Around" of tCard
+   put it into tInner
+   create button "D" in tInner
+   create button "E" in tInner
+   put the id of button "E" of tCard into tId
+   create button "F" in tInner
+   create button "G" in group "Around" of tCard
+   put TestTakeOut(tStack, tCard, tId, false) into tEntry
+   put xtaBuildUndo(tEntry, true) into tUndone
+   TestAssert "undone, with its group there", tUndone["ok"] is true and tUndone["error"] is empty and TestPlaces(tCard) contains "E in Inner"
+   -- An inner group, deleted: the control is in the outer one, at the
+   -- layer it had
+   put TestTakeOut(tStack, tCard, tId, false) into tEntry
+   delete group "Inner" of tCard
+   create button "H" in group "Around" of tCard
+   create button "I" in group "Around" of tCard
+   put xtaBuildUndo(tEntry, true) into tUndone
+   TestDiagnostic tUndone["error"] && replaceText(TestPlaces(tCard), return, "; ")
+   TestAssert "undone, with the inner group deleted", tUndone["count"] is 1 and TestPlaces(tCard) contains "E in Around"
+   TestAssertSame "and the answer says where it is now", word 1 to -1 of tUndone["error"], \
+         "button" && quote & "E" & quote && "(id" && tId & ") is in group" && quote & "Around" & quote && \
+         "(id" && the id of group "Around" of tCard & ") now, and not in the group it was in"
+end TestUndoOfALayerSaysWhereAControlIsWithItsGroupGone
+
+-- A deleted control has nowhere to go back to then. It is not called
+-- undone, and why is said in words ("error 87", "error 88" or "error 89"
+-- before, the engine's own numbers)
+on TestUndoOfADeleteWithNowhereToPutIt
+   local tStack, tCard, tOther, tEntry, tUndone, tEntries, tHow, tPlaces
+   repeat for each item tHow in "ungrouped,deleted,deleted from every card,the card"
+      put TestNewStack("xtaBuildNowhere") into tStack
+      put the long id of card 1 of tStack into tCard
+      set the defaultStack to the short name of tStack
+      create card
+      put the long id of card 2 of tStack into tOther
+      go tCard
+      create group "Outer" in tCard
+      create button "A" in group "Outer" of tCard
+      create button "B" in group "Outer" of tCard
+      create button "Alone" in tOther
+      if tHow is "deleted from every card" then
+         set the backgroundBehavior of group "Outer" of tCard to true
+         go tOther
+         place group "Outer" of tCard onto tOther
+         go tCard
+      end if
+      if tHow is "the card" then
+         put TestTakeOut(tStack, tCard, the id of button "Alone" of tOther, true) into tEntry
+         delete tOther
+      else
+         put TestTakeOut(tStack, tCard, the id of button "B" of tCard, true) into tEntry
+         if tHow is "ungrouped" then
+            ungroup group "Outer" of tCard
+         else
+            delete group "Outer" of tCard
+         end if
+      end if
+      TestAssert "deleted by the change:" && tHow, tEntry is an integer
+      put TestPlaces(tCard) into tPlaces
+      put xtaBuildUndo(tEntry, true) into tUndone
+      if tHow is "the card" then
+         TestAssertSame "why it was not undone:" && tHow, word 1 to -1 of tUndone["error"], "the deleted button was on a card that is not there any more"
+      else
+         TestAssertSame "why it was not undone:" && tHow, word 1 to -1 of tUndone["error"], "the deleted button was in a group that is not there any more"
+      end if
+      put xtaBuildEntries() into tEntries
+      TestAssert "it is not called undone:" && tHow, tUndone["count"] is 0 and tUndone["undone"] is empty and tEntries[tEntry]["state"] is "applied"
+      TestAssertSame "and the card is as it was:" && tHow, TestPlaces(tCard), tPlaces
+      lock messages
+      delete stack "xtaBuildNowhere"
+      unlock messages
+   end repeat
+end TestUndoOfADeleteWithNowhereToPutIt
