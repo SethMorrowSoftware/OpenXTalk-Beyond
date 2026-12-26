@@ -3187,3 +3187,212 @@ on TestIdeInfoLeavesOutWhatIsNotKnown
    TestAssert "no screens and no fonts known: neither part is there", not (tText contains "Screen") and not (tText contains "Fonts") \
          and not (tText contains "fonts")
 end TestIdeInfoLeavesOutWhatIsNotKnown
+
+--------------------------------------------------------------------------------
+-- Read Only, and a switch per tool: the user's two choices in the bridge's
+-- menu, which the bridge honours where a call is dispatched
+
+constant kTestChangingTools = "make_changes,edit_script,run_code,save_stack,undo_changes,stop_paused_script,answer_dialog,import_hypercard,set_asking,close_stack,set_script_from_file,set_quiet,restart_ide"
+constant kTestReadingTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,list_changes,debug_state,wait_until"
+
+-- The IDE's preferences, for the plugin's own stack: a stack in use that
+-- keeps them in memory. Stopped and deleted by TestPrefsGone.
+private command TestPrefsStandIn
+   create invisible stack "mcbTestPrefs"
+   set the _ideoverride of stack "mcbTestPrefs" to true
+   set the script of stack "mcbTestPrefs" to "local sPrefs" & return & \
+         "function revIDEGetPreference pName" & return & "return sPrefs[pName]" & return & "end revIDEGetPreference" & return & \
+         "on revIDESetPreference pName, pValue" & return & "put pValue into sPrefs[pName]" & return & "end revIDESetPreference" & return
+   start using stack "mcbTestPrefs"
+end TestPrefsStandIn
+
+private command TestPrefsGone
+   stop using stack "mcbTestPrefs"
+   delete stack "mcbTestPrefs"
+end TestPrefsGone
+
+on TestReadOnlyRefusesWhatChanges
+   local tStack, tReply, tTool, tRefused, tLetThrough, tNames
+   TestStart
+   put TestUserStack() into tStack
+   mcbTestSetAnswer true
+   TestAssert "off until the user turns it on", mcbIsReadOnly() is false and mcbToolsOff() is empty
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cRan of this stack to 1`}") into tReply
+   TestAssert "a run goes ahead while it is off", not TestIsError(tReply) and the cRan of tStack is 1
+   mcbSetReadOnly true
+   TestAssert "on", mcbIsReadOnly()
+   put mcbChangingTools() into tNames
+   replace return with comma in tNames
+   TestAssert "the tools that change things, every one named", the number of items of tNames is the number of items of kTestChangingTools
+   repeat for each item tTool in kTestChangingTools
+      put TestCall(tTool) into tReply
+      if tTool is not among the items of tNames or not TestIsError(tReply) or not (TestText(tReply) contains "the user turned changes off") \
+            or not (TestText(tReply) contains "Read Only") or not (TestText(tReply) contains tTool) then
+         put tTool & space after tRefused
+      end if
+   end repeat
+   TestDiagnostic TestText(tReply)
+   TestAssert "each tool that can change something is refused:" && tRefused, tRefused is empty
+   TestAssert "the refusal is one sentence", the number of lines of TestText(tReply) is 1
+   repeat for each item tTool in kTestReadingTools
+      put TestCall(tTool) into tReply
+      if TestText(tReply) begins with "Nothing was done: the user turned" then
+         put tTool & space after tLetThrough
+      end if
+   end repeat
+   TestAssert "each tool that reads goes on working:" && tLetThrough, tLetThrough is empty
+   put TestCall("read_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "a stack is still read", not TestIsError(tReply) and TestText(tReply) contains kUserStack
+   -- Every tool is on one side or the other: one that is not known to
+   -- read is refused
+   put empty into tLetThrough
+   repeat for each line tTool in mcbToolNames()
+      if tTool is not among the items of kTestReadingTools and tTool is not among the items of tNames then
+         put tTool & space after tLetThrough
+      end if
+   end repeat
+   TestAssert "no tool is on neither side:" && tLetThrough, tLetThrough is empty
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cRan of this stack to 2`}") into tReply
+   TestAssert "code does not run", TestIsError(tReply) and the cRan of tStack is 1
+   put TestCall("edit_script", "{`stack`:`" & kUserStack & "`,`handler`:`mouseUp`,`code`:`on mouseUp\nbeep\nend mouseUp`}") into tReply
+   TestAssert "a script is not changed", TestIsError(tReply) and the script of tStack is empty
+   TestAssert "and the user is asked nothing about what is refused", the number of lines of mcbTestAsked() is 1
+   put TestCall("no_such_tool") into tReply
+   TestAssert "a tool that does not exist is still said not to exist", TestText(tReply) contains "There is no tool named"
+   put TestCall("ide_info") into tReply
+   TestAssert "ide_info says that Read Only is on, and what is refused", TestText(tReply) contains "Read Only is on" and TestText(tReply) contains "run_code"
+   mcbSetReadOnly false
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cRan of this stack to 3`}") into tReply
+   TestAssert "changes allowed again: a run goes ahead", not TestIsError(tReply) and the cRan of tStack is 3
+   put TestCall("ide_info") into tReply
+   TestAssert "ide_info says nothing of the switches while none is used", not (TestText(tReply) contains "Read Only") and not (TestText(tReply) contains "The bridge")
+end TestReadOnlyRefusesWhatChanges
+
+on TestAToolTurnedOffIsRefused
+   local tStack, tReply
+   TestStart
+   put TestUserStack() into tStack
+   mcbTestSetAnswer true
+   mcbSetToolsOff "read_script, save_stack" & return & "no_such_tool,read_script"
+   TestAssert "the tools turned off are kept by name, once each", mcbToolsOff() is "read_script,save_stack"
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a tool turned off is refused, in one sentence that says who turned it off", TestIsError(tReply) \
+         and TestText(tReply) contains "the user turned the tool read_script off" and the number of lines of TestText(tReply) is 1
+   put TestCall("save_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "so is one that changes things, without a question", TestIsError(tReply) and TestText(tReply) contains "turned the tool save_stack off" \
+         and mcbTestAsked() is empty
+   put TestCall("read_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "the other tools go on working", not TestIsError(tReply)
+   put TestCall("ide_info") into tReply
+   TestAssert "ide_info names the tools turned off", TestText(tReply) contains "Tools the user turned off, which are refused: read_script, save_stack"
+   -- set_asking is the one tool that changes a choice of the user's: it
+   -- changes neither of these
+   put TestCall("set_asking", "{`ask`:false}") into tReply
+   TestAssert "set_asking stops the asking, on the user's yes", not TestIsError(tReply) and mcbIsUnasked()
+   put TestCall("set_asking", "{`ask`:true}") into tReply
+   TestAssert "and starts it again", not TestIsError(tReply) and not mcbIsUnasked()
+   TestAssert "set_asking leaves the tools turned off as they were", mcbToolsOff() is "read_script,save_stack" and not mcbIsReadOnly()
+   mcbSetReadOnly true
+   put TestCall("set_asking", "{`ask`:false}") into tReply
+   TestAssert "with Read Only on, set_asking is refused and Read Only stays", TestIsError(tReply) and TestText(tReply) contains "Read Only" \
+         and mcbIsReadOnly() and not mcbIsUnasked()
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "a tool turned off says so, with Read Only on too", TestText(tReply) contains "turned the tool read_script off"
+   -- Stopping the bridge is not the user's menu: both stay
+   mcbServerStop
+   TestStart
+   TestAssert "a bridge stopped and started keeps both", mcbIsReadOnly() and mcbToolsOff() is "read_script,save_stack"
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "and refuses as before", TestIsError(tReply) and TestText(tReply) contains "turned the tool read_script off"
+   mcbSetReadOnly false
+   mcbSetToolsOff empty
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "turned on again, the tool works", not TestIsError(tReply) and mcbToolsOff() is empty
+end TestAToolTurnedOffIsRefused
+
+on TestTheLinkHonoursTheSwitches
+   local tStack, tReply
+   TestStartLink
+   put TestUserStack() into tStack
+   mcbTestSetAnswer true
+   mcbSetReadOnly true
+   put TestLinkCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cRan of this stack to 1`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the web IDE's link refuses a run while Read Only is on", TestIsError(tReply) and TestText(tReply) contains "the user turned changes off" \
+         and the cRan of tStack is empty and mcbTestAsked() is empty
+   put TestLinkCall("list_stacks") into tReply
+   TestAssert "and still reads", not TestIsError(tReply) and TestText(tReply) contains kUserStack
+   mcbSetToolsOff "list_stacks"
+   put TestLinkCall("list_stacks") into tReply
+   TestAssert "a tool turned off is refused over the link", TestIsError(tReply) and TestText(tReply) contains "turned the tool list_stacks off"
+   mcbSetReadOnly false
+   mcbSetToolsOff empty
+end TestTheLinkHonoursTheSwitches
+
+-- The plugin's own stack keeps the two choices as preferences and gives
+-- them to the bridge: at once when the user chooses, and before a bridge
+-- that starts takes its first request
+on TestTheMenusSwitchesAreKept
+   local tPlugin, tWindow, tIndex, tTicks, tOff, tNames
+   TestStart
+   TestPrefsStandIn
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+   dispatch "mcbApplySwitches" to stack tPlugin
+   TestAssert "nothing chosen: every tool is on", it is "handled" and not mcbIsReadOnly() and mcbToolsOff() is empty
+   dispatch "mcbChooseReadOnly" to stack tPlugin with true
+   TestAssert "Read Only is kept, and the bridge has it at once", revIDEGetPreference("cMcpBridge,readOnly") is true and mcbIsReadOnly()
+   dispatch "mcbChooseToolsOff" to stack tPlugin with "save_stack" & return & "run_code"
+   TestAssert "so are the tools turned off", revIDEGetPreference("cMcpBridge,toolsOff") is "save_stack,run_code" and mcbToolsOff() is "save_stack,run_code"
+   -- A new session: the bridge's library is loaded with nothing set, and
+   -- the plugin gives it what was kept
+   mcbSetReadOnly false
+   mcbSetToolsOff empty
+   dispatch "mcbApplySwitches" to stack tPlugin
+   TestAssert "both reach a bridge that starts", mcbIsReadOnly() and mcbToolsOff() is "save_stack,run_code"
+   dispatch "mcbChooseReadOnly" to stack tPlugin with false
+   TestAssert "Allow Changes puts Read Only off, and leaves the tools", revIDEGetPreference("cMcpBridge,readOnly") is false and not mcbIsReadOnly() \
+         and mcbToolsOff() is "save_stack,run_code"
+
+   -- The Tools window: a tick per tool
+   dispatch function "mcbBuildToolsWindow" to stack tPlugin with mcbToolNames(), mcbToolsOff(), mcbChangingTools(), true
+   put the result into tWindow
+   TestAssert "the window is built, not yet shown", there is a tWindow and the visible of tWindow is false
+   repeat with tIndex = 1 to the number of buttons of card 1 of tWindow
+      if the cTool of button tIndex of card 1 of tWindow is not empty then
+         put the cTool of button tIndex of card 1 of tWindow & return after tNames
+         if the hilite of button tIndex of card 1 of tWindow then
+            add 1 to tTicks
+         end if
+      end if
+   end repeat
+   sort lines of tNames
+   put mcbToolNames() into tOff
+   sort lines of tOff
+   TestAssert "a tick box for every tool", line 1 to -1 of tNames is tOff
+   TestAssert "ticked, but for the two turned off", tTicks is the number of lines of mcbToolNames() - 2 \
+         and the hilite of button "Tool save_stack" of card 1 of tWindow is false and the hilite of button "Tool read_script" of card 1 of tWindow
+   TestAssert "it says that Read Only is on", there is a field "Read Only" of card 1 of tWindow
+   set the hilite of button "Tool run_code" of card 1 of tWindow to true
+   set the hilite of button "Tool look_at_card" of card 1 of tWindow to false
+   dispatch function "mcbToolsWindowOff" to stack tPlugin
+   put the result into tOff
+   TestAssert "the ticks are read back", the number of items of tOff is 2 and "save_stack" is among the items of tOff and "look_at_card" is among the items of tOff
+   -- Cancel keeps nothing
+   dispatch "mcbToolsWindowDone" to stack tPlugin with false
+   TestAssert "Cancel leaves the choice as it was", revIDEGetPreference("cMcpBridge,toolsOff") is "save_stack,run_code" and the mode of tWindow is 0
+   wait 100 milliseconds with messages
+   TestAssert "and the window goes", there is not a stack "revMcpBridgeTools"
+   -- OK keeps the ticks
+   dispatch function "mcbBuildToolsWindow" to stack tPlugin with mcbToolNames(), mcbToolsOff(), mcbChangingTools(), false
+   put the result into tWindow
+   TestAssert "without Read Only it does not speak of it", there is not a field "Read Only" of card 1 of tWindow
+   set the hilite of button "Tool run_code" of card 1 of tWindow to true
+   dispatch "mcbToolsWindowDone" to stack tPlugin with true
+   TestAssert "OK keeps the ticks, and the bridge has them at once", revIDEGetPreference("cMcpBridge,toolsOff") is "save_stack" and mcbToolsOff() is "save_stack"
+   wait 100 milliseconds with messages
+   TestAssert "and the window goes again", there is not a stack "revMcpBridgeTools"
+   mcbSetToolsOff empty
+   delete stack "org.openxtalk.plugin.mcpbridge"
+   TestPrefsGone
+end TestTheMenusSwitchesAreKept

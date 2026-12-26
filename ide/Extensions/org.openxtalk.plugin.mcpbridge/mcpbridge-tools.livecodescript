@@ -114,6 +114,9 @@ script "org.openxtalk.plugin.mcpbridge-tools"
 --    mcbCallTool(pTool, pArguments)      one tool, as an array ("text",
 --                                        "error", "image", "imageType")
 --    mcbToolNames()                      the tools, one per line
+--    mcbSetReadOnly pOn, mcbIsReadOnly() the tools that change things refused
+--    mcbChangingTools()                  those tools, one per line
+--    mcbSetToolsOff pNames, mcbToolsOff()   the tools the user turned off
 --    mcbInfoText(pFacts, pAllFonts)      ide_info's report, from what was found
 --    mcbUndoLast()                       the newest change still applied, undone
 --    mcbDesktopConfigText(pOld, pName, pServerPath)  Claude desktop's
@@ -154,6 +157,41 @@ constant kTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_
 -- debugger or a dialog a stack opened, so they never wait for it. They
 -- start nothing that another call could be in the middle of.
 constant kUnblockingTools = "stop_paused_script,answer_dialog"
+-- Read Only (mcbSetReadOnly): while the user has it on, only the tools
+-- named here are carried out, the ones that read. Every other tool can
+-- change a stack, a file or the IDE's state, and is refused. A tool added
+-- to kTools later is refused too until it is named here, so that none
+-- gets past the switch by being forgotten.
+-- Why each of the others is refused:
+--    make_changes           creates, changes and deletes cards, controls
+--                           and scripts
+--    edit_script            changes a script
+--    set_script_from_file   replaces a script
+--    run_code               runs code: in the sandbox too it has the whole
+--                           engine's reach, and no reading of its text
+--                           proves a run harmless
+--    save_stack             writes a stack's file
+--    undo_changes           takes changes back, which changes the stack
+--                           again (the menu's own Undo Last Change is the
+--                           user's, and stays)
+--    close_stack            takes a stack out of memory, with what was not
+--                           saved
+--    import_hypercard       brings a new stack into the IDE (its listing
+--                           of a disk image goes with it: one tool, one
+--                           switch)
+--    stop_paused_script     ends the script the user is debugging
+--    answer_dialog          presses a button for the user, and their
+--                           script goes on with that answer
+--    set_asking             changes whether the user is asked, which the
+--                           IDE keeps as a preference
+--    set_quiet              sets the loudness, on a Mac and on Linux the
+--                           computer's own
+--    restart_ide            quits the IDE
+-- And why these only read: look_at_card draws its picture with ids in a
+-- hidden stack of the bridge's own; check_code compiles and never runs;
+-- wait_until reads one property with the messages locked; the others
+-- give back what is already there.
+constant kReadingTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,list_changes,debug_state,wait_until"
 -- The dialogs answer_dialog answers that are the IDE's own stacks: those
 -- answer and ask open for a script of the user's
 constant kAnswerDialogs = "Answer Dialog,Ask Dialog"
@@ -241,6 +279,11 @@ local sMadeStacks
 -- What the loudness was before set_quiet put it to 0 ("play", "beep");
 -- empty while the bridge has not quieted the engine
 local sQuiet
+-- True while the user has Read Only on (mcbSetReadOnly), and the tools
+-- the user turned off, a comma list (mcbSetToolsOff). Both are the
+-- user's own switches, in the plugin's menu: no tool sets either, and
+-- stopping the bridge leaves them as they are
+local sReadOnly, sToolsOff
 
 --------------------------------------------------------------------------------
 -- The server
@@ -934,11 +977,82 @@ function mcbToolNames
    return tNames
 end mcbToolNames
 
+-- Read Only (the plugin's menu): while pOn is true, the tools that read
+-- go on working (kReadingTools), and every other tool, which can change a
+-- stack, a file or the IDE's state, is refused. The plugin keeps the
+-- choice as a preference and gives it before it starts the bridge;
+-- nothing here turns it off again, and no tool can.
+command mcbSetReadOnly pOn
+   put (pOn is true) into sReadOnly
+end mcbSetReadOnly
+
+function mcbIsReadOnly
+   return sReadOnly is true
+end mcbIsReadOnly
+
+-- The tools Read Only refuses, one per line
+function mcbChangingTools
+   local tName, tNames
+   repeat for each item tName in kTools
+      if tName is not among the items of kReadingTools then
+         put tName & return after tNames
+      end if
+   end repeat
+   delete the last char of tNames
+   return tNames
+end mcbChangingTools
+
+-- The tools the user turned off (the plugin's Tools window): pNames is
+-- their names, with commas or one a line; a name that is no tool's is
+-- left out. Empty turns every tool on, which is how the bridge starts.
+command mcbSetToolsOff pNames
+   local tName, tOff
+   replace return with comma in pNames
+   repeat for each item tName in pNames
+      put word 1 to -1 of tName into tName
+      if tName is among the items of kTools and tName is not among the items of tOff then
+         put tName & comma after tOff
+      end if
+   end repeat
+   delete the last char of tOff
+   put tOff into sToolsOff
+end mcbSetToolsOff
+
+-- The tools the user turned off, a comma list
+function mcbToolsOff
+   return sToolsOff
+end mcbToolsOff
+
+-- Why the tool pTool is not carried out, in one sentence for Claude, or
+-- empty when it may be: the user turned that tool off, or turned changes
+-- off (Read Only) and the tool can make one. The MCP server goes on
+-- listing every tool, so that its list is the same whatever the user
+-- chose; the refusal is given here, where the switches are.
+private function mcbSwitchedOff pTool
+   if pTool is not among the items of kTools then
+      return empty
+   end if
+   if pTool is among the items of sToolsOff then
+      return "Nothing was done: the user turned the tool" && pTool && "off in " & mcbHostName() & \
+            " (Tools, in the bridge's menu: Development > Plugins > xTalk MCP Bridge), so it is refused until they turn it on again."
+   end if
+   if sReadOnly is true and pTool is not among the items of kReadingTools then
+      return "Nothing was done: the user turned changes off in " & mcbHostName() & \
+            " (Read Only, in the bridge's menu: Development > Plugins > xTalk MCP Bridge), so" && pTool && "is refused until they allow changes again."
+   end if
+   return empty
+end mcbSwitchedOff
+
 -- Carries out one tool. pArguments is a parsed JSON object (xtaJsonParse).
 -- Returns an array with "text" and "error" (true when the tool could not
 -- do it), and for a picture "image" (base64) and "imageType".
 function mcbCallTool pTool, pArguments
    local tResult, tError, tBefore
+   -- A tool the user turned off, or one that changes things while Read
+   -- Only is on, is refused before anything of it is done
+   if mcbSwitchedOff(pTool) is not empty then
+      return mcbResult(mcbSwitchedOff(pTool), true)
+   end if
    try
       mcbEnsureParts
    catch tError
@@ -1783,6 +1897,8 @@ private function mcbInfoFacts
    catch tError
       put empty into tFacts["fonts"]
    end try
+   put (sReadOnly is true) into tFacts["readOnly"]
+   put sToolsOff into tFacts["toolsOff"]
    return tFacts
 end mcbInfoFacts
 
@@ -1790,6 +1906,8 @@ end mcbInfoFacts
 -- parts: the IDE and engine, the platform, the screens, the extensions
 -- and the fonts. A part with nothing found is left out, never guessed.
 -- With pAllFonts every font is named; else only how many there are.
+-- And, when the user has turned changes or tools off in the bridge's menu
+-- ("readOnly", "toolsOff"), which tools are refused.
 function mcbInfoText pFacts, pAllFonts
    local tText, tLine, tIndex, tRect, tWorking, tNames, tName, tRecord, tWidgets, tLibraries, tOthers, tFonts
    put "IDE and engine" & return & "- IDE:" && pFacts["ide"] into tText
@@ -1902,6 +2020,22 @@ function mcbInfoText pFacts, pAllFonts
       else
          put ". Call ide_info with fonts true for their names." after tText
       end if
+   end if
+
+   -- What the user switched off in the bridge's menu
+   put empty into tLine
+   if pFacts["readOnly"] is true then
+      put mcbChangingTools() into tNames
+      replace return with ", " in tNames
+      put return & "- Read Only is on: the user turned changes off, and these tools are refused:" && tNames after tLine
+   end if
+   if pFacts["toolsOff"] is not empty then
+      put pFacts["toolsOff"] into tNames
+      replace comma with ", " in tNames
+      put return & "- Tools the user turned off, which are refused:" && tNames after tLine
+   end if
+   if tLine is not empty then
+      put return & return & "The bridge" & tLine after tText
    end if
    return tText
 end mcbInfoText

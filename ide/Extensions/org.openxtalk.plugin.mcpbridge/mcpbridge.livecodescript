@@ -35,6 +35,17 @@ script "org.openxtalk.plugin.mcpbridge"
 -- environment variable OXTBEYOND_MCP_BRIDGE_ASK to "always" to keep the
 -- questions for good on a computer. The web IDE always asks.
 --
+-- Read Only, and a switch per tool. Two more choices in the same menu
+-- while the bridge is on. "Read Only": Claude's tools that read go on
+-- working, and each that can change a stack, a file or the IDE's state is
+-- refused (the bridge's kReadingTools says which, and why). "Tools...": a
+-- window with a tick per tool; a tool without its tick is refused. Both
+-- are kept as preferences, stay as they are when the bridge is turned off
+-- and on, and are given to the bridge before it takes its first request
+-- (mcbApplySwitches). Neither is on at first, and no tool changes either:
+-- the bridge refuses where a call is dispatched (its mcbCallTool), so the
+-- MCP server lists every tool as before.
+--
 -- In the web IDE (the IDE in a browser tab, tools/web-ide) the same item
 -- connects instead (mcbWebMenuPick). A page cannot listen for a
 -- connection, so the MCP server, started by Claude's app on the user's
@@ -72,6 +83,10 @@ script "org.openxtalk.plugin.mcpbridge"
 --    mcbEditorContext(), mcbShowsLongCode(), mcbStopDebugger(),
 --    mcbUnaskedChanged pOn, mcbRestartCommand(), mcbQuitForRestart
 --                                (the bridge's)
+--    mcbChooseReadOnly pOn, mcbChooseToolsOff pNames, mcbApplySwitches,
+--    mcbBuildToolsWindow(pTools, pOff, pChanging, pReadOnly),
+--    mcbToolsWindowOff(), mcbToolsWindowDone pKeep
+--                                (the menu's Read Only and Tools)
 
 constant kTitle = "xTalk MCP Bridge"
 constant kTools = "org.openxtalk.plugin.mcpbridge-tools"
@@ -83,6 +98,13 @@ constant kBundledAssistantFolder = "xtalkassistant"
 constant kPrefEnabled = "cMcpBridge,enabled"
 -- That runs and saves go ahead without asking (mcbStopAsking)
 constant kPrefUnasked = "cMcpBridge,unasked"
+-- That the tools that change things are refused (mcbChooseReadOnly), and
+-- the tools the user turned off, a comma list (mcbChooseToolsOff): both
+-- stay as they are when the bridge is turned off
+constant kPrefReadOnly = "cMcpBridge,readOnly"
+constant kPrefToolsOff = "cMcpBridge,toolsOff"
+-- The window with a tick per tool (mcbToolsDialog)
+constant kToolsWindow = "revMcpBridgeTools"
 -- The name Claude's apps show for the server (mcbServerName: a package of
 -- the bridge in another xTalk's IDE gives that IDE's own)
 constant kServerName = "oxt-beyond"
@@ -253,7 +275,7 @@ private function mcbUnaskedLogPathText
 end mcbUnaskedLogPathText
 
 command mcpBridgeMenuPick
-   local tProblem, tPort, tClients, tText, tSpec, tChoice, tAskButton, tAskText
+   local tProblem, tPort, tClients, tText, tSpec, tChoice, tAskButton, tAskText, tReadButton, tButtons
    if mcbIsLockedOff() then
       put "The bridge is turned off" into tSpec["heading"]
       put "On this computer, by the environment variable OXTBEYOND_MCP_BRIDGE" into tSpec["subheading"]
@@ -342,17 +364,23 @@ command mcpBridgeMenuPick
    end if
    put tAskText after tText
    put tAskText after tSpec["text"]
-   if tAskButton is empty then
-      put "Turn Off" & return & "Undo Last Change" & return & "Claude Setup..." & return & "Close" into tSpec["buttons"]
-   else
-      put "Turn Off" & return & "Undo Last Change" & return & tAskButton & return & "Claude Setup..." & return & "Close" into tSpec["buttons"]
+   -- Read Only and the tools turned off, said only when either is so
+   put mcbSwitchesText() after tText
+   put mcbSwitchesText() after tSpec["text"]
+   put mcbReadOnlyButton() into tReadButton
+   put "Turn Off" & return & "Undo Last Change" into tButtons
+   if tAskButton is not empty then
+      put return & tAskButton after tButtons
    end if
+   put return & tReadButton & return & "Tools..." & return & "Claude Setup..." & return & "Close" after tButtons
+   put tButtons into tSpec["buttons"]
    put "Close" into tSpec["cancel"]
    if not mcbKit(tSpec, tChoice) then
+      -- (answer takes seven buttons at most, which this is with them all)
       if tAskButton is empty then
-         answer information tText with "Turn Off" or "Undo Last Change" or "Claude Setup..." or "Close" titled kTitle
+         answer information tText with "Turn Off" or "Undo Last Change" or tReadButton or "Tools..." or "Claude Setup..." or "Close" titled kTitle
       else
-         answer information tText with "Turn Off" or "Undo Last Change" or tAskButton or "Claude Setup..." or "Close" titled kTitle
+         answer information tText with "Turn Off" or "Undo Last Change" or tAskButton or tReadButton or "Tools..." or "Claude Setup..." or "Close" titled kTitle
       end if
       put it into tChoice
    end if
@@ -362,6 +390,15 @@ command mcpBridgeMenuPick
          break
       case "Ask Me Again"
          mcbAskAgain
+         break
+      case "Read Only"
+         mcbReadOnlyOn
+         break
+      case "Allow Changes"
+         mcbReadOnlyOff
+         break
+      case "Tools..."
+         mcbToolsDialog
          break
       case "Turn Off"
          mcbTurnOff
@@ -404,6 +441,308 @@ private command mcbUndoLastChange
       answer information tUndone["text"] titled kTitle
    end if
 end mcbUndoLastChange
+
+--------------------------------------------------------------------------------
+-- Read Only, and a switch per tool (see the top)
+
+-- Gives the bridge the user's two switches. Called before the bridge
+-- takes its first request, and not caught there: a bridge that could not
+-- be told what the user turned off does not start (mcbStart).
+command mcbApplySwitches
+   if mcbToolsInUse() then
+      mcbSetReadOnly (revIDEGetPreference(kPrefReadOnly) is true)
+      mcbSetToolsOff revIDEGetPreference(kPrefToolsOff)
+   end if
+end mcbApplySwitches
+
+-- Read Only on (pOn true) or off: kept, and given to the bridge at once
+command mcbChooseReadOnly pOn
+   revIDESetPreference kPrefReadOnly, (pOn is true)
+   mcbApplySwitches
+end mcbChooseReadOnly
+
+-- The tools the user turned off, their names with commas or one a line
+-- (empty: every tool is on): kept, and given to the bridge at once
+command mcbChooseToolsOff pNames
+   replace return with comma in pNames
+   revIDESetPreference kPrefToolsOff, pNames
+   mcbApplySwitches
+end mcbChooseToolsOff
+
+-- The menu's button for Read Only: what choosing it does now
+private function mcbReadOnlyButton
+   if revIDEGetPreference(kPrefReadOnly) is true then
+      return "Allow Changes"
+   end if
+   return "Read Only"
+end mcbReadOnlyButton
+
+-- What the menu says about the two switches: nothing while neither is used
+private function mcbSwitchesText
+   local tText, tOff
+   if revIDEGetPreference(kPrefReadOnly) is true then
+      put return & return & "Read Only is on: Claude can read your stacks, and cannot change them, run code or save." into tText
+   end if
+   put revIDEGetPreference(kPrefToolsOff) into tOff
+   if tOff is not empty then
+      replace comma with ", " in tOff
+      put return & return & "Tools turned off:" && tOff & "." after tText
+   end if
+   return tText
+end mcbSwitchesText
+
+private command mcbReadOnlyOn
+   mcbChooseReadOnly true
+   if not mcbKitSay("Read Only is on", "Claude can still read your stacks, look at cards and check code. It cannot change a stack, run code, save, or change anything else here, until you choose Allow Changes in this menu.", "lock", "emerald") then
+      answer information "Read Only is on. Claude can still read your stacks, look at cards and check code. It cannot change a stack, run code, save, or change anything else here, until you choose Allow Changes in this menu." titled kTitle
+   end if
+end mcbReadOnlyOn
+
+private command mcbReadOnlyOff
+   local tText
+   mcbChooseReadOnly false
+   if mcbIsUnaskedChosen() then
+      put "Claude can change your stacks again. Its code runs, and its saves are made, without asking you." into tText
+   else
+      put "Claude can change your stacks again. You are asked before each run of its code and each save." into tText
+   end if
+   if not mcbKitSay("Changes are allowed", tText, "lock", "amber") then
+      answer information "Changes are allowed." && tText titled kTitle
+   end if
+end mcbReadOnlyOff
+
+-- "Tools...": the window with a tick per tool. Its OK and Cancel come
+-- back through mcbToolsWindowDone, so nothing here waits on the window.
+private command mcbToolsDialog
+   local tStack
+   if not mcbToolsInUse() then
+      exit mcbToolsDialog
+   end if
+   put mcbBuildToolsWindow(mcbToolNames(), revIDEGetPreference(kPrefToolsOff), mcbChangingTools(), revIDEGetPreference(kPrefReadOnly) is true) into tStack
+   set the loc of tStack to the screenLoc
+   -- It is built invisible, and "modal" returns at once for an invisible
+   -- stack, so it is shown first
+   lock screen
+   set the visible of tStack to true
+   unlock screen
+   modal stack kToolsWindow
+end mcbToolsDialog
+
+-- A few plain words on what a tool does, for its tick; empty for a tool
+-- that has none here yet, which is then shown by its name alone
+private function mcbToolSays pTool
+   switch pTool
+      case "xtalk_guide"
+         return "the guide Claude reads first"
+      case "list_stacks"
+         return "lists the open stacks"
+      case "ide_context"
+         return "what you have open, and the last error"
+      case "ide_info"
+         return "the IDE, the system, screens and fonts"
+      case "read_stack"
+         return "reads cards and controls"
+      case "read_script"
+         return "reads a script"
+      case "search_scripts"
+         return "searches the scripts"
+      case "look_at_card"
+         return "takes a picture of a card"
+      case "lookup_dictionary"
+         return "looks a word up in the Dictionary"
+      case "check_code"
+         return "checks that code compiles"
+      case "list_changes"
+         return "lists what Claude changed"
+      case "debug_state"
+         return "reads a paused script"
+      case "wait_until"
+         return "waits for a control to change"
+      case "make_changes"
+         return "builds and changes stacks"
+      case "edit_script"
+         return "changes part of a script"
+      case "set_script_from_file"
+         return "sets a script from a file"
+      case "run_code"
+         return "runs Claude's code"
+      case "save_stack"
+         return "saves a stack"
+      case "undo_changes"
+         return "takes Claude's changes back"
+      case "close_stack"
+         return "closes a stack"
+      case "import_hypercard"
+         return "brings in a HyperCard stack"
+      case "stop_paused_script"
+         return "stops a paused script"
+      case "answer_dialog"
+         return "presses a button of a dialog"
+      case "set_asking"
+         return "changes whether you are asked"
+      case "set_quiet"
+         return "turns the sounds off or on"
+      case "restart_ide"
+         return "restarts the IDE"
+   end switch
+   return empty
+end mcbToolSays
+
+-- Builds the Tools window, not yet shown, and gives the long id of its
+-- stack: a tick per tool of pTools (names, one a line), without it for
+-- the tools of pOff (commas). The tools of pChanging (one a line), which
+-- Read Only refuses, stand apart from the ones that read, and pReadOnly
+-- true says under them that they are refused whatever their ticks. Apart
+-- from showing it, so that the engine tests can build and read it.
+function mcbBuildToolsWindow pTools, pOff, pChanging, pReadOnly
+   local tOldDefault, tStack, tName, tReading, tChanging, tRows, tColumn, tLeft, tTop, tBottom, tList, tButton, tLabel
+   local tColumnWidth, tRowHeight, tRight
+   put 360 into tColumnWidth
+   put 22 into tRowHeight
+   put 2 * tColumnWidth + 32 into tRight
+   replace return with comma in pOff
+   repeat for each line tName in pTools
+      if tName is among the lines of pChanging then
+         put tName & return after tChanging
+      else
+         put tName & return after tReading
+      end if
+   end repeat
+   put max(the number of lines of tReading, the number of lines of tChanging) into tRows
+   put the defaultStack into tOldDefault
+   lock screen
+   lock messages
+   if there is a stack kToolsWindow then
+      delete stack kToolsWindow
+   end if
+   create invisible stack kToolsWindow
+   put the long id of stack kToolsWindow into tStack
+   -- Part of the IDE, not of the user's work
+   set the _ideoverride of tStack to true
+   set the defaultStack to kToolsWindow
+   set the title of tStack to kTitle & ": Tools"
+   set the resizable of tStack to false
+   set the cOwner of tStack to the long id of me
+   create field "Heading"
+   mcbToolsWindowLabel "Heading", "A tool with its tick is one Claude may use. Without it, Claude is told that you turned that tool off.", 16, 12, tRight, 48
+   repeat with tColumn = 1 to 2
+      put 16 + (tColumn - 1) * (tColumnWidth + 16) into tLeft
+      put 54 into tTop
+      if tColumn is 1 then
+         put tReading into tList
+         put "Tools that read" into tLabel
+      else
+         put tChanging into tList
+         put "Tools that change things" into tLabel
+      end if
+      create field ("Title" && tColumn)
+      mcbToolsWindowLabel "Title" && tColumn, tLabel, tLeft, tTop, tLeft + tColumnWidth, tTop + 20
+      set the textStyle of field ("Title" && tColumn) to "bold"
+      add 24 to tTop
+      repeat for each line tName in tList
+         create button ("Tool" && tName)
+         put the long id of button ("Tool" && tName) into tButton
+         set the style of tButton to "checkbox"
+         set the cTool of tButton to tName
+         if mcbToolSays(tName) is empty then
+            set the label of tButton to tName
+         else
+            set the label of tButton to tName & "  (" & mcbToolSays(tName) & ")"
+         end if
+         set the hilite of tButton to (tName is not among the items of pOff)
+         set the rect of tButton to tLeft, tTop, tLeft + tColumnWidth, tTop + tRowHeight
+         add tRowHeight to tTop
+      end repeat
+   end repeat
+   put 54 + 24 + tRows * tRowHeight + 8 into tBottom
+   if pReadOnly is true then
+      create field "Read Only"
+      mcbToolsWindowLabel "Read Only", "Read Only is on: the tools that change things are refused, whatever their ticks.", 16, tBottom, tRight, tBottom + 20
+      add 26 to tBottom
+   end if
+   create button "Cancel"
+   set the rect of button "Cancel" to tRight - 196, tBottom, tRight - 106, tBottom + 24
+   create button "OK"
+   set the rect of button "OK" to tRight - 98, tBottom, tRight, tBottom + 24
+   set the default of button "OK" to true
+   set the width of tStack to tRight + 16
+   set the height of tStack to tBottom + 24 + 16
+   -- OK and Cancel, the Escape key and the window's close box come back
+   -- to this plugin, which keeps the ticks or not and closes the window
+   set the script of tStack to "on mouseUp" & return & \
+         "   if the short name of the target is " & quote & "OK" & quote & " then" & return & \
+         "      dispatch " & quote & "mcbToolsWindowDone" & quote & " to the cOwner of me with true" & return & \
+         "   else if the short name of the target is " & quote & "Cancel" & quote & " then" & return & \
+         "      dispatch " & quote & "mcbToolsWindowDone" & quote & " to the cOwner of me with false" & return & \
+         "   end if" & return & \
+         "end mouseUp" & return & return & \
+         "on escapeKey" & return & \
+         "   dispatch " & quote & "mcbToolsWindowDone" & quote & " to the cOwner of me with false" & return & \
+         "end escapeKey" & return & return & \
+         "on closeStackRequest" & return & \
+         "   dispatch " & quote & "mcbToolsWindowDone" & quote & " to the cOwner of me with false" & return & \
+         "end closeStackRequest" & return
+   unlock messages
+   if tOldDefault is not empty and there is a stack tOldDefault then
+      set the defaultStack to tOldDefault
+   end if
+   unlock screen
+   return tStack
+end mcbBuildToolsWindow
+
+-- A line of words in the Tools window: the field pName of the stack being
+-- built, which is the defaultStack
+private command mcbToolsWindowLabel pName, pText, pLeft, pTop, pRight, pBottom
+   set the text of field pName to pText
+   set the lockText of field pName to true
+   set the traversalOn of field pName to false
+   set the opaque of field pName to false
+   set the showBorder of field pName to false
+   set the threeD of field pName to false
+   set the borderWidth of field pName to 0
+   set the dontWrap of field pName to false
+   set the rect of field pName to pLeft, pTop, pRight, pBottom
+end mcbToolsWindowLabel
+
+-- The tools without a tick in the Tools window, a comma list
+function mcbToolsWindowOff
+   local tIndex, tButton, tOff
+   if there is not a stack kToolsWindow then
+      return empty
+   end if
+   repeat with tIndex = 1 to the number of buttons of card 1 of stack kToolsWindow
+      put the long id of button tIndex of card 1 of stack kToolsWindow into tButton
+      if the cTool of tButton is not empty and the hilite of tButton is not true then
+         put the cTool of tButton & comma after tOff
+      end if
+   end repeat
+   delete the last char of tOff
+   return tOff
+end mcbToolsWindowOff
+
+-- The Tools window's OK (pKeep true) or its Cancel: the ticks become the
+-- user's choice, or are forgotten, and the window closes. It is deleted a
+-- moment later, once its own script, which called this, has ended.
+command mcbToolsWindowDone pKeep
+   if there is not a stack kToolsWindow then
+      exit mcbToolsWindowDone
+   end if
+   if pKeep is true then
+      mcbChooseToolsOff mcbToolsWindowOff()
+   end if
+   lock messages
+   close stack kToolsWindow
+   unlock messages
+   send "mcbToolsWindowGone" to me in 10 milliseconds
+end mcbToolsWindowDone
+
+on mcbToolsWindowGone
+   lock messages
+   if there is a stack kToolsWindow and the mode of stack kToolsWindow is 0 then
+      delete stack kToolsWindow
+   end if
+   unlock messages
+end mcbToolsWindowGone
 
 -- OXT-Beyond: the bridge's windows in the look of Learn, Home and the
 -- About window: OXT-Beyond's revIDEKitDialog, with pSpec as it describes,
@@ -448,6 +787,9 @@ private function mcbStart
          start using stack kTools
       end if
       set the _ideoverride of stack kTools to true
+      -- Read Only and the tools turned off, kept from an earlier session:
+      -- before the bridge listens, so that no call gets past either
+      mcbApplySwitches
       get mcbServerStart(mcbAssistantFolder(), the long id of me, empty)
    catch tError
       return line 1 of tError
@@ -979,7 +1321,7 @@ on mcbWebAutoStart
 end mcbWebAutoStart
 
 command mcbWebMenuPick
-   local tProblem, tText
+   local tProblem, tText, tReadButton
    if sWebOn is not true then
       answer question "The xTalk MCP Bridge lets Claude, in the Claude desktop app or in Claude Code on this computer, work on the stacks you have open in this web IDE: read them, build cards, controls, scripts and new stacks, and try code. It uses your own Claude plan (Free, Pro, Max, Team or Enterprise): you sign in to Claude's app as usual, and this IDE needs no API key." & return & return & \
             "Connecting links this page to Claude's app on your computer, directly: nothing goes through a server of ours. Your browser may ask whether this page may reach apps on this device; allow it. Then you add the web IDE to Claude once (the next window shows how)." & return & return & \
@@ -1007,8 +1349,20 @@ command mcbWebMenuPick
       put "The xTalk MCP Bridge is on, and waiting for Claude's app: open the Claude desktop app, or start Claude Code, with the OXT-Beyond web IDE set up in it (Claude Setup... shows how). This page connects to it as soon as it is there." into tText
    end if
    put return & return & "Undo Last Change takes back the newest change Claude made to a stack, or the newest run of its code on one." after tText
-   answer information tText with "Disconnect" or "Undo Last Change" or "Claude Setup..." or "Close" titled kTitle
+   -- Read Only and the tools turned off, as the desktop's menu has them
+   put mcbSwitchesText() after tText
+   put mcbReadOnlyButton() into tReadButton
+   answer information tText with "Disconnect" or "Undo Last Change" or tReadButton or "Tools..." or "Claude Setup..." or "Close" titled kTitle
    switch it
+      case "Read Only"
+         mcbReadOnlyOn
+         break
+      case "Allow Changes"
+         mcbReadOnlyOff
+         break
+      case "Tools..."
+         mcbToolsDialog
+         break
       case "Disconnect"
          answer question "Disconnect Claude from this page? What it changed can no longer be undone from here (it stays as it is). You can connect again from Development > Plugins." \
                with "Cancel" or "Disconnect" titled kTitle
@@ -1071,6 +1425,8 @@ private function mcbWebStart
          start using stack kTools
       end if
       set the _ideoverride of stack kTools to true
+      -- (Read Only and the tools turned off, as mcbStart gives them)
+      mcbApplySwitches
       get mcbLinkStart(mcbAssistantFolder(), the long id of me)
       put textDecode(url ("binfile:" & tFolder & "/mcp/web-link.js"), "UTF-8") into tScript
       if tScript is empty then
