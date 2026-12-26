@@ -4203,7 +4203,7 @@ on TestASandboxRunSaysTheChangeOfEachStack
    TestDiagnostic tText
    TestAssert "a run in the sandbox that changes a stack says so", not TestIsError(tReply) and the cMark of tStack is 1 \
          and tText contains ("The run changed the user's stack" && quote & kUserStack & quote & ".")
-   TestAssert "with its change, and nothing about others", tText contains "This is change 1; undo_changes takes the stack back to before the run." \
+   TestAssert "with its change, and nothing about others", tText contains "This is change 1; undo_changes with entry 1 takes the stack back to before the run." \
          and not (tText contains "the first of these stacks")
    put TestCall("list_changes") into tReply
    TestAssert "list_changes has it", TestText(tReply) contains ("Ran code in a sandbox that changed the stack" && quote & kUserStack & quote)
@@ -4216,8 +4216,8 @@ on TestASandboxRunSaysTheChangeOfEachStack
    TestAssert "a run that changes two stacks says which change is whose", not TestIsError(tReply) \
          and tText contains "The run changed 2 of the user's stacks:" and tText contains (quote & kUserStack & quote) \
          and tText contains (quote & "mcbTestSecond" & quote) \
-         and tText contains "This is change 2; undo_changes takes the stack back to before the run." \
-         and tText contains "That change is the first of these stacks alone. The next, in the order they are named, is change 3: undo_changes takes each stack back by its own number."
+         and tText contains "This is change 2; undo_changes with entry 2 takes the stack back to before the run." \
+         and tText contains "That change is the first of these stacks alone. The next, in the order they are named, is change 3: undo_changes takes each stack back by its own number, given as entry."
    -- The stacks in the order the run's answer names them
    if offset(quote & kUserStack & quote, tText) < offset(quote & "mcbTestSecond" & quote, tText) then
       put kUserStack & return & "mcbTestSecond" into tNamed
@@ -5399,7 +5399,7 @@ on TestAStackRunSaysTheChangeOfTheOtherStack
    TestDiagnostic tText
    TestAssert "both changed", not TestIsError(tReply) and the cMark of tStack is 1 and the cMark of stack "mcbTestSecond" is 1
    TestAssert "the answer names the other stack", tText contains ("The run changed the user's stack" && quote & "mcbTestSecond" & quote & ".")
-   TestAssert "and says whose each change is", tText contains "This is change 1; undo_changes takes the stack back to before the run." \
+   TestAssert "and says whose each change is", tText contains "This is change 1; undo_changes with entry 1 takes the stack back to before the run." \
          and tText contains "The next, in the order they are named, is change 2"
    put TestCall("undo_changes", "{`entry`:2}") into tReply
    TestAssert "the other stack goes back by its number", not TestIsError(tReply) and the cMark of stack "mcbTestSecond" is empty and the cMark of stack kUserStack is 1

@@ -3384,7 +3384,7 @@ class McpBridgeServerDescriptionsTest(unittest.TestCase):
         self.assertIn('after a checkpoint', said)
         self.assertNotIn('keeps no checkpoint', said)
         self.assertNotIn('checkpoint undo_changes goes back to', said)
-        self.assertIn('"This is change" && tRan["entry"]', self.bridge)
+        self.assertIn('mcbHowToUndo(tRan["entry"]', self.bridge)
 
     def test_make_changes_names_what_a_field_and_a_widget_take(self):
         said = self.said('make_changes')

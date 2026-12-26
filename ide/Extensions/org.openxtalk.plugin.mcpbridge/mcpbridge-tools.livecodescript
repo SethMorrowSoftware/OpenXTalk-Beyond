@@ -3468,7 +3468,7 @@ private function mcbToolEditScript pArguments
       return mcbResult(tApplied["error"], true)
    end if
    return mcbResult(tWhat & ". The script now has" && the number of lines of tNew && "lines (line numbers after the edit have moved: read again before another edit by lines)." & \
-         return & "This is change" && tApplied["entry"] & "; undo_changes takes it back.", false)
+         return & mcbHowToUndo(tApplied["entry"], "it back"), false)
 end mcbToolEditScript
 
 -- pScript without lines pFrom to pTo
@@ -3572,7 +3572,7 @@ private function mcbToolMakeChanges pArguments
          put return & "Its window was moved to" && tMoved & ", so that all of it, its title bar too, is on the screen and clear of the IDE's menu bar and Tools palette." after tText
       end if
    end if
-   put return & "This is change" && tApplied["entry"] & "; undo_changes takes it back." after tText
+   put return & mcbHowToUndo(tApplied["entry"], "it back") after tText
    return mcbResult(tText, false)
 end mcbToolMakeChanges
 
@@ -3677,7 +3677,7 @@ private function mcbToolRunCode pArguments
       put return & tPaused && "(It was paused before this run.)" after tText
    end if
    if tRan["entry"] is not empty then
-      put return & "This is change" && tRan["entry"] & "; undo_changes takes the stack back to before the run." after tText
+      put return & mcbHowToUndo(tRan["entry"], "the stack back to before the run") after tText
    end if
    put mcbRunsOtherChanges(tRan) after tText
    return mcbResult(tText, tRan["ok"] is not true)
@@ -3728,7 +3728,7 @@ private function mcbRunsOtherChanges pRan
       put "are changes" && tOthers into tOthers
    end if
    return return & "That change is the first of these stacks alone. The next, in the order they are named," && tOthers & \
-         ": undo_changes takes each stack back by its own number."
+         ": undo_changes takes each stack back by its own number, given as entry."
 end mcbRunsOtherChanges
 
 -- Saves a stack (its main stack, with its substacks) to its file, after
@@ -4421,6 +4421,13 @@ private function mcbUndoneNumbers pUndone
    return tText
 end mcbUndoneNumbers
 
+-- What an answer says of the change it made, pEntry: how to undo it, with
+-- pWhat, what that takes back. The parameter is named: a call that gave
+-- the number as "change", the word used here, undid nothing.
+private function mcbHowToUndo pEntry, pWhat
+   return "This is change" && pEntry & "; undo_changes with entry" && pEntry && "takes" && pWhat & "."
+end mcbHowToUndo
+
 -- The numbers of changes (one per line) in a sentence: "number 3",
 -- "numbers 5, 4 and 3"
 private function mcbChangeNumbers pNumbers
@@ -4570,7 +4577,7 @@ private function mcbToolSetScriptFromFile pArguments
       put return & "Its first line (" & tNamed & ") names a script-only stack and is not code: it was left empty, so the lines keep the file's numbers." after tText
    end if
    put return & "Nothing ran. A handler such as openStack runs when the stack is next opened, or when you call it with run_code." after tText
-   put return & "This is change" && tApplied["entry"] & "; undo_changes takes it back." after tText
+   put return & mcbHowToUndo(tApplied["entry"], "it back") after tText
    return mcbResult(tText, false)
 end mcbToolSetScriptFromFile
 
