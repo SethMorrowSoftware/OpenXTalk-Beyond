@@ -44,7 +44,7 @@ on TestSetup
    -- mcbTestSetAnswer says, and records what it was asked
    put "local sAnswer, sAsked, sAskedDetails, sDeleteDuringAsk" & return & \
          "on mcbTestDeleteDuringAsk pObject" & return & "put pObject into sDeleteDuringAsk" & return & "end mcbTestDeleteDuringAsk" & return & \
-         "on ideMessageSend pMessage, pTarget" & return & "end ideMessageSend" & return & \
+         "on ideMessageSend pMessage, pTarget" & return & "global gMcbTestToldIDE" & return & "put pMessage && pTarget & return after gMcbTestToldIDE" & return & "end ideMessageSend" & return & "function mcbTestToldIDE" & return & "global gMcbTestToldIDE" & return & "return gMcbTestToldIDE" & return & "end mcbTestToldIDE" & return & \
          "on revIDESetEdited pStack" & return & "end revIDESetEdited" & return & \
          "on mcbTestSetAnswer pAnswer" & return & "put pAnswer into sAnswer" & return & "end mcbTestSetAnswer" & return & \
          "function mcbConfirm pTitle, pDetail, pYes" & return & "put pTitle & return after sAsked" & return & \
@@ -2406,3 +2406,91 @@ on TestAStackOfAMadeStacksNameIsNotTakenForIt
    TestAssert "a made stack the user worked in is asked about", TestIsError(tReply) and there is a stack "mcbTestMadeThen" \
          and mcbTestAsked() is not tAsked
 end TestAStackOfAMadeStacksNameIsNotTakenForIt
+
+--------------------------------------------------------------------------------
+-- close_stack and the journal: what a review found
+
+-- close_stack deleted the stack with messages locked and told the IDE
+-- nothing, so the Script Editor, the Inspector and the Application Browser
+-- went on showing a stack that was gone, and its mark of changes not saved
+-- stayed for the next stack of its name. It now tells the IDE what the
+-- IDE's own close tells it: the first while the stack is still there, the
+-- rest once it has gone. The IDE's handlers are stand-ins here that record
+-- what they were told, and whether the stack was there then.
+on TestCloseStackTellsTheIDE
+   local tReply, tStack, tCalls, tBack
+   global gMcbTestEdited, gMcbTestCloseCalls
+   TestStart
+   put "global gMcbTestCloseCalls" & return & \
+         "on revIDEHandleObjectDeleted pObject" & return & \
+         "put " & quote & "deleted" & quote & " && pObject && (there is a pObject) & return after gMcbTestCloseCalls" & return & \
+         "end revIDEHandleObjectDeleted" & return & \
+         "on revIDEAppBrowserStacksRemoved pStacks" & return & "replace return with comma in pStacks" & return & \
+         "put " & quote & "removed" & quote & " && pStacks && (there is a stack (item 1 of pStacks)) & return after gMcbTestCloseCalls" & return & \
+         "end revIDEAppBrowserStacksRemoved" & return & \
+         "on revIDESetUnedited pName" & return & \
+         "put " & quote & "unedited" & quote & " && pName & return after gMcbTestCloseCalls" & return & \
+         "end revIDESetUnedited" & return into tBack
+   create invisible stack "mcbTestBack"
+   set the script of stack "mcbTestBack" to tBack
+   insert the script of stack "mcbTestBack" into back
+   put TestUserStack() into tStack
+   create invisible stack "mcbTestSub"
+   set the mainStack of stack "mcbTestSub" to kUserStack
+   put kUserStack into gMcbTestEdited
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put empty into gMcbTestCloseCalls
+   put TestCall("close_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the stack is closed", not TestIsError(tReply) and there is not a stack kUserStack
+   put gMcbTestCloseCalls into tCalls
+   TestDiagnostic tCalls
+   TestDiagnostic mcbTestToldIDE()
+   TestAssert "the Script Editor and the Inspector hear of it while it is still there", line 1 of tCalls is ("deleted" && tStack && "true")
+   TestAssert "those who asked are told that it has gone", ("ideDestroyStack" && tStack) is among the lines of mcbTestToldIDE()
+   TestAssert "the Application Browser is given its name and its substacks', once it has gone", \
+         ("removed" && kUserStack & ",mcbTestSub" && "false") is among the lines of tCalls
+   TestAssert "the mark of changes not saved is taken off the stack and its substack", \
+         ("unedited" && kUserStack) is among the lines of tCalls and ("unedited mcbTestSub") is among the lines of tCalls
+   -- A stack that is kept is not said to be gone
+   put TestUserStack() into tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put empty into gMcbTestCloseCalls
+   put TestCall("close_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestAssert "a stack the user keeps is not said to be gone", TestIsError(tReply) and there is a stack kUserStack \
+         and gMcbTestCloseCalls is empty
+   put empty into gMcbTestEdited
+end TestCloseStackTellsTheIDE
+
+-- The changes made to a stack stayed in the journal when close_stack
+-- closed it, still "applied": the next undo_changes took them back in
+-- whatever stack had that name by then, and one that had made the stack
+-- deleted the user's new stack of that name. They are closed with the
+-- stack now: listed as such, and never undone.
+on TestCloseStackEndsWhatWasChangedInIt
+   local tReply
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`mcbMadeStack`,`rect`:[100,100,400,300]}," & \
+         "{`action`:`create`,`kind`:`button`,`name`:`B`}]}") into tReply
+   TestAssert "a stack is made", not TestIsError(tReply) and there is a stack "mcbMadeStack"
+   put TestCall("close_stack", "{`stack`:`mcbMadeStack`}") into tReply
+   TestAssert "and closed", not TestIsError(tReply) and there is not a stack "mcbMadeStack"
+   -- The user makes one of the same name, with work of their own in it
+   create invisible stack "mcbMadeStack"
+   create button "Mine" in card 1 of stack "mcbMadeStack"
+   put TestCall("list_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the change is listed as closed with its stack", TestText(tReply) contains "1: " and TestText(tReply) contains "its stack was closed" \
+         and not (TestText(tReply) contains "(applied)")
+   put TestCall("undo_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "there is nothing to undo", TestIsError(tReply) and TestText(tReply) contains "nothing to undo"
+   put TestCall("undo_changes", "{`entry`:1}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "and the change itself says why", TestIsError(tReply) and TestText(tReply) contains "Nothing was undone" \
+         and TestText(tReply) contains "closed"
+   TestAssert "the user's new stack is as they made it", there is a stack "mcbMadeStack" \
+         and there is a button "Mine" of card 1 of stack "mcbMadeStack"
+   delete stack "mcbMadeStack"
+end TestCloseStackEndsWhatWasChangedInIt

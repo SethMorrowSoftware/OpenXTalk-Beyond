@@ -3213,7 +3213,7 @@ end mcbUnsavedState
 -- the temporary folder; any other is asked about (and, when it has changes
 -- not saved, always, even with asking off: they are lost)
 private function mcbToolCloseStack pStackName
-   local tTarget, tMain, tName, tFile, tMade, tDetail, tLoses, tCopy, tError, tAllowed
+   local tTarget, tMain, tName, tFile, tMade, tDetail, tLoses, tCopy, tError, tAllowed, tStacks
    if pStackName is empty then
       return mcbResult("Nothing was closed: name the stack to close (list_stacks names them).", true)
    end if
@@ -3255,6 +3255,13 @@ private function mcbToolCloseStack pStackName
          put empty into tCopy
       end try
    end if
+   -- The stack and its substacks, by name: they are named to the IDE once
+   -- they are gone, when nothing can be asked of them any more
+   put tName into tStacks
+   if the substacks of tMain is not empty then
+      put return & the substacks of tMain after tStacks
+   end if
+   mcbTellIDEOfClose true, tMain, tStacks
    try
       lock messages
       delete tMain
@@ -3263,6 +3270,10 @@ private function mcbToolCloseStack pStackName
       unlock messages
       return mcbResult("The stack" && quote & tName & quote && "was not closed:" && line 1 of tError, true)
    end try
+   mcbTellIDEOfClose false, tMain, tStacks
+   -- What was changed in it can no longer be undone, and must not be
+   -- undone into another stack that is given its name later
+   xtaBuildStackGone tName
    if sMadeStacks[tName] is true then
       delete variable sMadeStacks[tName]
    end if
@@ -3275,6 +3286,43 @@ private function mcbToolCloseStack pStackName
    end if
    return mcbResult("Closed the stack" && quote & tName & quote & ".", false)
 end mcbToolCloseStack
+
+-- Tells the IDE what its own "close and remove from memory" tells it
+-- (revIDERemoveFromMemory), which close_stack left out: the stack was
+-- deleted with messages locked, so the IDE's windows heard nothing and
+-- went on showing it. With pBefore, while the main stack pMain (a long id)
+-- is still there: the Script Editor and the Inspector let go of it. After
+-- it has gone: those who asked to hear of ideDestroyStack are told, the
+-- Application Browser takes pStacks (the main stack's name, then its
+-- substacks', a line each) off its list, and the IDE forgets that they
+-- had changes not saved, so that a new stack of the same name does not
+-- start as changed. Each call is in "try": where there is no IDE (the
+-- tests) nothing answers, and one window that fails does not keep the
+-- others from hearing.
+private command mcbTellIDEOfClose pBefore, pMain, pStacks
+   local tError, tName
+   if pBefore then
+      try
+         revIDEHandleObjectDeleted pMain
+      catch tError
+      end try
+      exit mcbTellIDEOfClose
+   end if
+   try
+      ideMessageSend "ideDestroyStack", pMain
+   catch tError
+   end try
+   try
+      revIDEAppBrowserStacksRemoved pStacks
+   catch tError
+   end try
+   repeat for each line tName in pStacks
+      try
+         revIDESetUnedited tName
+      catch tError
+      end try
+   end repeat
+end mcbTellIDEOfClose
 
 -- The file save_stack saves pStack as, from the path Claude gave: an array
 -- with "file" (a full path with slashes, and a stack file's extension), or
@@ -3345,6 +3393,11 @@ private function mcbToolListChanges
    local tEntries, tIndex, tText
    put xtaBuildEntries() into tEntries
    repeat with tIndex = 1 to the number of elements of tEntries
+      if tEntries[tIndex]["state"] is "closed" then
+         -- (its stack was closed since: xtaBuildStackGone)
+         put tEntries[tIndex]["number"] & ":" && tEntries[tIndex]["summary"] && "(its stack was closed since, so it cannot be undone)" & return after tText
+         next repeat
+      end if
       put tEntries[tIndex]["number"] & ":" && tEntries[tIndex]["summary"] && "(" & tEntries[tIndex]["state"] & ")" & return after tText
    end repeat
    if tText is empty then
