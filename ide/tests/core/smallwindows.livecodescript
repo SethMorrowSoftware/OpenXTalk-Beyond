@@ -21,10 +21,15 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- Ubuntu's font in Replicate and the icon chooser; buttons and menus were
 -- lower than a Mac's, which lost their upper edge; and the groups of three
 -- windows had no frame on a Mac. The Tools palette's options cut "Vector
--- Shapes" off.
+-- Shapes" off, and the Quick Dictionary "Expression"; the words of Restore
+-- Development Tools touched the edges of their button. Three windows had no
+-- title, so their title bars showed the names they have inside the IDE.
 
 -- Each window's file in Toolset/palettes, and its stack
-constant kWindows = "revrotate.livecode:revRotate,revmenumanager.rev:revMenuManager,revmenumanager.rev:revNewMenu,revmenumanager.rev:revMenuDialog,revplugineditor.rev:revPlugInEditor,revaddlibrarystack.livecode:revAddLibraryStack,revmessagewatcher.rev:revSuppressMessages,replicate.oxtstack:revReplicate,reviconchooser.rev:revIconChooser,tools/toolsPopupOptions.oxtstack:toolsPopupOptions"
+constant kWindows = "revrotate.livecode:revRotate,revmenumanager.rev:revMenuManager,revmenumanager.rev:revNewMenu,revmenumanager.rev:revMenuDialog,revplugineditor.rev:revPlugInEditor,revaddlibrarystack.livecode:revAddLibraryStack,revmessagewatcher.rev:revSuppressMessages,replicate.oxtstack:revReplicate,reviconchooser.rev:revIconChooser,tools/toolsPopupOptions.oxtstack:toolsPopupOptions,revrestore.livecode:revRestore,../../Plugins/Quick Dictionary.livecode:Quick Dictionary"
+
+-- The windows that had no title
+constant kTitled = "tools/revBrushpopup.livecode:revBrushpopup,snippet viewer/revidesnippetviewer.livecode:revIDESnippetViewer,inspector/editors/com.livecode.pi.svgiconfilter.livecode:com.livecode.pi.svgiconfilter"
 
 -- The windows whose groups have the system's frame, and how many
 constant kFramed = "revRotate:1,revSuppressMessages:2,revMenuManager:3"
@@ -37,7 +42,7 @@ on TestSetup
    put __Shared("_windowwords") into sWords
    insert the script of sWords into back
    lock messages
-   repeat for each item tWindow in kWindows
+   repeat for each item tWindow in kWindows & comma & kTitled
       __Load tWindow
    end repeat
    unlock messages
@@ -51,7 +56,7 @@ on TestTeardown
    lock messages
    repeat for each line tStack in the mainStacks
       if tStack is among the lines of sLoaded then next repeat
-      if tStack begins with "rev" or tStack is "toolsPopupOptions" then delete stack tStack
+      if tStack begins with "rev" or tStack is among the items of "toolsPopupOptions,Quick Dictionary,com.livecode.pi.svgiconfilter" then delete stack tStack
    end repeat
    unlock messages
 end TestTeardown
@@ -91,6 +96,15 @@ on TestTheirWordsHaveRoom
       closeUnseen tStack
    end repeat
 end TestTheirWordsHaveRoom
+
+on TestTheirTitleBarsHaveWords
+   local tWindow, tStack
+   repeat for each item tWindow in kTitled
+      put __Stack(tWindow) into tStack
+      TestDiagnostic tStack & ":" && the title of stack tStack
+      TestAssert tStack && "has a title of its own", the title of stack tStack is not empty and the title of stack tStack is not tStack
+   end repeat
+end TestTheirTitleBarsHaveWords
 
 on TestTheirButtonsAreAsHighAsAMacs
    local tWindow, tStack, tLow
