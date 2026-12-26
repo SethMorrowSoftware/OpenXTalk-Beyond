@@ -2275,6 +2275,52 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
         read_on()
         self.assertIn('serverInfo', self.receive()['result'])
 
+    def test_calls_sent_at_once_wait_for_the_client_to_take_the_answers(self):
+        # Six calls for a picture are sent at once, and no answer is taken.
+        # All six were read before the first answer was there, so that
+        # holding standard input did not hold them: each was sent to
+        # OXT-Beyond and its picture kept in memory with the rest. Now the
+        # next is not sent while megabytes of answers wait.
+        self.big_pictures()
+        read_on = self.start_unread()
+        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
+        ids = [self.send('tools/call', {'name': 'look_at_card', 'arguments': {}}) for _ in range(6)]
+        self.assertTrue(self.wait_for(lambda: len(self.calls_got()) >= 1))
+        time.sleep(2)
+        self.assertLessEqual(len(self.calls_got()), 2, 'the rest wait for the client to take the first')
+        # The client reads again: every call is made and answered, in order
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+        for sent in ids:
+            reply = self.receive()
+            self.assertEqual(reply['id'], sent)
+            self.assertEqual(len(reply['result']['content'][1]['data']), 6 * 1024 * 1024)
+        self.assertEqual(self.calls_got(), ['look_at_card'] * 6)
+
+    def test_a_call_that_waited_too_long_for_the_client_says_so(self):
+        # A call that waits its turn longer than OXT_MCP_BUSY_WAIT_MS is
+        # refused and not sent later. Here it is the client that holds it
+        # up, and the refusal says that, not that OXT-Beyond is busy
+        self.big_pictures()
+        read_on = self.start_unread(OXT_MCP_BUSY_WAIT_MS='1500')
+        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
+        ids = [self.send('tools/call', {'name': 'look_at_card', 'arguments': {}}) for _ in range(5)]
+        self.assertTrue(self.wait_for(lambda: len(self.calls_got()) >= 1))
+        time.sleep(2.5)
+        made = len(self.calls_got())
+        self.assertLessEqual(made, 2)
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+        replies = [self.receive() for _ in ids]
+        self.assertEqual(sorted(reply['id'] for reply in replies), ids)
+        refused = [reply['result'] for reply in replies if reply['result'].get('isError')]
+        self.assertEqual(len(refused), len(ids) - made)
+        for result in refused:
+            self.assertEqual(result['content'][0]['text'], 'Not sent to OXT-Beyond, and nothing was done: your app has not yet '
+                             'taken the answers to earlier calls. Send this call again.')
+        time.sleep(0.3)
+        self.assertEqual(len(self.calls_got()), made, 'a call that was refused is not sent later')
+
     def wait_for(self, condition, seconds=10):
         deadline = time.time() + seconds
         while time.time() < deadline:

@@ -822,6 +822,10 @@ const STALE = 'OXT-Beyond is not running: the bridge\'s file was left by an OXT-
 const BUSY = 'OXT-Beyond is still busy with an earlier request: it may be waiting for the user to answer a question there, ' +
   'or running code. Ask the user to look at OXT-Beyond, then try again.';
 
+// To a call that waited its turn too long while the client took no answers
+const NOT_TAKEN = 'Not sent to OXT-Beyond, and nothing was done: your app has not yet taken the answers to earlier calls. ' +
+  'Send this call again.';
+
 const WEB_NOT_CONNECTED = 'The OXT-Beyond web IDE is not connected. Ask the user to open the web IDE in their browser, ' +
   'on this computer, and choose Development > Plugins > xTalk MCP Bridge, then Connect; then try again.';
 
@@ -1051,13 +1055,16 @@ class Bridge {
       ticket.started = true;
       return this.callAside(tool, args);
     }
-    const run = () => {
+    const go = () => {
       if (ticket.abandoned || ticket.cancelled) {
         return Promise.reject(new BridgeError(ticket.cancelled ? 'Cancelled.' : BUSY));
       }
       ticket.started = true;
       return this.dispatch(tool, args, ticket);
     };
+    // Not while megabytes of answers wait for the client to take them:
+    // this one's would only wait in memory with them (writeMessage)
+    const run = () => (inputHeld ? outputTaken().then(go) : go());
     const busy = this.waiting > 0;
     this.waiting++;
     const result = this.queue.then(run, run);
@@ -1070,6 +1077,11 @@ class Bridge {
       const timer = setTimeout(() => {
         if (!ticket.started) {
           ticket.abandoned = true;
+          if (inputHeld) {
+            // It is the client that holds it up, not OXT-Beyond
+            reject(new BridgeError(NOT_TAKEN));
+            return;
+          }
           // A call answered early that still goes on is what it is busy
           // with: pending_result waits for it
           const running = stillRunning();
@@ -2580,8 +2592,11 @@ async function pendingResult(args, state) {
 // the client has taken them, or after OUTPUT_WAIT_MS at the latest, so
 // that a client stuck writing its requests is never left stuck for good.
 // It is standard input itself that is paused, which the file Claude's app
-// started reads for whichever code serves.
+// started reads for whichever code serves. Calls already read wait too
+// (outputTaken): twelve sent at once were all read before the first
+// answer was there, and each was sent on, its picture kept with the rest.
 let inputHeld = false;
+let outputWaiters = [];
 
 function writeMessage(message) {
   process.stdout.write(JSON.stringify(message) + '\n');
@@ -2596,9 +2611,18 @@ function writeMessage(message) {
     process.stdout.removeListener('drain', readOn);
     inputHeld = false;
     process.stdin.resume();
+    const waiters = outputWaiters;
+    outputWaiters = [];
+    waiters.forEach((go) => go());
   };
   timer = setTimeout(readOn, OUTPUT_WAIT_MS);
   process.stdout.once('drain', readOn);
+}
+
+// Resolves when the client has taken the answers that waited for it, or
+// OUTPUT_WAIT_MS have passed: the next call goes to OXT-Beyond then
+function outputTaken() {
+  return new Promise((resolve) => outputWaiters.push(resolve));
 }
 
 // An answer goes to the client as a line of its own, or to out when it is

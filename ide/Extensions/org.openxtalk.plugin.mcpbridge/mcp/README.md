@@ -158,8 +158,8 @@ Claude can do the same things the xTalk Assistant's tools do:
   for it, and a call sent meanwhile is told which call OXT-Beyond is
   still busy with. While Claude's app does not take the server's
   answers (more than 4 MB of them wait), the server reads no further
-  request until it has, or 30 seconds have passed
-  (`OXT_MCP_OUTPUT_WAIT_MS`).
+  request, and sends OXT-Beyond no further call, until it has, or 30
+  seconds have passed (`OXT_MCP_OUTPUT_WAIT_MS`).
 - **Long work while you are away:** set a script from a file on your
   computer (`set_script_from_file`, for a script too long to send in a
   call; OXT-Beyond shows you the file's path, size, SHA-256 and text
