@@ -4527,3 +4527,32 @@ on TestTheGuideSaysWhenCloseStackAsks
          tText contains "For any other stack the user is asked first, and when it has changes it would lose, even with asking turned off."
    TestAssert "and no longer only when it has changes", not (tText contains "Any other stack is closed only after the user says yes")
 end TestTheGuideSaysWhenCloseStackAsks
+
+-- What the guide tells Claude of run_code, close_stack and stack files is
+-- what they do: a run in the sandbox that changed the user's stack has a
+-- change number as a run on the stack has, return gives its value in both,
+-- a stack Claude made is asked about once the user has added to it, and
+-- the user is asked before a stack file is opened
+on TestTheGuideSaysWhatRunsAndStackFilesDo
+   local tText, tReply, tStack
+   TestStart
+   put TestText(TestCall("xtalk_guide")) into tText
+   replace return & "  " with space in tText
+   TestAssert "a run that changed the user's stack can be undone, in the sandbox too", \
+         tText contains "A run that changed the user's stack, in the sandbox too, can be undone: the answer gives the number of the change, for `undo_changes`." \
+         and not (tText contains "after a checkpoint")
+   TestAssert "nothing against return", not (tText contains "gives nothing back")
+   TestAssert "the keys that stop a run, on a Mac too", tText contains "(Control-period, Command-period on a Mac)"
+   TestAssert "what closes at once", tText contains "One you made here, never saved and with nothing in it that the user added, closes at once"
+   TestAssert "a stack file is asked about", tText contains "before saving a stack, before opening a stack file that is not open, and before undoing what they have changed since"
+   put TestUserStack() into tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cMark of this stack to 1\nreturn 5`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "on the stack: the value and the change", TestText(tReply) contains "It returned: 5" and TestText(tReply) contains "This is change 1; undo_changes"
+   put TestCall("run_code", "{`code`:`set the cMark of stack \`" & kUserStack & "\` to 2\nreturn 6`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "in the sandbox: the same", TestText(tReply) contains "It returned: 6" and TestText(tReply) contains "This is change 2; undo_changes"
+   put TestCall("undo_changes", "{}") into tReply
+   TestAssert "and it is undone", not TestIsError(tReply) and the cMark of tStack is 1
+end TestTheGuideSaysWhatRunsAndStackFilesDo

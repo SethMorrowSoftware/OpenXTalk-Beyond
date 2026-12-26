@@ -591,7 +591,11 @@ on TestGuideJson
    TestAssert "jsonDecode reads JSON", tData["list"][2] is 20
    stop using stack tCodec
    TestAssert "the guide says so", guideFlat(guidePart("## 2.")) contains "writes every array as an object" \
-         and guideFlat(guidePart("## 2.")) contains "throws on text that is not JSON" and guidePart("## 2.") contains "`jsonEncode(tArray)`"
+         and guideFlat(guidePart("## 2.")) contains "throws on text that is not JSON"
+   -- (of the JSON Codec, which is OXT-Beyond's, in its own part)
+   TestAssert "and what the JSON Codec does, where it says what OXT-Beyond adds", guideFlat(guidePart("## 4.")) contains \
+         "the JSON Codec library: `jsonEncode` writes an array keyed 1, 2, 3 as a list, and `jsonDecode` reads JSON." \
+         and not (guidePart("## 2.") contains "jsonEncode")
 end TestGuideJson
 
 on TestGuideBadBytesLeaveNoError
@@ -1119,3 +1123,58 @@ on TestGuideFitsOnEveryPlatform
    TestAssert "the longest last line is longer than this one or the same", tMost >= the number of chars of tText
    TestAssert "under 32 KB with the longest of them", tMost < 32768
 end TestGuideFitsOnEveryPlatform
+
+-- The JSON Codec is OXT-Beyond's. The guide spoke of its two functions in
+-- the part on the internet, which every IDE is given, so a model in
+-- LiveCode read of functions that IDE does not have.
+on TestGuideInAnotherIDENamesNoJSONCodec
+   local tOther
+   guideHost "LiveCode"
+   put guideText() into tOther
+   guideHost empty
+   TestAssert "it is a guide for another IDE", tOther contains "This IDE is LiveCode"
+   TestAssert "nothing of the JSON Codec", not (tOther contains "jsonEncode") and not (tOther contains "jsonDecode") and not (tOther contains "JSON Codec")
+   TestAssert "what JsonExport makes of a list is still said", guideFlat(tOther) contains "so a list keyed 1, 2, 3 comes out as `{"
+end TestGuideInAnotherIDENamesNoJSONCodec
+
+-- "2026-03-15" is the form most data has, and convert leaves it as it is
+-- unless it is told the form. OXT-Beyond's engine has a name for it.
+on TestGuideConvertReadsAnSQLDate
+   local tDate, tResult, tOther
+   put "2026-03-15" into tDate
+   do "convert tDate from sql date to dateItems"
+   TestDiagnostic tDate
+   TestAssert "convert reads it when it is told that it is an sql date", tDate is "2026,3,15,0,0,0,1"
+   put "2026-03-15" into tDate
+   convert tDate to dateItems
+   put the result into tResult
+   TestAssert "and not without that", tDate is "2026-03-15" and tResult is "invalid date"
+   TestAssert "the guide says both", guideFlat(guidePart("## 4.")) contains \
+         ("`convert tDate from sql date to dateItems`, which reads" && quote & "2026-03-15" & quote) \
+         and guideFlat(guidePart("## 2.")) contains ("leaves" && quote & "2026-03-15" & quote && "as it is")
+   guideHost "LiveCode"
+   put guideText() into tOther
+   guideHost empty
+   TestAssert "and names the sql date in OXT-Beyond alone", not (tOther contains "sql date")
+end TestGuideConvertReadsAnSQLDate
+
+-- What the guide says of run_code. It told of a checkpoint after a run on
+-- the stack only, though a run in the sandbox that changes the user's
+-- stack is saved first and undone in the same way (build.livecodescript
+-- tests it); that return gives nothing back on the stack, though it does;
+-- of Control-period alone; and that the user is asked each time, though
+-- they can allow runs for the session.
+on TestGuideSaysWhatRunCodeDoes
+   local tPart, tValue
+   create invisible stack "xtaGuideProbe"
+   -- (as xtaRunCode runs code on a stack)
+   send script "get 2" & return & "return it * 3" to stack "xtaGuideProbe"
+   put the result into tValue
+   TestAssert "return gives its value to a run on a stack", tValue is 6
+   put guideFlat(guidePart("## 7.")) into tPart
+   TestAssert "what a run changes can be undone, in the sandbox too", \
+         tPart contains "What a run changes in the user's stack can be undone, in the sandbox too." and not (tPart contains "after a checkpoint")
+   TestAssert "nothing against return", tPart contains "what they returned" and not (tPart contains "gives nothing back")
+   TestAssert "the keys that stop a run, on a Mac too", tPart contains "(Control-period, Command-period on a Mac)"
+   TestAssert "the user says yes, not each time", guideFlat(guidePart("## 1.")) contains "run code, after the user says yes in the assistant's window"
+end TestGuideSaysWhatRunCodeDoes

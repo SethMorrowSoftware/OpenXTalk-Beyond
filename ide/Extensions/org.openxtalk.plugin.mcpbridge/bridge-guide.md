@@ -63,8 +63,9 @@ it whenever you write xTalk Script.
 
 - Your app asks the user before each tool, the first time or every time
   as they chose. The IDE itself asks them again, showing what it is
-  about, before every run of code, before saving a stack, and before
-  undoing what they have changed since. The user can turn off the
+  about, before every run of code, before saving a stack, before opening
+  a stack file that is not open, and before undoing what they have
+  changed since. The user can turn off the
   question before runs and saves (Stop Asking, in the bridge's menu
   item, or your tool `set_asking`, which shows them a warning they must
   accept; use it only when they ask you to work without approvals):
@@ -112,20 +113,22 @@ it whenever you write xTalk Script.
   save without being asked. Build a large one over several batches, a
   card or a menu and its scripts at a time.
 - `close_stack` closes a stack you are done with, so test stacks do not
-  pile up in the user's IDE. One you made here and never saved closes
-  at once, and a copy is kept in the temporary folder (its path is in
-  the answer). For any other stack the user is asked first, and when it
-  has changes it would lose, even with asking turned off.
+  pile up in the user's IDE. One you made here, never saved and with
+  nothing in it that the user added, closes at once, and a copy is kept
+  in the temporary folder (its path is in the answer). For any other
+  stack the user is asked first, and when it has changes it would lose,
+  even with asking turned off.
 - `run_code` runs statements and gives back what they put into the
   Message Box, what they returned and any error, with its line. In the
   sandbox (the default) the code runs in a hidden stack, with the
   handlers you give; on the user's stack it runs as the Message Box runs
-  code there, after a checkpoint `undo_changes` goes back to (a run that
-  changed nothing keeps none), and `return` gives nothing back: `put` the
-  value. The user reads every run before it starts, so keep the code
-  short and plain: past 3,000 characters a run is refused, unless
-  the IDE can show it in a scrolling window (up to 20,000). Code that waits for the user (`answer`, `ask`) or runs
-  for long holds up the IDE. A run the user stopped (Control-period)
+  code there. A run that changed the user's stack, in the sandbox too,
+  can be undone: the answer gives the number of the change, for
+  `undo_changes`. The user reads every run before it starts, so keep the
+  code short and plain: past 3,000 characters a run is refused, unless
+  the IDE can show it in a scrolling window (up to 20,000). Code that
+  waits for the user (`answer`, `ask`) or runs for long holds up the
+  IDE. A run the user stopped (Control-period, Command-period on a Mac)
   comes back saying so: do not run it again as it was.
 - `check_code` compiles code on the IDE's engine without running it,
   as the Script Editor does, and also reports curly quotes, lines outside
