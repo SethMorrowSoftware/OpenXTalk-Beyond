@@ -109,6 +109,7 @@ on:
       - tools/ci/mac_nightly.py
       - tools/ci/android_runs.py
       - tools/ci/release_assets.py
+      - tools/ci/release_notes.py
       - tools/oxt/components.py
 
 permissions:
