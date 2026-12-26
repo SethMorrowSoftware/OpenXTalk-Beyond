@@ -3518,5 +3518,66 @@ class McpBridgeServerCancelWhileHeldTest(McpBridgeServerBase):
         self.assertEqual(faults.calls_got(self), ['look_at_card', 'look_at_card', 'list_stacks'])
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeWebRelayCutOffTest(McpBridgeWebLaterBase):
+    """The server that holds the port ends while its answer to a call
+    passed on to it is on its way."""
+
+    def holder(self):
+        """A stand-in for the server that holds the port: it proves to a
+        hello that it holds the key, and its answer to each call relayed
+        ends after its head and the beginning of its body, as that of a
+        server that ends while it sends one does. The calls it was sent."""
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(('127.0.0.1', self.port))
+        listener.listen(8)
+        self.addCleanup(listener.close)
+        calls = []
+
+        def serve():
+            while True:
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                with conn:
+                    data = b''
+                    while b'\r\n\r\n' not in data:
+                        chunk = conn.recv(65536)
+                        if not chunk:
+                            break
+                        data += chunk
+                    line = data.split(b'\r\n', 1)[0].decode('utf-8', 'replace')
+                    if line.startswith('GET /relay-hello?n='):
+                        nonce = line.split('n=', 1)[1].split(' ')[0]
+                        body = json.dumps({'proof': hmac.new(WEB_KEY.encode('utf-8'), ('relay-hello\n' + nonce).encode('utf-8'),
+                                                             hashlib.sha256).hexdigest()}).encode('utf-8')
+                        conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n'
+                                     b'Content-Length: ' + str(len(body)).encode('ascii') + b'\r\n\r\n' + body)
+                    elif line.startswith('POST /relay '):
+                        calls.append(line)
+                        conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n'
+                                     b'{"response":"')
+                        time.sleep(0.2)
+        threading.Thread(target=serve, daemon=True).start()
+        return calls
+
+    def test_web_a_relayed_answer_cut_off_half_way_does_not_hold_the_calls_up(self):
+        # Such an answer has no end, and nothing else ended the wait for
+        # it: the call was never answered, and every call after it was
+        # refused as busy for as long as the server ran
+        calls = self.holder()
+        self.start_web(OXT_MCP_WEB_WATCH_MS='0')
+        result = self.call('look_at_card')
+        self.assertTrue(result['isError'], result)
+        self.assertIn('ended or stopped answering before it gave the answer', result['content'][0]['text'])
+        self.assertIn('may or may not have been done', result['content'][0]['text'])
+        self.assertEqual(len(calls), 1)
+        # The next call has its turn at once
+        result = self.call('list_stacks')
+        self.assertTrue(result['isError'], result)
+        self.assertNotIn('still busy', result['content'][0]['text'])
+
+
 if __name__ == '__main__':
     unittest.main()

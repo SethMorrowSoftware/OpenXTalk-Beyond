@@ -1358,6 +1358,16 @@ function relayRequest(port, method, path, body, timeoutMs) {
           reject(new Error('its answer is not JSON'));
         }
       });
+      // An answer cut off half way (the other server ended while it sent
+      // it) has no end, and its connection is gone, so no time runs out
+      // either: until 0.4.0 the call then waited for good, and every call
+      // after it was refused as busy. It fails as a connection reset does.
+      res.on('error', reject);
+      res.on('close', () => {
+        if (!res.complete) {
+          reject(Object.assign(new Error('its answer was cut off'), { code: 'ECONNRESET' }));
+        }
+      });
     });
     req.setTimeout(timeoutMs, () => req.destroy(new Error('it did not answer in time')));
     req.on('error', reject);
