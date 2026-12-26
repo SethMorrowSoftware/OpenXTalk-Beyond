@@ -3853,6 +3853,13 @@ private command xtbRestore pObject, pSnap, pNames, pExtras, pWindow
       if tName is among the items of "id,altId,fileName" or (tIsStack and toLower(tName) is among the items of kWindowProperties) then
          next repeat
       end if
+      -- Which button the keyboard is on is not part of what is put back (a
+      -- button that had it would look armed for good, one that has it would
+      -- not hear Return any more), nor is whether the user has minimised
+      -- the window. What the change itself set is back already.
+      if tName is among the items of "armed,defaultButton,iconic" then
+         next repeat
+      end if
       -- A layer the batch did not set is left as it is. It is another
       -- number when the user has deleted, or sent back, another control,
       -- and Undo does not ask about a layer: the number it had would move
@@ -4397,8 +4404,11 @@ end xtbPrint
 -- name, its script and its custom properties, every set; with pDeep, what
 -- it holds after it, in order (a stack's cards, a card's controls, a
 -- group's). Its layer is left out, as the order says it; so is a stack's
--- id, which is the engine's count of the ids it gave, and unless pAll, a
--- stack's rect (where its window is).
+-- id, which is the engine's count of the ids it gave, and what changes
+-- while nobody changes the object: which button the keyboard is on, and
+-- the frame an animated picture has come to. Unless pAll, so is how the
+-- user looks at it: where a stack's window is, and how far a field or a
+-- group is scrolled.
 
 -- The main stack of pStack and its substacks, as text: two stacks that
 -- are the same give the same text
@@ -4421,6 +4431,19 @@ private function xtbStateText pObject, pDeep, pAll
       put tType && "id" && the id of pObject & return into tText
    end if
    put the properties of pObject into tProps
+   -- (On Windows and Linux a click leaves the keyboard on the button. Undo
+   -- then asked about a button that the user had only tried, as changed
+   -- since.)
+   delete variable tProps["armed"]
+   delete variable tProps["defaultButton"]
+   if tProps["repeatCount"] is not 0 then
+      delete variable tProps["currentFrame"]
+   end if
+   if not pAll then
+      delete variable tProps["iconic"]
+      delete variable tProps["hScroll"]
+      delete variable tProps["vScroll"]
+   end if
    put the keys of tProps into tKeys
    sort lines of tKeys
    repeat for each line tKey in tKeys

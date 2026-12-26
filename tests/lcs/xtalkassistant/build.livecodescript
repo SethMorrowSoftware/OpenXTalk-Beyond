@@ -19,6 +19,8 @@ constant kHoldStack = "revXTalkAssistantJournal"
 constant kStandInStack = "revXTalkAssistantStandIn"
 constant kSandboxStack = "revXTalkAssistantSandbox"
 constant kUserStack = "xtaTestUserStack"
+-- A GIF of two frames of 2 by 2 pixels, red then blue
+constant kTwoFrames = "R0lGODlhAgACAJEAAP8AAAAA/wAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAgACAAACAwQABQAh+QQACgAAACwAAAAAAgACAAACA0wSBQA7"
 
 on TestSetup
    local tFolder, tStub
@@ -463,6 +465,97 @@ on TestUndoSaysWhatTheUserChanged
    put xtaBuildUndo(tApplied["entry"], true) into tUndone
    TestAssert "undone when the user says so", tUndone["ok"] is true and there is not a button "Mine" of card 1 of tStack
 end TestUndoSaysWhatTheUserChanged
+
+-- On Windows and Linux a click leaves the keyboard on the button, which
+-- the button and its card both say ("armed", "defaultButton"). Undo then
+-- asked about a button that the user had only tried, as changed since.
+on TestUndoDoesNotAskAboutAClickOnAButton
+   local tStack, tCard, tPlan, tApplied, tButton, tCalm, tUndone
+   put TestUserStack() into tStack
+   put the long id of card 1 of tStack into tCard
+   focus on field "Notes" of tCard
+   put xtaStackDump(tStack) into tCalm
+   put TestPlan("{`changes`:[" & \
+         "{`action`:`set`,`object`:" & the id of tCard & ",`properties`:{`borderWidth`:3}}," & \
+         "{`action`:`set`,`object`:" & the id of button "Go" of tCard & ",`properties`:{`label`:`Started`}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["error"]
+   put xtaBuildApply(tPlan) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true
+
+   put the long id of button "Go" of tCard into tButton
+   focus on tButton
+   if the focusedObject is not tButton then
+      -- (macOS gives the keyboard to no button by itself: what the click
+      -- leaves on Windows and Linux is then set)
+      set the armed of tButton to true
+   end if
+   TestDiagnostic "the keyboard is on" && the focusedObject & ", the default button is" && the defaultButton of tCard
+   TestAssert "the click left its mark on the button", the armed of tButton is true
+
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone without a question", tUndone["ok"] is true and tUndone["changed"] is empty
+   TestAssert "the button is as it was", the label of tButton is empty and the borderWidth of tCard is not 3
+   TestAssert "the button still has the keyboard", the armed of tButton is true
+   TestAssertSameDump "the stack is as it was", tCalm, xtaStackDump(tStack)
+end TestUndoDoesNotAskAboutAClickOnAButton
+
+-- How far a field is scrolled is how the user looks at it, and an animated
+-- picture goes from frame to frame by itself: neither is a change of the
+-- user's. What is typed is.
+on TestUndoDoesNotAskAboutAScrollOrAnAnimation
+   local tStack, tCard, tApplied, tField, tImage, tUndone, tLines, tIndex
+   put TestUserStack() into tStack
+   put the long id of card 1 of tStack into tCard
+   create image "Cat" in tCard
+   put the long id of it into tImage
+   set the text of tImage to base64Decode(kTwoFrames)
+   set the repeatCount of tImage to -1
+   repeat with tIndex = 1 to 40
+      put "line" && tIndex & return after tLines
+   end repeat
+   put tLines into field "Notes" of tCard
+   put the long id of field "Notes" of tCard into tField
+   put xtaBuildApply(TestPlan("{`changes`:[" & \
+         "{`action`:`set`,`object`:" & the id of tField & ",`properties`:{`toolTip`:`Your notes`}}," & \
+         "{`action`:`set`,`object`:" & the id of tImage & ",`properties`:{`toolTip`:`A cat`}}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true
+
+   set the vScroll of tField to 60
+   set the currentFrame of tImage to 2
+   TestAssert "scrolled, and on its second frame", the vScroll of tField is 60 and the currentFrame of tImage is 2
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone without a question", tUndone["ok"] is true and tUndone["changed"] is empty
+   TestAssert "both are as they were", the toolTip of tField is empty and the toolTip of tImage is empty
+
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tField & \
+         ",`properties`:{`toolTip`:`Your notes`}}]}", tStack)) into tApplied
+   TestAssert "applied again", tApplied["ok"] is true
+   put "mine" & return before field "Notes" of tCard
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "what the user typed is asked about", tUndone["ok"] is false and tUndone["changed"] contains "Notes"
+end TestUndoDoesNotAskAboutAScrollOrAnAnimation
+
+-- Nor is it one to minimise the window, and Undo does not bring it back up
+on TestUndoLeavesAWindowMinimised
+   local tStack, tApplied, tMinimised, tUndone
+   put TestUserStack() into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`title`:`Mine`}}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true and the title of tStack is "Mine"
+   set the iconic of tStack to true
+   put the iconic of tStack into tMinimised
+   TestDiagnostic "minimised:" && tMinimised
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone without a question", tUndone["ok"] is true and tUndone["changed"] is empty and the title of tStack is empty
+   -- (not every platform minimises a window at once)
+   TestAssert "the window is still minimised", (the iconic of tStack) or not tMinimised
+end TestUndoLeavesAWindowMinimised
 
 on TestUndoTakesLaterEntriesFirst
    local tStack, tDump, tPlan, tApplied, tUndone, tEntries
