@@ -987,7 +987,8 @@ function xtaNoToolsNote pProvider, pBaseUrl, pModel, pError
    end if
    put ". The model could not look things up, check its code or read your stack." after tNote
    if pBaseUrl is empty and pProvider is "openai" and not xtaToolsUnreasoned(pModel) then
-      put " gpt-6-sol and gpt-6-luna take the tools." after tNote
+      -- (by the names OpenAI's guide gives them)
+      put " GPT-6 Sol and GPT-6 Luna take the tools." after tNote
    end if
    return tNote
 end xtaNoToolsNote

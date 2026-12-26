@@ -2739,14 +2739,14 @@ on TestNoToolsNote
    TestAssert "in the provider's words why", tNote contains "(it said: Tool calling is not supported with this model. Use the Responses API.)" \
          and not (tNote contains "The provider answered")
    TestAssert "what the model could not do", tNote contains "could not look things up, check its code or read your stack"
-   TestAssert "and which models take them", tNote ends with "gpt-6-sol and gpt-6-luna take the tools."
+   TestAssert "and which models take them", tNote ends with "GPT-6 Sol and GPT-6 Luna take the tools."
    TestAssert "on one line", the number of lines of tNote is 1
    put xtaNoToolsNote("openai", empty, "gpt-6-luna", tReply["error"]) into tNote
    TestAssert "not for one of those models", not (tNote contains "take the tools")
    put xtaNoToolsNote("openai", "http://127.0.0.1:11434/v1", "tiny:1b", tReply["error"]) into tNote
    TestDiagnostic tNote
    TestAssert "a server of the user's own is called that", tNote begins with "Asked without the tools: the server did not take them with tiny:1b (it said:" \
-         and not (tNote contains "gpt-6")
+         and not (tNote contains "GPT-6")
    put xtaNoToolsNote("anthropic", "http://127.0.0.1:4000", "m", empty) into tNote
    TestAssert "with no words of the server's", tNote begins with "Asked without the tools: the server did not take them with m. The model"
    repeat 40 times
