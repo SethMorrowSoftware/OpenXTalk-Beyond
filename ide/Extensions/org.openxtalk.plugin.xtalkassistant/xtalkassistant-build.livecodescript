@@ -5568,12 +5568,12 @@ function xtaRunCode pRun
    put xtbPutsEnd(tOutput) into tPuts
    put tPuts["text"] into tOutput
    put tPuts["count"] into tResult["puts"]
-   if tWhere is "sandbox" then
-      -- The Message Box shows what it showed before
+   if tWhere is "sandbox" or tPuts["any"] is not true then
+      -- The Message Box holds what it held before
       put tDone["msg"] into msg
-      if there is a stack kSandboxStack then
-         delete stack kSandboxStack
-      end if
+   end if
+   if tWhere is "sandbox" and there is a stack kSandboxStack then
+      delete stack kSandboxStack
    end if
    unlock messages
    xtbRestoreDefaultStack tOldDefault
@@ -6148,6 +6148,19 @@ private command xtbMakeSandbox pHandlers, pCode
    return tLines
 end xtbMakeSandbox
 
+-- What this script itself puts into the Message Box is for no one to show:
+-- a run empties it before it begins, and what it held is put back when the
+-- run was in the sandbox or put nothing. The engine tells of these puts
+-- while the messages are locked too, and the IDE opened its Message Box at
+-- each, empty, over the user's work. What the code of a run on a stack
+-- puts, and every other script, comes with another target, and goes on.
+on msgChanged
+   if the long id of the target is the long id of me then
+      exit msgChanged
+   end if
+   pass msgChanged
+end msgChanged
+
 -- Begins keeping what code puts into the Message Box: each put changes
 -- the box and sends msgChanged, which a script before every other one
 -- takes first, keeps, and passes on. When this cannot be set up, the run
@@ -6181,12 +6194,14 @@ private command xtbPutsBegin
 end xtbPutsBegin
 
 -- Ends what xtbPutsBegin began. Returns an array: "count" (how many times
--- the code put into the Message Box) and "text" (what it put, in order,
--- one put after the other). pLast is what the box holds at the end, the
--- last put: it is the text when there was one put or none was seen, as
--- before, and it is kept when the puts are too many to give whole.
+-- the code put into the Message Box), "any" (true when it put anything,
+-- an empty text too) and "text" (what it put, in order, one put after the
+-- other). pLast is what the box holds at the end, the last put: it is the
+-- text when there was one put or none was seen, as before, and it is kept
+-- when the puts are too many to give whole.
 private function xtbPutsEnd pLast
    local tPuts, tTaken, tError, tCount, tKept, tIndex, tText, tRoom
+   put (pLast is not empty) into tPuts["any"]
    put pLast into tPuts["text"]
    if pLast is empty then
       put 0 into tPuts["count"]
@@ -6206,6 +6221,9 @@ private function xtbPutsEnd pLast
       return tPuts
    end if
    put tTaken["count"] into tCount
+   if tCount is an integer and tCount > 0 then
+      put true into tPuts["any"]
+   end if
    if tCount is not an integer or tCount < 2 then
       return tPuts
    end if

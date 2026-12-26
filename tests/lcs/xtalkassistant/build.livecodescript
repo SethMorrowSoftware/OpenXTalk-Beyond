@@ -2338,6 +2338,47 @@ on TestARunReturnsEveryPut
    TestAssert "nothing is left behind", there is not a stack "revXTalkAssistantPuts" and not (the frontScripts contains "revXTalkAssistantPuts")
 end TestARunReturnsEveryPut
 
+-- The IDE opens its Message Box at each msgChanged that reaches it. A run
+-- empties the box before it begins, and puts back what it held: the IDE is
+-- not told of that, and opened an empty Message Box at each run. What the
+-- code of a run on a stack puts it is told of, as before
+on TestARunDoesNotOpenTheMessageBox
+   local tStack, tHeard, tRan
+   put TestUserStack() into tStack
+   -- (a stand-in for the IDE's back script, after the libraries)
+   create invisible stack "xtaTestHears"
+   set the script of stack "xtaTestHears" to "local sHeard" & return & "on msgChanged" & return & "   put word 1 to 2 of the name of the target & " & quote & ": " & quote & " & msg & return after sHeard" & return & \
+         "end msgChanged" & return & "function heard" & return & "   get sHeard" & return & "   put empty into sHeard" & return & "   return it" & return & "end heard"
+   insert the script of stack "xtaTestHears" into back
+   put "the user's own" into msg
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestAssert "the stand-in hears of a put", tHeard contains "the user's own"
+
+   put xtaRunCode(TestRunPlan("{`code`:`put 6 * 7`}", empty)) into tRan
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestDiagnostic "sandbox:" && tHeard
+   TestAssert "a run in the sandbox says nothing to the IDE", tRan["ok"] is true and tRan["output"] is 42 and tHeard is empty
+   TestAssert "and the box holds what it held", msg is "the user's own"
+
+   put xtaRunCode(TestRunPlan("{`code`:`get 1`,`where`:`stack`}", tStack)) into tRan
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestDiagnostic "on a stack, nothing put:" && tHeard
+   TestAssert "nor does a run on a stack that puts nothing", tRan["ok"] is true and tRan["output"] is empty and tHeard is empty
+   TestAssert "which leaves the box as it was too", msg is "the user's own"
+
+   put xtaRunCode(TestRunPlan("{`code`:`put 6 * 7`,`where`:`stack`}", tStack)) into tRan
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestDiagnostic "on a stack:" && tHeard
+   TestAssert "what a run on a stack puts, the IDE shows, once", tRan["output"] is 42 and the number of lines of tHeard is 1 and line 1 of tHeard ends with ": 42"
+   TestAssert "and the box holds it", msg is 42
+
+   put xtaRunCode(TestRunPlan("{`code`:`put empty into msg`,`where`:`stack`}", tStack)) into tRan
+   put value("heard()", stack "xtaTestHears") into tHeard
+   TestAssert "a run that empties the box leaves it empty, as the IDE shows it", tRan["ok"] is true and the number of lines of tHeard is 1 and msg is empty
+   remove the script of stack "xtaTestHears" from back
+   delete stack "xtaTestHears"
+end TestARunDoesNotOpenTheMessageBox
+
 -- A member that nothing reads is left out as before, and the plan says so
 -- with the nearest member that is read
 on TestThePlanNamesAMemberItDoesNotRead
