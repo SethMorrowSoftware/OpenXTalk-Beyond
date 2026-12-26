@@ -258,10 +258,15 @@ Any other parameter, and one of these with another value, is not used. It
 does not stop the call: the answer ends with a note that names it and the
 nearest one there is.
 
-`undo_changes` is the one exception, because an undo cannot be done
-again. No other word is taken for its `entry`, and a call that gives a
-word it does not have and no `entry` is not passed on to OXT-Beyond:
-the answer says that nothing was undone and what the tool takes.
+Two kinds of call are not passed on to OXT-Beyond, because without that
+word they would do something else than was meant. The answer says that
+nothing was done and what the tool takes:
+
+- `edit_script` and `set_script_from_file` with a `target` or `object`
+  that is no id: they would change the script of the stack itself.
+- `undo_changes` with a word it does not have and no `entry`: it would
+  undo the newest change, and an undo cannot be done again. No other word
+  is taken for its `entry`.
 
 ### The prompts
 

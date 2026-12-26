@@ -3719,10 +3719,7 @@ class McpBridgeServerNamesThatFitTest(McpBridgeServerBase):
                 # that as another (4294967296 as 0)
                 ('read_script', {'stack': 'S', 'target': 4294967296}, {'target': 'id'}),
                 ('read_script', {'stack': 'S', 'object': '4294967296'}, {'object': 'id'}),
-                ('edit_script', {'stack': 'S', 'target': 'the card', 'handler': 'mouseUp', 'code': 'on mouseUp\nend mouseUp'},
-                 {'target': 'id'}),
                 ('look_at_card', {'stack': 'S', 'object': 'card 2'}, {'object': 'id'}),
-                ('set_script_from_file', {'file': '/tmp/a', 'target': 'card 1'}, {'target': 'id'}),
                 ('wait_until', {'stack': 'S', 'object': 'field "Report"', 'contains': 'done'}, {'object': 'id'}),
                 # Each name is looked at by itself
                 ('read_script', {'target': 'this card', 'object': 'btn', 'handlers': 'mouseUp'}, {'target': 'id', 'object': 'id'})):
@@ -3737,6 +3734,59 @@ class McpBridgeServerNamesThatFitTest(McpBridgeServerBase):
             for name, proper in nearest.items():
                 self.assertIn('"%s"' % name, note, given)
                 self.assertIn('(the nearest is "%s")' % proper, note, given)
+
+    def test_no_script_is_written_where_the_object_is_no_id(self):
+        # Without the name that is no id, the call would change the script
+        # of the stack itself: a button's handler put into its stack. It is
+        # not passed on, and the answer says what to give
+        self.echo()
+        code = {'handler': 'mouseUp', 'code': 'on mouseUp\nend mouseUp'}
+        for tool, given, name in (
+                ('edit_script', dict(code, stack='S', target='the card'), 'target'),
+                ('edit_script', dict(code, object='button "Go"'), 'object'),
+                ('edit_script', dict(code, target='this card'), 'target'),
+                # 0 is the current card to the engine, and no object's id
+                ('edit_script', dict(code, target=0), 'target'),
+                ('edit_script', dict(code, target=-5), 'target'),
+                ('edit_script', dict(code, target=5.5), 'target'),
+                ('edit_script', dict(code, target=4294967296), 'target'),
+                ('edit_script', dict(code, target=[5]), 'target'),
+                ('edit_script', dict(code, target={'id': 5}), 'target'),
+                ('edit_script', dict(code, target=False), 'target'),
+                ('edit_script', {'target': 'card 1', 'from_line': 1, 'to_line': 2, 'old_text': 'a\nb', 'delete': True}, 'target'),
+                # An id with nothing in it is none, as OXT-Beyond has it
+                ('edit_script', dict(code, id='', target='the card'), 'target'),
+                ('edit_script', dict(code, id=None, object='the card'), 'object'),
+                # OXT-Beyond reads a name whatever the case of its letters
+                ('edit_script', dict(code, Target='the card'), 'Target'),
+                ('set_script_from_file', {'file': '/tmp/a', 'target': 'card 1'}, 'target'),
+                ('set_script_from_file', {'file': '/tmp/a', 'object': 0}, 'object')):
+            result = self.call(tool, given)
+            text = result['content'][0]['text']
+            self.assertTrue(result['isError'], given)
+            self.assertTrue(text.startswith('Nothing was changed: %s takes a card or a control by its id' % tool), (given, text))
+            self.assertIn('the "%s" of this call is not one that it can use' % name, text, given)
+            self.assertIn('not passed on to OXT-Beyond', text, given)
+        self.assertEqual([r for r in self.oxt.requests if r['method'] == 'call'], [])
+
+    def test_a_script_is_written_where_the_call_says_which(self):
+        # What the refusal above leaves alone: an id beside the other name,
+        # another name for nothing, and the stack's own script
+        self.echo()
+        code = {'handler': 'mouseUp', 'code': 'on mouseUp\nend mouseUp'}
+        for given, sent, noted in (
+                (dict(code, id=5, target='the card'), dict(code, id=5, target='the card'), True),
+                (dict(code, Id=5, target='the card'), dict(code, Id=5, target='the card'), True),
+                (dict(code, target=''), dict(code, target=''), True),
+                (dict(code, target=None), dict(code, target=None), True),
+                (dict(code, target='stack'), code, False),
+                # An empty id is none, so the other name is read
+                (dict(code, id='', target=5), dict(code, id=5), False),
+                (dict(code), code, False)):
+            result = self.call('edit_script', given)
+            self.assertFalse(result['isError'], given)
+            self.assertEqual(self.told(result), ['edit_script', sent], given)
+            self.assertEqual(bool(self.note(result)), noted, given)
 
     def test_an_id_by_another_name_is_read_as_the_id(self):
         # What the other names are for: edit_script with target 5 changed
@@ -4216,6 +4266,11 @@ class McpBridgeServerReadmeTest(unittest.TestCase):
             said |= {(other, proper) for other in re.findall('`([a-z_]+)`', others)}
         self.assertEqual(said, read)
         self.assertIn('the value can be what that name stands for', ' '.join(names.split()))
+        # And which calls are not made without one (scriptNotGuessed,
+        # undoNotGuessed)
+        self.assertIn('Two kinds of call are not passed on to OXT-Beyond', ' '.join(names.split()))
+        for tool in re.search(r"WRITES_A_SCRIPT = new Set\(\[(.*?)\]\)", server).group(1).replace("'", '').split(', '):
+            self.assertIn('`%s`' % tool, names.split('Two kinds of call', 1)[1])
 
     def test_the_readme_says_which_questions_can_be_turned_off(self):
         # By the words on the menu's buttons, and with the two that stay

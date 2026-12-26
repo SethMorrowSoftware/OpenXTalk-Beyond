@@ -2305,9 +2305,9 @@ function promptListed(prompt) {
 // Other names for a parameter, by tool: one idea is id in one tool, target
 // in another and object in a change, and so with handler and handlers, and
 // with entry for the request of pending_result. Each is read as the proper
-// name where that one is absent, never in its place, before the call goes
-// on. Until 0.4.0 such a name was dropped in silence and the call did
-// something else: edit_script with target changed the stack's own script.
+// name where that one is absent or empty, never in its place, before the
+// call goes on. Until 0.4.0 such a name was dropped in silence and the call
+// did something else: edit_script with target changed the stack's own script.
 // undo_changes has none, and must not get one: no word is read as its
 // entry (undoNotGuessed says why, and what such a call is answered).
 const ALIASES = {
@@ -2324,8 +2324,9 @@ const ALIASES = {
 // OXT-Beyond takes it. Until 0.4.0 such a name was dropped and the call
 // carried out all the same: read as the proper name, a value that cannot
 // be one would have it refused. So it goes on as it came, and the note
-// says which name is near. Each of these is asked of the value, with the
-// call's arguments, since the others can settle it too.
+// says which name is near; but not to a tool that would then write to
+// another script (scriptNotGuessed). Each of these is asked of the value,
+// with the call's arguments, since the others can settle it too.
 //
 // An id, and the target of run_code, which is one: a whole number from 1
 // to the engine's largest id, as a number or as digits. target "this card"
@@ -2386,6 +2387,12 @@ function absent(value) {
   return value === undefined || value === null;
 }
 
+// No value: absent, or a text with nothing in it, which is what OXT-Beyond
+// makes of a parameter that is not there
+function none(value) {
+  return absent(value) || (typeof value === 'string' && value.trim() === '');
+}
+
 function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
@@ -2397,7 +2404,7 @@ function renamed(values, aliases, when) {
   let out = values;
   for (const alias of Object.keys(aliases)) {
     const proper = aliases[alias];
-    if (!hasOwn(out, alias) || absent(out[alias]) || !absent(out[proper])) {
+    if (!hasOwn(out, alias) || absent(out[alias]) || !none(out[proper])) {
       continue;
     }
     // The word stack in place of an id is the stack itself, which is what
@@ -2545,6 +2552,30 @@ function undoNotGuessed(args) {
     'again with entry, or with no parameter at all to undo the newest.';
 }
 
+// What a call of edit_script or set_script_from_file that must not go on is
+// answered, or '' for one that may. To both, no id is the stack's own
+// script. So a call that names its object as target or object with a value
+// that is no id (target "this card", object 0) does not go on without that
+// name, as a call that only reads does: what was meant for a button would
+// be written into the script of its stack, as it was until 0.4.0. (Asked
+// whatever the case of the letters, as OXT-Beyond reads names.)
+const WRITES_A_SCRIPT = new Set(['edit_script', 'set_script_from_file']);
+function scriptNotGuessed(name, args) {
+  if (!WRITES_A_SCRIPT.has(name)) {
+    return '';
+  }
+  const has = (key, names) => names.includes(key.toLowerCase()) && !none(args[key]);
+  const keys = Object.keys(args);
+  const others = Object.keys(ALIASES[name]).filter((other) => ALIASES[name][other] === 'id');
+  const other = keys.find((key) => has(key, others));
+  if (!other || keys.some((key) => has(key, ['id']))) {
+    return '';
+  }
+  return 'Nothing was changed: ' + name + ' takes a card or a control by its id, a whole number as read_stack gives it, and the "' +
+    other + '" of this call is not one that it can use. With no id it changes the stack\'s own script, so this call was not passed ' +
+    'on to OXT-Beyond. Send it again with id, or without "' + other + '" for the stack\'s own script.';
+}
+
 // result with note at the end of its text
 function withNote(result, note) {
   if (!note || !result || !Array.isArray(result.content)) {
@@ -2569,8 +2600,9 @@ async function callTool(params, state) {
   // What is no list of named values goes on as it came, as it did
   const args = Array.isArray(given) ? given : properNames(name, given);
   const note = Array.isArray(given) ? '' : unknownNote(name, args);
-  // An undo that would have to be guessed is not made
-  const guessed = name === 'undo_changes' && !Array.isArray(given) ? undoNotGuessed(args) : '';
+  // An undo that would have to be guessed is not made, and no script is
+  // written where the call may mean another
+  const guessed = Array.isArray(given) ? '' : name === 'undo_changes' ? undoNotGuessed(args) : scriptNotGuessed(name, args);
   if (guessed) {
     return textResult(guessed, true);
   }
