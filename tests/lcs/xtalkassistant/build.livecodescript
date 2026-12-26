@@ -909,3 +909,68 @@ on TestIDEStacksWhenTheIDECannotBeAsked
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestIDEStacksWhenTheIDECannotBeAsked
+
+-- A stack that a tool names is looked for among the stacks in memory, by
+-- its name as the engine reads one or by its file. A stack file that is
+-- not in memory was loaded at the mention of its path; now it is loaded
+-- only once the user has said so, and the assistant's tools, which have no
+-- such question, say that the file is the user's to open
+on TestAToolsStackIsFoundInMemoryAndNoFileIsLoadedUnasked
+   local tFolder, tStack, tOther, tSub, tTarget, tFile, tPlan, tRun, tOldFolder
+   put specialFolderPath("temporary") & "/xtatest-target-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestUserStack() into tStack
+   put TestStackIn("xtaTestSaved", tFolder) into tOther
+   put tFolder & "/xtaTestSaved.livecode" into tFile
+   create invisible stack "xtaTestSub"
+   set the mainStack of stack "xtaTestSub" to "xtaTestSaved"
+   put the long id of stack "xtaTestSub" of stack "xtaTestSaved" into tSub
+   put the long id of stack "xtaTestSaved" into tOther
+
+   put xtaTargetStack("xtaTestSaved", tStack) into tTarget
+   TestAssert "another stack in memory, by its name", tTarget["stack"] is tOther and tTarget["problem"] is empty
+   put xtaTargetStack("XTATESTSAVED", tStack) into tTarget
+   TestAssert "in any case", tTarget["stack"] is tOther
+   put xtaTargetStack("stack" && quote & "xtaTestSaved" & quote, tStack) into tTarget
+   TestAssert "with stack and quotes about it", tTarget["stack"] is tOther
+   put xtaTargetStack(tFile, tStack) into tTarget
+   TestAssert "by its file, when it is in memory", tTarget["stack"] is tOther and tTarget["file"] is empty
+   put xtaTargetStack("xtaTestSub", tStack) into tTarget
+   TestAssert "a substack of another main stack", tTarget["stack"] is tSub
+   put xtaTargetStack("xtaTestNobody", tStack) into tTarget
+   TestAssert "a name no stack has", tTarget["stack"] is empty and tTarget["problem"] contains "There is no stack named"
+   put xtaTargetStack(empty, tStack) into tTarget
+   TestAssert "no name: the stack the user works on", tTarget["stack"] is tStack
+
+   -- The file, once its stack has left memory
+   delete stack "xtaTestSaved"
+   TestAssert "the file is there and its stack is not in memory", there is a file tFile and "xtaTestSaved" is not among the lines of the mainStacks
+   put xtaTargetStack(tFile, tStack) into tTarget
+   TestDiagnostic tTarget["problem"]
+   TestAssert "a stack file not in memory is not loaded", tTarget["stack"] is empty and "xtaTestSaved" is not among the lines of the mainStacks
+   TestAssert "the tool says that it is the user's to open, and names it", tTarget["problem"] contains "is not open" \
+         and tTarget["problem"] contains tFile and tTarget["file"] is tFile
+   put TestPlan("{`stack`:`" & tFile & "`,`changes`:[{`action`:`create`,`kind`:`button`}]}", tStack) into tPlan
+   TestAssert "nor by a batch of changes", tPlan["ok"] is false and tPlan["problems"] contains "is not open" \
+         and "xtaTestSaved" is not among the lines of the mainStacks
+   put TestRunPlan("{`where`:`stack`,`stack`:`" & tFile & "`,`code`:`put 1`}", tStack) into tRun
+   TestAssert "nor by a run on a stack", tRun["ok"] is false and tRun["problems"] contains "is not open" \
+         and "xtaTestSaved" is not among the lines of the mainStacks
+   -- The engine looked for a name in the current folder too
+   put the defaultFolder into tOldFolder
+   set the defaultFolder to tFolder
+   put xtaTargetStack("xtaTestSaved", tStack) into tTarget
+   set the defaultFolder to tOldFolder
+   TestAssert "a name alone is not looked for on the disk", tTarget["stack"] is empty and tTarget["problem"] contains "There is no stack named" \
+         and "xtaTestSaved" is not among the lines of the mainStacks
+
+   -- Once the user said so (the bridge asks them)
+   xtaBuildAllowStackFile tFile
+   put xtaTargetStack(tFile, tStack) into tTarget
+   TestAssert "a file the user allowed is loaded", tTarget["problem"] is empty and "xtaTestSaved" is among the lines of the mainStacks \
+         and the short name of tTarget["stack"] is "xtaTestSaved"
+   delete stack "xtaTestSaved"
+   xtaBuildTestOnlyStackFileRule empty
+   put xtaTargetStack(tFile, tStack) into tTarget
+   TestAssert "and what was allowed is forgotten with the tests' rule", tTarget["stack"] is empty and tTarget["file"] is tFile
+   TestDeleteFolder tFolder
+end TestAToolsStackIsFoundInMemoryAndNoFileIsLoadedUnasked

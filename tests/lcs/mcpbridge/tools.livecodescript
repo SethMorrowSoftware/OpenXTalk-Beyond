@@ -59,7 +59,7 @@ on TestSetup
          "on mcbTooLate" & return & "put " & quote & "too late" & quote & " & return after sAsked" & return & "end mcbTooLate" & return & \
          "function mcbRestartCommand" & return & "global gMcbTestRestart" & return & "return gMcbTestRestart" & return & "end mcbRestartCommand" & return & \
          "on mcbQuitForRestart" & return & "put " & quote & "quit for restart" & quote & " & return after sAsked" & return & "end mcbQuitForRestart" & return & \
-         "function mcbEditorStack" & return & "return empty" & return & "end mcbEditorStack" & return & \
+         "function mcbEditorStack" & return & "global gMcbTestEditorStack" & return & "return gMcbTestEditorStack" & return & "end mcbEditorStack" & return & \
          "function mcbTestAsked" & return & "return sAsked" & return & "end mcbTestAsked" & return & \
          "function revIDEStackIsEdited pName" & return & "global gMcbTestEdited" & return & \
          "if gMcbTestEdited is empty then throw " & quote & "no IDE here" & quote & return & \
@@ -2036,3 +2036,228 @@ on TestTheIDEsStacksByNameAndMarkStayTheIDEs
    end repeat
    TestDeleteFolder tFolder
 end TestTheIDEsStacksByNameAndMarkStayTheIDEs
+
+--------------------------------------------------------------------------------
+-- The stack the user works on, what "open" means, and a stack file that a
+-- tool names
+
+-- The Script Editor showing a script of the IDE's own said nothing of the
+-- user's stack, and yet hid it: with their stack in front, they had "no
+-- stack of their own open"
+on TestAnIDEScriptInTheEditorDoesNotHideTheUsersStack
+   global gMcbTestEditorStack
+   local tReply, tStack
+   TestStart
+   put TestUserStack() into tStack
+   put the long id of stack "mcbTestIDE" into gMcbTestEditorStack
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the stack in front is the one the user works on", TestText(tReply) contains ("working on the stack" && quote & kUserStack & quote)
+   put TestCall("read_stack") into tReply
+   TestAssert "and a tool with no stack named reads it", not TestIsError(tReply) and TestText(tReply) contains kUserStack
+   put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Made`}]}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "and changes it, with no word of making a new one", not TestIsError(tReply) and there is a button "Made" of card 1 of tStack
+   -- A script of the user's own in the Script Editor still says which
+   -- stack they work on, in front or not
+   create stack "mcbTestSecond"
+   go stack "mcbTestSecond"
+   put tStack into gMcbTestEditorStack
+   put TestCall("ide_context") into tReply
+   TestAssert "the Script Editor's stack, when it is the user's, is still the one", TestText(tReply) contains ("working on the stack" && quote & kUserStack & quote)
+   put empty into gMcbTestEditorStack
+   put TestCall("ide_context") into tReply
+   TestAssert "and with no script open, the one in front", TestText(tReply) contains ("working on the stack" && quote & "mcbTestSecond" & quote)
+end TestAnIDEScriptInTheEditorDoesNotHideTheUsersStack
+
+-- A stack with no window on the screen is not "the one the user is working
+-- on"; the list says which stacks have a window and which are only in
+-- memory; and with none in a window, ide_context names the loaded ones
+on TestAStackWithNoWindowIsLoadedNotOpen
+   local tReply, tStack, tText, tLine, tHidden, tShown
+   TestStart
+   create stack "mcbTestHidden"
+   go stack "mcbTestHidden"
+   set the visible of stack "mcbTestHidden" to false
+   TestDiagnostic "the topStack is" && the short name of the topStack
+   put TestCall("list_stacks") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "the list is of the stacks in memory", line 1 of tText contains "stacks in memory"
+   put line lineOffset(quote & "mcbTestHidden" & quote, tText) of tText into tHidden
+   TestAssert "a stack with no window is loaded", tHidden contains "loaded, no window" and not (tHidden contains "open in a window")
+   TestAssert "and is not the one the user is working on", not (tHidden contains "working on")
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "ide_context says no stack is open", TestText(tReply) contains "no stack of their own open"
+   TestAssert "and names the loaded ones, and how to reach them", TestText(tReply) contains (quote & "mcbTestHidden" & quote) \
+         and TestText(tReply) contains "stack parameter"
+   put TestCall("read_stack", "{`stack`:`mcbTestHidden`}") into tReply
+   TestAssert "which its name does", not TestIsError(tReply) and TestText(tReply) contains "mcbTestHidden"
+   -- With one in a window too
+   put TestUserStack() into tStack
+   close stack kUserStack
+   go stack kUserStack
+   create stack "mcbTestClosed"
+   close stack "mcbTestClosed"
+   go stack kUserStack
+   put TestCall("list_stacks") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   put line lineOffset(quote & kUserStack & quote, tText) of tText into tShown
+   TestAssert "a stack in a window is open, and the one worked on", tShown contains "open in a window" and tShown contains "working on" \
+         and not (tShown contains "loaded, no window")
+   put line lineOffset(quote & "mcbTestClosed" & quote, tText) of tText into tLine
+   TestAssert "a stack the user closed is still in memory, and says so", tLine contains "loaded, no window"
+   put TestCall("ide_context") into tReply
+   TestAssert "with one open, ide_context does not list the loaded ones", TestText(tReply) contains ("working on the stack" && quote & kUserStack & quote) \
+         and not (TestText(tReply) contains "Loaded, with no window")
+end TestAStackWithNoWindowIsLoadedNotOpen
+
+-- A stack file on the disk, saved from a stack named pName whose script
+-- has a handler FromTheFile, and not in memory: its path
+private function TestStackFileNotInMemory pName, pFolder
+   local tStack
+   put TestSavedStack(pName, pFolder, "FromTheFile") into tStack
+   delete stack pName
+   return pFolder & "/" & pName & ".livecode"
+end TestStackFileNotInMemory
+
+-- A tool's stack given as a file's path loaded that file unasked, and left
+-- it in memory. The user is asked first, once for each file
+on TestAStackFileIsOpenedOnlyWhenTheUserSaysSo
+   local tReply, tFolder, tFile, tAsked, tOther, tText, tOldFolder, tStack
+   TestStart
+   put TestIDEFolders() into tFolder
+   put TestStackFileNotInMemory("mcbTestOnDisk", tFolder & "/Documents") into tFile
+   TestAssert "the file is there, and its stack is not in memory", there is a file tFile and "mcbTestOnDisk" is not among the lines of the mainStacks
+   -- No
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put TestCall("read_stack", "{`stack`:`" & tFile & "`,`details`:true}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the user is asked, and shown the path", mcbTestAsked() contains "open a stack file" and mcbTestAskedDetails() contains tFile
+   TestAssert "a no leaves the file unloaded", "mcbTestOnDisk" is not among the lines of the mainStacks
+   TestAssert "and the tool says so", TestIsError(tReply) and TestText(tReply) contains "was not opened" and TestText(tReply) contains tFile \
+         and not (TestText(tReply) contains "FromTheFile")
+   put TestCall("list_stacks") into tReply
+   TestAssert "nor is it listed", not (TestText(tReply) contains "mcbTestOnDisk")
+   -- The tools that plan a batch or a run ask as well
+   put mcbTestAsked() into tAsked
+   put TestCall("make_changes", "{`stack`:`" & tFile & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Made`}]}") into tReply
+   TestAssert "make_changes asks too, and a no changes nothing", TestIsError(tReply) and TestText(tReply) contains "was not opened" \
+         and mcbTestAsked() is not tAsked and "mcbTestOnDisk" is not among the lines of the mainStacks
+   put mcbTestAsked() into tAsked
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & tFile & "`,`code`:`put 1`}") into tReply
+   TestAssert "a run on a stack asks too", TestIsError(tReply) and TestText(tReply) contains "was not opened" \
+         and mcbTestAsked() is not tAsked and "mcbTestOnDisk" is not among the lines of the mainStacks
+   -- Yes
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put mcbTestAsked() into tAsked
+   put TestCall("read_stack", "{`stack`:`" & tFile & "`,`details`:true}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a yes opens it, and the tool reads it", not TestIsError(tReply) and TestText(tReply) contains "FromTheFile" \
+         and "mcbTestOnDisk" is among the lines of the mainStacks and mcbTestAsked() is not tAsked
+   -- Once for each file: not while it is in memory, and not when it has
+   -- left memory and is named again
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put mcbTestAsked() into tAsked
+   put TestCall("read_stack", "{`stack`:`" & tFile & "`}") into tReply
+   TestAssert "in memory, it is read with no question", not TestIsError(tReply) and mcbTestAsked() is tAsked
+   delete stack "mcbTestOnDisk"
+   put TestCall("read_stack", "{`stack`:`" & tFile & "`}") into tReply
+   TestAssert "and the user is asked once for a file", not TestIsError(tReply) and mcbTestAsked() is tAsked \
+         and "mcbTestOnDisk" is among the lines of the mainStacks
+   delete stack "mcbTestOnDisk"
+   -- Another file is another question
+   put TestStackFileNotInMemory("mcbTestOther", tFolder & "/Documents") into tOther
+   put TestCall("read_stack", "{`stack`:`" & tOther & "`}") into tReply
+   TestAssert "another file is asked about", TestIsError(tReply) and mcbTestAsked() is not tAsked and mcbTestAskedDetails() contains tOther \
+         and "mcbTestOther" is not among the lines of the mainStacks
+   -- A name alone is looked for among the stacks in memory, never on the
+   -- disk: the engine looked in the current folder, and loaded what it found
+   put the defaultFolder into tOldFolder
+   set the defaultFolder to (tFolder & "/Documents")
+   put mcbTestAsked() into tAsked
+   put TestCall("read_stack", "{`stack`:`mcbTestOther`}") into tReply
+   TestAssert "a name that no stack in memory has loads nothing", TestIsError(tReply) and TestText(tReply) contains "There is no stack named" \
+         and mcbTestAsked() is tAsked and "mcbTestOther" is not among the lines of the mainStacks
+   put TestCall("read_stack", "{`stack`:`mcbTestOther.livecode`}") into tReply
+   TestAssert "a file named from the current folder is asked about with its whole path", TestIsError(tReply) \
+         and mcbTestAsked() is not tAsked and mcbTestAskedDetails() contains tOther and "mcbTestOther" is not among the lines of the mainStacks
+   set the defaultFolder to tOldFolder
+   -- A run in the sandbox takes no stack, so it asks nothing about one
+   put mcbTestAsked() into tAsked
+   put TestCall("run_code", "{`stack`:`" & tOther & "`,`code`:`put 1`}") into tReply
+   TestAssert "a run in the sandbox is asked about as a run only", not (mcbTestAsked() contains "open a stack file" & return & "Claude asks to run code") \
+         and "mcbTestOther" is not among the lines of the mainStacks
+   -- A file of the IDE's own is not opened, and nobody is asked
+   put TestStackFileNotInMemory("mcbTestPalette", tFolder & "/Toolset/palettes") into tOther
+   put mcbTestAsked() into tAsked
+   put TestCall("read_stack", "{`stack`:`" & tOther & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a file in the IDE's folders is refused with no question", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's" \
+         and mcbTestAsked() is tAsked and "mcbTestPalette" is not among the lines of the mainStacks
+   -- A file that is no stack: asked about, and then there is no such stack
+   put "not a stack" into url ("file:" & tFolder & "/Documents/notes.txt")
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("read_stack", "{`stack`:`" & tFolder & "/Documents/notes.txt`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a file that is no stack is no stack", TestIsError(tReply) and TestText(tReply) contains "There is no stack named"
+   -- A new name for a stack is looked for among the stacks in memory
+   -- only: the engine also found a file of that name in the current
+   -- folder (the name in small letters, with .rev), and loaded it
+   put TestSavedStack("mcbTestInRev", tFolder & "/Documents", "FromTheFile") into tStack
+   save tStack as (tFolder & "/Documents/mcbtestnamed.rev")
+   delete stack "mcbTestInRev"
+   put TestUserStack() into tStack
+   set the defaultFolder to (tFolder & "/Documents")
+   put TestCall("save_stack", "{`stack`:`" & kUserStack & "`,`file`:`" & tFolder & "/Documents/renamed.livecode`,`name`:`mcbTestNamed`}") into tReply
+   set the defaultFolder to tOldFolder
+   TestDiagnostic TestText(tReply)
+   TestAssert "a new name loads no file of that name", not TestIsError(tReply) and there is a stack "mcbTestNamed" \
+         and "mcbTestInRev" is not among the lines of the mainStacks
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestAStackFileIsOpenedOnlyWhenTheUserSaysSo
+
+-- Stop Asking covers the question as it covers a run, and notes the file
+-- in its log; and the rule is one switch with three values
+on TestAStackFileWithAskingOffAndTheOtherRules
+   local tReply, tFolder, tFile, tAsked, tLog, tTarget
+   TestStart
+   put TestIDEFolders() into tFolder
+   put TestStackFileNotInMemory("mcbTestOnDisk", tFolder & "/Documents") into tFile
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   mcbSetUnasked true
+   put mcbTestAsked() into tAsked
+   put TestCall("read_stack", "{`stack`:`" & tFile & "`,`details`:true}") into tReply
+   TestAssert "with asking off, the file is opened with no question", not TestIsError(tReply) and TestText(tReply) contains "FromTheFile" \
+         and mcbTestAsked() is tAsked
+   put textDecode(url ("binfile:" & mcbUnaskedLogPath()), "UTF-8") into tLog
+   TestAssert "and the log has the file", tLog contains "open a stack file" and tLog contains tFile
+   mcbSetUnasked false
+   delete stack "mcbTestOnDisk"
+   -- "refuse": never loaded, and nobody is asked
+   xtaBuildTestOnlyStackFileRule "refuse"
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put mcbTestAsked() into tAsked
+   put TestCall("read_stack", "{`stack`:`" & tFile & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the rule refuse: not opened, not asked, and said plainly", TestIsError(tReply) and TestText(tReply) contains "is not open" \
+         and TestText(tReply) contains tFile and mcbTestAsked() is tAsked and "mcbTestOnDisk" is not among the lines of the mainStacks
+   -- "load": as it was, with no question
+   xtaBuildTestOnlyStackFileRule "load"
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put TestCall("read_stack", "{`stack`:`" & tFile & "`}") into tReply
+   TestAssert "the rule load: opened with no question, as it was", not TestIsError(tReply) and mcbTestAsked() is tAsked \
+         and "mcbTestOnDisk" is among the lines of the mainStacks
+   delete stack "mcbTestOnDisk"
+   -- "ask", the rule as shipped: what the assistant's tools get, which have
+   -- no such question
+   xtaBuildTestOnlyStackFileRule empty
+   put xtaTargetStack(tFile, empty) into tTarget
+   TestAssert "the rule as shipped is ask", tTarget["stack"] is empty and tTarget["file"] is tFile and tTarget["problem"] contains "is not open" \
+         and "mcbTestOnDisk" is not among the lines of the mainStacks
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestAStackFileWithAskingOffAndTheOtherRules

@@ -66,6 +66,10 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaDebugState()                  a paused script, for the model
 --    xtaStackDump(pStack)             a stack as text, to compare
 --    xtaTargetStack(pName, pDefault)  the stack a tool names, checked
+--    xtaBuildAllowStackFile pFile     a stack file the user let a tool load
+--    xtaBuildStackInMemory(pName)     a stack by its name, if it is loaded
+--    xtaBuildIsIDEStack(pStack), xtaBuildIsIDEFile(pFile)   the IDE's own
+--    xtaBuildTestOnlyIDEFolders, xtaBuildTestOnlyStackFileRule   for tests
 --    xtaKeepOnScreen pStack, pShrink  a window moved whole onto the screen
 --    xtaOnScreenRect(pRect, pFrame, pArea, pMin)   where it goes
 --    xtaThrownText(pError)           an error thrown, in words
@@ -362,17 +366,125 @@ private function xtbBuildPlan pInput, pStack
    return tPlan
 end xtbBuildPlan
 
+-- What becomes of a stack file that a tool names and that is not in memory.
+-- The engine loads such a file at the first mention of its path, so a tool
+-- given a path read a file the user never opened, and left it in memory.
+--    "ask"     it is loaded only once the user has said so, for each file
+--              (xtaBuildAllowStackFile: the bridge asks them; the assistant
+--              has no such question, and tells the model that the file is
+--              the user's to open)
+--    "load"    it is loaded without a question, as it was until now
+--    "refuse"  it is never loaded
+constant kStackFileRule = "ask"
+
+-- The stack files the user let a tool load (full paths, one per line); and,
+-- for the tests only, a rule in place of kStackFileRule
+local sStackFilesAllowed, sStackFileRuleSet
+
 -- The stack a batch or a run is in: pName (the main stack's name, a
 -- substack's of it, or another stack's open in the IDE), else pDefault
 -- (the long id of the main stack the user works on). An array with
--- "stack" (its long id), or "problem". (xtaTargetStack: the same, for the
--- plugin's tools that save a stack and look at a card.)
+-- "stack" (its long id), or "problem"; and with "file", beside the
+-- problem, when pName is a stack file that is not in memory and that the
+-- user has not been asked about (kStackFileRule "ask"). (xtaTargetStack:
+-- the same, for the plugin's tools that save a stack and look at a card.)
 function xtaTargetStack pName, pDefault
    return xtbTargetStack(pName, pDefault)
 end xtaTargetStack
 
+-- The user said that a tool may load the stack file pFile (its full path,
+-- as xtaTargetStack gave it in "file")
+command xtaBuildAllowStackFile pFile
+   set the caseSensitive to true
+   if pFile is not empty and pFile is not among the lines of sStackFilesAllowed then
+      put pFile & return after sStackFilesAllowed
+   end if
+end xtaBuildAllowStackFile
+
+-- For the tests only: pRule in place of kStackFileRule (empty for the
+-- constant again), and no file allowed any more. Nothing else may call it.
+command xtaBuildTestOnlyStackFileRule pRule
+   put pRule into sStackFileRuleSet
+   put empty into sStackFilesAllowed
+end xtaBuildTestOnlyStackFileRule
+
+-- The stack named pName among the stacks in memory, a long id, or empty:
+-- for a caller that must not load a file by asking (the bridge, of a new
+-- stack's name)
+function xtaBuildStackInMemory pName
+   return xtbStackInMemory(word 1 to -1 of pName)
+end xtaBuildStackInMemory
+
+private function xtbStackFileRule
+   if sStackFileRuleSet is not empty then
+      return sStackFileRuleSet
+   end if
+   return kStackFileRule
+end xtbStackFileRule
+
+-- The stack that pName names among the stacks in memory, a long id, or
+-- empty. As the engine reads a stack's name: its name, in any case, with
+-- or without stack "..." about it, or a main stack's file. Unlike "there
+-- is a stack", it never goes on to look for a file of that name.
+private function xtbStackInMemory pName
+   local tWanted, tAt, tMain, tSub, tName, tFile, tError
+   put pName into tWanted
+   if pName begins with "stack" and quote is in pName then
+      put offset(quote, pName) into tAt
+      put char tAt + 1 to -1 of pName into tName
+      if quote is in tName then
+         put return & char 1 to offset(quote, tName) - 1 of tName after tWanted
+      end if
+   end if
+   repeat for each line tMain in the mainStacks
+      put empty into tFile
+      try
+         put the filename of stack tMain into tFile
+      catch tError
+         next repeat
+      end try
+      repeat for each line tName in tWanted
+         -- (as text: "1.0" is no name for a stack named "1")
+         if tName is not empty and (("x" & tName) is ("x" & tMain) or ("x" & tName) is ("x" & tFile)) then
+            return the long id of stack tMain
+         end if
+      end repeat
+      repeat for each line tSub in the substacks of stack tMain
+         repeat for each line tName in tWanted
+            if tName is not empty and ("x" & tName) is ("x" & tSub) then
+               return the long id of stack tSub of stack tMain
+            end if
+         end repeat
+      end repeat
+   end repeat
+   return empty
+end xtbStackInMemory
+
+-- The full path of the file pName names, when there is such a file; else
+-- empty. It only asks whether the file is there: nothing of it is read.
+private function xtbStackFileNamed pName
+   local tFile
+   put pName into tFile
+   if tFile begins with "stack" and quote is in tFile then
+      delete char 1 to offset(quote, tFile) of tFile
+      if quote is in tFile then
+         put char 1 to offset(quote, tFile) - 1 of tFile into tFile
+      end if
+   end if
+   if tFile is empty or return is in tFile or there is not a file tFile then
+      return empty
+   end if
+   if the platform is "Win32" then
+      replace backslash with slash in tFile
+   end if
+   if not (tFile begins with slash or tFile begins with "~" or char 2 of tFile is ":") then
+      put the defaultFolder & slash & tFile into tFile
+   end if
+   return tFile
+end xtbStackFileNamed
+
 private function xtbTargetStack pName, pDefault
-   local tResult, tMain, tStack, tSub
+   local tResult, tMain, tStack, tSub, tRule, tFile
    put word 1 to -1 of pName into pName
    if pDefault is not empty then
       if there is a pDefault then
@@ -397,8 +509,37 @@ private function xtbTargetStack pName, pDefault
             end if
          end repeat
       end if
-      if tStack is empty and there is a stack pName then
-         put the long id of stack pName into tStack
+      put xtbStackFileRule() into tRule
+      if tStack is empty and tRule is "load" then
+         -- As it was: the engine looks among the stacks in memory, then
+         -- for a file of that name, and loads the one it finds
+         if there is a stack pName then
+            put the long id of stack pName into tStack
+         end if
+      else if tStack is empty then
+         put xtbStackInMemory(pName) into tStack
+         if tStack is empty then
+            put xtbStackFileNamed(pName) into tFile
+         end if
+         if tFile is not empty then
+            -- A stack file that is not in memory. One of the IDE's own is
+            -- not looked at at all.
+            if xtaBuildIsIDEFile(tFile) then
+               put "The file" && tFile && "is one of the IDE's; the assistant changes only the user's stacks." into tResult["problem"]
+               return tResult
+            end if
+            if tRule is "ask" and xtbStackFileAllowed(tFile) then
+               if there is a stack tFile then
+                  put the long id of stack tFile into tStack
+               end if
+            else
+               put "The stack file" && tFile && "is not open. Ask the user to open it in the IDE, then name the stack." into tResult["problem"]
+               if tRule is "ask" then
+                  put tFile into tResult["file"]
+               end if
+               return tResult
+            end if
+         end if
       end if
       if tStack is empty then
          put "There is no stack named" && quote & pName & quote && "open." into tResult["problem"]
@@ -418,6 +559,12 @@ private function xtbTargetStack pName, pDefault
    put tStack into tResult["stack"]
    return tResult
 end xtbTargetStack
+
+-- True when the user let a tool load the stack file pFile
+private function xtbStackFileAllowed pFile
+   set the caseSensitive to true
+   return pFile is among the lines of sStackFilesAllowed
+end xtbStackFileAllowed
 
 -- One change, checked: an array as xtaBuildApply takes it, with "problem"
 -- when it cannot be made. xRefs has, by ref, the objects the changes

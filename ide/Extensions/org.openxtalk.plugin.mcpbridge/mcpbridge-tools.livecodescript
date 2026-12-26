@@ -948,6 +948,7 @@ function mcbCallTool pTool, pArguments
       return mcbFailed(tError)
    end try
    try
+      if mcbStackFileRefused(pTool, pArguments, tResult) then return tResult
       switch pTool
          case "xtalk_guide"
             return mcbToolGuide()
@@ -1394,12 +1395,24 @@ end mcbEditorStack
 
 -- The main stack the user is working on, a long id, or empty: that of the
 -- script open in the Script Editor, else the frontmost open stack that is
--- the user's, as the assistant finds it
+-- the user's, as the assistant finds it. A script of the IDE's own in the
+-- Script Editor says nothing of the user's stack, so the stack in front is
+-- looked for then too (it was not, and the user's stack, in front of them,
+-- read as "no stack of their own open"). And a stack with no window on
+-- the screen is not the one in front, though it may be the topStack.
 private function mcbWorkStack
    local tStack, tName
    put mcbEditorStack() into tStack
+   if tStack is not empty and mcbIsIDEStack(tStack) then
+      put empty into tStack
+   end if
    if tStack is empty then
       put the topStack into tStack
+      if tStack is not empty and there is a tStack then
+         if the visible of tStack is not true then
+            put empty into tStack
+         end if
+      end if
       if tStack is empty or there is not a tStack or mcbIsIDEStack(tStack) then
          put empty into tStack
          repeat for each line tName in the openStacks
@@ -1473,6 +1486,37 @@ private function mcbTarget pName
    return xtaTargetStack(pName, mcbWorkStack())
 end mcbTarget
 
+-- A tool's stack may be the path of a stack file that is not in memory,
+-- and naming it loads it: the user is asked first, once for each file
+-- (the build library's kStackFileRule, "ask"), as before a run, so that
+-- Stop Asking covers it and notes it in its log. True when the tool pTool
+-- must not go on, because the user did not let the file be opened; xResult
+-- is then its answer. The file is not read to find this out.
+private function mcbStackFileRefused pTool, pArguments, @xResult
+   local tName, tTarget, tFile, tDetail
+   put mcbArg(pArguments, "stack") into tName
+   if word 1 to -1 of tName is empty then
+      return false
+   end if
+   -- (a run names a stack only when it runs on one)
+   if pTool is "run_code" and toLower(word 1 to -1 of mcbArg(pArguments, "where")) is not "stack" then
+      return false
+   end if
+   put xtaTargetStack(tName, mcbWorkStack()) into tTarget
+   put tTarget["file"] into tFile
+   if tFile is empty then
+      return false
+   end if
+   put "The file is not open in " & mcbHostName() & ":" & return & tFile & return & return & \
+         "Opening it loads the stack, so that Claude's tools can read it and work on it. Claude asks once for each file." into tDetail
+   if mcbAllow("Claude asks to open a stack file.", tDetail, "Open") then
+      xtaBuildAllowStackFile tFile
+      return false
+   end if
+   put mcbResult("The stack file" && tFile && "was not opened: the user did not allow it. Do not ask again unless they ask you to.", true) into xResult
+   return true
+end mcbStackFileRefused
+
 --------------------------------------------------------------------------------
 -- The tools that read
 
@@ -1526,8 +1570,12 @@ private function mcbToolListStacks
          put ", file" && tFile after tLine
       end if
       put "," && the number of cards of tStack && "card(s)" after tLine
+      -- In memory is not open: a stack the user closed stays loaded, and
+      -- so does one that was only read from its file
       if not the visible of tStack or tStack is not among the lines of mcbOpenLongIds() then
-         put ", not open in a window" after tLine
+         put ", loaded, no window" after tLine
+      else
+         put ", open in a window" after tLine
       end if
       put "protected" into tPassword
       try
@@ -1557,20 +1605,40 @@ private function mcbToolListStacks
    if tCount is 0 then
       return mcbResult("The user has no stack of their own open in " & mcbHostName() & ". make_changes can create one (a batch that begins with a change of kind stack).", false)
    end if
-   put "The user's stacks open in " & mcbHostName() & ":" & return before tText
+   put "The user's stacks in memory in " & mcbHostName() & " (open in a window, or only loaded):" & return before tText
    delete the last char of tText
    return mcbResult(tText, false)
 end mcbToolListStacks
+
+-- The names of the user's main stacks in memory, each in quotes, with
+-- commas between: for when none of them is open in a window
+private function mcbLoadedStackNames
+   local tName, tNames
+   repeat for each line tName in the mainStacks
+      if there is a stack tName then
+         if not mcbIsIDEStack(the long id of stack tName) then
+            put quote & tName & quote & ", " after tNames
+         end if
+      end if
+   end repeat
+   delete char -2 to -1 of tNames
+   return tNames
+end mcbLoadedStackNames
 
 -- What the user has in front of them in the IDE: the stack they work on
 -- and its card, what is selected, the script open in the Script Editor
 -- (and the caret's line, and whether it holds changes not yet applied),
 -- the last error the IDE showed them, and a script paused in the debugger
 private function mcbToolContext
-   local tWork, tText, tTop, tLine, tObject, tList, tEditor, tError, tState, tLast, tDialog
+   local tWork, tText, tTop, tLine, tObject, tList, tEditor, tError, tState, tLast, tDialog, tLoaded
    put mcbWorkStack() into tWork
    if tWork is empty then
       put "The user has no stack of their own open in " & mcbHostName() & "." into tText
+      -- None in a window, and yet some in memory (closed, or only read)
+      put mcbLoadedStackNames() into tLoaded
+      if tLoaded is not empty then
+         put " Loaded, with no window:" && tLoaded & ". A tool reaches one of them when its stack parameter names it." after tText
+      end if
    else
       put "The user is working on the stack" && quote & the short name of tWork & quote & "." into tText
       put the topStack into tTop
@@ -2946,7 +3014,9 @@ private function mcbNewNameProblem pName, pFile
    if pName contains quote or pName contains return or the number of chars of word 1 to -1 of pName is 0 then
       return "a stack's name has no quotes or line breaks, and is not empty."
    end if
-   if there is a stack pName then
+   -- (among the stacks in memory: "there is a stack" goes on to look for
+   -- a file of that name, and loads the one it finds)
+   if xtaBuildStackInMemory(pName) is not empty then
       return "a stack named" && quote & pName & quote && "is open already."
    end if
    if pName begins with "rev" or pName begins with "com.livecode." or pName begins with "org.openxtalk." \
