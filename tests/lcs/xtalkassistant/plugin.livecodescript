@@ -2023,3 +2023,33 @@ on TestAnIDEStackByItsFolderIsNotTheWorkStack
    delete file (tFolder & "/xtaTestPalette.livecode")
    delete folder tFolder
 end TestAnIDEStackByItsFolderIsNotTheWorkStack
+
+-- A tool of the assistant's given the path of a stack file that is not in
+-- memory loaded the file there and then, before anyone was asked about
+-- reading it. It is left unloaded now, and the model is told that the file
+-- is the user's to open
+on TestAToolDoesNotLoadAStackFile
+   local tPort, tCalls, tDoc, tResult, tFile
+   put sPrefsFolder & "/xtaTestOnDisk.livecode" into tFile
+   put "look_at_card" into tCalls[1]["name"]
+   put "{" & quote & "stack" & quote & ":" & quote & tFile & quote & "}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("I cannot see it.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create invisible stack "xtaTestOnDisk"
+   save stack "xtaTestOnDisk" as tFile
+   delete stack "xtaTestOnDisk"
+   TestAssert "the file is there, and its stack is not in memory", there is a file tFile and "xtaTestOnDisk" is not among the lines of the mainStacks
+   put "Look at my other stack" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
+   put xtaJsonGet(tDoc, "messages/3/content/1") into tResult
+   TestDiagnostic xtaJsonText(xtaJsonMember(tResult, "content"))
+   TestAssert "the file is not loaded", "xtaTestOnDisk" is not among the lines of the mainStacks
+   TestAssert "the model is told that it is not open, and where it is", xtaJsonText(xtaJsonMember(tResult, "content")) contains "is not open" \
+         and xtaJsonText(xtaJsonMember(tResult, "content")) contains tFile
+   TestAssert "and the user is asked nothing", sAsked is empty
+   put empty into sAnswers
+   delete file tFile
+end TestAToolDoesNotLoadAStackFile
