@@ -1568,6 +1568,11 @@ private function mcbToolListStacks
          put ", never saved" after tLine
       else
          put ", file" && tFile after tLine
+         -- What a save would add to its file, where the IDE knows of it
+         -- (a list must not call every stack changed where it does not)
+         if mcbUnsavedState(tStack) is "changed" then
+            put ", with changes not saved" after tLine
+         end if
       end if
       put "," && the number of cards of tStack && "card(s)" after tLine
       -- In memory is not open: a stack the user closed stays loaded, and
@@ -3057,9 +3062,17 @@ end mcbRenameMade
 -- True when the IDE has the stack as changed since it was last saved; a
 -- stack never saved counts as changed
 private function mcbHasUnsavedChanges pStack
+   -- Not known (no IDE to ask, as in the tests) is taken as changed
+   return mcbUnsavedState(pStack) is not "saved"
+end mcbHasUnsavedChanges
+
+-- Whether pStack, a main stack, holds changes that its file does not:
+-- "changed" (it was never saved, or the IDE marked it or one of its
+-- substacks as edited), "saved", or "unknown" where there is no IDE to ask
+private function mcbUnsavedState pStack
    local tEdited, tError, tName, tNames
    if the effective filename of pStack is empty then
-      return true
+      return "changed"
    end if
    -- The IDE marks the stack an object is in, so a substack's changes are
    -- its own: the main stack and each substack are asked about
@@ -3071,15 +3084,14 @@ private function mcbHasUnsavedChanges pStack
       try
          put revIDEStackIsEdited(tName) into tEdited
       catch tError
-         -- Without the IDE (the tests): not known, so taken as changed
-         return true
+         return "unknown"
       end try
       if tEdited is true then
-         return true
+         return "changed"
       end if
    end repeat
-   return false
-end mcbHasUnsavedChanges
+   return "saved"
+end mcbUnsavedState
 
 -- Closes a main stack of the user's (with its substacks) and takes it out
 -- of memory, with messages locked so that none of its handlers runs (a

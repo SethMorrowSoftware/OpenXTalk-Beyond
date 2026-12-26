@@ -2261,3 +2261,46 @@ on TestAStackFileWithAskingOffAndTheOtherRules
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestAStackFileWithAskingOffAndTheOtherRules
+
+-- list_stacks says which stacks hold changes that their files do not, as
+-- the IDE knows them, so that Claude can say so before a stack is closed
+-- or the IDE restarted
+on TestTheStackListMarksChangesNotSaved
+   global gMcbTestEdited
+   local tReply, tStack, tFolder, tText, tLine, tNew
+   TestStart
+   put TestIDEFolders() into tFolder
+   put TestUserStack() into tStack
+   save tStack as (tFolder & "/Documents/" & kUserStack & ".livecode")
+   create stack "mcbTestSub"
+   set the mainStack of stack "mcbTestSub" to kUserStack
+   create stack "mcbTestNew"
+   -- No IDE to ask: nothing is said, rather than every stack called changed
+   put empty into gMcbTestEdited
+   put TestCall("list_stacks") into tReply
+   put TestText(tReply) into tText
+   TestAssert "where the IDE cannot be asked, no stack is called changed", not (tText contains "changes not saved")
+   -- The IDE knows of none
+   put "nothing edited" into gMcbTestEdited
+   put TestCall("list_stacks") into tReply
+   put TestText(tReply) into tText
+   TestAssert "a saved stack with no changes has no mark", not (tText contains "changes not saved")
+   -- The stack itself
+   put kUserStack into gMcbTestEdited
+   put TestCall("list_stacks") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   put line lineOffset(quote & kUserStack & quote, tText) of tText into tLine
+   TestAssert "a saved stack with changes says so", tLine contains "with changes not saved"
+   put line lineOffset(quote & "mcbTestNew" & quote, tText) of tText into tNew
+   TestAssert "a stack never saved says that, as before", tNew contains "never saved" and not (tNew contains "changes not saved")
+   -- One of its substacks
+   put "mcbTestSub" into gMcbTestEdited
+   put TestCall("list_stacks") into tReply
+   put TestText(tReply) into tText
+   put line lineOffset(quote & kUserStack & quote, tText) of tText into tLine
+   TestAssert "a substack's changes are its main stack's to save", tLine contains "with changes not saved"
+   put empty into gMcbTestEdited
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestTheStackListMarksChangesNotSaved
