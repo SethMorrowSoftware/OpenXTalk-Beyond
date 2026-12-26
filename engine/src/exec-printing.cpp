@@ -254,7 +254,9 @@ static void MCPrintingPrinterPageRangeParse(MCExecContext& ctxt, MCStringRef p_i
 	t_range_count = 0;
 	while (t_pos != MCStringGetLength(p_input) && !t_error)
 	{
-		int t_from, t_to;
+		// OXT-Beyond: "x-3" is taken as "-3" is, from 0. The number that "x"
+		// does not give was whatever was in memory.
+		int t_from = 0, t_to = 0;
 		bool t_found_comma;
 		t_found_comma = MCStringFirstIndexOfChar(p_input, ',', t_pos, kMCCompareExact, t_comma);
 		if (t_found_comma)
@@ -308,7 +310,9 @@ static void MCPrintingPrinterPageRangeParse(MCExecContext& ctxt, MCStringRef p_i
 				/* UNCHECKED */ MCStringCopySubstring(p_input, MCRangeMakeMinMax(t_pos, MCStringGetLength(p_input)), &t_substring);
 				t_error = !ctxt . ConvertToInteger(*t_substring, t_from);
 				t_to = t_from;
-				t_pos = t_comma;
+				// OXT-Beyond: the end of the list, not the comma before this
+				// number, from which it was read again, for ever ("1,2")
+				t_pos = MCStringGetLength(p_input);
 			}
 		}
 
