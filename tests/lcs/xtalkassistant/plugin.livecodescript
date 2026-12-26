@@ -4036,6 +4036,51 @@ on TestTheConversationStaysWhereItIsRead
    delete stack "xtaTestWork"
 end TestTheConversationStaysWhereItIsRead
 
+-- Shows or hides the bar that asks the user, as the main stack does it
+private command TestShowTheBar pShow
+   set the visible of graphic "AskPanel" of stack kWindow to pShow
+   dispatch "xtawRelayout" to stack kWindow
+end TestShowTheBar
+
+-- The bar that asks, and the activity row, take their room from the foot of
+-- the conversation, where its newest text is (what the model said before
+-- it asked, and what the bar asks about): shown at its end before, it was
+-- left under them. It is shown at its end above them, and again when they
+-- have gone; and where the user has scrolled up to read, it stays
+on TestTheNewestTextStaysAboveTheBar
+   local tPort, tLong, tIndex, tEnd
+   repeat with tIndex = 1 to 80
+      put "Paragraph" && tIndex && "of a long answer." & return & return after tLong
+   end repeat
+   put TestStartServer("200 OK", TestAnswer(tLong)) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Tell me a long story" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestConversationEnd() into tEnd
+   TestAssert "a long answer is shown at its end", tEnd > 300 and the vScroll of field "Conversation" of stack kWindow is tEnd
+
+   TestShowTheBar true
+   TestDiagnostic "with the bar: at" && the vScroll of field "Conversation" of stack kWindow & ", the end:" && TestConversationEnd() & ", before:" && tEnd
+   TestAssert "the bar takes its room from the conversation", TestConversationEnd() > tEnd + 100
+   TestAssert "and the newest text is above it", the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
+   TestShowTheBar false
+   TestAssert "the bar has gone, and it is at its end again", TestConversationEnd() is tEnd and the vScroll of field "Conversation" of stack kWindow is tEnd
+
+   -- The user reads further up
+   set the vScroll of field "Conversation" of stack kWindow to 100
+   TestShowTheBar true
+   TestAssert "what the user is reading stays with the bar shown", the vScroll of field "Conversation" of stack kWindow is 100
+   TestShowTheBar false
+   TestAssert "and when it has gone", the vScroll of field "Conversation" of stack kWindow is 100
+
+   -- The user makes the window shorter
+   set the vScroll of field "Conversation" of stack kWindow to tEnd
+   set the height of stack kWindow to the height of stack kWindow - 60
+   dispatch "xtawRelayout" to stack kWindow
+   TestAssert "a shorter window shows the newest text too", TestConversationEnd() > tEnd \
+         and the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
+end TestTheNewestTextStaysAboveTheBar
+
 --------------------------------------------------------------------------------
 -- The last error, and the lines of the script around it
 
