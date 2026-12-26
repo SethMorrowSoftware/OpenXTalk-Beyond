@@ -5163,6 +5163,27 @@ on TestTheSettingsRowsAreOneLine
    dispatch function "xtaSettingsDone" to stack kMain
 end TestTheSettingsRowsAreOneLine
 
+-- Escape closes the Settings, whichever control has the keyboard. (With one
+-- of their menus open it closes that menu alone. The engine that runs these
+-- tests opens no menu: the IDE tour's step xtalk-assistant looks at that)
+on TestEscapeClosesTheSettings
+   local tControl
+   TestSkipIf "mobile"
+   TestOpenTheWindow "http://127.0.0.1:1"
+   repeat for each item tControl in "field Key,button Services,button Provider,button Model"
+      dispatch "xtaSettingsPrepare" to stack kMain with empty
+      go invisible stack kSettings
+      TestAssert tControl & ": the Settings are open", the mode of stack kSettings is not 0
+      if word 1 of tControl is "field" then
+         send "escapeKey" to field (word 2 of tControl) of stack kSettings
+      else
+         send "escapeKey" to button (word 2 of tControl) of stack kSettings
+      end if
+      TestAssert tControl & ": Escape closes them", the mode of stack kSettings is 0
+      dispatch function "xtaSettingsDone" to stack kMain
+   end repeat
+end TestEscapeClosesTheSettings
+
 -- The words of every label and note of the Settings begin in their field:
 -- the engine starts them 2 points left of the left margin, and the notes,
 -- with a margin of 1, lost the left edge of each line's first letter

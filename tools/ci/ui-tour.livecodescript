@@ -13645,12 +13645,33 @@ on tourShotXta
       if it is not empty then tourXtaProblem it
       tourShotStack kXtaSettings, "24f-xtalk-assistant-settings"
       put true into sXta["settings"]
+      if the platform is not "MacOS" then tourXtaEscape
    catch tError
       tourXtaProblem tourJoin(tError)
    end try
    -- (closed, as its close box does, it saves nothing: xtaSettingsDone)
    if there is a stack kXtaSettings and the mode of stack kXtaSettings is not 0 then close stack kXtaSettings
 end tourShotXta
+
+-- Escape with one of the Settings' menus open closes that menu, and not the
+-- dialog with what was typed into it: the dialog's own handler for the key
+-- took it first. The click and the key are a script's, which the engine
+-- takes as it takes a person's. (Not on the Mac, whose menus are its own)
+command tourXtaEscape
+   local tDefault, tOpened
+   put the defaultStack into tDefault
+   set the defaultStack to kXtaSettings
+   focus on button "Services"
+   click at the loc of button "Services"
+   put the menuButton is the name of button "Services" into tOpened
+   type numToChar(27)
+   set the defaultStack to tDefault
+   if not tOpened then throw "a click on Services in the Settings opened no menu"
+   if there is not a stack kXtaSettings or the mode of stack kXtaSettings is 0 then
+      throw "Escape, with the menu Services open, closed the Settings"
+   end if
+   tourRecord "INFO xtalk-assistant: Escape closed the menu Services and left the Settings open"
+end tourXtaEscape
 
 on tourShotXtaMemory
    local tError

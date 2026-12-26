@@ -308,12 +308,17 @@ private command xtawPromptLeft
    end if
 end xtawPromptLeft
 
--- Escape stops the assistant while it answers
+-- Escape stops the assistant while it answers. With a menu of the window
+-- open it closes the menu alone, as the engine does with a key that no
+-- script keeps
 on escapeKey
-   dispatch "xtaEscape" to stack kMain
-   if the result is not true then
-      pass escapeKey
+   if word 1 of the target is not "button" or the menuButton is empty then
+      dispatch "xtaEscape" to stack kMain
+      if the result is true then
+         exit escapeKey
+      end if
    end if
+   pass escapeKey
 end escapeKey
 
 -- Return starts a new line in the prompt; Command-Return (Control-Return on
