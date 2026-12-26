@@ -4602,3 +4602,89 @@ on TestTheGuideSaysWhichStacksCloseAtOnce
       end if
    end repeat
 end TestTheGuideSaysWhichStacksCloseAtOnce
+
+--------------------------------------------------------------------------------
+-- Which stack files a tool may load, and by which path a file is known
+
+-- A stack that one of the user's stacks in memory names in its stackFiles
+-- is a stack of the user's program. The engine loaded its file at the
+-- mention of the name, unasked; then no name loaded a file, and the tool
+-- said there was no such stack. Its file is asked about as a path given
+-- outright is, and loaded after a yes.
+on TestAStackTheUsersStackFilesNameIsAskedAbout
+   local tFolder, tStack, tFile, tPart, tAlias, tReply, tAsked, tText, tOldFolder
+   TestStart
+   put TestIDEFolders() into tFolder
+   put TestUserStack() into tStack
+   save tStack as (tFolder & "/Documents/" & kUserStack & ".livecode")
+   put TestStackFileNotInMemory("mcbTestListed", tFolder & "/Documents") into tFile
+   create folder (tFolder & "/Documents/parts")
+   put TestStackFileNotInMemory("mcbTestPart", tFolder & "/Documents/parts") into tPart
+   put TestStackFileNotInMemory("mcbTestRealName", tFolder & "/Documents") into tAlias
+   set the stackFiles of tStack to "mcbTestListed," & tFile & return & "mcbTestPart,parts/mcbTestPart.livecode" & return & \
+         "mcbTestOtherName," & tAlias & return & "mcbTestGone,gone.livecode"
+   -- No
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put TestCall("read_stack", "{`stack`:`mcbTestListed`,`details`:true}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the user is asked about the file the name stands for", mcbTestAsked() contains "open a stack file" and mcbTestAskedDetails() contains tFile
+   TestAssert "a no leaves it unloaded, and the tool says so", TestIsError(tReply) and TestText(tReply) contains "was not opened" \
+         and TestText(tReply) contains tFile and "mcbTestListed" is not among the lines of the mainStacks
+   -- Yes
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("read_stack", "{`stack`:`mcbTestListed`,`details`:true}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a yes loads it, and the tool reads it", not TestIsError(tReply) and TestText(tReply) contains "FromTheFile" \
+         and "mcbTestListed" is among the lines of the mainStacks
+   -- A file that is not given whole is beside the stack that lists it,
+   -- wherever the current folder is
+   put the defaultFolder into tOldFolder
+   set the defaultFolder to specialFolderPath("temporary")
+   put mcbTestAskedDetails() into tText
+   put mcbTestAsked() into tAsked
+   put TestCall("read_script", "{`stack`:`mcbTestPart`}") into tReply
+   set the defaultFolder to tOldFolder
+   put char (the number of chars of tText + 1) to -1 of mcbTestAskedDetails() into tText
+   TestDiagnostic tText
+   TestAssert "a file named in part is beside the stack that lists it", not TestIsError(tReply) and TestText(tReply) contains "FromTheFile" \
+         and mcbTestAsked() is not tAsked and tText contains tPart and "mcbTestPart" is among the lines of the mainStacks
+   -- The name in the list need not be the stack's own, as for the engine
+   put TestCall("read_script", "{`stack`:`mcbTestOtherName`}") into tReply
+   TestAssert "a name that only the list gives the file's stack reaches it", not TestIsError(tReply) and TestText(tReply) contains "FromTheFile" \
+         and "mcbTestRealName" is among the lines of the mainStacks
+   put mcbTestAsked() into tAsked
+   put TestCall("read_script", "{`stack`:`mcbTestOtherName`}") into tReply
+   TestAssert "and again with no question, once it is in memory", not TestIsError(tReply) and mcbTestAsked() is tAsked
+   -- What is not there, and what is not the user's
+   put mcbTestAsked() into tAsked
+   put TestCall("read_stack", "{`stack`:`mcbTestGone`}") into tReply
+   TestAssert "a listed file that is not there is no stack, and nobody is asked", TestIsError(tReply) and TestText(tReply) contains "There is no stack named" \
+         and mcbTestAsked() is tAsked
+   put TestStackFileNotInMemory("mcbTestPalette", tFolder & "/Toolset/palettes") into tFile
+   set the stackFiles of tStack to "mcbTestPalette," & tFile
+   put TestCall("read_stack", "{`stack`:`mcbTestPalette`}") into tReply
+   TestAssert "a listed file of the IDE's is refused with no question", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's" \
+         and mcbTestAsked() is tAsked and "mcbTestPalette" is not among the lines of the mainStacks
+   -- The stackFiles of a stack of the IDE's are not read
+   put TestStackFileNotInMemory("mcbTestOfTheIDE", tFolder & "/Documents") into tFile
+   set the stackFiles of tStack to empty
+   create invisible stack "mcbTestIDELister"
+   set the _ideoverride of stack "mcbTestIDELister" to true
+   set the stackFiles of stack "mcbTestIDELister" to "mcbTestOfTheIDE," & tFile
+   put TestCall("read_stack", "{`stack`:`mcbTestOfTheIDE`}") into tReply
+   TestAssert "a name that only a stack of the IDE's lists is not found", TestIsError(tReply) and TestText(tReply) contains "There is no stack named" \
+         and mcbTestAsked() is tAsked and "mcbTestOfTheIDE" is not among the lines of the mainStacks
+   -- A name that only a file in the current folder has stays not found
+   set the defaultFolder to (tFolder & "/Documents")
+   put TestCall("read_stack", "{`stack`:`mcbTestOfTheIDE`}") into tReply
+   set the defaultFolder to tOldFolder
+   TestAssert "nor is a name that only a file in the current folder has", TestIsError(tReply) and TestText(tReply) contains "There is no stack named" \
+         and mcbTestAsked() is tAsked and "mcbTestOfTheIDE" is not among the lines of the mainStacks
+   repeat for each item tText in "mcbTestListed,mcbTestPart,mcbTestRealName,mcbTestIDELister," & kUserStack
+      if tText is among the lines of the mainStacks then
+         delete stack tText
+      end if
+   end repeat
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestAStackTheUsersStackFilesNameIsAskedAbout

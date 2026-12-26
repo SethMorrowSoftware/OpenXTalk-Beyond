@@ -3020,3 +3020,91 @@ on TestRunSaysWhenTheStackOrTheTargetAloneWasNotUsed
    put TestRunPlan("{`code`:`put 1`,`stack`:`xtaTestUserStack`}", tStack) into tRun
    TestAssert "a stack alone", tRun["ok"] is true and tRun["where"] is "sandbox" and tRun["note"] contains "ran in the sandbox"
 end TestRunSaysWhenTheStackOrTheTargetAloneWasNotUsed
+
+--------------------------------------------------------------------------------
+-- Which stack files a tool may load, and by which path a file is known
+
+-- A stack that one of the user's stacks in memory names in its stackFiles
+-- is a stack of the user's program: the engine loaded its file at the
+-- mention of the name, and then no name loaded a file, so it was not
+-- found. Its file is answered as a path given outright is: with "file",
+-- for the plugin to ask the user, and loaded once they said yes.
+on TestAStackInTheUsersStackFilesIsAFileToAskAbout
+   local tFolder, tStack, tFile, tHolder, tTarget, tPlan, tName, tOldFolder
+   put specialFolderPath("temporary") & "/xtatest-listed-" & the milliseconds & "-" & random(100000) into tFolder
+   put TestUserStack() into tStack
+   get TestStackIn("xtaTestListed", tFolder & "/app")
+   save tStack as (tFolder & "/app/" & kUserStack & ".livecode")
+   get TestStackIn("xtaTestPart", tFolder & "/app/parts")
+   put TestStackIn("xtaTestHolderFile", tFolder & "/app") into tHolder
+   create invisible stack "xtaTestSubInFile"
+   set the mainStack of stack "xtaTestSubInFile" to "xtaTestHolderFile"
+   save tHolder
+   get TestStackIn("xtaTestOfTheIDE", tFolder & "/app")
+   repeat for each item tName in "xtaTestListed,xtaTestPart,xtaTestHolderFile,xtaTestOfTheIDE"
+      delete stack tName
+   end repeat
+   put tFolder & "/app/xtaTestListed.livecode" into tFile
+   set the stackFiles of tStack to "xtaTestListed," & tFile & return & "xtaTestPart,parts/xtaTestPart.livecode" & return & \
+         "xtaTestSubInFile,xtaTestHolderFile.livecode" & return & "xtaTestAnotherName,xtaTestHolderFile.livecode" & return & "xtaTestGone,gone.livecode"
+
+   put xtaTargetStack("xtaTestListed", tStack) into tTarget
+   TestDiagnostic tTarget["problem"]
+   TestAssert "a listed name is a stack file to ask about, and nothing is loaded", tTarget["stack"] is empty and tTarget["file"] is tFile \
+         and tTarget["problem"] contains "is not open" and "xtaTestListed" is not among the lines of the mainStacks
+   put xtaTargetStack("XTATESTLISTED", empty) into tTarget
+   TestAssert "in any case, and with no stack worked on", tTarget["file"] is tFile
+   put TestPlan("{`stack`:`xtaTestListed`,`changes`:[{`action`:`create`,`kind`:`button`}]}", tStack) into tPlan
+   TestAssert "a batch of changes loads nothing either", tPlan["ok"] is false and tPlan["problems"] contains "is not open" \
+         and "xtaTestListed" is not among the lines of the mainStacks
+   -- A file not given whole is beside the stack that lists it
+   put the defaultFolder into tOldFolder
+   set the defaultFolder to specialFolderPath("temporary")
+   put xtaTargetStack("xtaTestPart", tStack) into tTarget
+   set the defaultFolder to tOldFolder
+   TestAssert "a file named in part is beside the stack that lists it", tTarget["file"] is (tFolder & "/app/parts/xtaTestPart.livecode")
+   put xtaTargetStack("xtaTestGone", tStack) into tTarget
+   TestAssert "a listed file that is not there is no stack", tTarget["stack"] is empty and tTarget["file"] is empty \
+         and tTarget["problem"] contains "There is no stack named"
+
+   -- Once the user said yes
+   xtaBuildAllowStackFile tFile
+   put xtaTargetStack("xtaTestListed", tStack) into tTarget
+   TestAssert "a listed file the user allowed is loaded", tTarget["problem"] is empty and "xtaTestListed" is among the lines of the mainStacks
+   if tTarget["stack"] is not empty then
+      TestAssert "and its stack is the answer", the short name of tTarget["stack"] is "xtaTestListed"
+   end if
+   -- As the engine has it: the stack of that name in the file, a substack
+   -- too, and else the file's main stack
+   xtaBuildAllowStackFile tFolder & "/app/xtaTestHolderFile.livecode"
+   put xtaTargetStack("xtaTestSubInFile", tStack) into tTarget
+   TestDiagnostic tTarget["problem"]
+   TestAssert "a listed name that a substack in the file has is that substack", tTarget["problem"] is empty \
+         and tTarget["stack"] is the long id of stack "xtaTestSubInFile" of stack "xtaTestHolderFile"
+   put xtaTargetStack("xtaTestAnotherName", tStack) into tTarget
+   TestAssert "a listed name that no stack in the file has is the file's main stack", tTarget["problem"] is empty \
+         and tTarget["stack"] is the long id of stack "xtaTestHolderFile"
+
+   -- The stackFiles of a stack of the IDE's are not read
+   set the stackFiles of tStack to empty
+   create invisible stack "xtaTestIDELister"
+   set the _ideoverride of stack "xtaTestIDELister" to true
+   set the stackFiles of stack "xtaTestIDELister" to "xtaTestOfTheIDE," & tFolder & "/app/xtaTestOfTheIDE.livecode"
+   put xtaTargetStack("xtaTestOfTheIDE", tStack) into tTarget
+   TestAssert "a name that only a stack of the IDE's lists is not found", tTarget["stack"] is empty and tTarget["file"] is empty \
+         and tTarget["problem"] contains "There is no stack named" and "xtaTestOfTheIDE" is not among the lines of the mainStacks
+   -- and a listed file in a folder of the IDE's is the IDE's
+   xtaBuildTestOnlyIDEFolders tFolder & "/app/parts"
+   set the stackFiles of tStack to "xtaTestPartAgain,parts/xtaTestPart.livecode"
+   put xtaTargetStack("xtaTestPartAgain", tStack) into tTarget
+   TestAssert "a listed file of the IDE's is refused", tTarget["stack"] is empty and tTarget["file"] is empty \
+         and tTarget["problem"] contains "one of the IDE's" and "xtaTestPart" is not among the lines of the mainStacks
+   xtaBuildTestOnlyIDEFolders empty
+   xtaBuildTestOnlyStackFileRule empty
+   repeat for each item tName in "xtaTestListed,xtaTestHolderFile,xtaTestIDELister," & kUserStack
+      if tName is among the lines of the mainStacks then
+         delete stack tName
+      end if
+   end repeat
+   TestDeleteFolder tFolder
+end TestAStackInTheUsersStackFilesIsAFileToAskAbout

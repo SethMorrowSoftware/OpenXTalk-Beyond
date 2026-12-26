@@ -443,9 +443,8 @@ end xtbPlanRisks
 -- The engine loads such a file at the first mention of its path, so a tool
 -- given a path read a file the user never opened, and left it in memory.
 --    "ask"     it is loaded only once the user has said so, for each file
---              (xtaBuildAllowStackFile: the bridge asks them; the assistant
---              has no such question, and tells the model that the file is
---              the user's to open)
+--              (xtaBuildAllowStackFile: the bridge and the assistant each
+--              ask them, and a yes to one holds for the other)
 --    "load"    it is loaded without a question, as it was until now
 --    "refuse"  it is never loaded
 constant kStackFileRule = "ask"
@@ -460,8 +459,11 @@ local sStackFilesAllowed, sStackFileRuleSet
 -- (the long id of the main stack the user works on). An array with
 -- "stack" (its long id), or "problem"; and with "file", beside the
 -- problem, when pName is a stack file that is not in memory and that the
--- user has not been asked about (kStackFileRule "ask"). (xtaTargetStack:
--- the same, for the plugin's tools that save a stack and look at a card.)
+-- user has not been asked about (kStackFileRule "ask"): the file's full
+-- path, where pName is such a path or a name that one of the user's
+-- stacks in memory lists in its stackFiles (xtbStackFileListed).
+-- (xtaTargetStack: the same, for the plugin's tools that save a stack and
+-- look at a card.)
 function xtaTargetStack pName, pDefault
    return xtbTargetStack(pName, pDefault)
 end xtaTargetStack
@@ -608,8 +610,75 @@ private function xtbStackFileNamed pName
    return tFile
 end xtbStackFileNamed
 
+-- The file that one of the user's main stacks in memory gives for the name
+-- pName in its stackFiles, its full path, when that file is there; else
+-- empty. A stack listed so is one of the user's program, which the engine
+-- finds by that name: among the main stacks in memory, each one's first
+-- entry of that name, in any case; a file that is not given whole is
+-- beside the stack that lists it, or, for a stack with no file, in the
+-- current folder. The stackFiles of the IDE's own stacks are not read,
+-- and nothing of the file is: it is only asked whether it is there. (The
+-- engine goes on to look for a file that is not there in the current
+-- folder and beyond. That is not followed.)
+private function xtbStackFileListed pName
+   local tMain, tStack, tLines, tOwn, tLine, tAt, tFile, tError
+   if pName is empty or return is in pName then
+      return empty
+   end if
+   repeat for each line tMain in the mainStacks
+      put empty into tFile
+      try
+         put the long id of stack tMain into tStack
+         put the stackFiles of tStack into tLines
+         put the filename of tStack into tOwn
+      catch tError
+         next repeat
+      end try
+      repeat for each line tLine in tLines
+         put offset(comma, tLine) into tAt
+         -- (as text: "1.0" is no name for a stack listed as "1")
+         if tAt > 1 and ("x" & char 1 to tAt - 1 of tLine) is ("x" & pName) then
+            put char tAt + 1 to -1 of tLine into tFile
+            exit repeat
+         end if
+      end repeat
+      if tFile is empty then
+         next repeat
+      end if
+      if xtbIsIDEStack(tStack) then
+         next repeat
+      end if
+      if not (tFile begins with slash or char 2 of tFile is ":") then
+         if tOwn contains slash then
+            set the itemDelimiter to slash
+            put item 1 to -2 of tOwn & slash & tFile into tFile
+         else
+            put the defaultFolder & slash & tFile into tFile
+         end if
+      end if
+      if there is a file tFile then
+         return tFile
+      end if
+   end repeat
+   return empty
+end xtbStackFileListed
+
+-- The stack that the name pName, listed in a stack's stackFiles, stands
+-- for once its file's main stack (pMain, a long id) is in memory, as the
+-- engine has it: the substack of that name in the file, else the file's
+-- main stack, whatever its own name is
+private function xtbStackListedIn pMain, pName
+   local tSub
+   repeat for each line tSub in the substacks of pMain
+      if ("x" & tSub) is ("x" & pName) then
+         return the long id of stack tSub of pMain
+      end if
+   end repeat
+   return pMain
+end xtbStackListedIn
+
 private function xtbTargetStack pName, pDefault
-   local tResult, tMain, tStack, tSub, tRule, tFile
+   local tResult, tMain, tStack, tSub, tRule, tFile, tListed
    put word 1 to -1 of pName into pName
    if pDefault is not empty then
       if there is a pDefault then
@@ -645,8 +714,19 @@ private function xtbTargetStack pName, pDefault
             put the long id of stack pName into tStack
          end if
       else if tStack is empty then
-         put xtbStackFileNamed(pName) into tFile
-         if tFile is not empty then
+         -- A name that one of the user's stacks in memory lists in its
+         -- stackFiles is a stack of their program: its file is as a path
+         -- given outright (the engine loaded it unasked, and when no name
+         -- loaded a file any more, such a stack was not found). Its stack
+         -- may be in memory already, under another name than the list's.
+         put xtbStackFileListed(pName) into tFile
+         put (tFile is not empty) into tListed
+         if tListed then
+            put xtbStackNamedInMemory(tFile, true) into tStack
+         else
+            put xtbStackFileNamed(pName) into tFile
+         end if
+         if tFile is not empty and tStack is empty then
             -- A stack file that is not in memory. One of the IDE's own is
             -- not looked at at all.
             if xtaBuildIsIDEFile(tFile) then
@@ -664,6 +744,9 @@ private function xtbTargetStack pName, pDefault
                end if
                return tResult
             end if
+         end if
+         if tListed and tStack is not empty then
+            put xtbStackListedIn(tStack, pName) into tStack
          end if
       end if
       if tStack is empty then
