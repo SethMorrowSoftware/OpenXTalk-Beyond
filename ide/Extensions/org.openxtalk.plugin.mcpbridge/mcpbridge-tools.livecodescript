@@ -2613,8 +2613,8 @@ private function mcbToolReadStack pArguments
    end if
    put 0 into tCount
    repeat for each line tId in tIds
-      if tId is not an integer then
-         return mcbResult("An id is a whole number, as the outline gives it.", true)
+      if not mcbIsAnId(tId) then
+         return mcbResult("An id is a whole number from 1, as the outline gives it.", true)
       end if
       put empty into tObject
       if there is a card id tId of tStack then
@@ -2731,19 +2731,19 @@ private function mcbToolLookAtCard pArguments
    put word 1 to -1 of mcbArg(pArguments, "card") into tCardId
    put word 1 to -1 of mcbArg(pArguments, "id") into tId
    put mcbArg(pArguments, "labels") is "true" into tLabels
-   if tId is an integer and tId > 0 and (tCardId is empty or tCardId is tId) and there is a card id tId of tStack then
+   if mcbIsAnId(tId) and (tCardId is empty or tCardId is tId) and there is a card id tId of tStack then
       put tId into tCardId
       put empty into tId
    end if
    if tCardId is empty then
       put the long id of this card of tStack into tCard
-   else if tCardId is an integer and there is a card id tCardId of tStack then
+   else if mcbIsAnId(tCardId) and there is a card id tCardId of tStack then
       put the long id of card id tCardId of tStack into tCard
    else
       return mcbResult("The stack" && quote & the short name of tStack & quote && "has no card with the id" && tCardId & ".", true)
    end if
    if tId is not empty then
-      if tId is not an integer or there is not a control id tId of tStack then
+      if not mcbIsAnId(tId) or there is not a control id tId of tStack then
          return mcbResult("The stack" && quote & the short name of tStack & quote && "has no control with the id" && tId & ".", true)
       end if
       put the long id of control id tId of tStack into tObject
@@ -2924,8 +2924,8 @@ private function mcbScriptObject pStackName, pId
    put word 1 to -1 of pId into pId
    if pId is empty or pId is "stack" then
       put tStack into tResult["object"]
-   else if pId is not an integer then
-      put "An id is a whole number, as read_stack gives it (or stack, for the stack's own script)." into tResult["problem"]
+   else if not mcbIsAnId(pId) then
+      put "An id is a whole number from 1, as read_stack gives it (or stack, for the stack's own script)." into tResult["problem"]
       return tResult
    else if there is a card id pId of tStack then
       put the long id of card id pId of tStack into tResult["object"]
@@ -2939,6 +2939,14 @@ private function mcbScriptObject pStackName, pId
    put mcbObjectLabel(tResult["object"]) into tResult["label"]
    return tResult
 end mcbScriptObject
+
+-- True when pValue can be an object's id: a whole number from 1 to the
+-- largest id there is. The engine takes 0, and a number past the largest,
+-- for the current card or the first control: as an id, 0 read, or changed,
+-- an object that Claude had not named.
+private function mcbIsAnId pValue
+   return pValue is an integer and pValue >= 1 and pValue <= 4294967295
+end mcbIsAnId
 
 -- An object as the user would name it: its type, name and id. A stack
 -- whose hcAddressing is true (every stack imported from HyperCard) names
@@ -4658,8 +4666,8 @@ private function mcbWaitLook pStackName, pId, pMode, pNeedle, pProperty
    if pId is "stack" then
       put empty into pId
    end if
-   if pId is not empty and pId is not an integer then
-      put "An id is a whole number, as read_stack gives it (none for the stack itself)." into tLook["problem"]
+   if pId is not empty and not mcbIsAnId(pId) then
+      put "An id is a whole number from 1, as read_stack gives it (none for the stack itself)." into tLook["problem"]
       return tLook
    end if
    put mcbTarget(pStackName) into tTarget

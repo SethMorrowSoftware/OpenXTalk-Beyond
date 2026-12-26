@@ -4961,6 +4961,36 @@ on TestTheToolDescriptionsSayWhatTheToolsDo
    TestAssert "run_code: where left out is the sandbox, whatever else is given", tWhere is "Left out: sandbox, also when stack or target is given"
 end TestTheToolDescriptionsSayWhatTheToolsDo
 
+-- 0, and a number past the largest id, name no object, though the engine
+-- takes them for the current card or the first control: read_stack read, and
+-- look_at_card showed, one that the model had not named
+on TestReadStackAndLookAtCardRefuseAnIdThatIsNone
+   local tPort, tCalls, tIndex, tId
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   repeat for each item tId in "0,4294967296"
+      add 1 to tIndex
+      put "read_stack" into tCalls[tIndex]["name"]
+      put "{" & TestQ("id") & ":" & tId & "}" into tCalls[tIndex]["input"]
+      add 1 to tIndex
+      put "look_at_card" into tCalls[tIndex]["name"]
+      put "{" & TestQ("card") & ":" & tId & "}" into tCalls[tIndex]["input"]
+   end repeat
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("I see.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Read the object 0" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   repeat with tIndex = 1 to 4
+      TestDiagnostic TestLastResult(2, tIndex)
+   end repeat
+   TestAssert "read_stack says what an id is", TestLastResult(2, 1) contains "An id is a whole number from 1, as the outline gives it." \
+         and TestLastResult(2, 3) contains "An id is a whole number from 1, as the outline gives it."
+   TestAssert "look_at_card has no such card", TestLastResult(2, 2) contains "has no card with the id 0." \
+         and TestLastResult(2, 4) contains "has no card with the id 4294967296."
+end TestReadStackAndLookAtCardRefuseAnIdThatIsNone
+
 -- A script read in part is still known as one when its stack goes by
 -- another long id since: that of a stack never saved is its name, so a new
 -- name and the first save both change it. Before, the bar then asked to

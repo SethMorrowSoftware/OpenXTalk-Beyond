@@ -131,6 +131,36 @@ on TestPlanCompileOnly
    TestAssert "and its lines outside a handler refused", tPlan["ok"] is false and tPlan["problems"] contains "made of handlers"
 end TestPlanCompileOnly
 
+-- 0 is no object's id, and neither is a number past the largest one, but
+-- the engine takes card id 0 for the current card and control id 0 for the
+-- first control (4294967296 is 0 to it, and 4294968298 is 1002): a delete
+-- of the object 0 deleted the current card, which nobody had named
+on TestAnIdThatIsNoneNamesNoObject
+   local tStack, tDump, tPlan, tId, tCard
+   put TestUserStack() into tStack
+   put the short id of card 1 of tStack into tCard
+   put xtaStackDump(tStack) into tDump
+   TestAssert "the engine has a card 0", there is a card id 0 of tStack and there is a control id 0 of tStack
+   repeat for each item tId in ("0,-1,4294967296," & tCard + 4294967296)
+      put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & tId & "}]}", tStack) into tPlan
+      TestAssert "no delete of" && tId, tPlan["ok"] is false and tPlan["problems"] contains ("has no card or control with the id" && quote & tId & quote)
+      put TestPlan("{`changes`:[{`action`:`set`,`object`:" & tId & ",`script`:`on mouseUp\nend mouseUp`}]}", tStack) into tPlan
+      TestAssert "no script for" && tId, tPlan["ok"] is false and tPlan["problems"] contains ("has no card or control with the id" && quote & tId & quote)
+      put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`card`:" & tId & "}]}", tStack) into tPlan
+      TestAssert "no button on the card" && tId, tPlan["ok"] is false and tPlan["problems"] contains ("there is no card" && quote & tId & quote)
+      put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`group`:" & tId & "}]}", tStack) into tPlan
+      TestAssert "none in the group" && tId, tPlan["ok"] is false and tPlan["problems"] contains ("there is no group" && quote & tId & quote)
+      put TestRunPlan("{`code`:`beep`,`where`:`stack`,`target`:" & tId & "}", tStack) into tPlan
+      TestAssert "no run as" && tId, tPlan["ok"] is false and tPlan["problems"] contains ("no card or control with the id" && quote & tId & quote)
+   end repeat
+   -- An id that is one is as before, as digits too
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:`" & tCard & "`,`script`:`on mouseUp\nend mouseUp`}]}", tStack) into tPlan
+   TestAssert "a card's own id", tPlan["ok"] is true
+   put TestRunPlan("{`code`:`beep`,`where`:`stack`,`target`:" & tCard & "}", tStack) into tPlan
+   TestAssert "a run as that card", tPlan["ok"] is true and tPlan["target"] is the long id of card 1 of tStack
+   TestAssertSameDump "nothing was changed", tDump, xtaStackDump(tStack)
+end TestAnIdThatIsNoneNamesNoObject
+
 on TestPlanRefusesWhatUndoCannotPutBack
    local tStack, tPlan, tGroup
    put TestUserStack() into tStack

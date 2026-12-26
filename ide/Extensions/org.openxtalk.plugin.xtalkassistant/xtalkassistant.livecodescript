@@ -5024,8 +5024,8 @@ private function xtaToolReadStack pStackName, pId, pProvider
       put false into tResult["error"]
       return tResult
    end if
-   if pId is not an integer then
-      put "An id is a whole number, as the outline gives it." into tResult["text"]
+   if not xtaIsAnId(pId) then
+      put "An id is a whole number from 1, as the outline gives it." into tResult["text"]
       put true into tResult["error"]
       put "Asked for an object by a wrong id" into tResult["summary"]
       return tResult
@@ -5047,6 +5047,13 @@ private function xtaToolReadStack pStackName, pId, pProvider
    xtaNoteScriptShown tResult, tObject
    return tResult
 end xtaToolReadStack
+
+-- True when pValue can be an object's id: a whole number from 1 to the
+-- largest id there is. The engine takes 0, and a number past the largest,
+-- for the current card or the first control, which nobody had named.
+private function xtaIsAnId pValue
+   return pValue is an integer and pValue >= 1 and pValue <= 4294967295
+end xtaIsAnId
 
 -- After read_stack gave the model one object (pObject, a long id), in
 -- xResult: what it was given of the object's script is kept with the
@@ -5438,7 +5445,7 @@ private function xtaToolLookAtCard pStackName, pCardId, pProvider
    end if
    if pCardId is empty then
       put the long id of this card of tStack into tCard
-   else if pCardId is an integer and there is a card id pCardId of tStack then
+   else if xtaIsAnId(pCardId) and there is a card id pCardId of tStack then
       put the long id of card id pCardId of tStack into tCard
    else
       put "The stack" && quote & the short name of tStack & quote && "has no card with the id" && pCardId & "." into tResult["text"]

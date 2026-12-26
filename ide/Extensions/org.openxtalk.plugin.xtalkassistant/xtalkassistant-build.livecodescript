@@ -1095,7 +1095,7 @@ private command xtbPlanContainer pNode, @xPlan, @xRefs, @xChange
          put "group ref" && tValue into xChange["in"]
          exit xtbPlanContainer
       end if
-      if tValue is an integer and tStack is not empty then
+      if xtbIsAnId(tValue) and tStack is not empty then
          if there is a control id tValue of tStack then
             put the long id of control id tValue of tStack into tControl
             if word 1 of tControl is "group" then
@@ -1127,7 +1127,7 @@ private command xtbPlanContainer pNode, @xPlan, @xRefs, @xChange
    end if
    if tStack is not empty then
       if tValue is an integer then
-         if there is a card id tValue of tStack then
+         if xtbIsAnId(tValue) and there is a card id tValue of tStack then
             put "card id" && tValue into xChange["in"]
             exit xtbPlanContainer
          end if
@@ -1486,7 +1486,7 @@ private command xtbPlanObject pNode, @xPlan, @xRefs, @xChange
       end if
       exit xtbPlanObject
    end if
-   if tValue is an integer and tStack is not empty then
+   if xtbIsAnId(tValue) and tStack is not empty then
       if there is a card id tValue of tStack then
          put "id" && tValue into xChange["object"]
          put "card" into xChange["objectType"]
@@ -1506,6 +1506,14 @@ private command xtbPlanObject pNode, @xPlan, @xRefs, @xChange
       put "the stack" && quote & the short name of tStack & quote && "has no card or control with the id" && quote & tValue & quote into xChange["problem"]
    end if
 end xtbPlanObject
+
+-- True when pValue can be an object's id: a whole number from 1 to the
+-- largest id there is. The engine takes 0, and a number past the largest,
+-- all the same: card id 0 is the current card, and control id 0 the first
+-- control, so a change to the object 0 changed one that nobody had named.
+private function xtbIsAnId pValue
+   return pValue is an integer and pValue >= 1 and pValue <= 4294967295
+end xtbIsAnId
 
 -- What a create does, for the user
 private function xtbCreateLabel pChange, pPlan, pRefs
@@ -4757,9 +4765,9 @@ function xtaRunPlan pInput, pStack
       put word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "target")) into tTargetValue
       if tTargetValue is empty then
          put xtbCurrentCard(tStack) into tRun["target"]
-      else if tTargetValue is an integer and there is a card id tTargetValue of tStack then
+      else if xtbIsAnId(tTargetValue) and there is a card id tTargetValue of tStack then
          put the long id of card id tTargetValue of tStack into tRun["target"]
-      else if tTargetValue is an integer and there is a control id tTargetValue of tStack then
+      else if xtbIsAnId(tTargetValue) and there is a control id tTargetValue of tStack then
          put the long id of control id tTargetValue of tStack into tRun["target"]
       else
          put "The stack" && quote & the short name of tStack & quote && "has no card or control with the id" && quote & tTargetValue & quote & "." into tRun["problems"]

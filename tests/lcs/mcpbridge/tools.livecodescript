@@ -562,10 +562,38 @@ on TestLookAtCardTakesACardsIdAsId
    TestDiagnostic TestText(tReply)
    TestAssert "one card and another", TestIsError(tReply) and TestText(tReply) contains ("has no control with the id" && tSecond)
    put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:0}") into tReply
+   TestDiagnostic TestText(tReply)
    TestAssert "no id at all: 0 is the current card to the engine", TestIsError(tReply) and TestText(tReply) contains "has no control with the id 0"
    put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:999999}") into tReply
    TestAssert "no object's id", TestIsError(tReply) and TestText(tReply) contains "has no control with the id 999999"
 end TestLookAtCardTakesACardsIdAsId
+
+-- 0, and a number past the largest id, name no object, though the engine
+-- takes them for the current card or the first control: edit_script with id
+-- 0 changed the script of the current card
+on TestAnIdThatIsNoneIsRefusedByEachTool
+   local tStack, tReply, tId, tScript, tGo
+   TestStart
+   put TestUserStack() into tStack
+   put the script of card 1 of tStack into tScript
+   put the script of button "Go" of card 1 of tStack into tGo
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   repeat for each item tId in "0,-1,4294967296"
+      put TestCall("read_stack", "{`stack`:`" & kUserStack & "`,`id`:" & tId & "}") into tReply
+      TestAssert "read_stack" && tId, TestIsError(tReply) and TestText(tReply) contains "An id is a whole number from 1"
+      put TestCall("read_script", "{`stack`:`" & kUserStack & "`,`id`:" & tId & "}") into tReply
+      TestAssert "read_script" && tId, TestIsError(tReply) and TestText(tReply) contains "An id is a whole number from 1"
+      put TestCall("edit_script", "{`stack`:`" & kUserStack & "`,`id`:" & tId & ",`handler`:`openCard`,`code`:`on openCard\nend openCard`}") into tReply
+      TestAssert "edit_script" && tId, TestIsError(tReply) and TestText(tReply) contains "Nothing was changed: An id is a whole number from 1"
+      put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`id`:" & tId & "}") into tReply
+      TestAssert "look_at_card" && tId, TestIsError(tReply) and TestText(tReply) contains ("has no control with the id" && tId)
+      put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`card`:" & tId & "}") into tReply
+      TestAssert "look_at_card, its card" && tId, TestIsError(tReply) and TestText(tReply) contains ("has no card with the id" && tId)
+      put TestCall("wait_until", "{`stack`:`" & kUserStack & "`,`id`:" & tId & ",`exists`:true,`timeout_seconds`:1}") into tReply
+      TestAssert "wait_until" && tId, TestIsError(tReply) and TestText(tReply) contains "An id is a whole number from 1"
+   end repeat
+   TestAssert "no script was changed", the script of card 1 of tStack is tScript and the script of button "Go" of card 1 of tStack is tGo
+end TestAnIdThatIsNoneIsRefusedByEachTool
 
 on TestARunThatChangesNothingKeepsNoCheckpoint
    local tStack, tReply
