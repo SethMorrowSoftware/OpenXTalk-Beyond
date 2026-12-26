@@ -4066,6 +4066,74 @@ private function xtaQuestionStack
    return the long id of stack sQuestionStack
 end xtaQuestionStack
 
+-- True when the tool pTool, called with pInput, would work on the stack that
+-- the question was sent about, and that stack is no longer in memory under
+-- its name: the user closed or renamed it meanwhile. xResult then says so,
+-- as the tool's result. Up to 0.2.9 the tools went on with whichever stack
+-- was in front then, one that the question was not about. A tool given a
+-- stack by name works on that one, and one that needs none goes on.
+private function xtaQuestionStackGone pTool, pInput, @xResult
+   local tChanges, tFirst
+   if sBusy is not true or sQuestionStack is empty or sQuestionStack is among the lines of the mainStacks \
+         or pTool is not among the items of "read_stack,look_at_card,make_changes,run_code,save_stack" \
+         or word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "stack")) is not empty then
+      return false
+   end if
+   if pTool is "run_code" and toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "where"))) is not "stack" then
+      return false
+   end if
+   if pTool is "make_changes" then
+      -- (a batch that begins by making a new stack is in that one)
+      put xtaJsonMember(pInput, "changes") into tChanges
+      if xtaJsonType(tChanges) is "array" and xtaJsonCount(tChanges) > 0 then
+         put xtaJsonItem(tChanges, 1) into tFirst
+         if toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(tFirst, "action"))) is "create" \
+               and toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(tFirst, "kind"))) is "stack" then
+            return false
+         end if
+      end if
+   end if
+   put "Nothing was done: the stack" && quote & sQuestionStack & quote & ", which this question is about, was renamed or closed since the question was sent. " & \
+         "Tell the user so. To work on another stack, or on this one under its new name, name it with the stack parameter; no other stack is taken for it." into xResult["text"]
+   put true into xResult["error"]
+   put "Did nothing: the stack" && quote & sQuestionStack & quote && "was renamed or closed" into xResult["summary"]
+   return true
+end xtaQuestionStackGone
+
+-- What became of the stack that the bar asked about, or empty when it is
+-- still the one in memory: pStack is its long id and pName its name, both
+-- from before the question. The user can rename or close a stack, or save
+-- it as another file, while the bar waits. It is looked for by its name
+-- among the stacks in memory: naming it by its long id makes the engine
+-- load its file again, unseen.
+private function xtaStackGoneWhileAsked pStack, pName
+   local tNow
+   put xtaBuildStackInMemory(pName) into tNow
+   if tNow is pStack then
+      return empty
+   end if
+   if tNow is empty then
+      return "was renamed or closed"
+   end if
+   return "was saved as another file, or another stack of that name was opened,"
+end xtaStackGoneWhileAsked
+
+-- Into xResult: what the model and the user are told of that (pWhy is
+-- xtaStackGoneWhileAsked's). pWhat is what was not done: "changed" or "run".
+private command xtaSayStackGone pName, pWhy, pWhat, @xResult
+   if pWhat is "run" then
+      put "Nothing ran" into xResult["text"]
+      put "Did not run the code" into xResult["summary"]
+   else
+      put "Nothing was changed" into xResult["text"]
+      put "Did not apply the changes" into xResult["summary"]
+   end if
+   put ": the stack" && quote & pName & quote && pWhy && "while the question waited for the user. " & \
+         "Tell the user so, and read the stack again before you ask for more." after xResult["text"]
+   put ": the stack" && quote & pName & quote && pWhy && "while the question waited" after xResult["summary"]
+   put true into xResult["error"]
+end xtaSayStackGone
+
 -- A question is being sent (xtaSendPrompt, once its turn is the last of
 -- the conversation), about the stack pWork, as xtaWorkStack gives it: its
 -- tools work on that stack until it is answered (xtaQuestionStack). What
@@ -4660,6 +4728,7 @@ private function xtaRunTool pCall, pDeclared, pProvider
    catch tError
       put empty into tInput
    end try
+   if xtaQuestionStackGone(pCall["name"], tInput, tResult) then return tResult
    switch pCall["name"]
       case "lookup_dictionary"
          return xtaToolDictionary(xtaJsonText(xtaJsonMember(tInput, "term")), tInput)
@@ -5486,7 +5555,7 @@ end xtaToolSaveStack
 -- applied only when the user presses Apply. A batch with mistakes goes
 -- back to the model without asking the user.
 private function xtaToolMakeChanges pInput
-   local tWork, tPlan, tWhat, tTitle, tAnswer, tApplied, tResult, tDetail, tRisks
+   local tWork, tPlan, tWhat, tTitle, tAnswer, tApplied, tResult, tDetail, tRisks, tMain, tMainName, tGone
    put xtaWorkStack() into tWork
    xtaPhase "tool", "Checking the changes the model asks for"
    put xtaBuildPlan(pInput, tWork["stack"]) into tPlan
@@ -5518,6 +5587,10 @@ private function xtaToolMakeChanges pInput
    -- First in what is asked: a script the model was shown only the first
    -- part of, which the batch would replace whole (xtaCutScriptWarning)
    put xtaCutScriptWarning(tPlan) before tDetail
+   if tPlan["newStack"] is not true then
+      put xtaMainStackOf(tPlan["stack"]) into tMain
+      put the short name of tMain into tMainName
+   end if
    put xtaAskUser("changes", tTitle, tDetail, "Apply", empty, "Don't Apply") \
          into tAnswer
    if tAnswer is "stop" then
@@ -5532,6 +5605,13 @@ private function xtaToolMakeChanges pInput
       put true into tResult["error"]
       put "You chose not to apply the changes to" && tWhat into tResult["summary"]
       return tResult
+   end if
+   if tMain is not empty then
+      put xtaStackGoneWhileAsked(tMain, tMainName) into tGone
+      if tGone is not empty then
+         xtaSayStackGone tMainName, tGone, "changed", tResult
+         return tResult
+      end if
    end if
    xtaPhase "tool", "Applying the changes"
    put xtaBuildApply(tPlan) into tApplied
@@ -5622,7 +5702,7 @@ end xtaPlaceBeside
 -- with its answer, for the conversation to show what ran.
 private function xtaToolRunCode pInput
    local tWork, tRun, tPlace, tTitle, tDetail, tSession, tAnswer, tRan, tResult, tRisks, tUnseen, tWarning
-   local tBeyond, tCovered, tOwn
+   local tBeyond, tCovered, tOwn, tName, tGone
    put xtaWorkStack() into tWork
    xtaPhase "tool", "Checking the code the model asks to run"
    put xtaRunPlan(pInput, tWork["stack"]) into tRun
@@ -5654,7 +5734,8 @@ private function xtaToolRunCode pInput
          put "It runs in a hidden stack made for the run, and deleted after it." into tDetail
          put "Allow in the Sandbox" into tSession
       else
-         put "Run this code on the stack" && quote & the short name of tPlace & quote & "?" into tTitle
+         put the short name of tPlace into tName
+         put "Run this code on the stack" && quote & tName & quote & "?" into tTitle
          put tRun["label"] & ". A copy of the stack is saved first, and Undo, in the conversation, goes back to it." into tDetail
          put "Allow on This Stack" into tSession
       end if
@@ -5696,6 +5777,13 @@ private function xtaToolRunCode pInput
          put true into tResult["error"]
          put "You chose not to run the code" into tResult["summary"]
          return tResult
+      end if
+      if tRun["where"] is "stack" then
+         put xtaStackGoneWhileAsked(tPlace, tName) into tGone
+         if tGone is not empty then
+            xtaSayStackGone tName, tGone, "run", tResult
+            return tResult
+         end if
       end if
       if tAnswer is "session" then
          put true into sRunAllowed[tPlace]

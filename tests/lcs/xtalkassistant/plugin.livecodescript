@@ -3890,8 +3890,8 @@ on xtaTestRemoveWhileAsked
 end xtaTestRemoveWhileAsked
 
 -- A stack the user closed and removed from memory while its question was
--- answered is not loaded again from its file by the assistant: the tools
--- go on with the stack in front, as they did before
+-- answered is not loaded again from its file by the assistant, and the
+-- tools do not go on with the stack in front: the model is told
 on TestAStackRemovedFromMemoryIsNotLoadedAgain
    local tPort, tCalls, tFile
    put specialFolderPath("temporary") & "/xta-test-work-" & the milliseconds & ".livecode" into tFile
@@ -3915,8 +3915,10 @@ on TestAStackRemovedFromMemoryIsNotLoadedAgain
    TestDiagnostic sAsked
    TestAssert "the run was asked about first", item 1 of line 1 of sAsked is "Run this code in a sandbox?"
    TestAssert "the stack that was removed from memory was not loaded again", "xtaTestWork" is not among the lines of the mainStacks
-   TestAssert "the changes were offered for the stack in front", item 1 of line 2 of sAsked is ("Apply this change to the stack" && quote & "xtaTestOther" & quote & "?") \
-         and there is a button "Hello" of stack "xtaTestOther"
+   TestAssert "the changes were not offered for the stack in front", the number of lines of sAsked is 1 \
+         and there is not a button "Hello" of stack "xtaTestOther"
+   TestAssert "and the model was told that the question's stack is gone", xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content/2/content")) \
+         begins with ("Nothing was done: the stack" && quote & "xtaTestWork" & quote)
    if "xtaTestWork" is among the lines of the mainStacks then
       delete stack "xtaTestWork"
    end if
@@ -6512,3 +6514,142 @@ on TestAllowOnThisStackSaysWhatItDoesNotCover
    TestAssert "a message to the stack ran unasked", TestToldOfRun(4) contains "It put into the Message Box:" & return & "5"
    delete stack "xtaTestWork"
 end TestAllowOnThisStackSaysWhatItDoesNotCover
+
+--------------------------------------------------------------------------------
+-- The stack a question is about, renamed or closed meanwhile
+
+-- What the user does with the stack xtaTestWork while the bar asks
+-- (xtaTestDoWhileAsked): "rename", "close" (removed from memory) or "save"
+-- (for the first time); and whether that was done
+local sDoWhileAsked, sDoAfter
+
+on xtaTestDoWhileAsked
+   if there is not a stack kWindow then
+      exit xtaTestDoWhileAsked
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send "xtaTestDoWhileAsked" to me in 20 milliseconds
+      exit xtaTestDoWhileAsked
+   end if
+   switch sDoWhileAsked
+      case "rename"
+         set the name of stack "xtaTestWork" to "xtaTestRenamed"
+         break
+      case "close"
+         delete stack "xtaTestWork"
+         break
+      case "save"
+         set the fileName of stack "xtaTestWork" to TestGetEngineTempFile("xtaTestSaved.livecode")
+         save stack "xtaTestWork"
+         break
+   end switch
+   put true into sDoAfter
+   TestAnswerAsks "yes,yes,yes,yes,yes,yes"
+end xtaTestDoWhileAsked
+
+private function TestGetEngineTempFile pName
+   return the temporary folder & slash & the milliseconds & "-" & pName
+end TestGetEngineTempFile
+
+-- A model that asks for pCalls (an array of names and inputs), then says
+-- that it is done, on the stack xtaTestWork with xtaTestOther behind it,
+-- while the user does pWhat as the bar asks
+private command TestAskWhile pWhat, pCalls
+   local tPort
+   create stack "xtaTestOther"
+   go stack "xtaTestOther"
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put TestStartServer("200 OK", TestToolAnswer(pCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put pWhat into sDoWhileAsked
+   put false into sDoAfter
+   put "Do it" into field "Prompt" of stack kWindow
+   send "xtaTestDoWhileAsked" to me in 20 milliseconds
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the bar asked:" && pWhat, sDoAfter is true
+   TestDiagnostic sAsked
+end TestAskWhile
+
+private function TestAddAButton pName, pStack
+   local tInput
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ(pName) & "}]" into tInput
+   if pStack is not empty then
+      put "," & TestQ("stack") & ":" & TestQ(pStack) after tInput
+   end if
+   return tInput & "}"
+end TestAddAButton
+
+-- What the model was told of the call number pCall of its first answer
+private function TestToldOfCall pCall
+   return xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content/" & pCall & "/content"))
+end TestToldOfCall
+
+private command TestDeleteStacks pNames
+   local tName
+   repeat for each item tName in pNames
+      if tName is among the lines of the mainStacks then
+         delete stack tName
+      end if
+   end repeat
+end TestDeleteStacks
+
+on TestAStackRenamedWhileTheBarAsksIsNotChanged
+   local tCalls
+   put "make_changes" into tCalls[1]["name"]
+   put TestAddAButton("Hello") into tCalls[1]["input"]
+   put "make_changes" into tCalls[2]["name"]
+   put TestAddAButton("World") into tCalls[2]["input"]
+   put "make_changes" into tCalls[3]["name"]
+   put TestAddAButton("Named", "xtaTestRenamed") into tCalls[3]["input"]
+   TestAskWhile "rename", tCalls
+   TestDiagnostic TestToldOfCall(1)
+   TestDiagnostic TestToldOfCall(2)
+   TestAssert "nothing was made in the renamed stack by the batch asked about", there is not a button "Hello" of stack "xtaTestRenamed"
+   TestAssert "the model is told why", TestToldOfCall(1) begins with ("Nothing was changed: the stack" && quote & "xtaTestWork" & quote && "was renamed or closed")
+   TestAssert "the next batch does not go to the stack in front", there is not a button "World" of stack "xtaTestRenamed" \
+         and the number of buttons of stack "xtaTestOther" is 0
+   TestAssert "and the model is told that the question's stack is gone", TestToldOfCall(2) begins with ("Nothing was done: the stack" && quote & "xtaTestWork" & quote)
+   TestAssert "a stack that the model names is worked on", there is a button "Named" of stack "xtaTestRenamed" and TestToldOfCall(3) begins with "Applied 1 change"
+   TestAssert "the window says it", field "Conversation" of stack kWindow contains ("Did not apply the changes: the stack" && quote & "xtaTestWork" & quote && "was renamed or closed") \
+         and field "Conversation" of stack kWindow contains ("Did nothing: the stack" && quote & "xtaTestWork" & quote)
+   TestDeleteStacks "xtaTestRenamed,xtaTestOther,xtaTestWork"
+end TestAStackRenamedWhileTheBarAsksIsNotChanged
+
+on TestAStackClosedWhileTheBarAsksIsNotRunOn
+   local tCalls
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("where") & ":" & TestQ("stack") & "," & TestQ("code") & ":" & TestQ("set the cRan of this stack to true") & "}" into tCalls[1]["input"]
+   put tCalls[1] into tCalls[2]
+   put "read_stack" into tCalls[3]["name"]
+   put "{}" into tCalls[3]["input"]
+   put "run_code" into tCalls[4]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("put 6 * 7") & "}" into tCalls[4]["input"]
+   TestAskWhile "close", tCalls
+   TestAssert "nothing ran", the cRan of stack "xtaTestOther" is empty and "xtaTestWork" is not among the lines of the mainStacks
+   TestAssert "the model is told why", TestToldOfCall(1) begins with ("Nothing ran: the stack" && quote & "xtaTestWork" & quote && "was renamed or closed")
+   TestAssert "the next run does not go to the stack in front", TestToldOfCall(2) begins with ("Nothing was done: the stack" && quote & "xtaTestWork" & quote)
+   TestAssert "nor is that stack read", TestToldOfCall(3) begins with ("Nothing was done: the stack" && quote & "xtaTestWork" & quote)
+   TestAssert "a run in the sandbox needs no stack", TestToldOfCall(4) contains "42"
+   TestDeleteStacks "xtaTestOther,xtaTestWork"
+end TestAStackClosedWhileTheBarAsksIsNotRunOn
+
+-- One that the user saves as a file meanwhile has another id: the call
+-- that was asked about says so, and the next one finds the stack
+on TestAStackSavedWhileTheBarAsksIsAskedAboutAgain
+   local tCalls, tFile
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("where") & ":" & TestQ("stack") & "," & TestQ("code") & ":" & TestQ("set the cRan of this stack to true") & "}" into tCalls[1]["input"]
+   put "make_changes" into tCalls[2]["name"]
+   put TestAddAButton("Hello") into tCalls[2]["input"]
+   TestAskWhile "save", tCalls
+   put the effective fileName of stack "xtaTestWork" into tFile
+   TestDiagnostic TestToldOfCall(1)
+   TestAssert "the model is told that it was saved", tFile is not empty and TestToldOfCall(1) begins with \
+         ("Nothing ran: the stack" && quote & "xtaTestWork" & quote && "was saved as another file") and the cRan of stack "xtaTestWork" is empty
+   TestAssert "and the next call works on it", there is a button "Hello" of stack "xtaTestWork" and TestToldOfCall(2) begins with "Applied 1 change"
+   TestDeleteStacks "xtaTestOther,xtaTestWork"
+   delete file tFile
+end TestAStackSavedWhileTheBarAsksIsAskedAboutAgain
