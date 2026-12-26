@@ -65,7 +65,10 @@ on mousedown
    close file myTmpVar
    if the number of lines in mySECols <3 then
       -- use default properties
-      put fld "defaultCustom" into mySECols
+      -- OXT-Beyond: those are for a dark background, and a light one starts
+      -- with the colours of the light scheme (revSEUtilities)
+      dispatch function "revSECustomSchemeStart" to stack "revseutilities" with fld "defaultCustom"
+      put the result into mySECols
       -- write the file
       put sFilePath & "customScriptColours.dat" into myTmpVar 
       delete file myTmpVar
@@ -100,6 +103,11 @@ on getSEBkgndCol
    put pBkgndCol into field "bkgndValue"
    set the backgroundColor of graphic "bkgndSwatch" to pBkgndCol
    set the backgroundColor of field "scriptPreview" to pBkgndCol
+   -- OXT-Beyond: the names are on the editor's background too, and the
+   -- chosen one on a colour near it, where its own can be read
+   set the backgroundColor of field "iHateArrays" to pBkgndCol
+   dispatch function "revSEChosenNameColor" to stack "revseutilities" with pBkgndCol
+   set the hiliteColor of field "iHateArrays" to the result
 end getSEBkgndCol
 on colourScript
    -- use revSEUtilities to colour the script
@@ -140,7 +148,10 @@ on colourSEelements
    close file myTmpVar
    if the number of lines in mySECols <3 then
       -- use default properties
-      put fld "defaultCustom" into mySECols
+      -- OXT-Beyond: those are for a dark background, and a light one starts
+      -- with the colours of the light scheme (revSEUtilities)
+      dispatch function "revSECustomSchemeStart" to stack "revseutilities" with fld "defaultCustom"
+      put the result into mySECols
       -- write the file
       put sFilePath & "customScriptColours.dat" into myTmpVar 
       delete file myTmpVar

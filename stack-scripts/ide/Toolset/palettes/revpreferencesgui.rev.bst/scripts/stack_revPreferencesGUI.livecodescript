@@ -11,6 +11,10 @@ on preOpenStack
    --      exit preOpenStack
    --   end if
    
+   -- OXT-Beyond: a window that is a substack of this one, without the menu
+   -- of the sections, has nothing to do with what follows
+   if there is not a field "Menu" then pass preOpenStack
+   
   send "updPrefPath" to field "Menu"
    # OK-2008-06-23 : Bug 6604 - Preferences GUI doesn't remember its location
    local tLoc
