@@ -65,8 +65,8 @@ it whenever you write xTalk Script.
   as they chose. The IDE itself asks them again, showing what it is
   about, before every run of code, before saving a stack, before opening
   a stack file that is not open, and before undoing what they have
-  changed since. The user can turn off the
-  question before runs and saves (Stop Asking, in the bridge's menu
+  changed since. The user can turn off the question before runs, saves
+  and stack files (Stop Asking, in the bridge's menu
   item, or your tool `set_asking`, which shows them a warning they must
   accept; use it only when they ask you to work without approvals):
   then your code runs as soon as you send it, unseen. Take the
@@ -113,11 +113,13 @@ it whenever you write xTalk Script.
   save without being asked. Build a large one over several batches, a
   card or a menu and its scripts at a time.
 - `close_stack` closes a stack you are done with, so test stacks do not
-  pile up in the user's IDE. One you made here, never saved and with
-  nothing in it that the user added, closes at once, and a copy is kept
-  in the temporary folder (its path is in the answer). For any other
-  stack the user is asked first, and when it has changes it would lose,
-  even with asking turned off.
+  pile up in the user's IDE. One you made here and never saved closes at
+  once, with a copy kept in the temporary folder (its path is in the
+  answer), unless the user added a card or a control to it. Text they
+  typed in it, or a script they changed, is not noticed: ask them first
+  if they have worked in it. For any other stack the user is asked
+  first, and when it has changes it would lose, even with asking turned
+  off.
 - `run_code` runs statements and gives back what they put into the
   Message Box, what they returned and any error, with its line. In the
   sandbox (the default) the code runs in a hidden stack, with the

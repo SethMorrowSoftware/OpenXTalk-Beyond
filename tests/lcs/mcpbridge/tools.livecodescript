@@ -4528,11 +4528,11 @@ on TestTheGuideSaysWhenCloseStackAsks
    TestAssert "and no longer only when it has changes", not (tText contains "Any other stack is closed only after the user says yes")
 end TestTheGuideSaysWhenCloseStackAsks
 
--- What the guide tells Claude of run_code, close_stack and stack files is
--- what they do: a run in the sandbox that changed the user's stack has a
--- change number as a run on the stack has, return gives its value in both,
--- a stack Claude made is asked about once the user has added to it, and
--- the user is asked before a stack file is opened
+-- What the guide tells Claude of run_code and stack files is what they do:
+-- a run in the sandbox that changed the user's stack has a change number as
+-- a run on the stack has, return gives its value in both, and the user is
+-- asked before a stack file is opened, unless they turned asking off
+-- (TestAStackFileWithAskingOffAndTheOtherRules)
 on TestTheGuideSaysWhatRunsAndStackFilesDo
    local tText, tReply, tStack
    TestStart
@@ -4543,8 +4543,8 @@ on TestTheGuideSaysWhatRunsAndStackFilesDo
          and not (tText contains "after a checkpoint")
    TestAssert "nothing against return", not (tText contains "gives nothing back")
    TestAssert "the keys that stop a run, on a Mac too", tText contains "(Control-period, Command-period on a Mac)"
-   TestAssert "what closes at once", tText contains "One you made here, never saved and with nothing in it that the user added, closes at once"
    TestAssert "a stack file is asked about", tText contains "before saving a stack, before opening a stack file that is not open, and before undoing what they have changed since"
+   TestAssert "and not with asking off, as runs and saves are not", tText contains "The user can turn off the question before runs, saves and stack files (Stop Asking"
    put TestUserStack() into tStack
    dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
    put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cMark of this stack to 1\nreturn 5`}") into tReply
@@ -4556,3 +4556,49 @@ on TestTheGuideSaysWhatRunsAndStackFilesDo
    put TestCall("undo_changes", "{}") into tReply
    TestAssert "and it is undone", not TestIsError(tReply) and the cMark of tStack is 1
 end TestTheGuideSaysWhatRunsAndStackFilesDo
+
+-- What the guide tells Claude of the stacks that close at once is what
+-- close_stack does with one Claude made and nobody saved: a card or a
+-- control the user added to it is asked about; what they typed in it, or a
+-- script they changed, is not noticed, and it closes at once
+on TestTheGuideSaysWhichStacksCloseAtOnce
+   local tText, tReply, tStack, tAsked, tKind, tName
+   TestStart
+   put TestText(TestCall("xtalk_guide")) into tText
+   replace return & "  " with space in tText
+   TestAssert "what closes at once, and what does not", tText contains "One you made here and never saved closes at once, with a copy kept in the temporary folder (its path is in the answer), unless the user added a card or a control to it."
+   TestAssert "and what is not noticed", tText contains "Text they typed in it, or a script they changed, is not noticed: ask them first if they have worked in it."
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   repeat for each item tKind in "control,card,text,script"
+      put "mcbMade" & tKind into tName
+      put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`" & tName & "`,`rect`:[100,100,400,300]}," & \
+            "{`action`:`create`,`kind`:`button`,`name`:`B`},{`action`:`create`,`kind`:`field`,`name`:`F`}]}") into tReply
+      TestAssert tKind & ": a stack is made", not TestIsError(tReply) and there is a stack tName
+      put the long id of stack tName into tStack
+      switch tKind
+         case "control"
+            create button "Mine" in card 1 of tStack
+            break
+         case "card"
+            set the defaultStack to tName
+            create card "Second"
+            break
+         case "text"
+            put "what the user typed" into field "F" of card 1 of tStack
+            break
+         case "script"
+            set the script of button "B" of card 1 of tStack to "on mouseUp" & return & "beep" & return & "end mouseUp"
+            break
+      end switch
+      put mcbTestAsked() into tAsked
+      put TestCall("close_stack", "{`stack`:`" & tName & "`}") into tReply
+      TestDiagnostic TestText(tReply)
+      if tKind is among the items of "control,card" then
+         TestAssert tKind & ": the user is asked, and a no keeps the stack", mcbTestAsked() is not tAsked and TestIsError(tReply) and there is a stack tName
+         delete stack tName
+      else
+         TestAssert tKind & ": closed at once, with a copy", mcbTestAsked() is tAsked and not TestIsError(tReply) and there is not a stack tName \
+               and TestText(tReply) contains "A copy is in"
+      end if
+   end repeat
+end TestTheGuideSaysWhichStacksCloseAtOnce
