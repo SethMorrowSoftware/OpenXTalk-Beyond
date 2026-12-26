@@ -114,6 +114,7 @@ script "org.openxtalk.plugin.mcpbridge-tools"
 --    mcbCallTool(pTool, pArguments)      one tool, as an array ("text",
 --                                        "error", "image", "imageType")
 --    mcbToolNames()                      the tools, one per line
+--    mcbInfoText(pFacts, pAllFonts)      ide_info's report, from what was found
 --    mcbUndoLast()                       the newest change still applied, undone
 --    mcbDesktopConfigText(pOld, pName, pServerPath)  Claude desktop's
 --                                        config with the bridge's entry added
@@ -147,7 +148,7 @@ constant kMaxUnaskedLogChars = 2000000
 constant kMaxAskLongChars = 20000
 -- The tools, in the order the MCP server lists them (mcp/server.js has
 -- their descriptions and schemas)
-constant kTools = "xtalk_guide,list_stacks,ide_context,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,make_changes,edit_script,run_code,save_stack,list_changes,undo_changes,debug_state,stop_paused_script,answer_dialog,import_hypercard,set_asking,close_stack,set_script_from_file,wait_until,set_quiet,restart_ide"
+constant kTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,make_changes,edit_script,run_code,save_stack,list_changes,undo_changes,debug_state,stop_paused_script,answer_dialog,import_hypercard,set_asking,close_stack,set_script_from_file,wait_until,set_quiet,restart_ide"
 -- The tools that answer while another call is still being carried out
 -- (sBusy): they are for what holds that call up, a script paused in the
 -- debugger or a dialog a stack opened, so they never wait for it. They
@@ -952,6 +953,8 @@ function mcbCallTool pTool, pArguments
             return mcbToolListStacks()
          case "ide_context"
             return mcbToolContext()
+         case "ide_info"
+            return mcbToolInfo(pArguments)
          case "read_stack"
             return mcbToolReadStack(pArguments)
          case "read_script"
@@ -1731,6 +1734,177 @@ private function mcbToolContext
    end if
    return mcbResult(tText, false)
 end mcbToolContext
+
+-- ide_info: which IDE, engine and platform this is, and what is installed
+-- in it, so that Claude writes for what is here: the IDE's name and
+-- version, the engine's, the platform and the screens, the extensions
+-- installed (widget kinds, libraries and the rest) and the fonts (how
+-- many; every name with fonts true, since the list is long). It reads and
+-- changes nothing.
+private function mcbToolInfo pArguments
+   return mcbResult(mcbInfoText(mcbInfoFacts(), mcbArg(pArguments, "fonts") is "true"), false)
+end mcbToolInfo
+
+-- What ide_info reports, as found: an array with "ide" and "ideVersion",
+-- "engine" and "build", "platform", "processor" and "system", "screens"
+-- and "working" (a rect a line), "extensions" (the IDE's records, by
+-- name; "extensionsRead" is true when the IDE gave them) and "fonts" (a
+-- name a line). The engine is asked for its own; the IDE is asked inside
+-- try, and what an IDE does not have (another xTalk's, or no IDE at all,
+-- as in the tests) stays empty: mcbInfoText then says nothing of it.
+private function mcbInfoFacts
+   local tFacts, tError
+   put mcbHostName() into tFacts["ide"]
+   try
+      -- OXT-Beyond's own version, from the file its tools folder holds
+      put oxtComponentsVersion() into tFacts["ideVersion"]
+   catch tError
+      put empty into tFacts["ideVersion"]
+   end try
+   put the version into tFacts["engine"]
+   put the buildNumber into tFacts["build"]
+   put the platform into tFacts["platform"]
+   put the processor into tFacts["processor"]
+   put the systemVersion into tFacts["system"]
+   try
+      put the screenRects into tFacts["screens"]
+      put the working screenRects into tFacts["working"]
+   catch tError
+   end try
+   try
+      put revIDEExtensions(empty, "installed") into tFacts["extensions"]
+      put true into tFacts["extensionsRead"]
+   catch tError
+      put empty into tFacts["extensions"]
+      put false into tFacts["extensionsRead"]
+   end try
+   try
+      put the fontNames into tFacts["fonts"]
+   catch tError
+      put empty into tFacts["fonts"]
+   end try
+   return tFacts
+end mcbInfoFacts
+
+-- ide_info's report from pFacts (as mcbInfoFacts gives them), in short
+-- parts: the IDE and engine, the platform, the screens, the extensions
+-- and the fonts. A part with nothing found is left out, never guessed.
+-- With pAllFonts every font is named; else only how many there are.
+function mcbInfoText pFacts, pAllFonts
+   local tText, tLine, tIndex, tRect, tWorking, tNames, tName, tRecord, tWidgets, tLibraries, tOthers, tFonts
+   put "IDE and engine" & return & "- IDE:" && pFacts["ide"] into tText
+   if pFacts["ideVersion"] is not empty then
+      put ", version" && pFacts["ideVersion"] after tText
+   end if
+   put return & "- Engine: version" && pFacts["engine"] after tText
+   if pFacts["build"] is not empty then
+      put ", build" && pFacts["build"] after tText
+   end if
+
+   -- The platform, by the name people use and by the engine's own word,
+   -- which is what a script compares the platform with
+   put return & return & "Platform" & return & "- Platform:" after tText
+   switch pFacts["platform"]
+      case "Win32"
+         put " Windows (the platform is Win32)" after tText
+         break
+      case "MacOS"
+         put " macOS (the platform is MacOS)" after tText
+         break
+      case "HTML5"
+         put " a web browser (the platform is HTML5)" after tText
+         break
+      default
+         put space & pFacts["platform"] after tText
+   end switch
+   if pFacts["processor"] is not empty then
+      put return & "- Processor:" && pFacts["processor"] after tText
+   end if
+   if pFacts["system"] is not empty then
+      put return & "- System version:" && pFacts["system"] after tText
+   end if
+
+   -- The screens: each one's size and where it is, and what the system's
+   -- own bars leave of it for windows when that is less
+   put 0 into tIndex
+   put empty into tLine
+   repeat for each line tRect in pFacts["screens"]
+      add 1 to tIndex
+      if the number of items of tRect is not 4 then
+         next repeat
+      end if
+      put return & "- Screen" && tIndex & ":" && item 3 of tRect - item 1 of tRect && "by" && item 4 of tRect - item 2 of tRect && \
+            "pixels (rect" && tRect after tLine
+      put line tIndex of pFacts["working"] into tWorking
+      if the number of items of tWorking is 4 and tWorking is not tRect then
+         put "; without the system's bars" && tWorking after tLine
+      end if
+      put ")" after tLine
+   end repeat
+   if tLine is not empty then
+      put return & return & "Screens" & tLine after tText
+   end if
+
+   -- The extensions, by name: a widget's name is the kind make_changes
+   -- makes one by
+   if pFacts["extensionsRead"] is true then
+      if pFacts["extensions"] is an array then
+         put the keys of pFacts["extensions"] into tNames
+         sort lines of tNames
+      end if
+      repeat for each line tName in tNames
+         put pFacts["extensions"][tName] into tRecord
+         put "- " & tName into tLine
+         if tRecord["type"] is not "widget" and tRecord["type"] is not "library" and tRecord["type"] is not empty then
+            put " (" & tRecord["type"] & ")" after tLine
+         end if
+         if tRecord["title"] is not empty and tRecord["title"] is not tName then
+            put ":" && tRecord["title"] after tLine
+         end if
+         if tRecord["version"] is not empty then
+            put ", version" && tRecord["version"] after tLine
+         end if
+         switch tRecord["type"]
+            case "widget"
+               put tLine & return after tWidgets
+               break
+            case "library"
+               put tLine & return after tLibraries
+               break
+            default
+               put tLine & return after tOthers
+         end switch
+      end repeat
+      put return & return & "Extensions installed (" & the number of lines of tNames & ")" after tText
+      if tWidgets is not empty then
+         put return & "Widgets (a widget's widget_kind in make_changes):" & return & char 1 to -2 of tWidgets after tText
+      end if
+      if tLibraries is not empty then
+         put return & "Libraries:" & return & char 1 to -2 of tLibraries after tText
+      end if
+      if tOthers is not empty then
+         put return & "Other extensions:" & return & char 1 to -2 of tOthers after tText
+      end if
+   end if
+
+   -- The fonts: the engine also lists names of its own that stand for the
+   -- system's fonts, such as (Default), which are not fonts
+   repeat for each line tName in pFacts["fonts"]
+      if tName is not empty and char 1 of tName is not "(" then
+         put tName & return after tFonts
+      end if
+   end repeat
+   if tFonts is not empty then
+      delete the last char of tFonts
+      put return & return & "Fonts" & return & "-" && the number of lines of tFonts && "fonts are installed" after tText
+      if pAllFonts is true then
+         put ":" & return & tFonts after tText
+      else
+         put ". Call ide_info with fonts true for their names." after tText
+      end if
+   end if
+   return tText
+end mcbInfoText
 
 -- The script open in the Script Editor, from the asker (the IDE's): an
 -- array with "object", "line" and "unapplied", or empty

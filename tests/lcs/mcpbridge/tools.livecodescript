@@ -3070,3 +3070,120 @@ on TestWhereABlockCommentBegins
    dispatch "notOne" to tStack
    TestAssert "but not the one in the comment", it is "unhandled"
 end TestWhereABlockCommentBegins
+
+--------------------------------------------------------------------------------
+-- ide_info: which IDE, engine and platform this is, and what is installed
+
+-- The fonts the engine names that are fonts: its own stand-in names, such
+-- as "(Default)", are not
+private function TestRealFonts
+   local tName, tFonts
+   repeat for each line tName in the fontNames
+      if tName is not empty and char 1 of tName is not "(" then
+         put tName & return after tFonts
+      end if
+   end repeat
+   return tFonts
+end TestRealFonts
+
+-- With no IDE (as here), what the engine itself knows, and nothing made up
+-- for the rest
+on TestIdeInfoSaysWhatTheEngineKnows
+   local tReply, tText, tFonts, tHello
+   TestStart
+   put TestCall("ide_info") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "the IDE by its name, and the engine's version and build", not TestIsError(tReply) and tText contains "- IDE: OXT-Beyond" \
+         and tText contains ("- Engine: version" && the version & ", build" && the buildNumber)
+   TestAssert "the platform, as the engine names it", tText contains "- Platform:" and tText contains the platform \
+         and tText contains ("- Processor:" && the processor) and tText contains ("- System version:" && the systemVersion)
+   TestAssert "no IDE here: no version of it and no extensions are made up", not (tText contains "- IDE: OXT-Beyond, version") \
+         and not (tText contains "Extensions installed")
+   put TestRealFonts() into tFonts
+   if tFonts is empty then
+      TestAssert "no fonts, no word of them", not (tText contains "Fonts")
+   else
+      TestAssert "how many fonts, and how to get their names", tText contains ("-" && the number of lines of tFonts && "fonts are installed") \
+            and tText contains "fonts true" and not (tText contains (return & line 1 of tFonts & return))
+      put TestCall("ide_info", "{`fonts`:true}") into tReply
+      TestAssert "their names when asked", not TestIsError(tReply) and (TestText(tReply) & return) contains (return & line 1 of tFonts & return) \
+            and (TestText(tReply) & return) contains (return & line -1 of tFonts & return) and not (TestText(tReply) contains "(Default)")
+   end if
+   -- The tool's place among the others, which the MCP server's list follows
+   put xtaJsonParse(mcbHandleLine("{" & quote & "id" & quote & ":1," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
+         quote & "method" & quote & ":" & quote & "hello" & quote & "}")) into tHello
+   TestAssert "it is listed right after ide_context", xtaJsonText(xtaJsonMember(tHello, "tools")) contains ",ide_context,ide_info,read_stack," \
+         and "ide_info" is among the lines of mcbToolNames()
+   put TestCall("ide_context") into tReply
+   TestAssert "ide_context says what it said before", not (TestText(tReply) contains "Engine:") and not (TestText(tReply) contains "fonts")
+end TestIdeInfoSaysWhatTheEngineKnows
+
+-- With an IDE to ask (a stand-in of the test's own): its version, and the
+-- extensions it has installed, widget kinds and libraries apart
+on TestIdeInfoAsksTheIDE
+   local tReply, tText, tStub
+   TestStart
+   put "function oxtComponentsVersion" & return & "return " & quote & "0.9.9-test" & quote & return & "end oxtComponentsVersion" & return & \
+         "function revIDEExtensions pType, pStatus" & return & "local tAll" & return & \
+         "if pType is not empty or pStatus is not " & quote & "installed" & quote & " then return empty" & return & \
+         "mcbTestExtension tAll, " & quote & "com.livecode.widget.svgpath,SVG Icon,widget,1.0.2" & quote & return & \
+         "mcbTestExtension tAll, " & quote & "com.livecode.library.json,JSON Library,library,1.0.0" & quote & return & \
+         "mcbTestExtension tAll, " & quote & "com.livecode.widget.clock,Clock,widget," & quote & return & \
+         "mcbTestExtension tAll, " & quote & "org.example.module.thing,,module,2.1" & quote & return & \
+         "return tAll" & return & "end revIDEExtensions" & return & \
+         "on mcbTestExtension @xAll, pRecord" & return & "put item 1 of pRecord into xAll[item 1 of pRecord][" & quote & "name" & quote & "]" & return & \
+         "put item 2 of pRecord into xAll[item 1 of pRecord][" & quote & "title" & quote & "]" & return & \
+         "put item 3 of pRecord into xAll[item 1 of pRecord][" & quote & "type" & quote & "]" & return & \
+         "put item 4 of pRecord into xAll[item 1 of pRecord][" & quote & "version" & quote & "]" & return & \
+         "end mcbTestExtension" into tStub
+   create invisible stack "mcbTestInfoIDE"
+   set the script of stack "mcbTestInfoIDE" to tStub
+   set the _ideoverride of stack "mcbTestInfoIDE" to true
+   start using stack "mcbTestInfoIDE"
+   put TestCall("ide_info") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   stop using stack "mcbTestInfoIDE"
+   delete stack "mcbTestInfoIDE"
+   TestAssert "the IDE's version", not TestIsError(tReply) and tText contains "- IDE: OXT-Beyond, version 0.9.9-test"
+   TestAssert "the widget kinds, by name, with title and version", tText contains "Extensions installed (4)" \
+         and tText contains ("Widgets (a widget's widget_kind in make_changes):" & return & "- com.livecode.widget.clock: Clock" & return & \
+         "- com.livecode.widget.svgpath: SVG Icon, version 1.0.2" & return)
+   TestAssert "the libraries", tText contains ("Libraries:" & return & "- com.livecode.library.json: JSON Library, version 1.0.0")
+   TestAssert "and the rest, each with its kind", tText contains ("Other extensions:" & return & "- org.example.module.thing (module), version 2.1")
+end TestIdeInfoAsksTheIDE
+
+-- The report from what was found (mcbInfoText), with facts of the test's
+-- own: the screens, and a part that was not found left out
+on TestIdeInfoLeavesOutWhatIsNotKnown
+   local tFacts, tText
+   TestStart
+   put "OtherTalk" into tFacts["ide"]
+   put "9.6.3" into tFacts["engine"]
+   put "15000" into tFacts["build"]
+   put "Win32" into tFacts["platform"]
+   put "x86_64" into tFacts["processor"]
+   put "NT 10.0" into tFacts["system"]
+   put "0,0,1920,1080" & return & "1920,0,3200,1024" into tFacts["screens"]
+   put "0,0,1920,1040" & return & "1920,0,3200,1024" into tFacts["working"]
+   put "Arial" & return & "(Default)" & return & "Courier New" into tFacts["fonts"]
+   put mcbInfoText(tFacts, false) into tText
+   TestDiagnostic tText
+   TestAssert "the IDE and engine as given", tText contains "- IDE: OtherTalk" & return and tText contains "- Engine: version 9.6.3, build 15000"
+   TestAssert "Windows by its name and by the engine's word", tText contains "- Platform: Windows (the platform is Win32)"
+   TestAssert "each screen, its size and its place", tText contains "- Screen 1: 1920 by 1080 pixels (rect 0,0,1920,1080; without the system's bars 0,0,1920,1040)" \
+         and tText contains "- Screen 2: 1280 by 1024 pixels (rect 1920,0,3200,1024)"
+   TestAssert "the fonts counted, without the engine's stand-in names", tText contains "- 2 fonts are installed" and not (tText contains "Courier New")
+   TestAssert "extensions that were not read are not spoken of", not (tText contains "Extensions") and not (tText contains "Widgets")
+   put mcbInfoText(tFacts, true) into tText
+   TestAssert "the fonts by name when asked", tText contains ("Arial" & return & "Courier New") and not (tText contains "(Default)")
+   -- An IDE that was asked and has none installed says so
+   put true into tFacts["extensionsRead"]
+   put empty into tFacts["screens"]
+   put empty into tFacts["fonts"]
+   put mcbInfoText(tFacts, false) into tText
+   TestAssert "none installed is said, when the IDE was asked", tText contains "Extensions installed (0)"
+   TestAssert "no screens and no fonts known: neither part is there", not (tText contains "Screen") and not (tText contains "Fonts") \
+         and not (tText contains "fonts")
+end TestIdeInfoLeavesOutWhatIsNotKnown
