@@ -867,22 +867,25 @@ end guideTick
 
 on TestGuideATimeWithNoUnitIsTicks
    local tStart, tWaited, tPart
+   -- Half a second is what is expected. The bounds only tell ticks from
+   -- milliseconds (0.03 seconds) and from seconds (30), so that a busy
+   -- machine, which may take much longer than half a second, still passes
    put the milliseconds into tStart
    wait 30
    put the milliseconds - tStart into tWaited
    TestDiagnostic "wait 30 took" && tWaited && "milliseconds"
-   TestAssert "wait 30 is half a second: thirty ticks, not seconds or milliseconds", tWaited >= 450 and tWaited < 3000
+   TestAssert "wait 30 is half a second: thirty ticks, not seconds or milliseconds", tWaited >= 450 and tWaited < 10000
    put empty into sGuideTicked
    put the milliseconds into tStart
    send "guideTick" to me in 30
-   repeat 100 times
+   repeat 240 times
       if sGuideTicked is not empty then
          exit repeat
       end if
       wait 50 milliseconds with messages
    end repeat
    TestDiagnostic "send in 30 arrived after" && sGuideTicked - tStart && "milliseconds"
-   TestAssert "send in 30 arrives after half a second too", sGuideTicked is not empty and sGuideTicked - tStart >= 450 and sGuideTicked - tStart < 3000
+   TestAssert "send in 30 arrives after half a second too", sGuideTicked is not empty and sGuideTicked - tStart >= 450 and sGuideTicked - tStart < 10000
    put guideFlat(guidePart("## 2.")) into tPart
    TestAssert "the guide says so", tPart contains "In `send ... in` and `wait`, a time with no unit is in ticks, sixtieths of a second (`wait 30` is half a second): always name the unit"
 end TestGuideATimeWithNoUnitIsTicks
