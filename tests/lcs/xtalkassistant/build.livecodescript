@@ -4787,6 +4787,60 @@ on TestAGuardLeftBehindIsNoScriptInFront
    delete stack "revXTalkAssistantGuard"
 end TestAGuardLeftBehindIsNoScriptInFront
 
+-- A property is a call too when a library in use has a getProp or setProp
+-- handler for it: that handler runs, and the code says no more than "the
+-- libProp of me". It ran without a question on a stack where runs were
+-- allowed. The stack's own handlers, and properties that nothing handles,
+-- are what the user let run.
+on TestAllowanceSeesAPropertyThatALibraryHandles
+   local tStack, tLibrary, tRun, tSaid, tRan
+   put TestStackWithHandlers() into tStack
+   TestSetScript tStack, the script of tStack & return & "getProp ownProp" & return & "return 7" & return & "end ownProp" & return & \
+         "setProp ownProp pV" & return & "end ownProp"
+   TestCovered "a property, with no library in use", "set the libProp of me to 4" & return & "put the libProp of me", tStack
+   put TestNewStack("xtaTestLibrary") into tLibrary
+   TestSetScript tLibrary, "getProp libProp" & return & "set the cReached of stack " & quote & "xtaTestLibrary" & quote & " to true" & return & "return 3" & return & "end libProp" & return & \
+         "setProp libSet pV" & return & "set the cReached of stack " & quote & "xtaTestLibrary" & quote & " to true" & return & "end libSet"
+   start using stack "xtaTestLibrary"
+   go tStack
+   put "uses properties that other scripts have handlers for" into tSaid
+   TestAsked "a property that it reads", "put the libProp of me", tStack, tSaid && "(libProp)"
+   TestAsked "with a key", "put the libProp[`a`] of card 1", tStack, tSaid && "(libProp)"
+   TestAsked "one that it sets", "set the libSet of me to 4", tStack, tSaid && "(libSet)"
+   TestAsked "without its the", "set libSet of me to 4", tStack, tSaid && "(libSet)"
+   TestAsked "both, beside a handler of its own", "set the libSet of me to the libProp of me" & return & "updateList", tStack, tSaid && "(libProp, libSet)"
+   TestAsked "a property that a variable names", "put `lib` & `Prop` into tP" & return & "put the tP of me", tStack, tSaid && "(libProp, libSet)"
+   TestAsked "a variable with a word of the language for its name", "put `libProp` into data" & return & "put the data of me", tStack, tSaid && "(libProp, libSet)"
+   TestAsked "it, which get sets", "get `libProp`" & return & "put the it of me", tStack, tSaid && "(libProp, libSet)"
+   TestAsked "it, set", "get `libSet`" & return & "set it of me to 3", tStack, tSaid && "(libProp, libSet)"
+   TestAsked "an element of an array", "put `libProp` into tA[1]" & return & "put the tA[1] of me", tStack, tSaid && "(libProp, libSet)"
+   TestAsked "a comment before the name", "put the/**/libProp of me", tStack, tSaid && "(libProp)"
+   TestAsked "a line that goes on", "put the \\" & return & "libProp of me", tStack, tSaid && "(libProp)"
+   TestAsked "in code that it runs", "do `get the libProp of me`", tStack, tSaid && "(libProp)"
+   TestCovered "a property of the stack's own handlers", "set the ownProp of me to the ownProp of me", tStack
+   TestCovered "properties that nothing handles", "set the cTotal of me to the cTotal of me + 1", tStack
+   TestCovered "the engine's", "put the short name of me into tName" & return & "set the width of button `Go` to the width of button `Go` + 1" & return & \
+         "convert the short date to long date" & return & "put it && tName && the milliseconds && the number of lines of tName", tStack
+   -- The sandbox's code can reach a library as well
+   put TestRunPlan("{`code`:`put the libProp of me`}", tStack) into tRun
+   TestAssert "in the sandbox too", tRun["covered"] is false and tRun["unseen"] is (tSaid && "(libProp)") and tRun["beyond"] is tRun["unseen"]
+   TestAssert "a plan runs nothing", the cReached of tLibrary is empty
+   put TestRunPlan("{`where`:`stack`,`code`:`put the libProp of me`}", tStack) into tRun
+   put xtaRunCode(tRun) into tRan
+   TestAssert "it is a call, as the engine has it" & TestWhy(tRan["text"]), tRan["output"] is 3 and the cReached of tLibrary is true
+   stop using stack "xtaTestLibrary"
+   -- A script in front, and one in the back
+   insert the script of stack "xtaTestLibrary" into front
+   TestAsked "one of a script in front", "put the libProp of me", tStack, tSaid && "(libProp)"
+   remove the script of stack "xtaTestLibrary" from front
+   insert the script of stack "xtaTestLibrary" into back
+   TestAsked "one of a script in the back", "put the libProp of me", tStack, tSaid && "(libProp)"
+   -- The IDE's own are no other scripts
+   set the _ideoverride of stack "xtaTestLibrary" to true
+   TestCovered "one of the IDE's", "put the libProp of me", tStack
+   remove the script of stack "xtaTestLibrary" from back
+end TestAllowanceSeesAPropertyThatALibraryHandles
+
 -- The sandbox's allowance is what it was: for code that calls nothing it
 -- did not bring, whatever the stack in front has
 on TestAllowanceForTheSandboxIsAsItWas

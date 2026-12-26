@@ -4678,6 +4678,11 @@ end xtbSayRunClosedItsStack
 -- name, empty for the one the user works on) and "target" (the id of the
 -- card or control that is "me", the current card when none).
 
+-- How the words begin in "unseen" (below) and in "beyond" for a property
+-- whose handler is in a script elsewhere (xtbPropsElsewhere); its name
+-- follows, in brackets
+constant kPropsElsewhere = "uses properties that other scripts have handlers for"
+
 -- Checks a run before the user is asked. Returns an array: "ok",
 -- "problems" (for the model), "where", "code", "handlers", "stack" (the
 -- long id of the user's stack, for a run on it), "target", "risks" (what
@@ -4691,7 +4696,7 @@ end xtbSayRunClosedItsStack
 -- reads neither.
 function xtaRunPlan pInput, pStack
    local tRun, tWhere, tCode, tHandlers, tCounts, tCheck, tLine, tTarget, tTargetValue, tStack
-   local tScan, tNamed, tOthers, tMain, tOwn, tName, tRisk
+   local tScan, tNamed, tOthers, tMain, tOwn, tName, tRisk, tProps
    put false into tRun["ok"]
    put toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "where"))) into tWhere
    if tWhere is empty then
@@ -4825,6 +4830,14 @@ function xtaRunPlan pInput, pStack
       put "names a stack" before tRun["unseen"]
    end if
    put tNamed into tRun["stacksNamed"]
+   -- A property can be a call too: that of a script elsewhere
+   put xtbPropsElsewhere(tHandlers & return & tCode, tMain) into tProps
+   if tProps is not empty then
+      if tRun["unseen"] is not empty then
+         put return after tRun["unseen"]
+      end if
+      put kPropsElsewhere && "(" & xtbSomeNames(tProps) & ")" after tRun["unseen"]
+   end if
    -- (for the question: the stacks it can change are saved first, those of
    -- a run on a stack too, which a build library before this did not do)
    put true into tRun["savesOthers"]
@@ -4962,6 +4975,11 @@ private command xtbCoverOwnHandlers @xRun, pScan, pMain
    if tLeft is not empty then
       put "calls handlers that are not in this code (" & xtbSomeNames(tLeft) & ")" & return after tOut
    end if
+   repeat for each line tName in xRun["unseen"]
+      if tName begins with kPropsElsewhere then
+         put tName & return after tOut
+      end if
+   end repeat
    delete the last char of tOut
    put tOut into xRun["beyond"]
    combine xRun["ownCalls"] by return
@@ -6912,6 +6930,97 @@ private function xtbScanSent pParts
    end repeat
    return tSent
 end xtbScanSent
+
+-- Words that may stand between "the" and a property's name
+constant kScanAdjectives = "long,short,abbreviated,abbrev,abbr,effective,working,english,internet,system,detailed,custom"
+
+-- The properties of pCode that a script elsewhere has a handler for, one
+-- per line: the engine runs a getProp or setProp handler of a script in
+-- front, one in the back, a stack in use or Home whenever a property of
+-- its name is read or set, of any object, and the code says no more than
+-- "the x of me". A property named by a variable (the tX of me, where tX
+-- has the name) can be any of them, so then all of them count. The scripts
+-- of the main stack pMain, which the run is on (empty in the sandbox), do
+-- not count, and neither do the IDE's: there are no others as a rule.
+private function xtbPropsElsewhere pCode, pMain
+   local tHandlers, tParts, tCode, tStatement, tFrom, tTo, tName, tBefore, tAsProperty, tInAll, tNames, tFound
+   put xtbPropHandlersElsewhere(pMain) into tHandlers
+   if tHandlers is not an array then
+      return empty
+   end if
+   put xtbScanParts(pCode) into tParts
+   put tParts["code"] into tCode
+   if tParts["run"] is not empty then
+      put xtbScanParts(tParts["run"]) into tParts
+      put return & tParts["code"] after tCode
+   end if
+   -- How often each word stands in the code, and how often as a property
+   repeat for each line tStatement in tCode
+      put empty into tBefore
+      repeat while matchChunk(tStatement, "([a-z_\x{80}-\x{ffff}][a-z0-9_.\x{80}-\x{ffff}]*)", tFrom, tTo)
+         put char tFrom to tTo of tStatement into tName
+         delete char 1 to tTo of tStatement
+         add 1 to tInAll[tName]
+         if tBefore is "the" or tBefore is "set" then
+            add 1 to tAsProperty[tName]
+         end if
+         put tName into tBefore
+      end repeat
+   end repeat
+   put the propertyNames & return & the functionNames into tNames
+   repeat for each key tName in tAsProperty
+      -- (it is a variable that no other word of the code need name)
+      if (tAsProperty[tName] < tInAll[tName] or tName is "it") and tName is not among the lines of tNames \
+            and tName is not among the items of kScanAdjectives and tName is not "the" then
+         combine tHandlers by return
+         sort lines of tHandlers
+         return tHandlers
+      end if
+   end repeat
+   repeat for each key tName in tHandlers
+      if tInAll[tName] > 0 then
+         put tHandlers[tName] & return after tFound
+      end if
+   end repeat
+   sort lines of tFound
+   return tFound
+end xtbPropsElsewhere
+
+-- The getProp and setProp handlers that xtbPropsElsewhere looks for: an
+-- array, by their names in lower case, of their names as they are written;
+-- empty when there are none
+private function xtbPropHandlersElsewhere pMain
+   local tScripts, tScript, tStack, tCount, tLine, tNames
+   put the frontScripts & return & the backScripts into tScripts
+   repeat for each line tScript in the stacksInUse
+      put return & "stack" && quote & tScript & quote after tScripts
+   end repeat
+   if there is a stack "Home" then
+      put return & "stack" && quote & "Home" & quote after tScripts
+   end if
+   repeat for each line tScript in tScripts
+      if tScript is empty or tScript contains kGuardStack or there is not a tScript then
+         next repeat
+      end if
+      put xtbMainStackOf(tScript) into tStack
+      if tStack is pMain or xtbIsIDEStack(tStack) or xtbIsAssistantObject(tStack) then
+         next repeat
+      end if
+      put the long id of tScript into tScript
+      repeat with tCount = 1 to 32
+         repeat for each line tLine in the revAvailableHandlers of tScript
+            if word 1 of tLine is "G" or word 1 of tLine is "S" then
+               put word 2 of tLine into tNames[toLower(word 2 of tLine)]
+            end if
+         end repeat
+         if the behavior of tScript is empty then
+            exit repeat
+         end if
+         put the long id of the behavior of tScript into tScript
+      end repeat
+   end repeat
+   return tNames
+end xtbPropHandlersElsewhere
 
 --------------------------------------------------------------------------------
 -- The debugger
