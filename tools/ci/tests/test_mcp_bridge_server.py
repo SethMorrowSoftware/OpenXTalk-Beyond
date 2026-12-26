@@ -4193,5 +4193,48 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
         self.assert_the_run_was_not_sent()
 
 
+class McpBridgeServerReadmeTest(unittest.TestCase):
+    """The README says what the server and OXT-Beyond do now."""
+
+    def text(self, *path):
+        with open(os.path.join(PLUGIN, *path), encoding='utf-8') as f:
+            return f.read()
+
+    def setUp(self):
+        self.readme = self.text('mcp', 'README.md')
+
+    def test_the_readme_lists_the_other_names_the_server_reads(self):
+        # Those of server.js, and no others: request is none for entry
+        server = self.text('mcp', 'server.js')
+        read = set()
+        for table in re.findall(r'(?ms)^const (?:CHANGE_)?ALIASES = \{(.*?)\};$', server):
+            read |= set(re.findall(r"\b([a-z_]+): '([a-z_]+)'", table))
+        self.assertIn(('entry', 'request'), read)
+        names = self.readme.split('\n### The tools, by name\n', 1)[1].split('\n### ', 1)[0]
+        said = set()
+        for others, proper in re.findall(r'((?:`[a-z_]+` or )*`[a-z_]+`) for\s+`([a-z_]+)`', names):
+            said |= {(other, proper) for other in re.findall('`([a-z_]+)`', others)}
+        self.assertEqual(said, read)
+        self.assertIn('the value can be what that name stands for', ' '.join(names.split()))
+
+    def test_the_readme_says_which_questions_can_be_turned_off(self):
+        # By the words on the menu's buttons, and with the two that stay
+        menu = self.text('mcpbridge.livecodescript')
+        tools = self.text('mcpbridge-tools.livecodescript')
+        asked = self.readme.split('OXT-Beyond asks you\nitself in these cases:\n', 1)[1].split('\n### ', 1)[0]
+        for button in ('Stop Asking...', 'Ask Me Again'):
+            self.assertIn('"%s"' % button, menu)
+            self.assertIn('**%s**' % button, asked)
+        # mcbAllow asks unless that is turned off, mcbAsk always
+        self.assertIn('mcbAllow("Claude asks to close the stack"', tools)
+        self.assertIn('mcbAsk("Claude asks to close the stack"', tools)
+        self.assertIn('mcbAsk("Undo Claude\'s change "', tools)
+        self.assertIn('\n- before closing a stack', asked)
+        self.assertIn('Two questions stay: before undoing something that you have changed, and before closing a stack with '
+                      'changes not saved. The web IDE always asks.', ' '.join(asked.split()))
+        self.assertIn('until the bridge is turned off or the stack is closed', ' '.join(asked.split()))
+        self.assertNotIn('!', asked)
+
+
 if __name__ == '__main__':
     unittest.main()

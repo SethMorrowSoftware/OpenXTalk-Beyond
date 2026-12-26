@@ -142,8 +142,7 @@ Claude can do the same things the xTalk Assistant's tools do:
   is saved. Close a stack when Claude is done with it: one Claude made
   and never saved closes at once, with a copy kept in the temporary
   folder, unless you have added a card or a control to it since; any
-  other is closed only after you say yes, if it has changes it would
-  lose.
+  other is closed only after you say yes.
 - **When OXT-Beyond is held up:** say what a call waits for (a question
   of OXT-Beyond's behind other windows, a script paused in the debugger,
   a dialog open in front of you), stop a paused script as Stop in the
@@ -163,7 +162,9 @@ Claude can do the same things the xTalk Assistant's tools do:
   still busy with. While Claude's app does not take the server's
   answers (more than 4 MB of them wait), the server reads no further
   request, and sends OXT-Beyond no further call, until it has, or 30
-  seconds have passed (`OXT_MCP_OUTPUT_WAIT_MS`).
+  seconds have passed (`OXT_MCP_OUTPUT_WAIT_MS`). It then reads what the
+  app sent in that time before a call that waited goes on, so that one
+  the app has cancelled is not sent.
 - **Long work while you are away:** set a script from a file on your
   computer (`set_script_from_file`, for a script too long to send in a
   call; OXT-Beyond shows you the file's path, size, SHA-256 and text
@@ -188,12 +189,22 @@ itself in these cases:
 - before opening a stack file that is not open in OXT-Beyond, when
   Claude names a stack by the path of its file (once for each file);
 - before setting a script from a file, and before restarting OXT-Beyond;
+- before closing a stack, but for one Claude made and never saved (see
+  above);
 - before undoing something that you have changed since Claude changed it.
+
+**Stop Asking...** in the bridge's menu turns these questions off, until
+you choose **Ask Me Again** there or turn the bridge off. Claude can ask
+you for that (`set_asking`), and only your yes does it. What then goes
+ahead unasked is written down, a run with its code, in a log on this
+computer. Two questions stay: before undoing something that you have
+changed, and before closing a stack with changes not saved. The web IDE
+always asks.
 
 Anything else Claude changes or runs on a stack can be undone, either by
 Claude with `undo_changes` or by you with **Undo Last Change** under
 *Development > Plugins > xTalk MCP Bridge*. This works until the bridge
-is turned off.
+is turned off or the stack is closed.
 
 ### Read Only, and a switch for each tool
 
@@ -228,13 +239,24 @@ variable `OXTBEYOND_MCP_BRIDGE` to `off`.
 `set_script_from_file`, `wait_until`, `set_quiet`, `restart_ide`, and
 `pending_result`, which the server answers itself.
 
-A parameter is taken by the name it has in another tool too (`target`
-or `object` for `id`, `handlers` for `handler`, and in `pending_result`
-`entry` for `request`), when its own name is not given. `handlers` is
-taken for `handler` only when it is one name, and in `run_code`
-`handler` for `handlers` only when it holds the text of a handler. A
-parameter no tool has does not stop the call: the answer ends with a
-note that names it and the nearest one there is.
+A parameter is taken by the name it has in another tool too, when its
+own name is not given and the value can be what that name stands for:
+
+- `target` or `object` for `id`, and in `run_code` `id` or `object` for
+  `target`: a whole number from 1, as every id is, or the word `stack`,
+  which gives the stack itself as no id does.
+- `id` or `target` for `object` in a change of `make_changes` that sets
+  or deletes something: a whole number from 1, the word `stack`, or the
+  `ref` of something made earlier in the batch.
+- `handlers` for `handler`: the name of one handler, and not beside
+  `from_line` or `to_line`.
+- `handler` for `handlers` in `run_code`: the text of whole handlers, for
+  a run in the sandbox.
+- `entry` for `request` in `pending_result`: the number of a call.
+
+Any other parameter, and one of these with another value, is not used. It
+does not stop the call: the answer ends with a note that names it and the
+nearest one there is.
 
 `undo_changes` is the one exception, because an undo cannot be done
 again. No other word is taken for its `entry`, and a call that gives a
@@ -323,4 +345,6 @@ web IDE.
 
 - `tests/lcs/mcpbridge/tools.livecodescript` tests the IDE's side.
 - `tools/ci/tests/test_mcp_bridge_server.py` tests this server, for
-  the desktop IDE and with `--web`.
+  the desktop IDE and with `--web`. Three of its tests run the script of
+  the web IDE's page, which needs Node.js 22 or later, and skip
+  themselves on an older one.
