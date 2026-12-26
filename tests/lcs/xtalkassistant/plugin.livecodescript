@@ -3680,11 +3680,16 @@ on xtaTestUndoWhileAsked
       send "xtaTestUndoWhileAsked" to me in 20 milliseconds
       exit xtaTestUndoWhileAsked
    end if
+   -- (Undo All Changes... is disabled in the menu then; were it picked
+   -- all the same, it waits too)
+   put the text of button "More" of stack kWindow into sUndoTried["more"]
+   dispatch "xtaMoreMenuPick" to stack kMain with "Undo All Changes..."
+   put field "Status" of stack kWindow into sUndoTried["all"]
+   put (there is a button "Hello" of stack "xtaTestWork") into sUndoTried["allKept"]
    dispatch "xtaConversationLink" to stack kMain with "undo,1"
    put true into sUndoTried["clicked"]
    put (there is a button "Hello" of stack "xtaTestWork") into sUndoTried["kept"]
    put field "Status" of stack kWindow into sUndoTried["status"]
-   put the text of button "More" of stack kWindow into sUndoTried["more"]
    TestAnswerAsks "yes"
 end xtaTestUndoWhileAsked
 
@@ -3721,7 +3726,9 @@ on TestUndoWaitsWhileAQuestionIsAnswered
    TestDiagnostic sUndoTried["status"]
    TestAssert "nothing was undone then", sUndoTried["kept"] is true
    TestAssert "and the status line said that Undo waits", sUndoTried["status"] contains "Undo has to wait until this question is answered"
-   TestAssert "as Undo All does", "(Undo All Changes..." is among the lines of sUndoTried["more"]
+   TestAssert "as Undo All does: it is disabled in the menu", "(Undo All Changes..." is among the lines of sUndoTried["more"]
+   TestAssert "and picked all the same, it waits too", sUndoTried["allKept"] is true \
+         and sUndoTried["all"] contains "Undo has to wait until this question is answered"
    TestAssert "the question went on", there is a button "World" of stack "xtaTestWork" and sServed is 4
 
    -- Once it is answered, the link works as before
@@ -3888,6 +3895,7 @@ on TestTheConversationStaysWhereItIsRead
    put TestStartServer("200 OK", TestAnswer(tLong)) into tPort
    TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
    TestQueueAnswer "200 OK", TestAnswer("There is your button.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
    TestQueueAnswer "200 OK", TestAnswer("A last answer.")
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    create stack "xtaTestWork"
@@ -3924,11 +3932,14 @@ on TestTheConversationStaysWhereItIsRead
    TestAssert "Undo leaves it there", there is not a button "Hello" of stack "xtaTestWork" \
          and the vScroll of field "Conversation" of stack kWindow is 120
 
-   -- Back at its end, it goes on to the end of what comes
+   -- Back at its end, it goes on to the end of what comes, also while
+   -- the bar and the activity row come and go
    set the vScroll of field "Conversation" of stack kWindow to TestConversationEnd()
    put TestConversationEnd() into tEnd
-   put "And a last question" into field "Prompt" of stack kWindow
+   put "Add it again" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
    dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the button was made again", there is a button "Hello" of stack "xtaTestWork"
    TestDiagnostic "the end before:" && tEnd & ", after:" && TestConversationEnd() & ", shown at:" && the vScroll of field "Conversation" of stack kWindow
    TestAssert "at its end, it goes on to the end of what is added", TestConversationEnd() > tEnd \
          and the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
