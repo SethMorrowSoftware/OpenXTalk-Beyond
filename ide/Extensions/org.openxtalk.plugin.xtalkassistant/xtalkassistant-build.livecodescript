@@ -1160,7 +1160,7 @@ private function xtbMakesScriptOnly pChange
 end xtbMakesScriptOnly
 
 private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
-   local tObject, tIndex, tControl
+   local tObject, tIndex, tControl, tCards
    xtbPlanObject pNode, xPlan, xRefs, xChange
    if xChange["problem"] is not empty then
       exit xtbPlanDelete
@@ -1172,7 +1172,20 @@ private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
    put xChange["longId"] into tObject
    if tObject is not empty then
       if xChange["objectType"] is "card" then
-         if the number of cards of xtbStackOf(tObject) is 1 then
+         -- The cards the stack has when this change is made: those it has
+         -- now, with the ones the changes before this one make, less the
+         -- ones they delete. (Counted without them, a batch could delete
+         -- every card: the engine then gives the stack an empty one, and
+         -- undo left it there beside the cards it put back.)
+         put the number of cards of xtbStackOf(tObject) into tCards
+         repeat with tIndex = 1 to the number of elements of xPlan["changes"]
+            if xPlan["changes"][tIndex]["action"] is "create" and xPlan["changes"][tIndex]["type"] is "card" then
+               add 1 to tCards
+            else if xPlan["changes"][tIndex]["action"] is "delete" and xPlan["changes"][tIndex]["objectType"] is "card" then
+               subtract 1 from tCards
+            end if
+         end repeat
+         if tCards <= 1 then
             put "a stack keeps one card at least" into xChange["problem"]
             exit xtbPlanDelete
          end if

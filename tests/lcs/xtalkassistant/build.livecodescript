@@ -2285,3 +2285,29 @@ on TestARunThatChangesTextOnAnotherCardCanBeUndone
    TestAssert "the texts are back", field "Name" of card 2 of stack "xtaTestBackground" is "name 2" \
          and field "Name" of card 3 of stack "xtaTestBackground" is "name 3"
 end TestARunThatChangesTextOnAnotherCardCanBeUndone
+
+-- Each delete of a card was checked against the cards the stack had before
+-- the batch, so a batch could delete them all: the engine then gives the
+-- stack an empty card, which Undo left in it beside the cards it put back
+on TestABatchThatDeletesEveryCardIsRefused
+   local tStack, tDump, tPlan, tApplied, tUndone
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of card 1 of tStack & "}," & \
+         "{`action`:`delete`,`object`:" & the id of card 2 of tStack & "}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a batch that deletes both cards of a stack is refused", tPlan["ok"] is false \
+         and tPlan["problems"] contains "change 2: a stack keeps one card at least"
+   -- With a card made first the stack is never left without one
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`card`,`name`:`New`}," & \
+         "{`action`:`delete`,`object`:" & the id of card 1 of tStack & "}," & \
+         "{`action`:`delete`,`object`:" & the id of card 2 of tStack & "}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "one that makes a card first is taken, as before", tPlan["ok"] is true
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "and leaves the new card alone", tApplied["ok"] is true and the number of cards of tStack is 1 \
+         and the short name of card 1 of tStack is "New"
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestAssert "and is undone", tUndone["ok"] is true
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+end TestABatchThatDeletesEveryCardIsRefused
