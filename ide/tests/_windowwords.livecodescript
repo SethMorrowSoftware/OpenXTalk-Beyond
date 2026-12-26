@@ -206,6 +206,33 @@ end buttonsTooLow
 
 -- The formatted height of a field, without the empty lines that some of the
 -- IDE's labels end with
+-- The first and the last row of a field that have some of its words on
+-- them, in the coordinates of its card: "top,bottom". The picture of the
+-- field that they are read from is made in stack pStack, and is gone again.
+-- (The field has no background of its own.)
+function rowsWithWords pField, pStack
+   local tSaved, tData, tWide, tHigh, tFirst, tLast, x, y
+   put the defaultStack into tSaved
+   set the defaultStack to pStack
+   import snapshot from pField
+   put the alphaData of last image into tData
+   put the width of last image into tWide
+   put the height of last image into tHigh
+   delete last image
+   set the defaultStack to tSaved
+   put 0 into tFirst
+   repeat with y = 1 to tHigh
+      repeat with x = 1 to tWide
+         if byteToNum(byte (y - 1) * tWide + x of tData) > 100 then
+            if tFirst is 0 then put y into tFirst
+            put y into tLast
+            exit repeat
+         end if
+      end repeat
+   end repeat
+   return the top of pField + tFirst - 1 & comma & the top of pField + tLast
+end rowsWithWords
+
 private function highWithoutEmptyLines pField
    local tHigh, tText
    put the formattedHeight of pField into tHigh

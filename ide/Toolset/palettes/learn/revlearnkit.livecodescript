@@ -808,6 +808,29 @@ function lkSearchLine pBox
    return lkR(item 1 of pBox + 38, tMiddle - 4, item 3 of pBox - 30, tMiddle + 14)
 end lkSearchLine
 
+-- The pill of a notice at the foot of a window, for a word on what just
+-- happened (acToast, leToast, and xTalk Chat's xtcwToast): the sidebar's
+-- dark colour. A code panel has that colour too, and the dark page is all
+-- but the same, and on both a notice could not be told from what is behind
+-- it: it has an edge, and in the dark appearance it is lighter.
+function lkToastBox pName, pGroup
+   local tObj
+   put lkBox(pName, lkR(0, 0, 400, 40), lkColor("side"), 20, pGroup) into tObj
+   if lkDark() then
+      set the backgroundColor of tObj to lkColor("side2")
+   end if
+   lkBorder tObj, lkMix(lkColor("sideLine"), "255,255,255", 0.2)
+   lkShadow tObj, 18, 6, 40
+   return tObj
+end lkToastBox
+
+-- The rect of the field with such a notice's words, in its pill, pWidth
+-- wide and 40 high: beside its picture, and in the middle from top to
+-- bottom (lkSearchLine says why the numbers are not the middle's)
+function lkToastLine pLeft, pTop, pWidth
+   return lkR(pLeft + 42, pTop + 16 - kTextInset, pLeft + pWidth - 10, pTop + 34)
+end lkToastLine
+
 -- The colour of the text selected in the field pObj: pRGB. On Linux and
 -- Windows the engine draws a field's selected text in the field's
 -- background colour (engine/src/block.cpp, setcolorforselectedtext); a

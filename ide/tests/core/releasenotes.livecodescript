@@ -27,11 +27,13 @@ constant kStack = "TestReleaseNotesStack"
 constant kFolders = "/Toolset,/Toolset/palettes,/Toolset/palettes/updates,/Toolset/palettes/updates/notes"
 constant kChanges = "/Toolset/palettes/updates/notes/CHANGELOG.md"
 
-local sLoaded, sFolder
+local sLoaded, sFolder, sWords
 
 on TestSetup
    local tFolder
    put the mainStacks into sLoaded
+   put the long id of stack (item 1 to -3 of the filename of this me & "/_windowwords.livecodescript") into sWords
+   insert the script of sWords into back
    put specialFolderPath("temporary") & slash & "oxt-release-notes-" & the milliseconds into sFolder
    create folder sFolder
    repeat for each item tFolder in kFolders
@@ -42,6 +44,7 @@ end TestSetup
 
 on TestTeardown
    local tStack, i
+   if sWords is not empty then remove the script of sWords from back
    if kWindow is among the lines of the openStacks then close stack kWindow
    repeat for each item tStack in kWindow & comma & kKit & comma & kStack
       if tStack is among the lines of the mainStacks and tStack is not among the lines of sLoaded then delete stack tStack
@@ -102,29 +105,6 @@ on TestTheDatesStayWhereTheyWere
    TestAssert "beside short versions the dates are where they were", the tabStops of field "idx" of stack kWindow is "20,148"
 end TestTheDatesStayWhereTheyWere
 
--- The first and the last row of a field that have some of its words on them,
--- in the card's coordinates
-private function __WordsRows pField
-   local tData, tWide, tHigh, tFirst, tLast, x, y
-   set the defaultStack to kStack
-   import snapshot from pField
-   put the alphaData of last image into tData
-   put the width of last image into tWide
-   put the height of last image into tHigh
-   delete last image
-   put 0 into tFirst
-   repeat with y = 1 to tHigh
-      repeat with x = 1 to tWide
-         if byteToNum(byte (y - 1) * tWide + x of tData) > 100 then
-            if tFirst is 0 then put y into tFirst
-            put y into tLast
-            exit repeat
-         end if
-      end repeat
-   end repeat
-   return the top of pField + tFirst - 1 & comma & the top of pField + tLast
-end __WordsRows
-
 on TestTheWordsInTheSearchBox
    local tMiddle, tRows, tBox, tField, tWhich
    create stack kStack
@@ -137,7 +117,7 @@ on TestTheWordsInTheSearchBox
    show field "searchHint" of stack kWindow
    repeat for each item tWhich in "search,searchHint"
       put the long id of field tWhich of stack kWindow into tField
-      put __WordsRows(tField) into tRows
+      put rowsWithWords(tField, kStack) into tRows
       TestDiagnostic tWhich & ": the words are from" && item 1 of tRows && "to" && item 2 of tRows & ", the middle of the box is" && tMiddle
       TestAssert "the words are in the middle of the box:" && tWhich, abs((item 1 of tRows + item 2 of tRows) / 2 - tMiddle) <= 1.5
    end repeat
