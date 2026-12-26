@@ -3589,3 +3589,30 @@ on TestARunWhoseCheckpointIsGoneIsUndoneWithAnEarlierRun
    put the long id of stack kUserStack into tStack
    TestAssertSameDump "the stack is as it was before the first run", tDump, xtaStackDump(tStack)
 end TestARunWhoseCheckpointIsGoneIsUndoneWithAnEarlierRun
+
+-- A run that cannot be taken back leaves what it changed. What it changed
+-- of an earlier entry's objects is asked about before that entry is
+-- undone, like what the user changed there: it is work that Undo would
+-- take away with no way back.
+on TestUndoAsksAboutWhatARunThatCannotBeUndoneChanged
+   local tStack, tFolder, tApplied, tBefore, tRan, tFile, tUndone, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestCheckpointFolder(tStack) into tFolder
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Made`}]}", tStack)) into tApplied
+   TestAssert "a button is made", tApplied["ok"] is true and tApplied["entry"] is 1
+   put files(tFolder) into tBefore
+   put xtaRunCode(TestRunPlan("{`code`:`set the label of button \`Made\` to \`By the run\``,`where`:`stack`}", tStack)) into tRan
+   put TestNewFiles(tFolder, tBefore) into tFile
+   TestAssert "a run changes it", tRan["ok"] is true and tRan["entry"] is 2 and the label of button "Made" of card 1 of tStack is "By the run" \
+         and there is a file tFile
+   delete file tFile
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["changed"] && "/" && tUndone["error"]
+   TestAssert "undo asks about the button first", tUndone["ok"] is false and tUndone["changed"] contains "Made" and tUndone["undone"] is empty
+   TestAssert "and nothing is undone yet", there is a button "Made" of card 1 of tStack
+   put xtaBuildUndo(1, true) into tUndone
+   put xtaBuildEntries() into tEntries
+   TestAssert "told to, it undoes the change and not the run", tUndone["undone"] is ("1" & return) and tUndone["lost"] is ("2" & return) \
+         and tEntries[1]["state"] is "undone" and tEntries[2]["state"] is "lost" and there is not a button "Made" of card 1 of tStack
+end TestUndoAsksAboutWhatARunThatCannotBeUndoneChanged
