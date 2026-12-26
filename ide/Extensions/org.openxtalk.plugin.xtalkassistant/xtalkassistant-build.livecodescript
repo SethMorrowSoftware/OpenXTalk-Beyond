@@ -68,6 +68,7 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaBuildStackGone pStack         a stack was closed: its entries go
 --    xtaBuildStackRenamed pOld, pNew  a stack has a new name: they follow
 --    xtaRunPlan(pInput, pStack), xtaRunCode(pRun), xtaRiskScan(pCode)
+--    xtaRunGuard pKey, pObject        for the scripts of xtbGuardBegin only
 --    xtaCheckpointSave(pStack), xtaCheckpointRestore(pPath, pStack)
 --    xtaRunCheckpointLimit()          how many stacks a sandbox run saves
 --    xtaDebugState()                  a paused script, for the model
@@ -4817,9 +4818,292 @@ function xtaRunPlan pInput, pStack
       put "names a stack" before tRun["unseen"]
    end if
    put tNamed into tRun["stacksNamed"]
+   -- What of that an allowance for the session does not cover
+   put tRun["unseen"] into tRun["beyond"]
+   if tWhere is "stack" and tRun["unseen"] is not empty then
+      xtbCoverOwnHandlers tRun, tScan, tMain
+   end if
+   put (tRun["risks"] is empty and tRun["beyond"] is empty) into tRun["covered"]
    put true into tRun["ok"]
    return tRun
 end xtaRunPlan
+
+--------------------------------------------------------------------------------
+-- What an allowance for a stack covers
+--
+-- "Allow on This Stack" lets code run on that stack with no question, and
+-- code calls the stack's own handlers more often than not. Those are
+-- covered: they are what the user let run. Nothing beyond them is: a
+-- library's handler, the IDE's, one of another stack. So a call is
+-- covered only when the stack's own handler is the one that answers it,
+-- and a message only when its text settles that it goes to an object of
+-- the stack; and as handlers of the stack can bring another stack to the
+-- front while the code runs, each message is looked at again when it is
+-- sent (xtbGuardBegin).
+
+-- Messages that the engine itself sends, which the IDE's own scripts
+-- before every other one take and pass on: that they do is no reason to
+-- ask about one that the code sends to an object of the stack
+constant kEngineMessages = "mousedown,mouseup,mouserelease,mousestilldown,mousedoubledown,mousedoubleup,mouseenter,mouseleave,mousewithin,mousemove,menupick,keydown,keyup,rawkeydown,rawkeyup,arrowkey,tabkey,returnkey,enterkey,returninfield,enterinfield,escapekey,backspacekey,deletekey,functionkey,openfield,closefield,exitfield,textchanged,selectionchanged,focusin,focusout,opencontrol,preopencontrol,closecontrol,opencard,preopencard,closecard,openbackground,preopenbackground,closebackground,openstack,preopenstack,closestack,closestackrequest,resizestack,movestack,suspendstack,resumestack,iconifystack,uniconifystack,movestopped,resizecontrol,movecontrol,scrollbardrag,scrollbarlineinc,scrollbarlinedec,scrollbarpageinc,scrollbarpagedec,dragstart,dragenter,dragleave,dragmove,dragdrop,dragend,idle"
+
+-- Says in xRun, a run on the main stack pMain, what of its "unseen" an
+-- allowance for that stack does not cover: "beyond", worded as "unseen"
+-- is. "ownCalls" has the stack's own handlers that the code uses, one per
+-- line, and "guard" what xtbGuardBegin looks at while it runs. pScan is
+-- xtaCodeScan's.
+private command xtbCoverOwnHandlers @xRun, pScan, pMain
+   local tName, tLetter, tLetters, tIsOwn, tLeft, tOwn, tIndex, tSent, tKey, tAnySent, tSentLeft, tOut, tError
+   try
+      repeat for each line tName in pScan["calls"]
+         put pScan["kinds"][toLower(tName)] into tLetters
+         put (tLetters is not empty and matchText(tName, "^[A-Za-z_][A-Za-z0-9_]*$")) into tIsOwn
+         repeat for each char tLetter in tLetters
+            if tIsOwn then
+               put (xtbAnswers(xRun["target"], tName, tLetter, pMain, true) is "own" \
+                     and not xtbFrontAnswers(tName, tLetter, pMain)) into tIsOwn
+            end if
+         end repeat
+         if not tIsOwn then
+            put tName & return after tLeft
+            next repeat
+         end if
+         put tName into xRun["ownCalls"][toLower(tName)]
+         repeat for each char tLetter in tLetters
+            -- With a handler of that name beyond the stack too, that its
+            -- own answers is looked at again at each call: the code may
+            -- have taken it away
+            if xtbBeyondAnswers(tName, tLetter) then
+               put tName into xRun["guard"][tLetter && toLower(tName)]["name"]
+            end if
+         end repeat
+      end repeat
+      put false into tSentLeft
+      if pScan["sent"] is an array then
+         put xtbOwnHandlers(pMain) into tOwn
+         repeat with tIndex = 1 to the number of elements of pScan["sent"]
+            put pScan["sent"][tIndex] into tSent
+            put tSent["name"] into tName
+            put tSent["kind"] && toLower(tName) into tKey
+            put (tName is not empty and tSent["settled"] is true and tOwn[tKey] is true) into tIsOwn
+            if tIsOwn and tSent["verb"] is "call" and tSent["object"] is not empty and tSent["object"] is not "me" then
+               -- (the engine does not say which object a call goes to, so
+               -- the guard works it out: from a name or a number only)
+               put matchText(tSent["object"], "^(this (card|cd|stack)|([a-z]+ (id )?(\x22[^\x22]*\x22|[0-9]+)( (of|in) |$))+(me|this (card|cd|stack))?)$") into tIsOwn
+               put tSent["object"] & return after xRun["guard"][tKey]["called"]
+            end if
+            if tIsOwn then
+               put not xtbFrontAnswers(tName, tSent["kind"], pMain) into tIsOwn
+            end if
+            if tIsOwn then
+               put tName into xRun["ownCalls"][toLower(tName)]
+               put tName into xRun["guard"][tKey]["name"]
+            else
+               put true into tSentLeft
+            end if
+         end repeat
+      end if
+   catch tError
+      -- (what could not be worked out is asked about)
+      put empty into xRun["ownCalls"]
+      put empty into xRun["guard"]
+      put xRun["unseen"] into xRun["beyond"]
+      exit xtbCoverOwnHandlers
+   end try
+   delete the last char of tLeft
+   if "names a stack" is among the lines of xRun["unseen"] then
+      put "names a stack" & return after tOut
+   end if
+   if tSentLeft then
+      put "sends messages" & return after tOut
+   end if
+   if tLeft is not empty then
+      put "calls handlers that are not in this code (" & xtbSomeNames(tLeft) & ")" & return after tOut
+   end if
+   delete the last char of tOut
+   put tOut into xRun["beyond"]
+   combine xRun["ownCalls"] by return
+end xtbCoverOwnHandlers
+
+-- The first five of pNames (one per line), and how many more there are
+private function xtbSomeNames pNames
+   local tName, tCount, tShown
+   put 0 into tCount
+   repeat for each line tName in pNames
+      add 1 to tCount
+      if tCount > 5 then
+         return tShown & ", and" && the number of lines of pNames - 5 && "more"
+      end if
+      if tShown is not empty then
+         put ", " after tShown
+      end if
+      put tName after tShown
+   end repeat
+   return tShown
+end xtbSomeNames
+
+-- True when the script of pObject itself (not a behavior of it) has a
+-- handler named pName, of a kind that is one of pLetters: "M", a message
+-- or a command; "F", a function; "B" and "A", before and after. A private
+-- one counts only with pPrivateToo: no other script can call it.
+private function xtbScriptHas pObject, pName, pLetters, pPrivateToo
+   local tPrivate
+   if pPrivateToo is true then
+      put "P?" into tPrivate
+   end if
+   return matchText(the revAvailableHandlers of pObject, "(?im)^" & tPrivate & "[" & pLetters & "] ?" & pName & "( |$)")
+end xtbScriptHas
+
+-- Which script answers pName (a command or a message, pLetter "M", or a
+-- function, "F") when code calls it from pObject, or sends it there: "own"
+-- when it is one of the main stack pMain, "other" when a behavior from
+-- another stack comes first or on the way, and empty when no script from
+-- pObject to pMain has it. The way is the engine's: each object's script,
+-- then its behaviors, then its owner; for a card, its backgrounds too.
+private function xtbAnswers pObject, pName, pLetter, pMain, pPrivateToo
+   local tObject, tAnswer, tControl, tCount
+   put the long id of pObject into tObject
+   repeat forever
+      put xtbChainAnswers(tObject, pName, pLetter, pMain, pPrivateToo) into tAnswer
+      if tAnswer is not empty then
+         return tAnswer
+      end if
+      put false into pPrivateToo
+      if word 1 of tObject is "card" then
+         put the number of groups of tObject into tCount
+         repeat with tControl = 1 to tCount
+            if the backgroundBehavior of group tControl of tObject is true then
+               put xtbChainAnswers(the long id of group tControl of tObject, pName, pLetter, pMain, false) into tAnswer
+               if tAnswer is not empty then
+                  return tAnswer
+               end if
+            end if
+         end repeat
+      end if
+      if the owner of tObject is empty then
+         return empty
+      end if
+      put the long id of the owner of tObject into tObject
+   end repeat
+end xtbAnswers
+
+-- The same for the script of pObject and its behaviors alone
+private function xtbChainAnswers pObject, pName, pLetter, pMain, pPrivateToo
+   local tScript, tCount, tAnswer
+   put pObject into tScript
+   repeat with tCount = 1 to 32
+      if tCount > 1 and xtbMainStackOf(tScript) is not pMain then
+         if xtbScriptHas(tScript, pName, pLetter & "BA", false) then
+            return "other"
+         end if
+      else if tAnswer is empty and xtbScriptHas(tScript, pName, pLetter, pPrivateToo) then
+         put "own" into tAnswer
+      end if
+      put false into pPrivateToo
+      if the behavior of tScript is empty then
+         return tAnswer
+      end if
+      put the long id of the behavior of tScript into tScript
+   end repeat
+   return "other"
+end xtbChainAnswers
+
+-- True when a script before every other one (the frontScripts) that is not
+-- of the main stack pMain has a handler named pName. The IDE's own count
+-- for every name but those of the engine's messages.
+private function xtbFrontAnswers pName, pLetter, pMain
+   local tScript, tStack
+   repeat for each line tScript in the frontScripts
+      put xtbMainStackOf(tScript) into tStack
+      if tStack is pMain or (toLower(pName) is among the items of kEngineMessages \
+            and (xtbIsIDEStack(tStack) or xtbIsAssistantObject(tStack))) then
+         next repeat
+      end if
+      if xtbChainAnswers(the long id of tScript, pName, pLetter & "BA", tStack, false) is not empty then
+         return true
+      end if
+   end repeat
+   return false
+end xtbFrontAnswers
+
+-- True when a script after the stack's own on a message's way has a
+-- handler named pName: a stack in use, a script in the back, Home; and
+-- when that cannot be told. With pNotIDE, the IDE's own do not count.
+private function xtbBeyondAnswers pName, pLetter, pNotIDE
+   local tScript, tScripts, tStack
+   put the backScripts into tScripts
+   repeat for each line tScript in the stacksInUse
+      put return & "stack" && quote & tScript & quote after tScripts
+   end repeat
+   if there is a stack "Home" then
+      put return & "stack" && quote & "Home" & quote after tScripts
+   end if
+   repeat for each line tScript in tScripts
+      if tScript is empty then
+         next repeat
+      end if
+      if there is not a tScript then
+         return true
+      end if
+      put xtbMainStackOf(tScript) into tStack
+      if pNotIDE is true and (xtbIsIDEStack(tStack) or xtbIsAssistantObject(tStack)) then
+         next repeat
+      end if
+      if xtbChainAnswers(the long id of tScript, pName, pLetter & "BA", tStack, false) is not empty then
+         return true
+      end if
+   end repeat
+   return false
+end xtbBeyondAnswers
+
+-- The handlers that a message can reach in the scripts of the main stack
+-- pMain, its substacks, their cards and controls, and those of their
+-- behaviors that are objects of that main stack: an array whose keys are
+-- "M" or "F", a space and the name in lower case. No private one: a
+-- message does not reach it.
+private function xtbOwnHandlers pMain
+   local tOwn, tStacks, tStack, tCard, tCards, tControl, tControls, tSeen, tId
+   put pMain into tStacks
+   repeat for each line tStack in the substacks of pMain
+      put return & "stack" && quote & tStack & quote && "of" && pMain after tStacks
+   end repeat
+   repeat for each line tStack in tStacks
+      put the long id of tStack into tStack
+      xtbAddHandlers tStack, pMain, tOwn
+      put empty into tSeen
+      put the number of cards of tStack into tCards
+      repeat with tCard = 1 to tCards
+         xtbAddHandlers the long id of card tCard of tStack, pMain, tOwn
+         put the number of controls of card tCard of tStack into tControls
+         repeat with tControl = 1 to tControls
+            put the id of control tControl of card tCard of tStack into tId
+            if tSeen[tId] is true then
+               -- (a background's controls are on each of its cards)
+               next repeat
+            end if
+            put true into tSeen[tId]
+            xtbAddHandlers the long id of control tControl of card tCard of tStack, pMain, tOwn
+         end repeat
+      end repeat
+   end repeat
+   return tOwn
+end xtbOwnHandlers
+
+private command xtbAddHandlers pObject, pMain, @xOwn
+   local tCount, tLine
+   repeat with tCount = 1 to 32
+      if tCount = 1 or xtbMainStackOf(pObject) is pMain then
+         repeat for each line tLine in the revAvailableHandlers of pObject
+            if word 1 of tLine is "M" or word 1 of tLine is "F" then
+               put true into xOwn[word 1 of tLine && toLower(word 2 of tLine)]
+            end if
+         end repeat
+      end if
+      if the behavior of pObject is empty then
+         exit xtbAddHandlers
+      end if
+      put the long id of the behavior of pObject into pObject
+   end repeat
+end xtbAddHandlers
 
 -- pLines without the lines that are pLine
 private function xtbWithoutLine pLines, pLine
@@ -4853,7 +5137,7 @@ constant kPutsStack = "revXTalkAssistantPuts"
 -- (xtbSandboxWatchEnd).
 function xtaRunCode pRun
    local tResult, tCheckpoint, tOldDefault, tOldMsg, tStart, tError, tValue, tOutput, tHandlersLines, tEntry, tWhere, tBeforeRun, tKept, tSame
-   local tPuts
+   local tPuts, tGuarded
    put false into tResult["ok"]
    put false into tResult["ran"]
    if pRun["ok"] is not true then
@@ -4909,12 +5193,17 @@ function xtaRunCode pRun
          send kRunHandler to stack kSandboxStack
       else
          set the defaultStack to xtbStackName(xtbStackOf(pRun["target"]))
+         xtbGuardBegin pRun
          send script pRun["code"] to pRun["target"]
       end if
       put the result into tValue
    catch tError
    end try
    put the milliseconds - tStart into tResult["ms"]
+   put xtbGuardEnd() into tGuarded
+   if tError is empty then
+      put tGuarded into tError
+   end if
    put msg into tOutput
    lock messages
    put xtbPutsEnd(tOutput) into tPuts
@@ -5554,6 +5843,122 @@ private function xtbPutsEnd pLast
    return tPuts
 end xtbPutsEnd
 
+-- The stack whose script goes before every other while a run that was not
+-- asked about calls handlers of its stack by a name that others have too,
+-- or sends messages (xtbGuardBegin)
+constant kGuardStack = "revXTalkAssistantGuard"
+-- What it looks at: "main" (the long id of the run's main stack),
+-- "target", "depth" (how many handlers were running when the run began),
+-- "names", xtaRunPlan's "guard", and "said" (what it stopped, in words);
+-- empty when no run is looked at
+local sGuard
+
+-- Holds pRun, a run that the user was not asked about, to its own stack:
+-- each message that its code sends, and each handler it calls whose name
+-- others have too, comes here before any script answers it, and goes on
+-- only when a handler of the stack is the one to answer. The plan read
+-- that from the code's text; but a handler of the stack can leave another
+-- stack in front, where the next "button 1" is not this stack's. Throws
+-- when it cannot be set up, so that nothing runs.
+private command xtbGuardBegin pRun
+   local tOldDefault, tKey, tScript, tName, tKind, tError
+   if pRun["unasked"] is not true or pRun["guard"] is not an array then
+      exit xtbGuardBegin
+   end if
+   repeat for each line tKey in the keys of pRun["guard"]
+      put word 2 of tKey into tName
+      if word 1 of tKey is "F" then
+         put "function" into tKind
+      else
+         put "on" into tKind
+      end if
+      put tKind && tName & return & "xtaRunGuard" && quote & tKey & quote & comma && "the long id of the target" & return & \
+            "pass" && tName & return & "end" && tName & return after tScript
+   end repeat
+   try
+      if there is a stack kGuardStack then
+         delete stack kGuardStack
+      end if
+      put the defaultStack into tOldDefault
+      create invisible stack kGuardStack
+      set the _ideoverride of stack kGuardStack to true
+      set the defaultStack to tOldDefault
+      set the script of stack kGuardStack to tScript
+      insert the script of stack kGuardStack into front
+      if the script of stack kGuardStack is not tScript or not (line 1 of the frontScripts contains kGuardStack) then
+         put "not in place" into tError
+      end if
+   catch tError
+   end try
+   if tError is not empty then
+      throw "The check that holds a run to its own stack could not be put in place, so nothing ran."
+   end if
+   put xtbMainStackOf(pRun["target"]) into sGuard["main"]
+   put pRun["target"] into sGuard["target"]
+   put the number of lines of the executionContexts - 1 into sGuard["depth"]
+   put pRun["guard"] into sGuard["names"]
+end xtbGuardBegin
+
+-- Ends what xtbGuardBegin began, and gives what the guard stopped, in
+-- words: dispatch keeps an error on the message's way to itself, and the
+-- code may too
+private function xtbGuardEnd
+   local tError, tSaid
+   put sGuard["said"] into tSaid
+   put empty into sGuard
+   try
+      if there is a stack kGuardStack then
+         remove the script of stack kGuardStack from front
+         delete stack kGuardStack
+      end if
+   catch tError
+   end try
+   return tSaid
+end xtbGuardEnd
+
+-- The guard's scripts call this with each message or call that they see:
+-- pKey is its key in xtaRunPlan's "guard", pObject the object it is for.
+-- Only what the run's own code sends or calls is looked at: what the
+-- stack's handlers do is theirs, and the user let them run. It throws, and
+-- so the message goes nowhere, when no handler of the stack would answer.
+on xtaRunGuard pKey, pObject
+   local tContexts, tFrom, tRef, tRefs, tName, tLetter, tShown, tAnswer
+   if sGuard["names"][pKey]["name"] is empty then
+      exit xtaRunGuard
+   end if
+   put the executionContexts into tContexts
+   put sGuard["depth"] + 1 into tFrom
+   if the number of lines of tContexts is not tFrom + 2 or item -2 of line tFrom of tContexts is not "message" then
+      exit xtaRunGuard
+   end if
+   put word 1 of pKey into tLetter
+   put word 2 of pKey into tName
+   put pObject into tRefs
+   -- The target is the object that a message goes to, but for call, which
+   -- leaves it as it was: the objects of the code's calls are found here
+   repeat for each line tRef in sGuard["names"][pKey]["called"]
+      put return & value("the long id of" && tRef, sGuard["target"]) after tRefs
+   end repeat
+   put sGuard["names"][pKey]["name"] into tShown
+   repeat for each line tRef in tRefs
+      if xtbMainStackOf(tRef) is not sGuard["main"] then
+         put tShown && "was not sent to the stack" && quote & the short name of xtbMainStackOf(tRef) & quote & ", which had come to the front: this code ran without a question, " & \
+               "which is for the handlers of its own stack only. Name that stack in the code, and the user is asked." into sGuard["said"]
+         throw sGuard["said"]
+      end if
+      put xtbAnswers(tRef, tName, tLetter, sGuard["main"], false) into tAnswer
+      if tAnswer is "own" then
+         next repeat
+      end if
+      if tAnswer is empty and tName is among the items of kEngineMessages and not xtbBeyondAnswers(tName, tLetter, true) then
+         -- (nothing answers a click there, which is no error)
+         next repeat
+      end if
+      put "No handler of the stack answers" && tShown && "there, so it did not run: this code ran without a question, which is for the handlers of its own stack only." into sGuard["said"]
+      throw sGuard["said"]
+   end repeat
+end xtaRunGuard
+
 -- True when the run stopped because the user stopped it: its innermost
 -- error is one of the engine's "aborted"
 private function xtbWasStopped pTrace
@@ -5753,6 +6158,9 @@ constant kScanWords = "the,of,in,into,to,from,at,with,without,and,or,not,is,a,an
 --              a way to end "it ...": "names a stack", "sends messages",
 --              "calls handlers that are not in this code (a, b)"
 --    calls     the handlers it calls and did not bring, one per line
+--    kinds     for each of them, in lower case: "M" (called as a command),
+--              "F" (as a function) or both letters
+--    sent      the messages it sends, by number (xtbScanSent)
 --    stacks    the stacks it names by a literal, one per line (never "this
 --              stack", nor a stack that the code makes)
 --    anyStack  true when it names a stack in a way that its text does not
@@ -5763,7 +6171,7 @@ constant kScanWords = "the,of,in,into,to,from,at,with,without,and,or,not,is,a,an
 -- This is a list of what to look for, read from the code's text, so code
 -- can be written to get past it: it names risks and never clears code.
 function xtaCodeScan pCode
-   local tScan, tParts, tRunParts, tCode, tAll, tRisks, tLiteral, tUnseen, tRest, tShown, tName, tCount
+   local tScan, tParts, tRunParts, tCode, tAll, tRisks, tLiteral, tUnseen, tRest
    put xtbScanParts(pCode) into tParts
    put tParts["code"] into tCode
    put tCode into tAll
@@ -5843,7 +6251,8 @@ function xtaCodeScan pCode
    if tScan["stacks"] is not empty or tScan["anyStack"] then
       put "other stacks" & return after tRisks
    end if
-   if matchText(tAll, "\bset\s+(the\s+)?(script|behavior|parentscript)\s+of\b") then
+   -- (the properties of an object, set all at once, hold its script too)
+   if matchText(tAll, "\bset\s+(the\s+)?(script|behavior|parentscript|properties)\s+of\b") then
       put "scripts it changes" & return after tRisks
    end if
    -- (a script that is read goes where the run's answer goes)
@@ -5878,7 +6287,8 @@ function xtaCodeScan pCode
    put tRisks into tScan["risks"]
 
    -- What it cannot see into
-   put xtbScanCalls(tCode, pCode) into tScan["calls"]
+   put xtbScanCalls(tCode, pCode, tScan["kinds"]) into tScan["calls"]
+   put xtbScanSent(tParts) into tScan["sent"]
    if tScan["stacks"] is not empty or tScan["anyStack"] then
       put "names a stack" & return after tUnseen
    end if
@@ -5886,19 +6296,7 @@ function xtaCodeScan pCode
       put "sends messages" & return after tUnseen
    end if
    if tScan["calls"] is not empty then
-      put 0 into tCount
-      repeat for each line tName in tScan["calls"]
-         add 1 to tCount
-         if tCount > 5 then
-            put ", and" && the number of lines of tScan["calls"] - 5 && "more" after tShown
-            exit repeat
-         end if
-         if tShown is not empty then
-            put ", " after tShown
-         end if
-         put tName after tShown
-      end repeat
-      put "calls handlers that are not in this code (" & tShown & ")" & return after tUnseen
+      put "calls handlers that are not in this code (" & xtbSomeNames(tScan["calls"]) & ")" & return after tUnseen
    end if
    delete the last char of tUnseen
    put tUnseen into tScan["unseen"]
@@ -6023,7 +6421,7 @@ private function xtbScanParts pCode
             put tLits[tIndex] & return after tParts["run"]
          end repeat
       else if matchText(tStatement, "^\s*(send|call|dispatch)\b") then
-         if matchText(tStatement, "^\s*(send|call|dispatch)\s+(command\s+|function\s+)?\x22[^\x22]*\x22\s*(to\b|in\b|with\b|$)") then
+         if matchText(tStatement, "^\s*(send|call|dispatch)\s+(command\s+|function\s+)?\x22[^\x22]*\x22\s*(to\b|of\b|in\b|with\b|$)") then
             put tLits[tSeen + 1] & return after tParts["run"]
          else if not matchText(tStatement, "^\s*dispatch\b") then
             -- (dispatch calls a handler by its name; send and call run
@@ -6170,9 +6568,13 @@ end xtbScanStacks
 -- define, one per line, as pSource spells them: a statement's first word
 -- that is no command of the engine's, and a name before a bracket that is
 -- no function of the engine's. The engine itself says which are its own
--- (the commandNames, the functionNames).
-private function xtbScanCalls pCode, pSource
+-- (the commandNames, the functionNames). xKinds says how each is called,
+-- by its name in lower case: "M" as a command, "F" as a function. A
+-- handler of the code's own counts for calls of its kind alone: with a
+-- function of that name, the command still goes to another script.
+private function xtbScanCalls pCode, pSource, @xKinds
    local tCommands, tFunctions, tWord, tOwn, tStatement, tKind, tName, tCalls, tSeen, tRest, tStart, tEnd, tFound, tSpelt
+   local tLetter
    repeat for each line tWord in toLower(the commandNames)
       put true into tCommands[tWord]
    end repeat
@@ -6193,8 +6595,10 @@ private function xtbScanCalls pCode, pSource
          put word 2 of tStatement into tKind
          put word 3 of tStatement into tName
       end if
-      if tKind is among the items of "on,command,function,getprop,setprop,before,after" and tName is not empty then
-         put true into tOwn[tName]
+      if tKind is among the items of "on,command,before,after" and tName is not empty then
+         put true into tOwn["M" && tName]
+      else if tKind is "function" and tName is not empty then
+         put true into tOwn["F" && tName]
       end if
    end repeat
    repeat for each line tStatement in pCode
@@ -6205,19 +6609,31 @@ private function xtbScanCalls pCode, pSource
             next repeat
          end if
          if tCommands[tWord] is not true then
-            put tWord & return after tFound
+            put "M" && tWord & return after tFound
          end if
       end if
       put tStatement into tRest
+      if tFound is not empty then
+         -- (the bracket after a command holds its first parameter)
+         put replaceText(tRest, "^\s*[a-z_][a-z0-9_.]*", empty) into tRest
+      end if
       repeat while matchChunk(tRest, "([a-z_][a-z0-9_.]*)\s*\(", tStart, tEnd)
          put char tStart to tEnd of tRest into tWord
          delete char 1 to tEnd of tRest
          if tFunctions[tWord] is not true then
-            put tWord & return after tFound
+            put "F" && tWord & return after tFound
          end if
       end repeat
       repeat for each line tWord in tFound
-         if tOwn[tWord] is true or tSeen[tWord] is true then
+         if tOwn[tWord] is true then
+            next repeat
+         end if
+         put word 1 of tWord into tLetter
+         delete word 1 of tWord
+         if tLetter is not in xKinds[tWord] then
+            put tLetter after xKinds[tWord]
+         end if
+         if tSeen[tWord] is true then
             next repeat
          end if
          put true into tSeen[tWord]
@@ -6232,6 +6648,74 @@ private function xtbScanCalls pCode, pSource
    delete the last char of tCalls
    return tCalls
 end xtbScanCalls
+
+-- What an object is written as where the text settles which stack it is
+-- in: its type and its name, number or id (or a variable for one of
+-- them), each part in the next, up to me, this card, this stack, a stack
+-- named by a literal, or nothing more, which is the front card. A
+-- variable alone is none of these: it may hold any object.
+constant kSettledPart = "(button|btn|field|fld|image|img|graphic|grc|group|grp|background|bkgnd|bg|scrollbar|player|widget|control|card|cd)\s+(id\s+)?(\x22\x22|[0-9]+|[a-z_][a-z0-9_]*)"
+constant kSettledEnd = "(me|this\s+(card|cd|stack)|stack\s+\x22\x22)"
+
+-- The messages that pParts (xtbScanParts' array) sends with send, dispatch
+-- or call, by number, each an array: "verb"; "name", the handler's name,
+-- when the message is one literal that is a name (or, for send and call,
+-- a name and numbers), and "kind", "M" or "F" (a function); "settled",
+-- true when the text settles which stack it goes to; and "object", the
+-- object as the code has it (empty for the one the code runs as).
+private function xtbScanSent pParts
+   local tLits, tSeen, tStatement, tBare, tCount, tSent, tIndex, tVerb, tForm, tRest, tName, tObject, tAt, tNumbers
+   put pParts["literals"] into tLits
+   split tLits by return
+   put 0 into tSeen
+   put 0 into tIndex
+   repeat for each line tStatement in pParts["code"]
+      put tStatement into tBare
+      replace quote with empty in tBare
+      put (the number of chars of tStatement - the number of chars of tBare) div 2 into tCount
+      if matchText(tStatement, "^\s*(send|call|dispatch)\b", tVerb) then
+         add 1 to tIndex
+         put tVerb into tSent[tIndex]["verb"]
+         put false into tSent[tIndex]["settled"]
+         put empty into tForm
+         put empty into tRest
+         if matchText(tStatement, "^\s*(send|call|dispatch)\s+(command\s+|function\s+)?\x22\x22\s*(.*)$", tVerb, tForm, tRest) then
+            put empty into tNumbers
+            if matchText(tLits[tSeen + 1], "^([A-Za-z_][A-Za-z0-9_]*)(\s+-?[0-9][0-9.]*(\s*,\s*-?[0-9][0-9.]*)*)?$", tName, tNumbers) \
+                  and (tNumbers is empty or tVerb is not "dispatch") then
+               put tName into tSent[tIndex]["name"]
+            end if
+            if word 1 of tForm is "function" then
+               put "F" into tSent[tIndex]["kind"]
+            else
+               put "M" into tSent[tIndex]["kind"]
+            end if
+            -- Where it goes: what is left when the verb's own words are gone
+            put empty into tObject
+            put word 1 to -1 of tRest into tRest
+            if tVerb is "dispatch" then
+               put replaceText(tRest, "(^|\s+)with\b.*$", empty) into tRest
+            end if
+            if tRest is empty then
+               put true into tSent[tIndex]["settled"]
+            else if matchText(tRest, "^(?:to|of)\s+(.*)$", tObject) and (tVerb is "call" or word 1 of tRest is "to") then
+               put matchText(tObject, "^" & kSettledEnd & "$") \
+                     or matchText(tObject, "^" & kSettledPart & "(\s+(of|in)\s+" & kSettledPart & ")*(\s+(of|in)\s+" & kSettledEnd & ")?$") \
+                     into tSent[tIndex]["settled"]
+               put tSeen + 2 into tAt
+               repeat while offset(quote & quote, tObject) > 0
+                  put quote & numToChar(1) & tLits[tAt] & quote into char offset(quote & quote, tObject) to offset(quote & quote, tObject) + 1 of tObject
+                  add 1 to tAt
+               end repeat
+               replace numToChar(1) with empty in tObject
+               put tObject into tSent[tIndex]["object"]
+            end if
+         end if
+      end if
+      add tCount to tSeen
+   end repeat
+   return tSent
+end xtbScanSent
 
 --------------------------------------------------------------------------------
 -- The debugger

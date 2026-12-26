@@ -4549,3 +4549,262 @@ on TestUndoOfADeleteWithNowhereToPutIt
       unlock messages
    end repeat
 end TestUndoOfADeleteWithNowhereToPutIt
+
+--------------------------------------------------------------------------------
+-- What "Allow on This Stack" covers: the stack's own handlers
+
+-- A user's stack with handlers in the places that code calls them from:
+-- the stack (Twice, updateList), the card (cardTotal), a button (mouseUp),
+-- a field (ownBeep), a behavior that is a button of the stack (fromBehavior),
+-- and a private one that only the stack's own script reaches
+private function TestStackWithHandlers
+   local tStack, tCard
+   put TestUserStack() into tStack
+   put the long id of card "Main" of tStack into tCard
+   TestSetScript tCard, "function cardTotal" & return & "return 12" & return & "end cardTotal"
+   TestSetScript tStack, "function Twice pN" & return & "return pN * 2" & return & "end Twice" & return & \
+         "on updateList" & return & "put `updated` into field `Notes` of card `Main` of me" & return & "end updateList" & return & \
+         "private function hiddenOne" & return & "return 1" & return & "end hiddenOne" & return & \
+         "on goElsewhere" & return & "go stack `xtaTestElsewhere`" & return & "end goElsewhere"
+   TestSetScript the long id of button "Go" of tCard, "on mouseUp" & return & "put `pressed` into field `Notes` of card `Main` of stack `xtaTestUserStack`" & return & "end mouseUp"
+   TestSetScript the long id of field "Notes" of tCard, "on ownBeep" & return & "put `beeped` into me" & return & "end ownBeep"
+   create button "Shared" in card "Other" of tStack
+   TestSetScript it, "on fromBehavior" & return & "put `shared` into field `Notes` of card `Main` of stack `xtaTestUserStack`" & return & "end fromBehavior"
+   set the behavior of tCard to it
+   return tStack
+end TestStackWithHandlers
+
+private command TestSetScript pObject, pScript
+   replace "`" with quote in pScript
+   set the script of pObject to pScript
+   if the result is not empty then
+      throw "TestSetScript:" && the result
+   end if
+end TestSetScript
+
+-- Whether an allowance for the stack covers pCode, run on it (or on
+-- pTarget, an id), and why not: "covered", or what is "beyond" with the
+-- risks after a bar
+private function TestCovers pCode, pStack, pTarget
+   local tJson, tRun
+   replace return with "\n" in pCode
+   replace "`" with "\`" in pCode
+   put "{`where`:`stack`,`code`:`" & pCode & "`" into tJson
+   if pTarget is not empty then
+      put ",`target`:" & pTarget after tJson
+   end if
+   put TestRunPlan(tJson & "}", pStack) into tRun
+   if tRun["ok"] is not true then
+      return "problem:" && tRun["problems"]
+   end if
+   if tRun["covered"] is true then
+      return "covered"
+   end if
+   return tRun["beyond"] & "|" & tRun["risks"]
+end TestCovers
+
+private command TestCovered pLabel, pCode, pStack, pTarget
+   local tSaid
+   put TestCovers(pCode, pStack, pTarget) into tSaid
+   TestAssert "covered:" && pLabel & TestWhy(tSaid), tSaid is "covered"
+end TestCovered
+
+private command TestAsked pLabel, pCode, pStack, pWhy
+   local tSaid
+   put TestCovers(pCode, pStack) into tSaid
+   TestAssert "asked:" && pLabel & TestWhy(tSaid), tSaid is not "covered" and tSaid contains pWhy
+end TestAsked
+
+on TestAllowanceCoversTheStacksOwnHandlers
+   local tStack
+   put TestStackWithHandlers() into tStack
+   TestCovered "a function of the stack's script", "put Twice(4)", tStack
+   TestCovered "a command of the stack's script", "updateList", tStack
+   TestCovered "a function of the card's script", "put cardTotal()", tStack
+   TestCovered "a handler of a behavior in the stack", "fromBehavior", tStack
+   TestCovered "a message to a button of the front card", "send `mouseUp` to button `Go`", tStack
+   TestCovered "a message with the button, its card and me", "send `mouseUp` to button `Go` of card `Main` of this stack", tStack
+   TestCovered "a message to an object of the stack, named", "send `mouseUp` to button `Go` of card `Main` of stack `xtaTestUserStack`", tStack
+   TestCovered "a message to the button of a number", "repeat with i = 1 to 1" & return & "send `mouseUp` to button i" & return & "end repeat", tStack
+   TestCovered "a message with a number", "send `updateList 3` to me", tStack
+   TestCovered "a message to no object", "send `updateList`", tStack
+   TestCovered "dispatch", "dispatch `ownBeep` to field `Notes`", tStack
+   TestCovered "dispatch with parameters", "dispatch `ownBeep` to field `Notes` with 1, Twice(2)", tStack
+   TestCovered "dispatch of a function", "dispatch function `Twice` to me with 4", tStack
+   TestCovered "call", "call `updateList`", tStack
+   TestCovered "call of an object", "call `mouseUp` of button `Go`", tStack
+   TestCovered "several of them", "updateList" & return & "send `mouseUp` to button `Go`" & return & "put Twice(cardTotal())", tStack
+   TestCovered "code that calls nothing", "put the number of controls of this card", tStack
+   create invisible stack "xtaTestSub"
+   set the mainStack of stack "xtaTestSub" to "xtaTestUserStack"
+   create button "Deep" in card 1 of stack "xtaTestSub"
+   TestSetScript it, "on deepOne" & return & "end deepOne"
+   go tStack
+   TestCovered "a message to a button of a substack", "send `deepOne` to button `Deep` of card 1 of stack `xtaTestSub`", tStack
+   TestCovered "a private handler of the object it runs as", "put hiddenOne()", TestPrivateOnTheCard(tStack)
+end TestAllowanceCoversTheStacksOwnHandlers
+
+-- The same stack, with a private handler of that name in the card's script
+private function TestPrivateOnTheCard pStack
+   TestSetScript the long id of card "Main" of pStack, "private function hiddenOne" & return & "return 1" & return & "end hiddenOne"
+   return pStack
+end TestPrivateOnTheCard
+
+on TestAllowanceCoversNothingBeyondTheStack
+   local tStack, tLibrary, tElsewhere, tFront
+   put TestStackWithHandlers() into tStack
+   put TestNewStack("xtaTestLibrary") into tLibrary
+   TestSetScript tLibrary, "on libraryOnly" & return & "end libraryOnly" & return & \
+         "on Twice" & return & "end Twice" & return & "function updateList" & return & "end updateList"
+   start using stack "xtaTestLibrary"
+   put TestNewStack("xtaTestElsewhere") into tElsewhere
+   TestSetScript tElsewhere, "on elsewhereOnly" & return & "end elsewhereOnly"
+   create button "Far" in card 1 of tElsewhere
+   TestSetScript it, "on mouseUp" & return & "end mouseUp"
+   go tStack
+
+   TestAsked "a handler only in a library", "libraryOnly", tStack, "calls handlers that are not in this code (libraryOnly)"
+   TestAsked "one of the IDE's", "revIDESetEdited the long id of me", tStack, "calls handlers that are not in this code (revIDESetEdited)"
+   TestAsked "one of another stack", "elsewhereOnly", tStack, "calls handlers that are not in this code (elsewhereOnly)"
+   TestAsked "one that is nowhere", "put NotThere(3)", tStack, "calls handlers that are not in this code (NotThere)"
+   TestAsked "one of each: only what is not the stack's is said", "updateList" & return & "libraryOnly", tStack, "calls handlers that are not in this code (libraryOnly)"
+   TestAsked "a function's name as a command, which the library has", "Twice 4", tStack, "calls handlers that are not in this code (Twice)"
+   TestAsked "a command's name as a function, which the library has", "put updateList()", tStack, "calls handlers that are not in this code (updateList)"
+   TestAsked "a private handler of another script", "put hiddenOne()", tStack, "calls handlers that are not in this code (hiddenOne)"
+   TestAsked "a handler of a script that is not on the way", "ownBeep", tStack, "calls handlers that are not in this code (ownBeep)"
+
+   TestAsked "a message only the library has", "send `libraryOnly` to me", tStack, "sends messages"
+   TestAsked "a message of the wrong kind", "send `Twice` to me", tStack, "sends messages"
+   TestAsked "a private handler's name sent", "send `hiddenOne` to me", tStack, "sends messages"
+   TestAsked "a message built as it runs", "send `mouse` & `Up` to button `Go`", tStack, "sends messages"
+   TestAsked "a message in a variable", "put `mouseUp` into tM" & return & "send tM to button `Go`", tStack, "sends messages"
+   TestAsked "a message that is a statement", "send `updateList libF(3)` to me", tStack, "sends messages"
+   TestAsked "a message that begins with a space", "send ` updateList` to me", tStack, "sends messages"
+   TestAsked "a message to an object of another stack", "send `mouseUp` to button `Far` of stack `xtaTestElsewhere`", tStack, "names a stack"
+   TestAsked "a message to an object in a variable", "put `card 1` into tO" & return & "send `mouseUp` to tO", tStack, "sends messages"
+   TestAsked "a message to an object built as it runs", "send `mouseUp` to (`button ` & 1)", tStack, "sends messages"
+   TestAsked "a message to a stack in a variable", "send `mouseUp` to button 1 of stack tS", tStack, "names a stack"
+   TestAsked "a message for later", "send `mouseUp` to button `Go` in 2 seconds", tStack, "messages sent for later"
+   TestAsked "dispatch of another's", "dispatch `libraryOnly` to me", tStack, "sends messages"
+   TestAsked "a parameter that calls the library", "dispatch `ownBeep` to field `Notes` with libF(2)", tStack, "calls handlers that are not in this code (libF)"
+   TestAsked "call of another's", "call `libraryOnly`", tStack, "sends messages"
+   TestAsked "call of an object in a variable", "call `mouseUp` of button tB", tStack, "sends messages"
+   TestAsked "a risk with a handler of the stack", "updateList" & return & "put url `https://example.com/` into tX", tStack, "the network"
+   TestAsked "a script changed", "set the properties of button `Go` to tArray" & return & "send `mouseUp` to button `Go`", tStack, "scripts it changes"
+
+   -- A script before every other one that has the name answers first
+   put TestNewStack("xtaTestFront") into tFront
+   TestSetScript tFront, "on updateList" & return & "end updateList" & return & "on mouseUp" & return & "pass mouseUp" & return & "end mouseUp"
+   insert the script of stack "xtaTestFront" into front
+   go tStack
+   TestAsked "a handler that a front script has too", "updateList", tStack, "calls handlers that are not in this code (updateList)"
+   TestAsked "a message that a front script has too", "send `mouseUp` to button `Go`", tStack, "sends messages"
+   -- but one of the IDE's sees every click, and passes it on
+   set the _ideoverride of stack "xtaTestFront" to true
+   TestCovered "a click that the IDE's own front script sees", "send `mouseUp` to button `Go`", tStack
+   TestAsked "but no other name of it", "updateList", tStack, "calls handlers that are not in this code (updateList)"
+   remove the script of stack "xtaTestFront" from front
+
+   -- A behavior from another stack is not the stack's own
+   set the script of card "Main" of tStack to empty
+   create button "Lent" in card 1 of tElsewhere
+   TestSetScript it, "function cardTotal" & return & "return 0" & return & "end cardTotal" & return & "on updateList" & return & "end updateList"
+   set the behavior of card "Main" of tStack to it
+   go tStack
+   TestAsked "a handler of a behavior in another stack", "put cardTotal()", tStack, "calls handlers that are not in this code (cardTotal)"
+   TestAsked "a handler that such a behavior answers first", "updateList", tStack, "calls handlers that are not in this code (updateList)"
+   stop using stack "xtaTestLibrary"
+   delete stack "xtaTestFront"
+end TestAllowanceCoversNothingBeyondTheStack
+
+-- The sandbox's allowance is what it was: for code that calls nothing it
+-- did not bring, whatever the stack in front has
+on TestAllowanceForTheSandboxIsAsItWas
+   local tStack, tRun
+   put TestStackWithHandlers() into tStack
+   put TestRunPlan("{`code`:`put 6 * 7`}", tStack) into tRun
+   TestAssert "plain code is covered", tRun["covered"] is true and tRun["beyond"] is empty
+   put TestRunPlan("{`code`:`put Twice(4)`}", tStack) into tRun
+   TestAssert "a handler of the stack in front is not the sandbox's", tRun["covered"] is false \
+         and tRun["beyond"] is "calls handlers that are not in this code (Twice)"
+   put TestRunPlan("{`code`:`send \`mouseUp\` to me`}", tStack) into tRun
+   TestAssert "nor is a message covered", tRun["covered"] is false and tRun["beyond"] is "sends messages"
+   put TestRunPlan("{`code`:`libDanger 2`,`handlers`:`function libDanger\nreturn 1\nend libDanger`}", tStack) into tRun
+   TestAssert "a function it brings does not hide a command it calls", tRun["covered"] is false \
+         and tRun["beyond"] is "calls handlers that are not in this code (libDanger)"
+end TestAllowanceForTheSandboxIsAsItWas
+
+-- A run that was not asked about is held to the stack while it runs: a
+-- handler of the stack may leave another stack in front
+on TestRunUnaskedIsHeldToItsStack
+   local tStack, tElsewhere, tRun, tRan
+   put TestStackWithHandlers() into tStack
+   put TestNewStack("xtaTestElsewhere") into tElsewhere
+   create button "Far" in card 1 of tElsewhere
+   TestSetScript it, "on mouseUp" & return & "set the cReached of this stack to true" & return & "end mouseUp"
+   create field "Notes" in card 1 of tElsewhere
+   TestSetScript it, "on ownBeep" & return & "set the cReached of this stack to true" & return & "end ownBeep"
+   go tStack
+
+   -- what it covers runs
+   put TestUnasked("send `mouseUp` to button `Go`" & return & "put field `Notes` && Twice(4)", tStack, tRun) into tRan
+   TestAssert "a covered message is answered" & TestWhy(tRan["text"]), tRan["ok"] is true and tRan["output"] is "pressed 8"
+   put TestUnasked("dispatch `ownBeep` to field `Notes`" & return & "dispatch function `Twice` to me with 21" & return & "put the result && field `Notes`", tStack, tRun) into tRan
+   TestAssert "and a dispatched one, with a function's value" & TestWhy(tRan["text"]), tRan["ok"] is true and tRan["output"] is "42 beeped"
+   put TestUnasked("call `mouseUp` of button `Go`" & return & "put field `Notes`", tStack, tRun) into tRan
+   TestAssert "and one of call" & TestWhy(tRan["text"]), tRan["ok"] is true and tRan["output"] is "pressed"
+   put TestUnasked("send `mouseUp` to field `Notes`" & return & "put `on`", tStack, tRun) into tRan
+   TestAssert "a click that nothing answers is no error" & TestWhy(tRan["text"]), tRan["ok"] is true and tRan["output"] is "on"
+   TestAssert "nothing is left before the scripts", the frontScripts is empty and there is not a stack "revXTalkAssistantGuard"
+
+   -- what goes to the stack that a handler brought to the front does not
+   put TestUnasked("goElsewhere" & return & "send `mouseUp` to button 1", tStack, tRun) into tRan
+   TestAssert "the plan covers it", tRun["covered"] is true
+   TestAssert "a message to another stack's button stops the run" & TestWhy(tRan["text"]), tRan["ok"] is false \
+         and tRan["text"] contains "mouseUp was not sent to the stack " & quote & "xtaTestElsewhere" & quote and the cReached of tElsewhere is empty
+   go tStack
+   put TestUnasked("goElsewhere" & return & "dispatch `ownBeep` to field `Notes`", tStack, tRun) into tRan
+   TestAssert "so does a dispatched one" & TestWhy(tRan["text"]), tRan["ok"] is false and the cReached of tElsewhere is empty
+   go tStack
+   put TestUnasked("goElsewhere" & return & "call `mouseUp` of button 1", tStack, tRun) into tRan
+   TestAssert "and one of call" & TestWhy(tRan["text"]), tRan["ok"] is false and the cReached of tElsewhere is empty
+   go tStack
+   put TestUnasked("goElsewhere" & return & "try" & return & "send `mouseUp` to button 1" & return & "catch tE" & return & "end try", tStack, tRun) into tRan
+   TestAssert "and one whose error the code keeps to itself is said too" & TestWhy(tRan["text"]), tRan["ok"] is false \
+         and tRan["text"] contains "was not sent to the stack" and the cReached of tElsewhere is empty
+   go tStack
+   TestAssert "nothing is left before the scripts then either", the frontScripts is empty and there is not a stack "revXTalkAssistantGuard"
+
+   -- a run that the user was asked about does as the code says
+   put TestRunPlan("{`where`:`stack`,`code`:`goElsewhere\nsend \`mouseUp\` to button 1`}", tStack) into tRun
+   put xtaRunCode(tRun) into tRan
+   TestAssert "a run asked about is not held" & TestWhy(tRan["text"]), tRan["ok"] is true and the cReached of tElsewhere is true
+end TestRunUnaskedIsHeldToItsStack
+
+-- pCode's run on pStack as the window runs it when it does not ask
+private function TestUnasked pCode, pStack, @xRun
+   replace return with "\n" in pCode
+   replace "`" with "\`" in pCode
+   put TestRunPlan("{`where`:`stack`,`code`:`" & pCode & "`}", pStack) into xRun
+   put true into xRun["unasked"]
+   return xtaRunCode(xRun)
+end TestUnasked
+
+-- A call whose name a library has too is the stack's own while its script
+-- is on the way, and is stopped once the code has taken it away
+on TestRunUnaskedDoesNotFallToALibrary
+   local tStack, tLibrary, tRun, tRan
+   put TestStackWithHandlers() into tStack
+   put TestNewStack("xtaTestLibrary") into tLibrary
+   TestSetScript tLibrary, "on shadowed" & return & "set the cReached of stack `xtaTestLibrary` to true" & return & "end shadowed"
+   create group "Nav" in card "Main" of tStack
+   set the backgroundBehavior of it to true
+   TestSetScript it, "on shadowed" & return & "put `own` into field `Notes` of card `Main` of stack `xtaTestUserStack`" & return & "end shadowed"
+   start using stack "xtaTestLibrary"
+   go tStack
+   put TestUnasked("shadowed" & return & "put field `Notes`", tStack, tRun) into tRan
+   TestAssert "the stack's own answers" & TestWhy(tRan["text"]), tRun["covered"] is true and tRan["output"] is "own" and the cReached of tLibrary is empty
+   put TestUnasked("delete group `Nav`" & return & "shadowed", tStack, tRun) into tRan
+   TestAssert "and the library's does not once that is gone" & TestWhy(tRan["text"]), tRan["ok"] is false and the cReached of tLibrary is empty
+   stop using stack "xtaTestLibrary"
+end TestRunUnaskedDoesNotFallToALibrary

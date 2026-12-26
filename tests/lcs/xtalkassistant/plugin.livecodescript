@@ -6435,3 +6435,80 @@ on TestTheQuestionBeforeAnUndoSaysHowManyGo
    TestDiagnostic tText
    TestAssert "Undo All: all of them, on whichever stack", tText ends with "This undoes 5 sets of changes." and tText begins with "You have changed some of it"
 end TestTheQuestionBeforeAnUndoSaysHowManyGo
+
+--------------------------------------------------------------------------------
+-- "Allow on This Stack" covers the stack's own handlers
+
+-- The model's call of run_code for pCode on the user's stack
+private function TestRunOnTheStack pCode
+   local tCalls
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("where") & ":" & TestQ("stack") & "," & TestQ("code") & ":" & TestQ(pCode) & "}" into tCalls[1]["input"]
+   return TestToolAnswer(tCalls)
+end TestRunOnTheStack
+
+-- What the model was told of its run number pRun
+private function TestToldOfRun pRun
+   return xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[pRun + 1])), "messages/" & (pRun * 2 + 1) & "/content/1/content"))
+end TestToldOfRun
+
+private command TestMakeStackWithHandlers
+   local tScript
+   create stack "xtaTestWork"
+   put "function Twice pN" & return & "return pN * 2" & return & "end Twice" & return & "on doIt" & return & "put 5" & return & "end doIt" into tScript
+   set the script of stack "xtaTestWork" to tScript
+   go stack "xtaTestWork"
+end TestMakeStackWithHandlers
+
+-- Five runs that read the stack and call its own handlers ask once
+on TestAllowOnThisStackAsksOnce
+   local tPort, tTold
+   TestMakeStackWithHandlers
+   put TestStartServer("200 OK", TestRunOnTheStack("put the number of controls of this card")) into tPort
+   TestQueueAnswer "200 OK", TestRunOnTheStack("put the number of cards of this stack")
+   TestQueueAnswer "200 OK", TestRunOnTheStack("put Twice(4)")
+   TestQueueAnswer "200 OK", TestRunOnTheStack("doIt")
+   TestQueueAnswer "200 OK", TestRunOnTheStack("put the name of me")
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Run things on my stack" into field "Prompt" of stack kWindow
+   TestAnswerAsks "session,no,no,no,no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "five runs ask once", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked contains "xtaTestWork"
+   TestAssert "a function of the stack ran", TestToldOfRun(3) contains "It put into the Message Box:" & return & "8"
+   TestAssert "a command of the stack ran", TestToldOfRun(4) contains "It put into the Message Box:" & return & "5"
+   TestAssert "the last one too", TestToldOfRun(5) contains "xtaTestWork" or TestToldOfRun(5) contains "card id"
+   delete stack "xtaTestWork"
+end TestAllowOnThisStackAsksOnce
+
+-- A call that the stack's own handlers do not answer is asked about each
+-- time, and the question says which; one that uses the stack's handlers
+-- says which they are, and can be allowed
+on TestAllowOnThisStackSaysWhatItDoesNotCover
+   local tPort, tText
+   TestMakeStackWithHandlers
+   put TestStartServer("200 OK", TestRunOnTheStack("put Twice(4)")) into tPort
+   TestQueueAnswer "200 OK", TestRunOnTheStack("doIt" & return & "xtaTestLibraryOnly 2")
+   TestQueueAnswer "200 OK", TestRunOnTheStack("doIt" & return & "put url " & quote & "https://example.com/" & quote & " into tPage")
+   TestQueueAnswer "200 OK", TestRunOnTheStack("send " & quote & "doIt" & quote & " to me")
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Run things on my stack" into field "Prompt" of stack kWindow
+   TestAnswerAsks "session,no,no,no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "three of the four are asked about", the number of lines of sAsked is 3
+   TestAssert "the first says which handlers of the stack it uses", item 2 of line 1 of sAsked contains "It uses handlers of this stack; which are not shown here (Twice)."
+   TestAssert "and can be allowed for the session", item 3 of line 1 of sAsked is true
+   put item 2 of line 2 of sAsked into tText
+   TestAssert "a handler that is not the stack's is asked about, and named", tText contains "It is asked about each time" \
+         and tText contains "it calls handlers that are not in this code (xtaTestLibraryOnly)."
+   TestAssert "with no button to allow it", item 3 of line 2 of sAsked is false
+   put item 2 of line 3 of sAsked into tText
+   TestAssert "a risk is asked about, whatever handlers it is with", tText begins with "Careful: it uses the network" \
+         and not (tText contains "not in this code") and item 3 of line 3 of sAsked is false
+   TestAssert "Don't Run: neither ran", TestToldOfRun(2) contains "chose not to run" and TestToldOfRun(3) contains "chose not to run"
+   TestAssert "a message to the stack ran unasked", TestToldOfRun(4) contains "It put into the Message Box:" & return & "5"
+   delete stack "xtaTestWork"
+end TestAllowOnThisStackSaysWhatItDoesNotCover

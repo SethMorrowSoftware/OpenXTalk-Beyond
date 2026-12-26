@@ -5615,11 +5615,14 @@ end xtaPlaceBeside
 -- undone (files, the network, other programs...) is asked about every
 -- time, and so is code that the check cannot vouch for (it names a stack,
 -- sends a message, or calls a handler that is not in it): an allowance is
--- for code whose text says all that it does. A run on a stack is saved as
--- a checkpoint first, which Undo goes back to. The run's code is kept
+-- for code whose text says all that it does. An allowance for a stack
+-- covers the stack's own handlers too, called or sent a message, and
+-- nothing beyond them (xtaRunPlan's "covered"). A run on a stack is saved
+-- as a checkpoint first, which Undo goes back to. The run's code is kept
 -- with its answer, for the conversation to show what ran.
 private function xtaToolRunCode pInput
    local tWork, tRun, tPlace, tTitle, tDetail, tSession, tAnswer, tRan, tResult, tRisks, tUnseen, tWarning
+   local tBeyond, tCovered, tOwn
    put xtaWorkStack() into tWork
    xtaPhase "tool", "Checking the code the model asks to run"
    put xtaRunPlan(pInput, tWork["stack"]) into tRun
@@ -5634,7 +5637,18 @@ private function xtaToolRunCode pInput
    else
       put xtaMainStackOf(tRun["stack"]) into tPlace
    end if
-   if sRunAllowed[tPlace] is not true or tRun["risks"] is not empty or tRun["unseen"] is not empty then
+   if tRun["covered"] is empty then
+      -- (a build library from before "covered" does not say it: as it was)
+      put tRun["unseen"] into tBeyond
+      put (tRun["risks"] is empty and tRun["unseen"] is empty) into tCovered
+   else
+      put tRun["beyond"] into tBeyond
+      put (tRun["covered"] is true) into tCovered
+   end if
+   if sRunAllowed[tPlace] is true and tCovered then
+      -- The run is held to the stack's own handlers while it runs
+      put true into tRun["unasked"]
+   else
       if tRun["where"] is "sandbox" then
          put "Run this code in a sandbox?" into tTitle
          put "It runs in a hidden stack made for the run, and deleted after it." into tDetail
@@ -5653,8 +5667,13 @@ private function xtaToolRunCode pInput
          -- Asked about every time
          put empty into tSession
       end if
-      if tRun["unseen"] is not empty then
-         put tRun["unseen"] into tUnseen
+      if tRun["ownCalls"] is not empty then
+         put tRun["ownCalls"] into tOwn
+         replace return with ", " in tOwn
+         put "It uses handlers of this stack, which are not shown here (" & tOwn & ")." & return after tWarning
+      end if
+      if tBeyond is not empty then
+         put tBeyond into tUnseen
          replace return with ", " in tUnseen
          put "It is asked about each time, because the check cannot see all that it does: it" && tUnseen & "." & return after tWarning
          put empty into tSession
