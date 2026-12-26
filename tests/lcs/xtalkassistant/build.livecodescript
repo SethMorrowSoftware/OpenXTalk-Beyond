@@ -2338,6 +2338,47 @@ on TestARunReturnsEveryPut
    TestAssert "nothing is left behind", there is not a stack "revXTalkAssistantPuts" and not (the frontScripts contains "revXTalkAssistantPuts")
 end TestARunReturnsEveryPut
 
+-- While code runs, a script of the plugin's goes before every other, to keep
+-- what it puts, and a second one when the run was not asked about, to hold
+-- it to its stack. Each is a stack, and "create invisible stack" opens a
+-- stack, as the topStack: code that asked for the topStack got that one,
+-- and the IDE's Message Box named it as the stack it works on. Nor is
+-- anyone told of them
+on TestTheUsersStackIsInFrontDuringARun
+   local tStack, tHeard, tRun, tRan, tOpen
+   put TestUserStack() into tStack
+   TestSetScript tStack, "function inFront" & return & \
+         "return the short name of the topStack & comma & (the openStacks contains `revXTalkAssistant`) & comma & the number of lines of the openStacks" & return & \
+         "end inFront" & return & \
+         "on noteFront" & return & "set the cFront of me to inFront()" & return & "end noteFront"
+   put TestNewStack("xtaTestHeard") into tHeard
+   TestSetScript tHeard, TestHears("newStack") & TestHears("preOpenStack") & TestHears("openStack") & \
+         TestHears("closeStack") & TestHears("deleteStack") & TestHears("nameChanged")
+   go tStack
+   put the number of lines of the openStacks into tOpen
+   insert the script of stack "xtaTestHeard" into front
+
+   put TestRunPlan("{`code`:`return inFront()`,`where`:`stack`}", tStack) into tRun
+   put xtaRunCode(tRun) into tRan
+   TestAssert "in a run on the stack" & TestWhy(tRan["value"] && tRan["text"]), tRan["value"] is kUserStack & ",false," & tOpen
+   put TestUnasked("send `noteFront` to this stack" & return & "return the cFront of this stack", tStack, tRun) into tRan
+   TestAssert "in one that was not asked about, which is held to its stack" & TestWhy(tRan["value"] && tRan["text"]), \
+         tRun["guard"] is an array and tRan["value"] is kUserStack & ",false," & tOpen
+   TestAssert "no message tells of those stacks" & TestWhy(the cHeard of tHeard), the cHeard of tHeard is empty
+
+   remove the script of stack "xtaTestHeard" from front
+   delete stack "xtaTestHeard"
+   TestAssert "nothing is left behind", the frontScripts is empty and there is not a stack "revXTalkAssistantPuts" \
+         and there is not a stack "revXTalkAssistantGuard"
+end TestTheUsersStackIsInFrontDuringARun
+
+-- A handler for pMessage that notes that it came, and for what
+private function TestHears pMessage
+   return "on" && pMessage & return & \
+         "set the cHeard of stack `xtaTestHeard` to the cHeard of stack `xtaTestHeard` & `" & pMessage & " of ` & the short name of the target & `; `" & return & \
+         "pass" && pMessage & return & "end" && pMessage & return
+end TestHears
+
 -- The IDE opens its Message Box at each msgChanged that reaches it. A run
 -- empties the box before it begins, and puts back what it held: the IDE is
 -- not told of that, and opened an empty Message Box at each run. What the

@@ -4097,21 +4097,41 @@ end xtbRestoreIds
 -- The stack the copies of deleted objects are kept in: hidden, closed, and
 -- never saved
 private function xtbHoldStack
-   local tOldDefault
-   if there is a stack kHoldStack then
-      return the long id of stack kHoldStack
+   if there is not a stack kHoldStack then
+      xtbMakeClosedStack kHoldStack
    end if
-   put the defaultStack into tOldDefault
-   lock messages
-   create invisible stack kHoldStack
-   set the _ideoverride of stack kHoldStack to true
-   set the defaultStack to tOldDefault
-   -- Closed, it stays in memory, where objects can still be copied in and
-   -- out, and cannot become the topStack
-   close stack kHoldStack
-   unlock messages
    return the long id of stack kHoldStack
 end xtbHoldStack
+
+-- Makes the stack pStack, one of this script's own for scripts or for
+-- copies, in place of one left behind. Closed, it stays in memory, where
+-- its script runs and objects can still be copied in and out. "create
+-- invisible stack" opens it, and it would be the topStack, which the code
+-- of a run and the IDE's Message Box ask for. No message is sent for it.
+private command xtbMakeClosedStack pStack
+   local tOldDefault, tLocked
+   put the defaultStack into tOldDefault
+   put the lockMessages into tLocked
+   lock messages
+   xtbDeleteOwnStack pStack
+   create invisible stack pStack
+   set the _ideoverride of stack pStack to true
+   -- (the user's templateStack may have it true, and it would be gone)
+   set the destroyStack of stack pStack to false
+   close stack pStack
+   set the defaultStack to tOldDefault
+   set the lockMessages to tLocked
+end xtbMakeClosedStack
+
+private command xtbDeleteOwnStack pStack
+   local tLocked
+   if there is a stack pStack then
+      put the lockMessages into tLocked
+      lock messages
+      delete stack pStack
+      set the lockMessages to tLocked
+   end if
+end xtbDeleteOwnStack
 
 -- Goes to each card the entry made that is still there, in the order they
 -- were made, when their stack is open: the user is left on the last one,
@@ -6166,15 +6186,9 @@ end msgChanged
 -- takes first, keeps, and passes on. When this cannot be set up, the run
 -- gives what the box holds at its end, the last put, as it did before.
 private command xtbPutsBegin
-   local tOldDefault, tError
+   local tError
    try
-      if there is a stack kPutsStack then
-         delete stack kPutsStack
-      end if
-      put the defaultStack into tOldDefault
-      create invisible stack kPutsStack
-      set the _ideoverride of stack kPutsStack to true
-      set the defaultStack to tOldDefault
+      xtbMakeClosedStack kPutsStack
       set the script of stack kPutsStack to "local sPuts, sCount, sChars" & return & \
             "on msgChanged" & return & \
             "add 1 to sCount" & return & \
@@ -6213,7 +6227,7 @@ private function xtbPutsEnd pLast
          remove the script of stack kPutsStack from front
          dispatch function "xtaPutsTaken" to stack kPutsStack
          put the result into tTaken
-         delete stack kPutsStack
+         xtbDeleteOwnStack kPutsStack
       end if
    catch tError
    end try
@@ -6262,7 +6276,7 @@ local sGuard
 -- stack in front, where the next "button 1" is not this stack's. Throws
 -- when it cannot be set up, so that nothing runs.
 private command xtbGuardBegin pRun
-   local tOldDefault, tKey, tScript, tName, tKind, tError
+   local tKey, tScript, tName, tKind, tError
    get xtbGuardEnd()
    if pRun["unasked"] is not true or pRun["guard"] is not an array then
       exit xtbGuardBegin
@@ -6278,13 +6292,7 @@ private command xtbGuardBegin pRun
             "pass" && tName & return & "end" && tName & return after tScript
    end repeat
    try
-      if there is a stack kGuardStack then
-         delete stack kGuardStack
-      end if
-      put the defaultStack into tOldDefault
-      create invisible stack kGuardStack
-      set the _ideoverride of stack kGuardStack to true
-      set the defaultStack to tOldDefault
+      xtbMakeClosedStack kGuardStack
       set the script of stack kGuardStack to tScript
       insert the script of stack kGuardStack into front
       if the script of stack kGuardStack is not tScript or not (line 1 of the frontScripts contains kGuardStack) then
@@ -6311,7 +6319,7 @@ private function xtbGuardEnd
    try
       if there is a stack kGuardStack then
          remove the script of stack kGuardStack from front
-         delete stack kGuardStack
+         xtbDeleteOwnStack kGuardStack
       end if
    catch tError
    end try
