@@ -152,6 +152,9 @@ public:
 	char *error;
 	real8 timeout;
 	MCSocketHandle fd;	
+	// OXT-Beyond: whether its descriptor was in the sets that select() was last
+	// asked about (MCSocketsAddToFileDescriptorSets)
+	Boolean watched;
 	// MM-2014-06-13: [[ Bug 12567 ]] Added support for specifying an end host name to verify against.
 	MCNameRef endhostname;
     MCNewAutoNameRef from;
@@ -160,6 +163,22 @@ public:
 
 	void setselect();
 	void setselect(uint2 sflags);
+#if defined(_WINDOWS_DESKTOP) || defined(_WINDOWS_SERVER)
+	// OXT-Beyond: no two sockets have the same, as one that is opened gets the
+	// descriptor of another that was closed
+	uint4 number;
+	// OXT-Beyond: the message that Windows posts about this socket, and about no
+	// other one. (A window has those from WM_USER to WM_APP for itself. The first
+	// few can come to any window of the engine: w32dc.h.)
+	static const UINT kFirstWindowMessage = WM_USER + 0x100;
+	UINT windowmessage() const
+	{
+		return kFirstWindowMessage + number % (WM_APP - kFirstWindowMessage);
+	}
+	// OXT-Beyond: asks to be told of p_events (FD_READ and so on). False if Windows
+	// cannot do that (WSAGetLastError() says why).
+	bool askfor(long p_events);
+#endif
 
 	void close();
 	Boolean init(MCSocketHandle newfd);
@@ -189,6 +208,10 @@ public:
 	//ssl methods
 	//ssl specific
 
+	// OXT-Beyond: what went wrong with the connection, from when it did until the
+	// script is told of it (sslgraberror)
+	MCAutoStringRef sslerror;
+	void sslkeeperror();
 	char *sslgraberror();
 	Boolean secure;
 	Boolean initsslcontext();

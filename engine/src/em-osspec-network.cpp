@@ -622,6 +622,7 @@ MCSocket::MCSocket(MCNameRef n, MCNameRef f, MCObject *o, MCNameRef m, Boolean d
 	shared = s;
 	orphaned = False;
 	fd = sock;
+	watched = False;
 	closing = doread = added = waiting = False;
 	revents = nil;
 	wevents = nil;
