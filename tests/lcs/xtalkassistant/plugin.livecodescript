@@ -3369,3 +3369,39 @@ on TestCostAndContextUnderTheAnswer
    TestAssert "nor how full the context is", not (tLine contains "context")
    TestAssert "the first question's stay", TestCount(the text of field "Conversation" of stack kWindow, "about $0.76") is 1
 end TestCostAndContextUnderTheAnswer
+
+--------------------------------------------------------------------------------
+-- A server of the user's own on OpenAI's API that sends a byte-order mark
+-- before its JSON, the answer in parts and its thinking apart: the answer
+-- shows, with what the model thought before it. Up to 0.2.9 the window
+-- said the answer was not JSON.
+
+on TestALocalServersAnswerInParts
+   local tPort, tField
+   put TestStartServer("200 OK", numToCodepoint(65279) & "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & \
+         TestQ("role") & ":" & TestQ("assistant") & "," & TestQ("reasoning_content") & ":" & TestQ("They greet me.") & "," & \
+         TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Hello ") & "},{" & \
+         TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("there.") & "}]}," & \
+         TestQ("finish_reason") & ":" & TestQ("stop") & "}]," & TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":10," & \
+         TestQ("completion_tokens") & ":20}}") into tPort
+   revIDESetPreference "cXTalkAssistant,enabled", true
+   revIDESetPreference "cXTalkAssistant,provider", "openai"
+   revIDESetPreference "cXTalkAssistant,model,openai", "tiny"
+   revIDESetPreference "cXTalkAssistant,baseUrl,openai", "http://127.0.0.1:" & tPort
+   put "sk-from-env" into $OPENAI_API_KEY
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put the text of field "Conversation" of stack kWindow into tField
+   TestDiagnostic tField
+   TestDiagnostic field "Status" of stack kWindow
+   TestAssert "asked once", sServed is 1
+   TestAssert "the answer shows", "Hello there." is among the lines of tField
+   TestAssert "after what the model thought", "Thought: They greet me." is among the lines of tField \
+         and lineOffset("Thought: They greet me.", tField) < lineOffset("Hello there.", tField)
+   TestAssert "and what it took", line -1 of tField contains "10 tokens in, 20 out"
+   revIDESetPreference "cXTalkAssistant,provider", "anthropic"
+   revIDESetPreference "cXTalkAssistant,baseUrl,openai", empty
+   revIDESetPreference "cXTalkAssistant,model,openai", empty
+   put empty into $OPENAI_API_KEY
+end TestALocalServersAnswerInParts

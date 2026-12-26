@@ -2796,3 +2796,76 @@ on TestReplyCost
    TestAssert "less than a cent", xtaCostText(0.00365) is "under $0.01"
    TestAssert "nothing for nothing", xtaCostText(0) is empty and xtaCostText(empty) is empty
 end TestReplyCost
+
+--------------------------------------------------------------------------------
+-- What servers on OpenAI's API send that is not as OpenAI sends it. Up to
+-- 0.2.9 each of these was an empty answer, or none.
+
+-- An answer on OpenAI's API whose message has the members pMembers (JSON)
+private function TestOpenAIMessage pMembers, pStop
+   return "{" & TestQ("choices") & ":[{" & TestQ("index") & ":0," & TestQ("message") & ":{" & TestQ("role") & ":" & TestQ("assistant") & "," & \
+         pMembers & "}," & TestQ("finish_reason") & ":" & TestQ(pStop) & "}]," & \
+         TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":5," & TestQ("completion_tokens") & ":7}}"
+end TestOpenAIMessage
+
+on TestParseReplyContentInParts
+   local tReply
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & \
+         TestQ("text") & ":" & TestQ("Hello") & "},{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ(" there.") & "}]", "stop")) into tReply
+   TestAssert "the parts of text are the answer, in order", tReply["ok"] is true and tReply["text"] is "Hello there."
+   TestAssert "the rest is read as before", tReply["stop"] is "stop" and tReply["inputTokens"] is 5 and tReply["outputTokens"] is 7
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("thinking") & "," & \
+         TestQ("thinking") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Let me see.") & "}]},{" & \
+         TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Four.") & "}]", "stop")) into tReply
+   TestAssert "a part of thinking is not the answer", tReply["text"] is "Four."
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":[]", "stop")) into tReply
+   TestAssert "no parts: an empty answer", tReply["ok"] is true and tReply["text"] is empty
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":" & TestQ("Hello"), "stop")) into tReply
+   TestAssert "a string as before", tReply["text"] is "Hello" and tReply["thinking"] is empty
+end TestParseReplyContentInParts
+
+on TestParseReplyThinkingApart
+   local tReply
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":" & TestQ(empty) & "," & \
+         TestQ("reasoning_content") & ":" & TestQ("The user wants a handler."), "length")) into tReply
+   TestAssert "only thinking: no answer, and what was thought", tReply["ok"] is true and tReply["text"] is empty \
+         and tReply["thinking"] is "The user wants a handler." and tReply["stop"] is "length"
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":" & TestQ("Four.") & "," & \
+         TestQ("reasoning") & ":" & TestQ("Two and two."), "stop")) into tReply
+   TestAssert "thinking beside the answer, under its other name", tReply["text"] is "Four." and tReply["thinking"] is "Two and two."
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":" & TestQ("Four.") & "," & \
+         TestQ("reasoning_content") & ":null", "stop")) into tReply
+   TestAssert "none", tReply["text"] is "Four." and tReply["thinking"] is empty
+end TestParseReplyThinkingApart
+
+on TestParseReplyRefusalApart
+   local tReply
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":null," & \
+         TestQ("refusal") & ":" & TestQ("I can't help with that."), "stop")) into tReply
+   TestAssert "what the model said when it refused is its answer", tReply["ok"] is true and tReply["text"] is "I can't help with that."
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":" & TestQ("Hello") & "," & \
+         TestQ("refusal") & ":null", "stop")) into tReply
+   TestAssert "no refusal, as OpenAI sends with every answer", tReply["text"] is "Hello"
+   put xtaParseReply("openai", 200, TestOpenAIMessage(TestQ("content") & ":" & TestQ("Hello") & "," & \
+         TestQ("refusal") & ":" & TestQ("No."), "stop")) into tReply
+   TestAssert "an answer stays the answer", tReply["text"] is "Hello"
+end TestParseReplyRefusalApart
+
+on TestParseReplyAfterAByteOrderMark
+   local tBody, tReply, tResult
+   put TestOpenAIMessage(TestQ("content") & ":" & TestQ("Hello"), "stop") into tBody
+   put xtaParseReply("openai", 200, numToCodepoint(65279) & tBody) into tReply
+   TestDiagnostic tReply["error"]
+   TestAssert "the JSON after the mark is read", tReply["ok"] is true and tReply["text"] is "Hello"
+   put xtaParseReply("openai", 200, numToChar(239) & numToChar(187) & numToChar(191) & tBody) into tReply
+   TestAssert "also as the bytes it is", tReply["ok"] is true and tReply["text"] is "Hello"
+   put "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Hi.") & "}]," & \
+         TestQ("stop_reason") & ":" & TestQ("end_turn") & "}" into tBody
+   put xtaParseReply("anthropic", 200, numToCodepoint(65279) & tBody) into tReply
+   TestAssert "Anthropic's API too, the answer kept as it came", tReply["text"] is "Hi." \
+         and tReply["blocks"] is "[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Hi.") & "}]"
+   put xtaParseModels("openai", 200, numToCodepoint(65279) & "{" & TestQ("data") & ":[{" & TestQ("id") & ":" & TestQ("tiny") & "}]}") into tResult
+   TestAssert "and a list of models", tResult["models"] is "tiny"
+   put xtaParseReply("openai", 200, "Hello") into tReply
+   TestAssert "what is not JSON is still said to be none", tReply["ok"] is false and tReply["error"] contains "not JSON"
+end TestParseReplyAfterAByteOrderMark

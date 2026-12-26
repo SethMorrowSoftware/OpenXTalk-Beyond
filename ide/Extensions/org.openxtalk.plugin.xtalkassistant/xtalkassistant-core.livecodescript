@@ -1264,15 +1264,25 @@ end xtaSystemText
 --                  when it cannot go back so (an empty text block, which
 --                  Anthropic gives but does not take)
 --    thinking      Anthropic's: the summary of what the model thought,
---                  when the request asked for one, its parts a line each
+--                  when the request asked for one, its parts a line each.
+--                  On OpenAI's API: what a server of the user's own says
+--                  the model thought, apart from its answer (its
+--                  "reasoning_content" or "reasoning")
 --    status        pStatus
 --    error         why there is no answer, in words for the user
+-- Servers on OpenAI's API differ in what they send, and up to 0.2.9 each
+-- of these was an empty answer or none: the content as a list of parts
+-- (xtaContentText); only thinking and no answer, which the window can
+-- now show as that; the model's refusal in a "refusal" of its own beside
+-- an empty content, which is what it said; and a byte-order mark before
+-- the JSON (xtaWithoutMark).
 function xtaParseReply pProvider, pStatus, pBody
    local tReply, tDoc, tError, tParts, tIndex, tPart, tText, tCalls, tCount, tInput
    local tThinking, tAsCame, tName
    put false into tReply["ok"]
    put pStatus into tReply["status"]
    put 0 into tCount
+   put xtaWithoutMark(pBody) into pBody
    try
       put xtaJsonParse(pBody) into tDoc
    catch tError
@@ -1337,7 +1347,18 @@ function xtaParseReply pProvider, pStatus, pBody
             put "The answer had no message." into tReply["error"]
             return tReply
          end if
-         put xtaWithoutThinking(xtaJsonText(tPart)) into tText
+         put xtaWithoutThinking(xtaContentText(tPart)) into tText
+         repeat for each item tName in "reasoning_content,reasoning"
+            put xtaJsonGet(tDoc, "choices/1/message/" & tName) into tPart
+            if xtaJsonType(tPart) is "string" and word 1 to -1 of xtaJsonText(tPart) is not empty then
+               put xtaJsonText(tPart) into tReply["thinking"]
+               exit repeat
+            end if
+         end repeat
+         put xtaJsonGet(tDoc, "choices/1/message/refusal") into tPart
+         if word 1 to -1 of tText is empty and xtaJsonType(tPart) is "string" then
+            put xtaJsonText(tPart) into tText
+         end if
          put xtaJsonGet(tDoc, "choices/1/message/tool_calls") into tParts
          repeat with tIndex = 1 to xtaJsonCount(tParts)
             put xtaJsonItem(tParts, tIndex) into tPart
@@ -1371,6 +1392,42 @@ function xtaParseReply pProvider, pStatus, pBody
    put true into tReply["ok"]
    return tReply
 end xtaParseReply
+
+-- The text of a message's content on OpenAI's API (pContent, a node of
+-- the parsed answer): the string it usually is, or, from a server that
+-- sends it in parts, the text of each part of text in order. A part of
+-- another kind (the model's thinking, as Mistral sends it) is not the
+-- answer.
+private function xtaContentText pContent
+   local tText, tIndex, tPart, tType
+   if xtaJsonType(pContent) is not "array" then
+      return xtaJsonText(pContent)
+   end if
+   repeat with tIndex = 1 to xtaJsonCount(pContent)
+      put xtaJsonItem(pContent, tIndex) into tPart
+      if xtaJsonType(tPart) is "string" then
+         put xtaJsonText(tPart) after tText
+         next repeat
+      end if
+      put xtaJsonText(xtaJsonMember(tPart, "type")) into tType
+      if tType is empty or tType is "text" or tType is "output_text" then
+         put xtaJsonText(xtaJsonMember(tPart, "text")) after tText
+      end if
+   end repeat
+   return tText
+end xtaContentText
+
+-- pBody without the byte-order mark some servers put before their JSON
+-- (as the character it is once the answer is read as UTF-8, or as its
+-- three bytes): no JSON begins with one, and the parser takes none
+private function xtaWithoutMark pBody
+   if char 1 of pBody is numToCodepoint(65279) then
+      delete char 1 of pBody
+   else if char 1 to 3 of pBody is numToChar(239) & numToChar(187) & numToChar(191) then
+      delete char 1 to 3 of pBody
+   end if
+   return pBody
+end xtaWithoutMark
 
 -- What Anthropic asks for a million tokens with the model pModel, in
 -- dollars, by items: input, output, input read from its cache, and input
@@ -1825,6 +1882,7 @@ end xtaFirstLine
 -- (xtaModelInfo).
 function xtaParseModels pProvider, pStatus, pBody
    local tDoc, tError, tData, tIndex, tIds, tId, tCreated, tResult
+   put xtaWithoutMark(pBody) into pBody
    try
       put xtaJsonParse(pBody) into tDoc
    catch tError
