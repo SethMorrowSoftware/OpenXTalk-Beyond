@@ -3454,6 +3454,7 @@ private function mcbToolRunCode pArguments
       replace "the user's stacks" with "your open stacks" in tRisks
       replace return with ", " in tRisks
       put "It seems to use" && tRisks & ", and what it does there cannot be undone." & return into tDetail
+      mcbSandboxStacksNote tRun, tDetail
    end if
    if tRun["unseen"] is not empty then
       put tRun["unseen"] into tUnseen
@@ -3521,6 +3522,34 @@ private function mcbToolRunCode pArguments
    put mcbRunsOtherChanges(tRan) after tText
    return mcbResult(tText, tRan["ok"] is not true)
 end mcbToolRunCode
+
+-- The first line of the question before a run in the sandbox that uses
+-- the user's stacks (pRun, xtaRunPlan's): the stacks it can change are
+-- saved first and the change can be undone (xtaRunCode), so xDetail says
+-- that of them, and "cannot be undone" only of what else the run uses
+private command mcbSandboxStacksNote pRun, @xDetail
+   local tLimit, tRisk, tOthers, tError
+   if pRun["where"] is not "sandbox" or "the user's stacks" is not among the lines of pRun["risks"] then
+      exit mcbSandboxStacksNote
+   end if
+   try
+      put xtaRunCheckpointLimit() into tLimit
+   catch tError
+      -- (a build library from before these checkpoints: as it was)
+      exit mcbSandboxStacksNote
+   end try
+   repeat for each line tRisk in pRun["risks"]
+      if tRisk is not "the user's stacks" then
+         put tRisk & ", " after tOthers
+      end if
+   end repeat
+   put "It seems to use your open stacks. A copy of each one it can change is saved first (" & tLimit && "at most), and what it changes there can be undone." & \
+         return into xDetail
+   if tOthers is not empty then
+      delete char -2 to -1 of tOthers
+      put "It also seems to use" && tOthers & ", and what it does there cannot be undone." & return after xDetail
+   end if
+end mcbSandboxStacksNote
 
 -- A run in the sandbox that changed more than one of the user's stacks has
 -- a change for each stack (the run's "entries"), and the line that names

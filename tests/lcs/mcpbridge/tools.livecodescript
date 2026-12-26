@@ -2576,7 +2576,7 @@ on TestTheRunQuestionSaysWhatTheCheckCannotSee
    put mcbTestAskedDetails() into tDetails
    TestDiagnostic tDetails
    TestAssert "sandbox code that names the user's stack", \
-         tDetails contains "It seems to use your open stacks, and what it does there cannot be undone."
+         tDetails contains "It seems to use your open stacks. A copy of each one it can change is saved first (3 at most), and what it changes there can be undone."
    TestAssert "refused, it did not run", TestIsError(tReply) and there is a button "Go" of card 1 of tStack
    put TestCall("run_code", "{`code`:`mcbTestHelper 1`}") into tReply
    TestAssert "a handler that is not in the code", \
@@ -4052,5 +4052,17 @@ on TestASandboxRunSaysTheChangeOfEachStack
          and the cMark of stack (line 1 of tNamed) is 2
    put TestCall("undo_changes", "{`entry`:2}") into tReply
    TestAssert "the other one too", not TestIsError(tReply) and the cMark of stack (line 1 of tNamed) is empty
+   -- The question before such a run says what can be undone and what cannot
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put TestCall("run_code", "{`code`:`put URL \`file:/tmp/mcb-test-none.txt\` into field 1 of stack \`" & kUserStack & "\``}") into tReply
+   put mcbTestAskedDetails() into tText
+   TestDiagnostic tText
+   TestAssert "the question says that the stacks are saved first, and that what else it uses cannot be undone", TestIsError(tReply) \
+         and tText contains ("It seems to use your open stacks. A copy of each one it can change is saved first (3 at most), and what it changes there can be undone." & \
+         return & "It also seems to use files, and what it does there cannot be undone." & return)
+   TestAssert "and nothing ran", the cMark of tStack is empty
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`set the cMark of stack \`mcbTestSecond\` to 3`}") into tReply
+   TestAssert "a run on a stack that names another says as before that it cannot", \
+         mcbTestAskedDetails() contains "It seems to use your open stacks, and what it does there cannot be undone."
    delete stack "mcbTestSecond"
 end TestASandboxRunSaysTheChangeOfEachStack
