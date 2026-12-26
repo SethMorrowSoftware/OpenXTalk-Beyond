@@ -2642,11 +2642,22 @@ async function callTool(params, state) {
   });
 }
 
+// A whole number given as a number or as its digits, else undefined:
+// OXT-Beyond reads "5" as 5 in every tool of its own, and until 0.4.0
+// pending_result with request "2" read no number and gave the oldest
+// result, that of another call
+function wholeNumber(value) {
+  if (typeof value === 'string' && /^\s*[0-9]+\s*$/.test(value)) {
+    return Number(value);
+  }
+  return Number.isInteger(value) ? value : undefined;
+}
+
 // pending_result: the outcome of a deferred call, once, waiting for it a
 // while when it has none yet. state is that of this pending_result itself:
 // one the client cancels stops waiting, and leaves the outcome to be read.
 async function pendingResult(args, state) {
-  const asked = Number.isInteger(args.request) ? args.request : undefined;
+  const asked = wholeNumber(args.request);
   const entry = pending.get(asked);
   if (!entry) {
     return textResult(asked === undefined
@@ -2654,7 +2665,8 @@ async function pendingResult(args, state) {
       : 'There is no call ' + asked + ' here: its result was read already, or no call was answered with that number ' +
         '(they are kept only while this MCP server runs).', asked !== undefined);
   }
-  let seconds = Number.isInteger(args.wait_seconds) ? args.wait_seconds : PENDING_WAIT_DEFAULT_S;
+  let seconds = wholeNumber(args.wait_seconds);
+  seconds = seconds === undefined ? PENDING_WAIT_DEFAULT_S : seconds;
   seconds = Math.max(0, Math.min(PENDING_WAIT_MAX_S, seconds));
   if (!entry.done && seconds > 0) {
     let timer;

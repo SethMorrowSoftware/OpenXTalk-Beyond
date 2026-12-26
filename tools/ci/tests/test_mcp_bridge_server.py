@@ -3792,7 +3792,8 @@ class McpBridgeServerNamesThatFitTest(McpBridgeServerBase):
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
 class McpBridgeServerSmallFaultsTest(McpBridgeServerBase):
-    """A request that names no method."""
+    """A request that names no method, and pending_result given its
+    numbers as digits."""
 
     def raw(self, text):
         McpBridgeServerFaultsTest.raw(self, text)
@@ -3828,6 +3829,56 @@ class McpBridgeServerSmallFaultsTest(McpBridgeServerBase):
         self.assertEqual(by_id['a']['result'], {})
         self.assertEqual(by_id['b']['error']['code'], -32600)
         self.assertEqual(by_id['c']['error']['code'], -32601)
+
+    def two_results(self, **settings):
+        """Two runs answered before they were done, calls 1 and 2, each
+        waiting for its own event (the events are returned) and then
+        giving 'ran one' or 'ran two'."""
+        events = {'one': threading.Event(), 'two': threading.Event()}
+        for event in events.values():
+            self.addCleanup(event.set)
+
+        def handler(request):
+            code = request['arguments'].get('code')
+            events[code].wait(20)
+            return {'ok': True, 'isError': False, 'text': 'ran ' + code}
+        self.start_oxt(handler, status='OXT-Beyond is carrying out run_code (for 0 seconds).', asking=False)
+        self.start_server(OXT_MCP_ANSWER_WAIT_MS='200', **settings)
+        self.initialize()
+        self.assertIn('pending_result with request 1 ', self.call('run_code', {'code': 'one'})['content'][0]['text'])
+        events['one'].set()
+        self.assertIn('pending_result with request 2 ', self.call('run_code', {'code': 'two'})['content'][0]['text'])
+        return events
+
+    def test_pending_result_reads_a_request_written_as_digits(self):
+        # "2" was read as no number, and the oldest result given: call 1's,
+        # for a model that asked for call 2's
+        events = self.two_results()
+        events['two'].set()
+        result = self.call('pending_result', {'request': '2', 'wait_seconds': 10})
+        self.assertIn('Call 2 (run_code) is done', result['content'][0]['text'])
+        self.assertIn('ran two', result['content'][0]['text'])
+        # ... and by the other name for it
+        result = self.call('pending_result', {'entry': ' 1 ', 'wait_seconds': 10})
+        self.assertIn('Call 1 (run_code) is done', result['content'][0]['text'])
+        self.assertIn('ran one', result['content'][0]['text'])
+        self.assertNotIn('Note:', result['content'][0]['text'])
+        # A number of no call is said, as one written as a number is
+        result = self.call('pending_result', {'request': '2'})
+        self.assertTrue(result['isError'])
+        self.assertIn('There is no call 2 here', result['content'][0]['text'])
+        # What is no whole number is none, as before: the oldest
+        for value in ('two', '1.5', '-1', '', True, 2.5):
+            result = self.call('pending_result', {'request': value})
+            self.assertIn('No call is waiting', result['content'][0]['text'], value)
+
+    def test_pending_result_reads_wait_seconds_written_as_digits(self):
+        # "0" was read as no number, and the call waited for half a minute
+        self.two_results()
+        started = time.time()
+        result = self.call('pending_result', {'request': 2, 'wait_seconds': '0'})
+        self.assertLess(time.time() - started, 15)
+        self.assertIn('Call 2 (run_code) is not done yet', result['content'][0]['text'])
 
 
 if __name__ == '__main__':
