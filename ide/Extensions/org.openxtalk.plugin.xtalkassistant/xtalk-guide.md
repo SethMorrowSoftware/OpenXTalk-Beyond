@@ -186,9 +186,9 @@ file, or `for append`), `read from file tPath until EOF`,
 "resources", "engine"), `the defaultFolder`, `files(tFolder)`,
 `folders(tFolder)`, `there is a file tPath`, `create folder tPath`,
 `delete file tPath`, `rename file tOld to tNew`. Keep the user's files
-under "documents" and settings under `specialFolderPath("support")`
-(empty on Linux: use a folder under "home" there), not beside the
-application.
+under "documents" and settings under `specialFolderPath("support")`, not
+beside the application. (On Linux "support" is empty, and in LiveCode
+"documents" too: use a folder under "home" there.)
 
 **The internet.** `put url "https://example.com/data.json" into tData`
 (then check `the result`), `post tBody to url tUrl` (the answer is in

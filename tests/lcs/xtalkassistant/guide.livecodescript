@@ -833,7 +833,10 @@ on TestGuideWhereFilesGo
    else if the platform is "MacOS" or the platform is "Win32" then
       TestAssert "Windows and macOS have a support folder", specialFolderPath("support") is not empty
    end if
-   TestAssert "the guide says so", tPart contains ("settings under `specialFolderPath(" & quote & "support" & quote & ")` (empty on Linux: use a folder under " & quote & "home" & quote & " there)")
+   -- (LiveCode 9.6.3's engine for Linux gives nothing for "documents")
+   TestAssert "the guide says so", tPart contains ("settings under `specialFolderPath(" & quote & "support" & quote & ")`, not beside the application.") \
+         and tPart contains ("(On Linux " & quote & "support" & quote & " is empty, and in LiveCode " & quote & "documents" & quote & \
+         " too: use a folder under " & quote & "home" & quote & " there.)")
 end TestGuideWhereFilesGo
 
 on TestGuideRepeatForEachReadsACopy
