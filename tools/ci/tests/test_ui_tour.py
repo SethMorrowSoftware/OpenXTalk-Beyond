@@ -710,6 +710,91 @@ class GtkTheme(unittest.TestCase):
         self.assertEqual(names.index('menu-submenu-marks'), names.index('menu-armed-words') + 1)
 
 
+class LongMenu(unittest.TestCase):
+    """The step menu-long: a menu longer than the screen shows, at each end
+    where it goes on, an arrow that stands out from the menu. Up to 0.2.10
+    Windows painted the menu over both arrows, and on Linux the strip at the
+    top was black, the arrow in it too; a dark theme's menu had a black
+    arrow at the bottom (luma 0 on 55). With the engine of 0.2.9 the step
+    fails on Linux in both appearances, and passes with the arrows as they
+    are drawn since."""
+
+    def setUp(self):
+        with open(TOUR, encoding='utf-8-sig') as f:
+            self.tour = f.read()
+        self.step = handler(self.tour, 'on', 'tour_menu_long')
+        self.shots = handler(self.tour, 'on', 'tourLongMenuShots')
+        self.arrow = handler(self.tour, 'function', 'tourMenuArrow')
+
+    def test_a_step_of_its_own_after_the_other_menus(self):
+        steps = [line for line in self.tour.splitlines() if line.startswith('constant kSteps')][0]
+        names = steps.split('"')[1].split(',')
+        self.assertEqual(names.index('menu-long'), names.index('menu-submenu-marks') + 1)
+
+    def test_it_runs_where_the_engine_draws_the_menus(self):
+        # Windows too, which has no xdotool: only Linux is skipped without
+        self.assertIn('if the platform is "MacOS" then', self.step)
+        self.assertNotIn('if the platform is not "Linux" then', self.step)
+        self.assertIn('if the platform is "Linux" and shell("command -v xdotool") is empty then', self.step)
+
+    def test_the_three_arrows(self):
+        for name, end in (('03p-menu-long', 'bottom'), ('03q-menu-long-scrolled', 'top'),
+                          ('03q-menu-long-scrolled', 'bottom')):
+            self.assertIn('put tourMenuArrow("%s", "%s") after tFails' % (name, end), self.step)
+        self.assertIn('throw "failed:"', self.step)
+        # the snapshots are looked at once the menu is closed: reading one
+        # makes a stack
+        self.assertNotIn('tourMenuArrow', self.shots)
+        self.assertIn('tourPressEscape', self.shots)
+
+    def test_the_menu_is_longer_than_it_scrolls(self):
+        # the pointer rests on the strip for less than a second, and the
+        # menu moves an item in 50 milliseconds: with 200 items it still
+        # goes on at both ends
+        self.assertIn('repeat with i = 1 to 200', self.step)
+        self.assertIn('tourWait 800', self.shots)
+
+    def test_where_the_strips_are(self):
+        # the engine leaves MENU_SPACE points of the screen free above and
+        # below such a menu, and a strip is MENU_ARROW_SIZE points high
+        repo = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')
+        with open(os.path.join(repo, 'engine', 'src', 'stack.h'), encoding='utf-8') as f:
+            header = f.read()
+        size = int(re.search(r'#define MENU_ARROW_SIZE\s+(\d+)', header).group(1))
+        space = int(re.search(r'#define MENU_SPACE\s+(\d+)', header).group(1))
+        self.assertEqual((size, space), (16, 8))
+        # the ten rows that are read, clear of the menu's edge, hold the six
+        # rows of the arrow (clipmenu: 4 to 9 points from the menu's end)
+        self.assertIn('if pEnd is "top" then put 8 + 3 into tFirst', self.arrow)
+        self.assertIn('else put tHeight - 8 - 12 into tFirst', self.arrow)
+        with open(os.path.join(repo, 'engine', 'src', 'stack2.cpp'), encoding='utf-8') as f:
+            clip = f.read().split('void MCStack::clipmenu(', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('p[0].y = 4;', clip)
+        self.assertIn('p[1].y = p[2].y = 9;', clip)
+        self.assertIn('p[0].y = rect.height - 4;', clip)
+        self.assertIn('p[1].y = p[2].y = rect.height - 9;', clip)
+        # the pointer goes into the strip at the bottom
+        for up in re.findall(r'item 4 of tArea - (\d+)\)\n', self.shots):
+            self.assertTrue(space < int(up) <= space + size, up)
+
+    def test_what_counts_as_an_arrow(self):
+        self.assertIn('if abs(tStripLuma - tMenuLuma) > 16 then', self.arrow)
+        self.assertIn('- tStripLuma) > 127 then add 1 to tRow', self.arrow)
+        self.assertIn('if pEnd is "bottom" then put tourReversed(tRows) into tRows', self.arrow)
+
+        def is_arrow(rows):
+            return 3 <= len(rows) <= 7 and rows[0] <= 4 and 5 <= rows[-1] <= 14
+        self.assertIn('if the number of items of tRows < 3 or the number of items of tRows > 7 or item 1 of tRows > 4 or',
+                      self.arrow)
+        self.assertIn('item -1 of tRows < 5 or item -1 of tRows > 14 then', self.arrow)
+        # as the engine draws it, and what it drew before
+        self.assertTrue(is_arrow([1, 3, 5, 7, 9]))
+        self.assertFalse(is_arrow([]))
+        # a line of text cut off by the strip, or a black bar
+        self.assertFalse(is_arrow([60, 72, 41, 38, 66]))
+        self.assertFalse(is_arrow([150] * 10))
+
+
 class InspectorTabClicks(unittest.TestCase):
     """inspector-tabs clicks the icons in the Inspector's header with the
     system's mouse and reads the section shown. It read 1.5 s after each

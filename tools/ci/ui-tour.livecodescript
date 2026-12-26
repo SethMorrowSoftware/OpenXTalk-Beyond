@@ -12,7 +12,8 @@
 -- toolbar in its modern and classic looks (menubar-modern), on macOS the
 -- menu bar stack told it was moved, and made a window (menubar-mac), on
 -- Linux a pop-up menu whose ticks, dots and submenu arrows must stand out
--- from the menu (menu-marks), a stack of
+-- from the menu (menu-marks), on Linux and Windows a menu longer than the
+-- screen, whose arrows say that it goes on (menu-long), a stack of
 -- the user with the usual controls (and a switch between light and dark
 -- while it is the defaultStack: appearance-switch), a second one whose
 -- controls the pixels of the screen are checked on (controls: the frames
@@ -86,7 +87,7 @@
 --    DONE
 -- The script leaves the IDE running; tools/ci/ui_tour.py ends it.
 
-constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,search-wide,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
+constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,menu-long,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,search-wide,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 -- the card's own colour in the step controls (tourNearCardColour)
@@ -2153,6 +2154,205 @@ on tour_menu_submenu_marks
    if tFails is not empty then throw "failed:" && tourJoin(line 1 to -1 of tFails)
 end tour_menu_submenu_marks
 
+-- A menu that is longer than the screen. The engine ends it 8 points short
+-- of the working screen's top and bottom (MCStack::openrect) and puts an
+-- arrow into a strip, 16 points high, at each end where the menu goes on;
+-- with the pointer on a strip it scrolls (MCStack::clipmenu). Each arrow
+-- must be there, on a strip of the menu's own colour, and stand out from
+-- it by more than half the way from black to white, as a mark must. Up to
+-- 0.2.10 the menu was painted over both on Windows, so that nothing showed
+-- that it went on (the Object menu, on a small or a scaled screen); on
+-- Linux the strip at the top was black, and so was the arrow in it, and on
+-- a dark theme's menu the arrow at the bottom could hardly be seen.
+-- macOS's menus are the system's. Escape closes the menu, so on Linux
+-- without xdotool the step is noted and skipped
+local sLongMenu
+
+on tour_menu_long
+   local tName, tDefault, tText, tFails, i
+   if the platform is "MacOS" then
+      tourRecord "INFO menu-long: macOS's menus are the system's"
+      exit tour_menu_long
+   end if
+   if the platform is "Linux" and shell("command -v xdotool") is empty then
+      tourRecord "INFO menu-long: there is no xdotool to close the menu with"
+      exit tour_menu_long
+   end if
+   -- (longer than a screen, and than it scrolls while it is looked at)
+   repeat with i = 1 to 200
+      put "A line of a long menu, number" && i & return after tText
+   end repeat
+   delete the last char of tText
+   put "OXT Tour Long Menu" into tName
+   put the defaultStack into tDefault
+   lock messages
+   if there is a stack tName then delete stack tName
+   create stack tName
+   set the rect of stack tName to "300,200,700,500"
+   set the defaultStack to tName
+   create button "Long menu"
+   set the style of it to "menu"
+   set the menuMode of it to "popup"
+   set the rect of it to "20,20,140,46"
+   set the text of it to tText
+   close stack tName
+   set the defaultStack to tDefault
+   unlock messages
+   go stack tName
+   tourWait 800
+   set the defaultStack to tName
+   tourMoveMouse "640,440"
+   tourWait 300
+   put empty into sLongMenu
+   send "tourLongMenuShots" to me in 700 milliseconds
+   popup button "Long menu" of stack tName at 340,240
+   repeat 150 times
+      if sLongMenu is not empty then exit repeat
+      tourWait 100
+   end repeat
+   tourMouseAway
+   -- (closed, not deleted, as in tour_menu_marks)
+   close stack tName
+   if sLongMenu is not "done" then
+      put "the menu's snapshots were not taken:" && sLongMenu & return after tFails
+   else
+      put tourMenuArrow("03p-menu-long", "bottom") after tFails
+      put tourMenuArrow("03q-menu-long-scrolled", "top") after tFails
+      put tourMenuArrow("03q-menu-long-scrolled", "bottom") after tFails
+   end if
+   if tFails is not empty then throw "failed:" && tourJoin(line 1 to -1 of tFails)
+end tour_menu_long
+
+-- The long menu's two snapshots, as it opens and once it has scrolled, and
+-- then Escape: a message of its own, for the menu is open meanwhile. The
+-- snapshots are as high as the working screen, and the menu's left edge is
+-- 40 points in
+on tourLongMenuShots
+   local tArea, tShot, tStrip, tOpen, tNow, tError
+   set the caseSensitive to true
+   put line 1 of the working screenRects into tArea
+   put "600," & item 2 of tArea & ",1000," & item 4 of tArea into tShot
+   try
+      tourShotRect tShot, "03p-menu-long"
+      -- onto the strip at the bottom, in two moves, so that the engine sees
+      -- the pointer arrive: the menu scrolls for as long as it stays there
+      tourMoveMouse "690," & (item 4 of tArea - 18)
+      tourWait 100
+      tourMoveMouse "700," & (item 4 of tArea - 16)
+      tourWait 800
+      -- and off the menu, so that it holds still, onto the stack beside it:
+      -- with no window manager, as in CI, Linux gives a key to the window
+      -- that the pointer is on
+      tourMoveMouse "620,440"
+      tourWait 300
+      tourShotRect tShot, "03q-menu-long-scrolled"
+   catch tError
+   end try
+   -- closed once the strip at its bottom shows something else (on Windows
+   -- the key comes when PowerShell has started)
+   put "650," & (item 4 of tArea - 24) & ",830," & (item 4 of tArea - 8) into tStrip
+   export snapshot from rect tStrip to tOpen as PNG
+   tourPressEscape
+   repeat 40 times
+      tourWait 250
+      export snapshot from rect tStrip to tNow as PNG
+      if base64Encode(tNow) is not base64Encode(tOpen) then exit repeat
+   end repeat
+   if base64Encode(tNow) is base64Encode(tOpen) then
+      tourRecord "INFO menu-long: Escape has not closed the menu in 10 seconds"
+   end if
+   if tError is empty then
+      put "done" into sLongMenu
+   else
+      put tourJoin(tError) into sLongMenu
+   end if
+end tourLongMenuShots
+
+-- What is wrong with the arrow at pEnd (top or bottom) of the long menu in
+-- the snapshot pFile, a line for each fault, or empty. An arrow is 3 to 7
+-- rows of pixels that differ from their strip by more than half the range
+-- of luma, narrow toward the menu's end and 5 to 14 wide at the other side
+function tourMenuArrow pFile, pEnd
+   local tDefault, tData, tWidth, tHeight, tError, tMenuLuma, tStripLuma, tFirst
+   local tX, tY, tRow, tRows, tSeen, tFails
+   put the defaultStack into tDefault
+   lock messages
+   try
+      if there is a stack "oxt_ui_tour_pixels" then delete stack "oxt_ui_tour_pixels"
+      create invisible stack "oxt_ui_tour_pixels"
+      set the defaultStack to "oxt_ui_tour_pixels"
+      import paint from file (sOut & slash & pFile & ".png")
+      put the imageData of the last image into tData
+      put the width of the last image into tWidth
+      put the height of the last image into tHeight
+   catch tError
+   end try
+   if there is a stack "oxt_ui_tour_pixels" then delete stack "oxt_ui_tour_pixels"
+   set the defaultStack to tDefault
+   unlock messages
+   if tError is not empty then throw "the snapshot" && pFile && "could not be read:" && tourJoin(tError)
+   if tHeight < 300 then throw "the snapshot" && pFile && "is only" && tHeight && "high"
+   -- the ten rows of the strip that hold the arrow, clear of the menu's edge
+   if pEnd is "top" then put 8 + 3 into tFirst
+   else put tHeight - 8 - 12 into tFirst
+   -- (150 points across, inside the menu: its lines are wider)
+   put tourCommonLuma(tData, tWidth, 50, tHeight div 2 - 50, 200, tHeight div 2 + 50) into tMenuLuma
+   put tourCommonLuma(tData, tWidth, 50, tFirst, 200, tFirst + 10) into tStripLuma
+   repeat with tY = tFirst to tFirst + 9
+      put 0 into tRow
+      repeat with tX = 50 to 199
+         if abs(tourLumaAt(tData, tWidth, tX, tY) - tStripLuma) > 127 then add 1 to tRow
+      end repeat
+      if tRow > 0 then put tRow & comma after tRows
+   end repeat
+   if the last char of tRows is comma then delete the last char of tRows
+   put "on the menu at the" && pEnd && "in" && pFile into tSeen
+   tourRecord "INFO menu-long:" && tSeen & ": the menu's luma is" && tMenuLuma & ", the strip's" && tStripLuma & \
+         ", and the pixels that stand out in its rows are" && quote & tRows & quote
+   if abs(tStripLuma - tMenuLuma) > 16 then
+      put tSeen & ", the strip has not the menu's colour (" & tStripLuma && "and" && tMenuLuma && "in luma)" & return after tFails
+   end if
+   -- (the bottom one's rows from its point up, as the top one's are)
+   if pEnd is "bottom" then put tourReversed(tRows) into tRows
+   if the number of items of tRows < 3 or the number of items of tRows > 7 or item 1 of tRows > 4 or \
+         item -1 of tRows < 5 or item -1 of tRows > 14 then
+      put tSeen & ", there is no arrow (rows of" && quote & tRows & quote && "pixels that stand out)" & return after tFails
+   end if
+   return tFails
+end tourMenuArrow
+
+-- The luma (Rec. 601, 0 to 255) of a pixel of an image's imageData, and the
+-- one that most pixels of a rectangle in it have
+function tourLumaAt @pData, pWidth, pX, pY
+   local tAt
+   put (pY * pWidth + pX) * 4 into tAt
+   return round((299 * byteToNum(byte tAt + 2 of pData) + 587 * byteToNum(byte tAt + 3 of pData) + \
+         114 * byteToNum(byte tAt + 4 of pData)) / 1000)
+end tourLumaAt
+
+function tourCommonLuma @pData, pWidth, pLeft, pTop, pRight, pBottom
+   local tCounts, tKey, tBest, tX, tY
+   repeat with tY = pTop to pBottom - 1
+      repeat with tX = pLeft to pRight - 1
+         add 1 to tCounts[tourLumaAt(pData, pWidth, tX, tY)]
+      end repeat
+   end repeat
+   put the first line of the keys of tCounts into tBest
+   repeat for each key tKey in tCounts
+      if tCounts[tKey] > tCounts[tBest] then put tKey into tBest
+   end repeat
+   return tBest
+end tourCommonLuma
+
+-- The items of a list, the last one first
+function tourReversed pItems
+   local tItem, tResult
+   repeat for each item tItem in pItems
+      put tItem & comma before tResult
+   end repeat
+   return char 1 to -2 of tResult
+end tourReversed
+
 -- The words of a menu's items as the engine draws them on Linux, as for
 -- tour_menu_marks: they must stand out from the menu behind them, on the
 -- theme's colour and on a window's own colours, dark and light. A menu
@@ -2735,6 +2935,13 @@ on tour_controls
       if tWhere is "Slider" and the platform is "MacOS" then
          tourCtlCheck tExtent is not empty and item 2 of tExtent - item 1 of tExtent + 1 >= 16, \
                "the knob of the slider is drawn whole (rows" && tExtent & ")"
+      end if
+      -- Windows' theme says how large the knob is in pixels of the screen,
+      -- and those were taken for points: 27 rows at 150 percent, where it
+      -- has 19 at 100 (engine/src/theme-pixels.h)
+      if tWhere is "Slider" and the platform is "Win32" then
+         tourCtlCheck tExtent is not empty and item 2 of tExtent - item 1 of tExtent + 1 <= 22, \
+               "the knob of the slider has its usual height (rows" && tExtent & ")"
       end if
    end repeat
    
@@ -14276,6 +14483,22 @@ command tourMoveMouse pLoc
       if it is not empty then tourRecord "INFO osascript" && tourJoin(it)
    end if
 end tourMoveMouse
+
+-- Escape on the system's keyboard, for a menu that is open now (Linux and
+-- Windows). On Windows it comes a second or more later: PowerShell is
+-- launched, not waited for, as SendWait returns only once the engine has
+-- had the key
+command tourPressEscape
+   local tScript
+   if the platform is "Win32" then
+      put "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{ESC}')" into tScript
+      put base64Encode(textEncode(tScript, "UTF-16LE")) into tScript
+      replace return with empty in tScript
+      launch "powershell -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand" && tScript
+   else
+      get shell("xdotool key Escape")
+   end if
+end tourPressEscape
 
 command tourWait pMilliseconds
    wait pMilliseconds milliseconds with messages
