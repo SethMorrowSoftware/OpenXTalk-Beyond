@@ -1856,8 +1856,9 @@ on TestSetQuiet
    put the playLoudness into tQuiet
    TestAssert "quiet: said, with what it was", not TestIsError(tReply) and TestText(tReply) contains "sounds are off" \
          and TestText(tReply) contains ("it was" && tWas)
-   -- A computer with no sound device may keep no loudness at all
-   TestAssert "the playLoudness is 0, where the system keeps one", tQuiet is 0 or tQuiet is tWas
+   -- A computer with no sound device may keep no loudness at all, and
+   -- Windows gives 0 back as 1
+   TestAssert "the playLoudness is silent, where the system keeps one", mcbIsSilent(tQuiet, the platform) or tQuiet is tWas
    TestAssert "what it was is noted beside the bridge's file", there is a file TestQuietNote() \
          and url ("file:" & TestQuietNote()) contains ("play=" & tWas)
    TestAssert "ide_context says so", TestText(TestCall("ide_context")) contains "set_quiet"
@@ -1880,7 +1881,7 @@ end TestSetQuiet
 -- An IDE that quit or crashed while quiet left its note: the next start
 -- of the bridge puts the loudness back
 on TestQuietIsPutBackAfterACrash
-   local tWas, tFolder
+   local tWas, tFolder, tOwn
    put the playLoudness into tWas
    set the itemDelimiter to slash
    put item 1 to -2 of sInfoFile into tFolder
@@ -1891,19 +1892,39 @@ on TestQuietIsPutBackAfterACrash
    TestDiagnostic "the playLoudness was" && tWas & ", is" && the playLoudness
    TestAssert "the note is gone", there is not a file TestQuietNote()
    -- Where the system keeps a loudness, it is the note's again
-   set the playLoudness to 0
-   if the playLoudness is 0 then
-      set the playLoudness to 55
-      if the playLoudness is 55 then
-         set the playLoudness to 0
-         put "play=55" & numToChar(10) into url ("file:" & TestQuietNote())
-         mcbServerStop
-         TestStart
-         TestAssert "the loudness is the note's", the playLoudness is 55
-      end if
+   set the playLoudness to 55
+   if the playLoudness is 55 then
+      set the playLoudness to 0
+      TestAssert "what the engine gives for 0 is silent", mcbIsSilent(the playLoudness, the platform)
+      put "play=55" & numToChar(10) into url ("file:" & TestQuietNote())
+      mcbServerStop
+      TestStart
+      TestAssert "the loudness is the note's", the playLoudness is 55
+      -- One that the user has set since stays
+      set the playLoudness to 30
+      put the playLoudness into tOwn
+      put "play=55" & numToChar(10) into url ("file:" & TestQuietNote())
+      mcbServerStop
+      TestStart
+      TestDiagnostic "set to 30 the playLoudness is" && tOwn
+      TestAssert "but not where the user has set another", the playLoudness is tOwn
    end if
    set the playLoudness to tWas
 end TestQuietIsPutBackAfterACrash
+
+-- Windows' engine gives a playLoudness of 0 back as 1 where the computer
+-- has a sound device, which no machine that only runs tests has: asked
+-- whether it is 0, the bridge never put the sounds back there (up to
+-- 0.2.10), and Windows kept them off from one launch to the next
+on TestWhatIsSilentOnEachPlatform
+   local tPlatform
+   repeat for each item tPlatform in "Win32,MacOS,Linux"
+      TestAssert "a level of 0 is silent on" && tPlatform, mcbIsSilent(0, tPlatform) is true
+      TestAssert "one of 2 is not on" && tPlatform, mcbIsSilent(2, tPlatform) is false
+   end repeat
+   TestAssert "a level of 1 is what 0 gives on Windows", mcbIsSilent(1, "Win32") is true
+   TestAssert "and a level of its own elsewhere", mcbIsSilent(1, "MacOS") is false and mcbIsSilent(1, "Linux") is false
+end TestWhatIsSilentOnEachPlatform
 
 --------------------------------------------------------------------------------
 -- restart_ide

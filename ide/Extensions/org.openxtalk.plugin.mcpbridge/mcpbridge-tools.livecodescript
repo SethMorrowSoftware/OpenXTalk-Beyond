@@ -4834,10 +4834,17 @@ private function mcbToolSetQuiet pQuiet
       return mcbResult("quiet is true (the engine's sounds off) or false (back to what they were).", true)
    end if
    if sQuiet is not an array then
-      return mcbResult("The bridge had not turned the engine's sounds off: the playLoudness is" && the playLoudness & ".", false)
+      put "The bridge had not turned the engine's sounds off: the playLoudness is" && the playLoudness & "." into tText
+   else
+      mcbQuietOff
+      put "The engine's sounds are as they were: the playLoudness is" && the playLoudness & "." into tText
    end if
-   mcbQuietOff
-   return mcbResult("The engine's sounds are back: the playLoudness is" && the playLoudness & ".", false)
+   -- Up to 0.2.10 they stayed off on Windows (mcbIsSilent), which Windows
+   -- remembers: the way back is said to whoever asks for it here
+   if the platform is "Win32" and the playLoudness is 1 then
+      put " That is silent, and Windows keeps it from one launch to the next. If the user misses OXT-Beyond's sounds, set the playLoudness to 100 (run_code)." after tText
+   end if
+   return mcbResult(tText, false)
 end mcbToolSetQuiet
 
 private command mcbQuietOn
@@ -4860,7 +4867,8 @@ private command mcbQuietOn
 end mcbQuietOn
 
 -- Puts the loudness back to what it was before set_quiet, where it is
--- still 0: the user may have set it since, and that stays
+-- still as mcbQuietOn left it: the user may have set it since, and that
+-- stays
 private command mcbQuietOff
    local tWas
    if sQuiet is not an array then
@@ -4872,10 +4880,18 @@ private command mcbQuietOff
    mcbQuietNote empty
 end mcbQuietOff
 
+-- Whether a playLoudness of pLevel is what 0 gives. Windows' engine rounds
+-- the level down as it is set and up as it is asked for
+-- (MCS_getplayloudness), so that 0 reads as 1 there (and as 0 on a
+-- computer with no sound device, which keeps none)
+function mcbIsSilent pLevel, pPlatform
+   return pLevel is 0 or (pLevel is 1 and pPlatform is "Win32")
+end mcbIsSilent
+
 private command mcbQuietRestore pWas
    local tError
    try
-      if pWas["play"] is an integer and pWas["play"] > 0 and the playLoudness is 0 then
+      if pWas["play"] is an integer and pWas["play"] > 0 and mcbIsSilent(the playLoudness, the platform) then
          set the playLoudness to pWas["play"]
       end if
       if pWas["beep"] is an integer and pWas["beep"] > 0 and the beepLoudness is 0 then
