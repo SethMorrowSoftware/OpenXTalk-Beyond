@@ -1603,10 +1603,21 @@ class WebLink {
   }
 
   upgrade(req, socket) {
+    // Heard from the start, for a connection that is refused too: one
+    // reset while its refusal was written ended the whole server until
+    // 0.4.0 (an error nobody listened for), with the calls it carried
+    socket.on('error', (e) => log('web IDE socket: ' + e.message));
     const origin = String(req.headers.origin || '');
     const key = req.headers['sec-websocket-key'];
     const upgrade = String(req.headers.upgrade || '').toLowerCase();
-    const nonce = new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('n') || '';
+    // A request target that is no URL (//[, which any page can ask for)
+    // has no nonce, and is refused below: reading it ended the server too
+    let nonce = '';
+    try {
+      nonce = new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('n') || '';
+    } catch (e) {
+      // no nonce
+    }
     if (!this.allows(origin) || !key || upgrade !== 'websocket' || !/^[0-9a-f]{32,128}$/.test(nonce)) {
       log('refused a connection from ' + (origin || 'a program that is not a web page'));
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
@@ -1734,7 +1745,6 @@ class WebLink {
       socket.destroy();
     });
     socket.on('close', closed);
-    socket.on('error', (e) => log('web IDE socket: ' + e.message));
   }
 
   frame(socket, opcode, data) {

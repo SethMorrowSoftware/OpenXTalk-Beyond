@@ -49,6 +49,7 @@ import queue
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import tempfile
 import threading
@@ -3405,6 +3406,52 @@ class McpBridgeServerDescriptionsTest(unittest.TestCase):
             guide = ' '.join(f.read().split())
         for words in ('read them before you change them', 'Build a large one over several batches', '`lookup_dictionary`, or say so'):
             self.assertIn(words, guide)
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeWebStrayConnectionsTest(McpBridgeWebLaterBase):
+    """Connections to the web IDE's port that are not the web IDE's: none
+    of them may end the server, which serves Claude's calls meanwhile."""
+
+    def upgrade(self, target, origin):
+        """One request for a WebSocket, as written; the socket it went on."""
+        sock = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+        sock.sendall(('GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                      'Origin: %s\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n'
+                      % (target, self.port, origin)).encode('utf-8'))
+        return sock
+
+    def test_web_a_request_target_that_is_no_url_is_refused(self):
+        # What any page's new WebSocket('ws://127.0.0.1:47861//[') asks for:
+        # until 0.4.0 the server ended on it ("Invalid URL"), before it had
+        # looked at the page's origin
+        self.start_web()
+        for origin in ('https://example.com', 'http://localhost:8000'):
+            sock = self.upgrade('//[', origin)
+            try:
+                self.assertIn(b'403', sock.recv(200))
+            finally:
+                sock.close()
+        self.assertEqual(self.request('ping')['result'], {})
+        # And the web IDE still connects
+        self.assertTrue(self.page().server_ok)
+
+    def test_web_a_connection_reset_while_refused_does_not_end_the_server(self):
+        # A refused connection that is reset before its refusal is written:
+        # nothing listened for that socket's error, which ended the server
+        self.start_web()
+        for index in range(300):
+            if self.proc.poll() is not None:
+                break
+            try:
+                sock = self.upgrade('/?n=' + 'ab' * 16, 'https://example.com')
+            except OSError:
+                break
+            time.sleep((index % 6) * 0.0002)
+            # Closed with a reset, not an orderly end
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+            sock.close()
+        self.assertEqual(self.request('ping')['result'], {})
 
 
 if __name__ == '__main__':
