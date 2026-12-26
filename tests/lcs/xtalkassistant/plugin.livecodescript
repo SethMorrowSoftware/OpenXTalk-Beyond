@@ -3846,6 +3846,57 @@ on TestANewStackIsTheQuestionsStackFromThenOn
    delete stack "xtaTestWork"
 end TestANewStackIsTheQuestionsStackFromThenOn
 
+-- As soon as the bar asks, the user closes the stack the question is
+-- about and removes it from memory, with another of their stacks in
+-- front, and then the bar is answered (yes, each time it asks)
+on xtaTestRemoveWhileAsked
+   if there is not a stack kWindow then
+      exit xtaTestRemoveWhileAsked
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send "xtaTestRemoveWhileAsked" to me in 20 milliseconds
+      exit xtaTestRemoveWhileAsked
+   end if
+   delete stack "xtaTestWork"
+   go stack "xtaTestOther"
+   TestAnswerAsks "yes,yes"
+end xtaTestRemoveWhileAsked
+
+-- A stack the user closed and removed from memory while its question was
+-- answered is not loaded again from its file by the assistant: the tools
+-- go on with the stack in front, as they did before
+on TestAStackRemovedFromMemoryIsNotLoadedAgain
+   local tPort, tCalls, tFile
+   put specialFolderPath("temporary") & "/xta-test-work-" & the milliseconds & ".livecode" into tFile
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("put 6 * 7") & "}" into tCalls[1]["input"]
+   put "make_changes" into tCalls[2]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "}]}" into tCalls[2]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestOther"
+   go stack "xtaTestOther"
+   create stack "xtaTestWork"
+   set the fileName of stack "xtaTestWork" to tFile
+   save stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "Add a button to my stack" into field "Prompt" of stack kWindow
+   send "xtaTestRemoveWhileAsked" to me in 20 milliseconds
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the run was asked about first", item 1 of line 1 of sAsked is "Run this code in a sandbox?"
+   TestAssert "the stack that was removed from memory was not loaded again", "xtaTestWork" is not among the lines of the mainStacks
+   TestAssert "the changes were offered for the stack in front", item 1 of line 2 of sAsked is ("Apply this change to the stack" && quote & "xtaTestOther" & quote & "?") \
+         and there is a button "Hello" of stack "xtaTestOther"
+   if "xtaTestWork" is among the lines of the mainStacks then
+      delete stack "xtaTestWork"
+   end if
+   delete stack "xtaTestOther"
+   delete file tFile
+end TestAStackRemovedFromMemoryIsNotLoadedAgain
+
 --------------------------------------------------------------------------------
 -- Where the conversation is shown
 

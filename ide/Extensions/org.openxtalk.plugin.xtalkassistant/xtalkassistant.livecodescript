@@ -275,9 +275,9 @@ local sContextShown, sScriptsSet
 -- whether it was the welcome ("welcome"), and the turn of its last
 -- question ("question")
 local sShown
--- The main stack the question that is being answered was sent about (a
--- long id; empty when the user had no stack of their own open), which its
--- tools work on until it is answered (xtaWorkStack)
+-- The main stack the question that is being answered was sent about (its
+-- short name; empty when the user had no stack of their own open), which
+-- its tools work on until it is answered (xtaWorkStack)
 local sQuestionStack
 -- While a question is being answered, what the activity row shows: when
 -- it began ("start", the milliseconds), what the assistant is doing
@@ -3886,18 +3886,22 @@ end xtaStackInFront
 
 -- The main stack of the question that is being answered (a long id), or
 -- empty: when none is being answered, when it was sent with no stack of
--- the user's open, or when its stack has been closed since. A question's
--- tools work on the stack it was sent about, not on whichever stack is in
--- front when they run: the user may go to another stack while they wait,
--- and the changes are not for that one.
+-- the user's open, or when its stack is no longer in memory (or has
+-- another name). A question's tools work on the stack it was sent about,
+-- not on whichever stack is in front when they run: the user may go to
+-- another stack while they wait, and the changes are not for that one.
+-- The stack is kept by its name and looked for among the stacks in
+-- memory: asking the engine whether there is a stack by its long id, which
+-- names its file, loads a stack again that the user closed and removed
+-- from memory.
 private function xtaQuestionStack
    if sBusy is not true or sQuestionStack is empty then
       return empty
    end if
-   if there is not a sQuestionStack then
+   if sQuestionStack is not among the lines of the mainStacks then
       return empty
    end if
-   return sQuestionStack
+   return the long id of stack sQuestionStack
 end xtaQuestionStack
 
 -- A question is being sent (xtaSendPrompt, once its turn is the last of
@@ -3909,7 +3913,10 @@ end xtaQuestionStack
 -- unnoticed (xtaCutScriptWarning).
 private command xtaQuestionBegins pWork
    local tCount
-   put pWork["stack"] into sQuestionStack
+   put empty into sQuestionStack
+   if pWork["stack"] is not empty then
+      put the short name of pWork["stack"] into sQuestionStack
+   end if
    put the number of elements of sTurns into tCount
    if sTurns[tCount]["context"] is not empty and sContextShown is an array then
       put sContextShown into sTurns[tCount]["contextShown"]
@@ -3936,8 +3943,8 @@ private command xtaFollowNewStack pResult, pBefore
    if tMain is empty or tMain is among the lines of pBefore then
       exit xtaFollowNewStack
    end if
-   if there is a stack tMain then
-      put the long id of stack tMain into sQuestionStack
+   if tMain is among the lines of the mainStacks then
+      put tMain into sQuestionStack
    end if
 end xtaFollowNewStack
 
