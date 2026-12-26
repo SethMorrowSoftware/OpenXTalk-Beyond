@@ -4512,3 +4512,15 @@ on TestTheTestsRemoveWhatTheyMake
    delete folder tOther
    delete file tOtherCopy
 end TestTheTestsRemoveWhatTheyMake
+
+-- What the guide tells Claude of close_stack is what close_stack does: the
+-- user is asked before a stack that Claude did not make is closed
+on TestTheGuideSaysWhenCloseStackAsks
+   local tText
+   TestStart
+   put TestText(TestCall("xtalk_guide")) into tText
+   replace return & "  " with space in tText
+   TestAssert "asked first for any other stack, and for changes even with asking off", \
+         tText contains "For any other stack the user is asked first, and when it has changes it would lose, even with asking turned off."
+   TestAssert "and no longer only when it has changes", not (tText contains "Any other stack is closed only after the user says yes")
+end TestTheGuideSaysWhenCloseStackAsks
