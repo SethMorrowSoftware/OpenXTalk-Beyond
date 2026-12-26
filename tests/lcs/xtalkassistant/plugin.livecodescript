@@ -5034,3 +5034,43 @@ on TestTheDictionaryNamesNoNearestEntriesForATermOfNoWords
          and "JsonImport (handler, JSON Library): Parse JSON text into a LiveCode value." is among the lines of tAnswer["text"]
    TestRemoveDictionary
 end TestTheDictionaryNamesNoNearestEntriesForATermOfNoWords
+
+-- A Dictionary that cannot be read (its database is missing or does not
+-- open) gives the IDE's library nothing for any name, without an error.
+-- A term then had "no entry", and was said to have been looked for in
+-- xTalk Script, as if the word were not in the language.
+on TestADictionaryThatCannotBeReadSaysSoForATerm
+   local tAnswer, tStub
+   -- (the window's opening loads the core, which has the lookup)
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   put "function ideDocsFetchLCSData" & return & "return `could not open the database`" & return & "end ideDocsFetchLCSData" & return & \
+         "function ideDocsFetchLCSEntries" & return & "return `could not open the database`" & return & "end ideDocsFetchLCSEntries" & return & \
+         "function ideDocsFetchScriptData" & return & "return `could not open the database`" & return & "end ideDocsFetchScriptData" & return & \
+         "function ideDocsFetchLibraryNames" & return & "return empty" & return & "end ideDocsFetchLibraryNames" & return & \
+         "function ideDocsFetchLibraryEntries" & return & "return `could not open the database`" & return & "end ideDocsFetchLibraryEntries" into tStub
+   replace "`" with quote in tStub
+   set the script of stack "xtaTestDocs" to tStub
+   xtaDictionaryForget
+   put xtaDictionaryLookup("put") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "a term is not said to have no entry", tAnswer["error"] is true and tAnswer["text"] is "The Dictionary cannot be read here." \
+         and tAnswer["found"] is 0
+   TestAssert "and the window says so", tAnswer["summary"] is ("Could not look up" && quote & "put" & quote && "(the Dictionary cannot be read)")
+   put xtaDictionaryLookup(empty, "put") into tAnswer
+   TestAssert "as a search does", tAnswer["error"] is true and tAnswer["text"] begins with "The Dictionary cannot be read here."
+   TestRemoveDictionary
+
+   -- A Dictionary that can be read still says that a word has no entry
+   TestMakeDictionary
+   put xtaDictionaryLookup("frobnicate") into tAnswer
+   TestAssert "no entry in a Dictionary that can be read is no error", tAnswer["error"] is false \
+         and tAnswer["text"] begins with "The Dictionary has no entry for"
+   -- and so does an IDE whose library reads xTalk Script's entries alone
+   dictTestSetOlder true
+   xtaDictionaryForget
+   put xtaDictionaryLookup("frobnicate") into tAnswer
+   TestAssert "nor in an IDE that reads xTalk Script alone", tAnswer["error"] is false \
+         and tAnswer["text"] begins with "The Dictionary has no entry for"
+   TestRemoveDictionary
+end TestADictionaryThatCannotBeReadSaysSoForATerm

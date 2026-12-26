@@ -3677,6 +3677,12 @@ private function xtaDictionaryTermAnswer pTerm, pLibrary
    if tAnswer["found"] > 0 then
       put xtaDictionaryText(tTerm, tEntries) into tAnswer["text"]
       put "Looked up" && quote & tTerm & quote && "in the Dictionary" into tAnswer["summary"]
+   else if not xtaDictionaryCanBeRead() then
+      -- (or "no entry" is said of a Dictionary that was not read)
+      put "The Dictionary cannot be read here." into tAnswer["text"]
+      put true into tAnswer["error"]
+      put "Could not look up" && quote & tTerm & quote && "(the Dictionary cannot be read)" into tAnswer["summary"]
+      return tAnswer
    else
       put xtaDictionaryNoEntry(tTerm) into tAnswer["text"]
       put "Looked up" && quote & tTerm & quote && "in the Dictionary: no entry" into tAnswer["summary"]
@@ -3688,6 +3694,24 @@ private function xtaDictionaryTermAnswer pTerm, pLibrary
    end if
    return tAnswer
 end xtaDictionaryTermAnswer
+
+-- False when the Dictionary gives nothing at all: no entry to list, and
+-- none for "put", which every Dictionary of the language has. The IDE's
+-- library does not throw when its database is missing or does not open:
+-- it answers every lookup with no entry, and a term was then said to have
+-- none, as if the word were not in the language.
+private function xtaDictionaryCanBeRead
+   local tEntries, tError
+   if xtaDictionaryIndex() is an array then
+      return true
+   end if
+   try
+      put ideDocsFetchLCSData("put") into tEntries
+   catch tError
+      put empty into tEntries
+   end try
+   return (the number of elements of tEntries > 0)
+end xtaDictionaryCanBeRead
 
 -- The entries named pAsked, or else pTerm (pAsked without its "the"), of
 -- the libraries other than xTalk Script itself, keys 1 to N, each with its
