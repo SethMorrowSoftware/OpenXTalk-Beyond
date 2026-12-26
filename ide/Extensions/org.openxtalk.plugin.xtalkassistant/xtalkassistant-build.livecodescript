@@ -116,7 +116,8 @@ constant kAbortErrors = "98,160,171,240,251,324,470,488,538,604,624"
 -- "summary" (a line for the user), "steps" (what to undo, in order),
 -- "prints" (how it left each object, by long id), "before" (how the
 -- objects of the entries before it on the same stack were when it was
--- made, by long id), and for a run "checkpoint" (the file it reverts to)
+-- made, by long id), "after" (how it left those same objects), and for a
+-- run "checkpoint" (the file it reverts to)
 local sJournal
 -- This session's folder of checkpoints, and how many it has
 local sCheckpointFolder, sCheckpointCount
@@ -1430,6 +1431,7 @@ function xtaBuildApply pPlan
    -- for one), which is not the user changing it
    xtbOpenCardsMade tEntry, tStack
    xtbTakePrints tEntry
+   xtbTakeAfterPrints tEntry
    unlock messages
    xtbRestoreDefaultStack tOldDefault
    unlock screen
@@ -1855,7 +1857,7 @@ end xtaBuildRenameStack
 private function xtbRenamedEntry pEntry, pOld, pNew, pOldPrint, pNewPrint, pNewStack
    local tKind, tKey, tNewKey, tMap, tIndex, tStep
    put xtbRenamedRef(pEntry["stack"], pOld, pNew) into pEntry["stack"]
-   repeat for each item tKind in "prints,before"
+   repeat for each item tKind in "prints,before,after"
       put empty into tMap
       repeat for each key tKey in pEntry[tKind]
          put xtbRenamedRef(tKey, pOld, pNew) into tNewKey
@@ -2249,38 +2251,78 @@ private command xtbTakePrints @xEntry
    end repeat
 end xtbTakePrints
 
+-- How the entry left the objects of the entries before it on its stack
+-- (those its "before" has), to tell later whether the user changed one of
+-- them after this entry was made
+private command xtbTakeAfterPrints @xEntry
+   local tObject
+   repeat for each key tObject in xEntry["before"]
+      if there is a tObject then
+         put xtbPrint(tObject) into xEntry["after"][tObject]
+      end if
+   end repeat
+end xtbTakeAfterPrints
+
 -- What the user changed since the entries of pList (newest first) were
--- applied, of what they made or changed, one per line, or empty: for the
--- newest on a stack, how each object is now; for an earlier one, how it
--- was when the next on that stack was applied (its "before"), which is how
--- undoing that one leaves it
+-- applied, of what they made or changed, one per line, or empty. An entry
+-- has how it left its own objects (its "prints") and those of the entries
+-- before it on its stack (its "after"). For the newest entry on a stack
+-- they are compared with how each object is now; for an earlier one, with
+-- how it was when the next on that stack was applied (its "before"), which
+-- is how undoing that one leaves it. So what the user changed after a
+-- later entry is found too, whatever that entry touched: an earlier
+-- entry's objects were once compared only with the next entry's "before",
+-- and the user's work after it went without a question. (An entry with no
+-- "after", as they were made then, is still compared that way.)
 private function xtbChangedSince pList
-   local tIndex, tMain, tNewer, tObject, tNow, tChanged, tLabel
+   local tIndex, tMain, tNewer, tOurs, tKind, tObject, tNow, tChanged, tLabel
+   -- What undoing pList takes back: the objects of its entries
+   repeat for each line tIndex in pList
+      repeat for each key tObject in sJournal[tIndex]["prints"]
+         put true into tOurs[sJournal[tIndex]["main"]][tObject]
+      end repeat
+   end repeat
    repeat for each line tIndex in pList
       put sJournal[tIndex]["main"] into tMain
-      repeat for each key tObject in sJournal[tIndex]["prints"]
-         if tNewer[tMain] is empty then
-            if there is not a tObject then
-               next repeat
+      repeat for each item tKind in "prints,after"
+         repeat for each key tObject in sJournal[tIndex][tKind]
+            if tKind is "after" then
+               -- Of the earlier entries' objects, those pList takes back
+               -- that this entry did not make or change itself
+               if tOurs[tMain][tObject] is not true or tObject is among the keys of sJournal[tIndex]["prints"] then
+                  next repeat
+               end if
             end if
-            put xtbPrint(tObject) into tNow
-         else
-            if tObject is not among the keys of sJournal[tNewer[tMain]]["before"] then
-               next repeat
+            if tNewer[tMain] is empty then
+               if there is not a tObject then
+                  next repeat
+               end if
+               put xtbPrint(tObject) into tNow
+            else
+               if tObject is not among the keys of sJournal[tNewer[tMain]]["before"] then
+                  next repeat
+               end if
+               put sJournal[tNewer[tMain]]["before"][tObject] into tNow
             end if
-            put sJournal[tNewer[tMain]]["before"][tObject] into tNow
-         end if
-         if tNow is not sJournal[tIndex]["prints"][tObject] then
-            put xtbLabel(tObject) into tLabel
-            if not (tLabel is among the lines of tChanged) then
-               put tLabel & return after tChanged
+            if not xtbSamePrint(tNow, sJournal[tIndex][tKind][tObject]) then
+               put xtbLabel(tObject) into tLabel
+               if not (tLabel is among the lines of tChanged) then
+                  put tLabel & return after tChanged
+               end if
             end if
-         end if
+         end repeat
       end repeat
       put tIndex into tNewer[tMain]
    end repeat
    return tChanged
 end xtbChangedSince
+
+-- True when two prints are the same: digests, compared as text whose case
+-- counts
+private function xtbSamePrint pA, pB
+   set the caseSensitive to true
+   return ("d" & pA) is ("d" & pB)
+end xtbSamePrint
 
 -- How the objects of the entries still applied on the main stack pMain
 -- are now, by long id (for the entry about to be made)
@@ -2706,6 +2748,7 @@ function xtaRunCode pRun
       if there is a tEntry["stack"] then
          put xtbPrint(tEntry["stack"]) into tEntry["prints"][tEntry["stack"]]
       end if
+      xtbTakeAfterPrints tEntry
       put tEntry into sJournal[tEntry["number"]]
       put tEntry["number"] into tResult["entry"]
    end if

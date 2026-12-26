@@ -1017,3 +1017,88 @@ on TestASubstackIsNamedWithItsMainStack
    put xtaTargetStack("xtaTest Tale of xtaTestTwo", tOne) into tTarget
    TestAssert "a stack whose name holds of is found by its name", tTarget["stack"] is tTale
 end TestASubstackIsNamedWithItsMainStack
+
+--------------------------------------------------------------------------------
+-- Undo, the journal and checkpoints: what a review found, one test for each
+-- fault (the stack an entry changed is renamed, saved as another file or
+-- closed; the user works on after a later entry; a delete the engine
+-- refuses; a run's undo; shared groups; running scripts; properties the
+-- engine does not list; layers and behaviors)
+
+-- Undo asks about what the user changed after a later entry was made too.
+-- (An earlier entry's objects were compared only as they were when the
+-- next entry was applied, so an hour of work after it went without a
+-- question.)
+on TestUndoAsksAboutAnEditAfterALaterEntry
+   local tStack, tFirst, tSecond, tUndone, tGo, tEntries
+   put TestUserStack() into tStack
+   put the long id of button "Go" of card 1 of tStack into tGo
+   -- Entry 1 changes the script of button "Go" and makes a button and a
+   -- group; entry 2 makes another button, and one in the group
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tGo & ",`script`:`on mouseUp\n   beep 2\nend mouseUp`,`properties`:{`label`:`By the model`}}," & \
+         "{`action`:`create`,`kind`:`button`,`name`:`Made1`}," & \
+         "{`action`:`create`,`kind`:`group`,`name`:`Panel`}]}", tStack)) into tFirst
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Made2`}," & \
+         "{`action`:`create`,`kind`:`button`,`name`:`InPanel`,`group`:" & the id of group "Panel" of card 1 of tStack & "}]}", tStack)) into tSecond
+   TestDiagnostic tFirst["error"] & tSecond["error"]
+   TestAssert "two entries", tFirst["entry"] is 1 and tSecond["entry"] is 2
+   -- The user now works on what entry 1 changed and made
+   set the script of tGo to "on mouseUp" & return & "   -- an hour of the user's work" & return & "end mouseUp"
+   set the script of button "Made1" of card 1 of tStack to "on mouseUp" & return & "   -- the user's handler" & return & "end mouseUp"
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic "changed:" && tUndone["changed"]
+   TestAssert "undo asks, and nothing is undone", tUndone["ok"] is false and tUndone["undone"] is empty
+   TestAssert "it names the changed object", tUndone["changed"] contains (quote & "Go" & quote)
+   TestAssert "and the object made", tUndone["changed"] contains (quote & "Made1" & quote)
+   TestAssert "but not what the later entry made, nor the group it added to", not (tUndone["changed"] contains "Made2") \
+         and not (tUndone["changed"] contains "Panel")
+   TestAssert "the user's script is still there", the script of tGo contains "an hour of the user's work"
+   TestAssert "and the button made", there is a button "Made1" of card 1 of tStack
+   put xtaBuildEntries() into tEntries
+   TestAssert "both entries are still applied", tEntries[1]["state"] is "applied" and tEntries[2]["state"] is "applied"
+   -- Undo All asks the same
+   put xtaBuildUndoAll(false) into tUndone
+   TestAssert "undo all asks too", tUndone["ok"] is false and tUndone["changed"] contains (quote & "Go" & quote)
+   put xtaBuildUndo(1, true) into tUndone
+   TestAssert "undone when the user says so", tUndone["ok"] is true and there is not a button "Made1" of card 1 of tStack \
+         and the script of tGo contains "beep" and not (the script of tGo contains "beep 2")
+end TestUndoAsksAboutAnEditAfterALaterEntry
+
+-- What the user adds to a group an earlier entry made is asked about too,
+-- when a later entry added to it as well; and nothing is asked when the
+-- user changed nothing, whatever the later entries touched
+on TestUndoAsksOnlyAboutWhatTheUserChanged
+   local tStack, tDump, tApplied, tUndone, tGroup
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`group`,`name`:`Panel`,`ref`:`p`}," & \
+         "{`action`:`create`,`kind`:`button`,`name`:`One`,`group`:`p`}," & \
+         "{`action`:`create`,`kind`:`card`,`name`:`Third`}," & \
+         "{`action`:`set`,`object`:" & the id of field "Notes" of card 1 of tStack & ",`properties`:{`text`:`by the model`}}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "the first applied", tApplied["ok"] is true
+   put the long id of group "Panel" of card 1 of tStack into tGroup
+   -- A later entry adds to the group and the card the first made
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Two`,`group`:" & the id of tGroup & "}," & \
+         "{`action`:`create`,`kind`:`field`,`name`:`OnThird`,`card`:`Third`}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "the second applied", tApplied["ok"] is true
+   -- The user adds a field of their own to the group the first entry made
+   create field "Mine" in tGroup
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic "changed:" && tUndone["changed"]
+   TestAssert "undo asks about the group the user added to", tUndone["ok"] is false and tUndone["changed"] contains "Panel"
+   TestAssert "and the user's field is still there", there is a field "Mine" of tGroup
+   -- With the user's field gone again nothing is changed. A third entry
+   -- changes the stack itself, moves the group and deletes a control
+   delete field "Mine" of tGroup
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`title`:`Titled`},`custom_properties`:{`cVersion`:3}}," & \
+         "{`action`:`set`,`object`:" & the id of tGroup & ",`properties`:{`loc`:[150,200]}}," & \
+         "{`action`:`delete`,`object`:" & the id of button "Go" of card 1 of tStack & "}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "the third applied", tApplied["ok"] is true
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "nothing changed, so undone without asking" & TestWhy(tUndone["error"] & return & tUndone["changed"]), tUndone["ok"] is true
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+end TestUndoAsksOnlyAboutWhatTheUserChanged
