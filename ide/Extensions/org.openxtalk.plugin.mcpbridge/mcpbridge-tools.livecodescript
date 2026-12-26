@@ -139,6 +139,10 @@ constant kGuideFile = "xtalk-guide.md"
 -- The longest request line read, in bytes: a batch of 100 changes with
 -- their scripts fits many times over
 constant kMaxRequestBytes = 8000000
+-- How long a connection may go without a line that carries the token, in
+-- seconds, before it is closed (mcbDropSilent). The MCP server says hello
+-- with the token as soon as it connects.
+constant kSilentSeconds = 5
 -- The longest side of a picture of a card, in pixels (as the assistant's)
 constant kPictureSide = 1024
 -- The most text of a detail the user is asked about (the code of a run)
@@ -248,6 +252,11 @@ local sToken
 -- the port and token are written to, the folder of the assistant's files,
 -- and the object that asks the user (its mcbConfirm)
 local sPort, sClients, sInfoFile, sAssistantFolder, sAsker
+-- Of sClients, which is every connection that is open, the ones that have
+-- sent a line with the token: the clients (mcbServerClients). And each
+-- connection's number, counted up as they are made, which tells a
+-- connection from an earlier one of the same name (mcbDropSilent).
+local sKnown, sSerials, sSerial
 -- True when this loaded the assistant's libraries (and so unloads them)
 local sLoadedCore, sLoadedBuild
 -- True while a tool runs; the tool, and when it began (the seconds)
@@ -330,6 +339,8 @@ function mcbServerStart pAssistantFolder, pAsker, pInfoFile
    end if
    put tPort into sPort
    put empty into sClients
+   put empty into sKnown
+   put empty into sSerials
    if pInfoFile is empty then
       put mcbInfoFilePath() into sInfoFile
    else
@@ -358,6 +369,8 @@ command mcbServerStop
       end try
    end repeat
    put empty into sClients
+   put empty into sKnown
+   put empty into sSerials
    if sPort is not empty then
       try
          close socket sPort
@@ -485,7 +498,7 @@ function mcbLinkHandle pLine
       return mcbRefusal("null", "The bridge is turned off in " & mcbHostName() & ".")
    end if
    if the number of bytes of textEncode(pLine, "UTF-8") > kMaxRequestBytes then
-      return mcbRefusal("null", "The request is too long.")
+      return mcbRefusal("null", mcbTooLongText())
    end if
    put sLinkRequest into tOuter
    put sLinkGeneration into sLinkRequest
@@ -545,9 +558,12 @@ function mcbServerPort
    return sPort
 end mcbServerPort
 
--- How many clients (MCP servers) are connected
+-- How many clients (MCP servers) are connected: the connections that have
+-- sent a line with the token. One that has sent none is some other
+-- program's, or not yet Claude's, and the menu said "Claude is connected"
+-- of it.
 function mcbServerClients
-   return the number of lines of sClients
+   return the number of lines of sKnown
 end mcbServerClients
 
 -- The file the MCP server reads the port and token from:
@@ -689,8 +705,39 @@ on mcbConnection pSocket
    if pSocket is not among the lines of sClients then
       put pSocket & return after sClients
    end if
+   -- Not yet a client: it is one from its first line with the token, and
+   -- is closed if none comes within a few seconds
+   filter sKnown without pSocket
+   add 1 to sSerial
+   put sSerial into sSerials[pSocket]
+   mcbWatchSilent pSocket
    read from socket pSocket until numToChar(10) with message "mcbLineRead"
 end mcbConnection
+
+-- Looks at the connection pSocket again in a few seconds (mcbDropSilent)
+private command mcbWatchSilent pSocket
+   send "mcbDropSilent" && quote & pSocket & quote & comma & sSerials[pSocket] & comma & (the milliseconds + kSilentSeconds * 1000) \
+         to me in kSilentSeconds seconds
+end mcbWatchSilent
+
+-- Closes the connection pSocket when it has sent no line with the token
+-- since it was made, a few seconds ago: the bridge's own server says
+-- hello at once, so this is another program's, and the engine would hold
+-- whatever it sends for as long as it sends no line end. pSerial is the
+-- connection's number, so that a later connection of the same name is
+-- left alone; pDue when this was to be sent. While a tool is at work, or
+-- when this came late (a script kept the engine from its messages), the
+-- connection's line may be waiting unread, so it is looked at again later.
+on mcbDropSilent pSocket, pSerial, pDue
+   if pSocket is not among the lines of sClients or pSocket is among the lines of sKnown or sSerials[pSocket] is not pSerial then
+      exit mcbDropSilent
+   end if
+   if sBusy is true or the milliseconds - pDue > 1000 then
+      mcbWatchSilent pSocket
+      exit mcbDropSilent
+   end if
+   mcbDropClient pSocket
+end mcbDropSilent
 
 on mcbLineRead pSocket, pData
    local tReply, tError, tOuter
@@ -698,8 +745,19 @@ on mcbLineRead pSocket, pData
       exit mcbLineRead
    end if
    if the number of bytes of pData > kMaxRequestBytes then
+      -- Said before the connection is closed, to the request's id where
+      -- one is found at its start, so that Claude learns why and what to
+      -- do in its place (the client was dropped without a word)
+      try
+         write textEncode(mcbRefusal(mcbLineId(textDecode(byte 1 to 400 of pData, "UTF-8")), mcbTooLongText()) & numToChar(10), "UTF-8") to socket pSocket
+      catch tError
+      end try
       mcbDropClient pSocket
       exit mcbLineRead
+   end if
+   -- A client from its first line that carries the token
+   if pSocket is not among the lines of sKnown and mcbLineHasToken(pData) then
+      put pSocket & return after sKnown
    end if
    -- A request read while an earlier one waits (a status, a call refused
    -- as busy) is answered inside that wait: the earlier one's socket is
@@ -726,6 +784,8 @@ end mcbLineRead
 private command mcbDropClient pSocket
    local tError
    filter sClients without pSocket
+   filter sKnown without pSocket
+   delete variable sSerials[pSocket]
    try
       close socket pSocket
    catch tError
@@ -751,6 +811,8 @@ end shutdown
 on socketClosed pSocket
    if pSocket is among the lines of sClients then
       filter sClients without pSocket
+      filter sKnown without pSocket
+      delete variable sSerials[pSocket]
    else
       pass socketClosed
    end if
@@ -797,6 +859,12 @@ private function mcbAnswerLine pLine, pFromLink
       end if
    else if sToken is empty then
       return mcbRefusal("null", "The bridge is turned off in " & mcbHostName() & ".")
+   end if
+   -- The token before anything is parsed: a line from a socket that does
+   -- not hold it is another program's, and is refused unread (to its id,
+   -- found without parsing, so that a server with an old token is told)
+   if pFromLink is not true and not mcbLineHasToken(pLine) then
+      return mcbRefusal(mcbLineId(pLine), "The token is not the bridge's. Turn the bridge off and on again in " & mcbHostName() & ", then try again.")
    end if
    try
       put xtaJsonParse(pLine) into tRequest
@@ -941,6 +1009,33 @@ private function mcbIsToken pText
    set the caseSensitive to true
    return ("t" & pText) is ("t" & sToken)
 end mcbIsToken
+
+-- True when the line pLine holds the token between quotes, as every
+-- request of the bridge's own server does. Asked before a line is parsed,
+-- and to count a connection as a client; the token's own member is still
+-- compared after the parse (mcbIsToken), as it was.
+private function mcbLineHasToken pLine
+   set the caseSensitive to true
+   return sToken is not empty and pLine contains (quote & sToken & quote)
+end mcbLineHasToken
+
+-- The id of a request line that is not parsed (it holds no token, or is
+-- too long), as JSON: the first "id" near its start when that is a number
+-- or a short string of letters, digits and - _ . : (the server's are),
+-- else null. The sender pairs answers with requests by it.
+private function mcbLineId pLine
+   local tId
+   if matchText(char 1 to 400 of pLine, quote & "id" & quote & "\s*:\s*(" & quote & "[A-Za-z0-9_.:-]{1,80}" & quote & "|-?[0-9]{1,15})\s*[,}]", tId) then
+      return tId
+   end if
+   return "null"
+end mcbLineId
+
+-- What a request longer than kMaxRequestBytes is told
+private function mcbTooLongText
+   return "The request is too long for the bridge to read (more than" && kMaxRequestBytes div 1000000 && "MB), so nothing was done. " & \
+         "For a long script, write it to a file on this computer and call set_script_from_file with the file's path."
+end mcbTooLongText
 
 private function mcbRefusal pId, pText
    return "{" & mcbJsonString("id") & ":" & pId & "," & mcbJsonString("ok") & ":false," & \
@@ -2432,7 +2527,9 @@ private function mcbWithIds pData, pCard, pScale, pSize
       set the rect of image "Card" of tStack to 0, 0, item 1 of pSize, item 2 of pSize
       repeat with tIndex = 1 to the number of controls of pCard
          put the long id of control tIndex of pCard into tControl
-         if not the visible of tControl then
+         -- (a control in a hidden group is visible by its own property,
+         -- and its outline was drawn over nothing)
+         if not the effective visible of tControl then
             next repeat
          end if
          put the rect of tControl into tRect
@@ -2799,13 +2896,18 @@ private function mcbToolSearchScripts pArguments
    end if
    put mcbArg(pArguments, "regex") is "true" into tRegex
    if tRegex then
-      if char 1 to 2 of tText is not "(?" then
+      -- Case is ignored, as the tool says, unless the pattern begins by
+      -- setting flags of its own ((?i), (?-i), (?s), (?m-i:...)). Any
+      -- other pattern that begins "(?", such as (?:a|b), was left as it
+      -- was, and so took the case into account without a word.
+      if not matchText(tText, "^\(\?[imsxUXJ-]+[):]") then
          put "(?i)" & tText into tText
       end if
       try
          get matchText("", tText)
       catch tError
-         return mcbResult("The regular expression cannot be read:" && line 1 of tError, true)
+         return mcbResult("The text is not a regular expression that can be read: look for a bracket that is not closed, or a sign such as ( [ * + ? that needs a backslash before it. " & \
+               "To find the text just as it is written, leave regex out.", true)
       end try
    end if
    if word 1 to -1 of mcbArg(pArguments, "stack") is empty then
@@ -3701,7 +3803,8 @@ private function mcbSaveAsFile pPath, pStack
    end if
    put toLower(tPath) into tLower
    put false into tFound
-   repeat for each item tExtension in ".oxtstack,.livecode,.rev,.livecodescript"
+   -- (the extensions the IDE's own Save As takes: revIDESaveAsFilePath)
+   repeat for each item tExtension in ".oxtstack,.livecode,.rev,.livecodescript,.oxtscript"
       if tLower ends with tExtension then
          put true into tFound
       end if

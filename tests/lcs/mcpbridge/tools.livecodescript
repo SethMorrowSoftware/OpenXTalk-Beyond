@@ -3583,3 +3583,194 @@ on TestTheFirstCopyOfClaudesSettingsIsKept
    TestRemoveTree tRoot
    TestAssert "the stand-in files are cleared away", there is not a folder tRoot
 end TestTheFirstCopyOfClaudesSettingsIsKept
+
+--------------------------------------------------------------------------------
+-- The connection: who counts as a client, the token before a line is
+-- parsed, and a line too long to read. And three smaller things of the
+-- tools: a pattern's case, the labels of a hidden group, and .oxtscript.
+
+-- What each of these tests' sockets was last sent, and the ones the
+-- bridge closed
+local sLines, sClosed
+
+on mcbTestLineBack pSocket, pData
+   put pData into sLines[pSocket]
+end mcbTestLineBack
+
+on socketClosed pSocket
+   put pSocket & return after sClosed
+   pass socketClosed
+end socketClosed
+
+-- Sends pLine on pSocket and gives back the line that answers it, parsed;
+-- empty when none came in pSeconds
+private function TestAskOnSocket pSocket, pLine, pSeconds
+   local tStart
+   put empty into sLines[pSocket]
+   write textEncode(pLine & numToChar(10), "UTF-8") to socket pSocket
+   read from socket pSocket until numToChar(10) with message "mcbTestLineBack"
+   put the milliseconds into tStart
+   repeat while sLines[pSocket] is empty and the milliseconds - tStart < pSeconds * 1000 and not (pSocket is among the lines of sClosed)
+      wait 20 milliseconds with messages
+   end repeat
+   if sLines[pSocket] is empty then
+      return empty
+   end if
+   return xtaJsonParse(line 1 of textDecode(sLines[pSocket], "UTF-8"))
+end TestAskOnSocket
+
+private function TestHelloLine pId, pToken
+   return "{" & quote & "id" & quote & ":" & pId & "," & quote & "token" & quote & ":" & quote & pToken & quote & "," & \
+         quote & "method" & quote & ":" & quote & "hello" & quote & "}"
+end TestHelloLine
+
+on TestOnlyAClientWithTheTokenIsCounted
+   local tSilent, tClaude, tReply, tStart
+   TestStart
+   put "127.0.0.1:" & mcbServerPort() & "|silent" into tSilent
+   put "127.0.0.1:" & mcbServerPort() & "|claude" into tClaude
+   put empty into sClosed
+   open socket to tSilent
+   open socket to tClaude
+   wait 300 milliseconds with messages
+   TestAssert "a connection that has said nothing is not a client", mcbServerClients() is 0
+   -- A line without the token is refused before it is read as JSON,
+   -- which this one is not, and to its id
+   put TestAskOnSocket(tSilent, "{" & quote & "id" & quote & ":3," & quote & "token" & quote & ":" & quote & "0123" & quote & "," & quote & "method" & quote & ":", 10) into tReply
+   TestAssert "a line without the token is refused for its token, unread", xtaJsonText(xtaJsonMember(tReply, "ok")) is "false" \
+         and xtaJsonText(xtaJsonMember(tReply, "error")) contains "token" and xtaJsonText(xtaJsonMember(tReply, "id")) is 3
+   put TestAskOnSocket(tSilent, "{" & quote & "id" & quote & ":" & quote & "0f3a-12" & quote & "," & quote & "method" & quote & ":" & quote & "hello" & quote & "}", 10) into tReply
+   TestAssert "its id comes back when it is a string too", xtaJsonText(xtaJsonMember(tReply, "id")) is "0f3a-12" \
+         and xtaJsonText(xtaJsonMember(tReply, "error")) contains "token"
+   TestAssert "and its sender is still not a client", mcbServerClients() is 0
+   read from socket tSilent until numToChar(10) with message "mcbTestLineBack"
+   put TestAskOnSocket(tClaude, TestHelloLine(5, TestToken()), 10) into tReply
+   TestAssert "a hello with the token is answered", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true"
+   TestAssert "and its sender is a client", mcbServerClients() is 1
+   put TestAskOnSocket(tClaude, "{" & quote & "id" & quote & ":6," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & quote & "method" & quote & ":", 10) into tReply
+   TestAssert "with the token, a line that is not JSON is said to be that", xtaJsonText(xtaJsonMember(tReply, "error")) contains "not JSON"
+   -- The one that never sent the token is closed after a few seconds
+   put the milliseconds into tStart
+   repeat while not (tSilent is among the lines of sClosed) and the milliseconds - tStart < 15000
+      wait 50 milliseconds with messages
+   end repeat
+   TestDiagnostic "closed after" && the milliseconds - tStart && "ms more"
+   TestAssert "the connection without the token is closed by the bridge", tSilent is among the lines of sClosed
+   TestAssert "the client's is not", not (tClaude is among the lines of sClosed) and mcbServerClients() is 1
+   put TestAskOnSocket(tClaude, TestHelloLine(7, TestToken()), 10) into tReply
+   TestAssert "and is still answered", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" and xtaJsonText(xtaJsonMember(tReply, "id")) is 7
+   close socket tClaude
+   put the milliseconds into tStart
+   repeat while mcbServerClients() is not 0 and the milliseconds - tStart < 5000
+      wait 50 milliseconds with messages
+   end repeat
+   TestDiagnostic "gone after" && the milliseconds - tStart && "ms"
+   TestAssert "a client that goes is no longer counted", mcbServerClients() is 0
+end TestOnlyAClientWithTheTokenIsCounted
+
+on TestALineTooLongIsAnswered
+   local tSocket, tReply, tBig, tStart
+   TestStart
+   put "127.0.0.1:" & mcbServerPort() & "|long" into tSocket
+   put empty into sClosed
+   open socket to tSocket
+   put TestAskOnSocket(tSocket, TestHelloLine(1, TestToken()), 10) into tReply
+   TestAssert "connected", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" and mcbServerClients() is 1
+   -- More than the 8 MB the bridge reads in a line
+   put "0123456789" into tBig
+   repeat 20 times
+      put tBig & tBig into tBig
+   end repeat
+   put TestAskOnSocket(tSocket, "{" & quote & "id" & quote & ":" & quote & "abc-2" & quote & "," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
+         quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & "make_changes" & quote & "," & \
+         quote & "arguments" & quote & ":{" & quote & "x" & quote & ":" & quote & tBig & quote & "}}", 60) into tReply
+   TestDiagnostic xtaJsonText(xtaJsonMember(tReply, "error"))
+   TestAssert "a line too long is answered, to its id", xtaJsonText(xtaJsonMember(tReply, "ok")) is "false" and xtaJsonText(xtaJsonMember(tReply, "id")) is "abc-2"
+   TestAssert "and told what to do in its place", xtaJsonText(xtaJsonMember(tReply, "error")) contains "too long" \
+         and xtaJsonText(xtaJsonMember(tReply, "error")) contains "set_script_from_file"
+   read from socket tSocket until numToChar(10) with message "mcbTestLineBack"
+   put the milliseconds into tStart
+   repeat while not (tSocket is among the lines of sClosed) and the milliseconds - tStart < 10000
+      wait 50 milliseconds with messages
+   end repeat
+   TestAssert "then its connection is closed, as before", tSocket is among the lines of sClosed and mcbServerClients() is 0
+   -- The web IDE's link says the same
+   mcbServerStop
+   TestStartLink
+   put xtaJsonParse(mcbLinkHandle("{" & quote & "id" & quote & ":1," & quote & "method" & quote & ":" & quote & "hello" & quote & "," & quote & "x" & quote & ":" & quote & tBig & quote & "}")) into tReply
+   TestAssert "the link names the way round too", xtaJsonText(xtaJsonMember(tReply, "error")) contains "set_script_from_file"
+end TestALineTooLongIsAnswered
+
+on TestAPatternsCaseIsIgnoredUnlessItSaysSo
+   local tStack, tReply
+   TestStart
+   put TestUserStack() into tStack
+   set the script of tStack to "on mouseUp" & return & "  Beep" & return & "  ask " & quote & "Name?" & quote & return & "end mouseUp"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`(?:beep|answer)`,`regex`:true}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a pattern that begins with a group ignores case like any other", TestText(tReply) contains "line 2 (in on mouseUp): Beep"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`(?=beep)`,`regex`:true}") into tReply
+   TestAssert "so does one that begins by looking ahead", TestText(tReply) contains "line 2 (in on mouseUp): Beep"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`(?-i)beep`,`regex`:true}") into tReply
+   TestAssert "a pattern that sets the case flag itself keeps its own", TestText(tReply) contains "No script contains"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`(?-i)Beep`,`regex`:true}") into tReply
+   TestAssert "and finds what matches in its case", TestText(tReply) contains "line 2 (in on mouseUp): Beep"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`(?i)BEEP`,`regex`:true}") into tReply
+   TestAssert "(?i) as before", TestText(tReply) contains "line 2 (in on mouseUp): Beep"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`BEEP|ASK`,`regex`:true}") into tReply
+   TestAssert "a plain pattern as before", TestText(tReply) contains "Found in 2 lines"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`(beep`,`regex`:true}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a pattern that cannot be read is said so in words, not in numbers", TestIsError(tReply) \
+         and TestText(tReply) contains "regular expression" and not matchText(TestText(tReply), "[0-9]+,[0-9]+")
+end TestAPatternsCaseIsIgnoredUnlessItSaysSo
+
+on TestLabelsLeaveOutAControlInAHiddenGroup
+   local tStack, tReply, tHidden, tEmpty
+   TestStart
+   put TestUserStack() into tStack
+   delete button "Go" of tStack
+   set the defaultStack to kUserStack
+   create group "Box"
+   create button "In" in group "Box"
+   set the rect of button "In" of tStack to 40, 40, 200, 80
+   set the visible of group "Box" of tStack to false
+   TestAssert "a control in a hidden group is visible by its own property, and not by the effective one", \
+         the visible of button "In" of tStack and not the effective visible of button "In" of tStack
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`labels`:true}") into tReply
+   put xtaJsonText(xtaJsonMember(tReply, "image")) into tHidden
+   delete group "Box" of tStack
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`labels`:true}") into tReply
+   put xtaJsonText(xtaJsonMember(tReply, "image")) into tEmpty
+   TestAssert "both pictures were taken", tHidden is not empty and tEmpty is not empty
+   TestAssert "nothing is outlined for a control nobody can see", tHidden is tEmpty
+   -- A control that is seen is still outlined
+   create button "Seen"
+   put TestCall("look_at_card", "{`stack`:`" & kUserStack & "`,`labels`:true}") into tReply
+   TestAssert "one that is seen is outlined, as before", xtaJsonText(xtaJsonMember(tReply, "image")) is not tEmpty
+end TestLabelsLeaveOutAControlInAHiddenGroup
+
+on TestSaveKnowsOxtscript
+   local tStack, tReply, tFolder, tFile
+   TestStart
+   put TestUserStack() into tStack
+   delete button "Go" of tStack
+   set the script of tStack to "on doIt" & return & "end doIt"
+   set the scriptOnly of tStack to true
+   put specialFolderPath("temporary") & "/mcbtest-oxtscript-" & the milliseconds into tFolder
+   create folder tFolder
+   put tFolder & "/lib.oxtscript" into tFile
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("save_stack", "{`stack`:`" & kUserStack & "`,`file`:`" & tFile & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a script only stack is saved as .oxtscript, with nothing added", not TestIsError(tReply) and there is a file tFile \
+         and there is not a file (tFile & ".livecodescript") and the effective filename of tStack is tFile
+   TestAssert "as a script only stack's file", url ("file:" & tFile) begins with "script "
+   if there is a file tFile then
+      delete file tFile
+   end if
+   if there is a file (tFile & ".livecodescript") then
+      delete file (tFile & ".livecodescript")
+   end if
+   delete folder tFolder
+end TestSaveKnowsOxtscript
