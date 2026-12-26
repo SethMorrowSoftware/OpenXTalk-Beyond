@@ -3629,7 +3629,7 @@ end xtaDictionaryLookup
 -- When that library has none of the name, the answer is as without it,
 -- and says so.
 private function xtaDictionaryTermAnswer pTerm, pLibrary
-   local tTerm, tEntries, tError, tAnswer
+   local tTerm, tFiled, tEntries, tError, tAnswer
    put pTerm into tTerm
    put 0 into tAnswer["found"]
    if pLibrary is not empty then
@@ -3653,6 +3653,14 @@ private function xtaDictionaryTermAnswer pTerm, pLibrary
       if the number of elements of tEntries is 0 and word 1 of tTerm is "the" and the number of words of tTerm > 1 then
          put word 2 to -1 of tTerm into tTerm
          put ideDocsFetchLCSData(tTerm) into tEntries
+      end if
+      -- The Dictionary files < and > in a name as &lt; and &gt;: the
+      -- entries of <, >, <=, >= and <> had "no entry" by their own names
+      if the number of elements of tEntries is 0 and (tTerm contains "<" or tTerm contains ">") then
+         put tTerm into tFiled
+         replace "<" with "&lt;" in tFiled
+         replace ">" with "&gt;" in tFiled
+         put ideDocsFetchLCSData(tFiled) into tEntries
       end if
    catch tError
       put "The Dictionary cannot be read here." into tAnswer["text"]

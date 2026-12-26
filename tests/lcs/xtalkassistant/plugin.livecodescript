@@ -4984,3 +4984,34 @@ on TestAScriptReadInPartIsKnownWhenItsStackIsRenamedOrSaved
    delete stack "xtaTestElse"
    delete file tFile
 end TestAScriptReadInPartIsKnownWhenItsStackIsRenamedOrSaved
+
+-- The Dictionary files the entries of <, >, <=, >= and <> under names
+-- with &lt; and &gt; in them, so each of these had "no entry" when it was
+-- asked for as it is written in a script.
+on TestTheDictionaryFindsTheComparisonOperators
+   local tAnswer
+   -- (the window's opening loads the core, which has the lookup)
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   dictTestAdd "LiveCode Script", "&lt;", "operator", "True if the first value is less than the second.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "&gt;=", "operator", "True if the first value is greater than or equal to the second.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "&lt;&gt;", "operator", "True if two values are not equal.", empty, "1.0"
+   xtaDictionaryForget
+   put xtaDictionaryLookup("<") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "< has its entry", tAnswer["found"] is 1 and tAnswer["error"] is false \
+         and "Summary: True if the first value is less than the second." is among the lines of tAnswer["text"]
+   TestAssert "and the answer names it as it was asked for", line 1 of tAnswer["text"] begins with ("The Dictionary's entry for" && quote & "<" & quote) \
+         and tAnswer["summary"] is ("Looked up" && quote & "<" & quote && "in the Dictionary")
+   put xtaDictionaryLookup(">=") into tAnswer
+   TestAssert ">= has its entry", tAnswer["found"] is 1 \
+         and "Summary: True if the first value is greater than or equal to the second." is among the lines of tAnswer["text"]
+   put xtaDictionaryLookup("<>") into tAnswer
+   TestAssert "<> has its entry", tAnswer["found"] is 1 and "Summary: True if two values are not equal." is among the lines of tAnswer["text"]
+   put xtaDictionaryLookup("&lt;") into tAnswer
+   TestAssert "the name the Dictionary files it under still finds it", tAnswer["found"] is 1 \
+         and tAnswer["text"] is xtaDictionaryText("&lt;", ideDocsFetchLCSData("&lt;"))
+   put xtaDictionaryLookup("<<") into tAnswer
+   TestAssert "a sign with no entry has none, as before", tAnswer["found"] is 0 and tAnswer["text"] begins with "The Dictionary has no entry for"
+   TestRemoveDictionary
+end TestTheDictionaryFindsTheComparisonOperators
