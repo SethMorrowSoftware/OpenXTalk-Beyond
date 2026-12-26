@@ -170,6 +170,8 @@ const OUTPUT_WAIT_MS = envMs('OXT_MCP_OUTPUT_WAIT_MS', 30000);
 // the latest (letCallsGo)
 const INPUT_QUIET_MS = envMs('OXT_MCP_INPUT_QUIET_MS', 100);
 const INPUT_LOOKS = 30;
+// A write to the client that took this long stood still for it (writeMessage)
+const STOOD_STILL_MS = 50;
 // For the web IDE (see the top of this file): whether this server is for
 // it, the port it listens on for the tab, the key the two ends share, the
 // origins it lets connect, the largest message it reads from the tab (a
@@ -2771,15 +2773,30 @@ async function pendingResult(args, state) {
 // answer was there, and each was sent on, its picture kept with the rest.
 // inputPaused: nothing is read from the client. inputHeld: calls wait, from
 // then until what it wrote meanwhile has been read too (letCallsGo). holds
-// counts how often reading was stopped.
+// counts how often that began.
+// On Windows Node.js writes to a pipe there and then: nothing waits in
+// memory, but the whole server stands still until the client has taken the
+// message, and what it wrote meanwhile is unread as the write ends. Calls
+// wait for that there too: a run that the user had stopped went to
+// OXT-Beyond, as its cancellation was read just after it.
 let inputPaused = false;
 let inputHeld = false;
 let holds = 0;
 let outputWaiters = [];
 
 function writeMessage(message) {
-  process.stdout.write(JSON.stringify(message) + '\n');
-  if (inputPaused || !(process.stdout.writableLength > OUTPUT_HIGH_BYTES)) {
+  const line = JSON.stringify(message) + '\n';
+  const began = performance.now();
+  process.stdout.write(line);
+  if (inputPaused) {
+    return;
+  }
+  if (!(process.stdout.writableLength > OUTPUT_HIGH_BYTES)) {
+    if (performance.now() - began >= STOOD_STILL_MS) {
+      inputHeld = true;
+      holds++;
+      letCallsGo();
+    }
     return;
   }
   inputPaused = true;

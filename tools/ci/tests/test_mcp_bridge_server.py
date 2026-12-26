@@ -2013,8 +2013,163 @@ class McpBridgeWebServerTest(McpBridgeServerBase):
         self.assertTrue(self.wait_for(self.listening, 5))
 
 
+# Standard output as Node.js has it on Windows for a pipe (net.js: "Make
+# stdout and stderr blocking on Windows", makeSyncWrite), loaded into the
+# server before its own code, for the tests of that on other systems
+WRITES_AT_ONCE = r'''
+'use strict';
+const fs = require('fs');
+const out = process.stdout;
+const moment = new Int32Array(new SharedArrayBuffer(4));
+out._handle.setBlocking(true);
+out._writev = null;
+out._write = (chunk, encoding, done) => {
+  let left = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding);
+  while (left.length > 0) {
+    try {
+      left = left.subarray(fs.writeSync(1, left));
+    } catch (e) {
+      if (e.code !== 'EAGAIN') {
+        done(e);
+        return;
+      }
+      Atomics.wait(moment, 0, 0, 2);
+    }
+  }
+  done();
+};
+'''
+
+
+def bytes_waiting(pipe):
+    """How many bytes wait in a pipe to be read. None of them is taken."""
+    if os.name == 'nt':
+        import ctypes
+        import msvcrt
+        count = ctypes.c_ulong()
+        if not ctypes.windll.kernel32.PeekNamedPipe(ctypes.c_void_p(msvcrt.get_osfhandle(pipe.fileno())),
+                                                    None, 0, None, ctypes.byref(count), None):
+            raise ctypes.WinError()
+        return count.value
+    import fcntl
+    import termios
+    return struct.unpack('i', fcntl.ioctl(pipe.fileno(), termios.FIONREAD, bytes(4)))[0]
+
+
+class McpBridgeServerUnreadBase(McpBridgeServerBase):
+    """A client that takes no answers, as one that is busy or stuck, and
+    pictures of 6 MB for it to leave untaken (writeMessage in server.js)."""
+
+    # Whether the server stands still in a write until the client takes it
+    # (WRITES_AT_ONCE), where elsewhere what the pipe does not hold waits in
+    # its memory and it goes on
+    stands_still = os.name == 'nt'
+
+    def needs_a_server_that_goes_on(self):
+        if self.stands_still:
+            self.skipTest('Node.js writes to a pipe there and then here: the server stands still until the client reads')
+
+    def start_unread(self, **settings):
+        """Starts a server whose standard output nobody reads yet, as a
+        client that is busy or stuck; read_on() begins to read it."""
+        env = dict(os.environ, OXT_MCP_BRIDGE_FILE=self.info, OXT_MCP_TIMEOUT_MS='20000', **settings)
+        if self.stands_still and os.name != 'nt':
+            script = os.path.join(self.folder, 'writes-at-once.js')
+            with open(script, 'w', encoding='utf-8') as f:
+                f.write(WRITES_AT_ONCE)
+            env['NODE_OPTIONS'] = (env.get('NODE_OPTIONS', '') + ' --require ' + json.dumps(script)).strip()
+        self.proc = subprocess.Popen([NODE, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        proc = self.proc
+        proc.lines = queue.Queue()
+        proc.errors = []
+
+        def err():
+            try:
+                for chunk in iter(lambda: proc.stderr.read1(4096), b''):
+                    proc.errors.append(chunk)
+            except (OSError, ValueError):
+                pass
+
+        def out():
+            try:
+                for line in iter(proc.stdout.readline, b''):
+                    proc.lines.put(line)
+            except (OSError, ValueError):
+                pass
+            proc.lines.put(None)
+        proc.readers = [threading.Thread(target=err, daemon=True)]
+        proc.readers[0].start()
+
+        def read_on():
+            proc.readers.append(threading.Thread(target=out, daemon=True))
+            proc.readers[-1].start()
+        return read_on
+
+    def big_pictures(self):
+        """A stand-in whose look_at_card gives a picture of 6 MB."""
+        picture = 'A' * (6 * 1024 * 1024)
+
+        def handler(request):
+            if request['tool'] == 'look_at_card':
+                return {'ok': True, 'isError': False, 'text': 'A picture', 'image': picture, 'imageType': 'image/png'}
+            return {'ok': True, 'isError': False, 'text': request['tool']}
+        self.start_oxt(handler)
+
+    def ask_unread(self, *calls):
+        """initialize and the calls, (tool, arguments) each, written at once
+        as a client that asks for several things does; the calls' ids."""
+        messages = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {
+            'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}}}]
+        messages += [{'jsonrpc': '2.0', 'id': 10 + index, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}
+                     for index, (name, arguments) in enumerate(calls)]
+        self.write(*messages)
+        self.next_id = 100
+        return [message['id'] for message in messages[1:]]
+
+    def wait_for_the_picture(self):
+        """Waits until the first picture waits to be taken: its beginning is
+        in the pipe (the answer to initialize alone is some 2 KB), so the
+        rest of it is in the server. However slow the computer: a moment
+        fixed beforehand was too short on GitHub's, and the calls that were
+        to come after the picture came before it."""
+        self.assertTrue(self.wait_for(lambda: bytes_waiting(self.proc.stdout) > 8000, 60), 'the picture did not come')
+        # Longer than STOOD_STILL_MS in server.js
+        time.sleep(0.2)
+
+    def write(self, *messages):
+        """Writes the messages at once, in one write."""
+        self.proc.stdin.write(''.join(json.dumps(message) + '\n' for message in messages).encode('utf-8'))
+        self.proc.stdin.flush()
+
+    def write_aside(self, *messages):
+        """write, in a thread of its own; the event returned is set when it
+        has written all of it, which more than a pipe holds never is while
+        nothing is read."""
+        written = threading.Event()
+
+        def write():
+            try:
+                self.write(*messages)
+            except (OSError, ValueError):
+                pass
+            written.set()
+        threading.Thread(target=write, daemon=True).start()
+        return written
+
+    def calls_got(self):
+        return [r.get('tool') for r in self.oxt.requests if r['method'] == 'call']
+
+    def wait_for(self, condition, seconds=10):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if condition():
+                return True
+            time.sleep(0.02)
+        return bool(condition())
+
+
 @unittest.skipUnless(NODE, 'Node.js is not installed')
-class McpBridgeServerFaultsTest(McpBridgeServerBase):
+class McpBridgeServerFaultsTest(McpBridgeServerUnreadBase):
     """The faults of the review of 25 December 2026 (its item 13), with the
     desktop IDE."""
 
@@ -2215,141 +2370,6 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
             reply = self.request('tools/call')
             self.assertEqual(reply['result']['content'][0]['text'], 'There is no tool named "undefined".', version)
             self.assertTrue(reply['result']['isError'], version)
-
-    def start_unread(self, **settings):
-        """Starts a server whose standard output nobody reads yet, as a
-        client that is busy or stuck; read_on() begins to read it."""
-        env = dict(os.environ, OXT_MCP_BRIDGE_FILE=self.info, OXT_MCP_TIMEOUT_MS='20000', **settings)
-        self.proc = subprocess.Popen([NODE, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-        proc = self.proc
-        proc.lines = queue.Queue()
-        proc.errors = []
-
-        def err():
-            try:
-                for chunk in iter(lambda: proc.stderr.read1(4096), b''):
-                    proc.errors.append(chunk)
-            except (OSError, ValueError):
-                pass
-
-        def out():
-            try:
-                for line in iter(proc.stdout.readline, b''):
-                    proc.lines.put(line)
-            except (OSError, ValueError):
-                pass
-            proc.lines.put(None)
-        proc.readers = [threading.Thread(target=err, daemon=True)]
-        proc.readers[0].start()
-
-        def read_on():
-            proc.readers.append(threading.Thread(target=out, daemon=True))
-            proc.readers[-1].start()
-        return read_on
-
-    def big_pictures(self):
-        """A stand-in whose look_at_card gives a picture of 6 MB."""
-        picture = 'A' * (6 * 1024 * 1024)
-
-        def handler(request):
-            if request['tool'] == 'look_at_card':
-                return {'ok': True, 'isError': False, 'text': 'A picture', 'image': picture, 'imageType': 'image/png'}
-            return {'ok': True, 'isError': False, 'text': request['tool']}
-        self.start_oxt(handler)
-
-    def calls_got(self):
-        return [r.get('tool') for r in self.oxt.requests if r['method'] == 'call']
-
-    def test_a_client_that_does_not_read_is_not_asked_for_more(self):
-        # The client takes no answers (it is busy, or stuck) and goes on
-        # asking: every answer was kept in memory until it read again. Now
-        # nothing more is read from it while megabytes wait to be taken.
-        self.big_pictures()
-        read_on = self.start_unread()
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        picture = self.send('tools/call', {'name': 'look_at_card', 'arguments': {}})
-        self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card']))
-        time.sleep(0.7)
-        later = [self.send('tools/call', {'name': 'list_stacks', 'arguments': {}}) for _ in range(3)]
-        time.sleep(1.2)
-        self.assertEqual(self.calls_got(), ['look_at_card'], 'no call is read while the picture waits to be taken')
-        # The client reads again: everything asked is answered, in order
-        read_on()
-        self.assertIn('serverInfo', self.receive()['result'])
-        reply = self.receive()
-        self.assertEqual(reply['id'], picture)
-        self.assertEqual(len(reply['result']['content'][1]['data']), 6 * 1024 * 1024)
-        self.assertEqual([self.receive()['id'] for _ in later], later)
-        self.assertEqual(self.calls_got(), ['look_at_card', 'list_stacks', 'list_stacks', 'list_stacks'])
-
-    def test_a_client_that_does_not_read_is_read_again_after_a_while(self):
-        # Never for good: a client stuck writing its requests while it reads
-        # nothing would stay stuck. After OXT_MCP_OUTPUT_WAIT_MS it is read
-        # again, as before 0.4.0
-        self.big_pictures()
-        read_on = self.start_unread(OXT_MCP_OUTPUT_WAIT_MS='600')
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        self.send('tools/call', {'name': 'look_at_card', 'arguments': {}})
-        self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card']))
-        time.sleep(0.3)
-        self.send('tools/call', {'name': 'list_stacks', 'arguments': {}})
-        self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card', 'list_stacks'], 5))
-        read_on()
-        self.assertIn('serverInfo', self.receive()['result'])
-
-    def test_calls_sent_at_once_wait_for_the_client_to_take_the_answers(self):
-        # Six calls for a picture are sent at once, and no answer is taken.
-        # All six were read before the first answer was there, so that
-        # holding standard input did not hold them: each was sent to
-        # OXT-Beyond and its picture kept in memory with the rest. Now the
-        # next is not sent while megabytes of answers wait.
-        self.big_pictures()
-        read_on = self.start_unread()
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        ids = [self.send('tools/call', {'name': 'look_at_card', 'arguments': {}}) for _ in range(6)]
-        self.assertTrue(self.wait_for(lambda: len(self.calls_got()) >= 1))
-        time.sleep(2)
-        self.assertLessEqual(len(self.calls_got()), 2, 'the rest wait for the client to take the first')
-        # The client reads again: every call is made and answered, in order
-        read_on()
-        self.assertIn('serverInfo', self.receive()['result'])
-        for sent in ids:
-            reply = self.receive()
-            self.assertEqual(reply['id'], sent)
-            self.assertEqual(len(reply['result']['content'][1]['data']), 6 * 1024 * 1024)
-        self.assertEqual(self.calls_got(), ['look_at_card'] * 6)
-
-    def test_a_call_that_waited_too_long_for_the_client_says_so(self):
-        # A call that waits its turn longer than OXT_MCP_BUSY_WAIT_MS is
-        # refused and not sent later. Here it is the client that holds it
-        # up, and the refusal says that, not that OXT-Beyond is busy
-        self.big_pictures()
-        read_on = self.start_unread(OXT_MCP_BUSY_WAIT_MS='1500')
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        ids = [self.send('tools/call', {'name': 'look_at_card', 'arguments': {}}) for _ in range(5)]
-        self.assertTrue(self.wait_for(lambda: len(self.calls_got()) >= 1))
-        time.sleep(2.5)
-        made = len(self.calls_got())
-        self.assertLessEqual(made, 2)
-        read_on()
-        self.assertIn('serverInfo', self.receive()['result'])
-        replies = [self.receive() for _ in ids]
-        self.assertEqual(sorted(reply['id'] for reply in replies), ids)
-        refused = [reply['result'] for reply in replies if reply['result'].get('isError')]
-        self.assertEqual(len(refused), len(ids) - made)
-        for result in refused:
-            self.assertEqual(result['content'][0]['text'], 'Not sent to OXT-Beyond, and nothing was done: your app has not yet '
-                             'taken the answers to earlier calls. Send this call again.')
-        time.sleep(0.3)
-        self.assertEqual(len(self.calls_got()), made, 'a call that was refused is not sent later')
-
-    def wait_for(self, condition, seconds=10):
-        deadline = time.time() + seconds
-        while time.time() < deadline:
-            if condition():
-                return True
-            time.sleep(0.02)
-        return bool(condition())
 
     def test_the_version_agreed_is_kept_through_a_reload(self):
         # The file serving is loaded again (OXT-Beyond was updated): the
@@ -3514,7 +3534,91 @@ class McpBridgeServerNamesInOtherCaseTest(McpBridgeServerBase):
 
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
-class McpBridgeServerCancelWhileHeldTest(McpBridgeServerBase):
+class McpBridgeServerUnreadAnswersTest(McpBridgeServerUnreadBase):
+    """What the server does for a client that takes no answers."""
+
+    def test_a_client_that_does_not_read_is_not_asked_for_more(self):
+        # The client takes no answers (it is busy, or stuck) and goes on
+        # asking: every answer was kept in memory until it read again. Now
+        # nothing more is read from it while megabytes wait to be taken.
+        self.big_pictures()
+        read_on = self.start_unread()
+        [picture] = self.ask_unread(('look_at_card', {}))
+        self.wait_for_the_picture()
+        later = [self.send('tools/call', {'name': 'list_stacks', 'arguments': {}}) for _ in range(3)]
+        time.sleep(1.2)
+        self.assertEqual(self.calls_got(), ['look_at_card'], 'no call is read while the picture waits to be taken')
+        # The client reads again: everything asked is answered, in order
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+        reply = self.receive()
+        self.assertEqual(reply['id'], picture)
+        self.assertEqual(len(reply['result']['content'][1]['data']), 6 * 1024 * 1024)
+        self.assertEqual([self.receive()['id'] for _ in later], later)
+        self.assertEqual(self.calls_got(), ['look_at_card', 'list_stacks', 'list_stacks', 'list_stacks'])
+
+    def test_a_client_that_does_not_read_is_read_again_after_a_while(self):
+        # Never for good: a client stuck writing its requests while it reads
+        # nothing would stay stuck. After OXT_MCP_OUTPUT_WAIT_MS it is read
+        # again, as before 0.4.0
+        self.needs_a_server_that_goes_on()
+        self.big_pictures()
+        read_on = self.start_unread(OXT_MCP_OUTPUT_WAIT_MS='600')
+        self.ask_unread(('look_at_card', {}))
+        self.wait_for_the_picture()
+        self.send('tools/call', {'name': 'list_stacks', 'arguments': {}})
+        self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card', 'list_stacks'], 30))
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+
+    def test_calls_sent_at_once_wait_for_the_client_to_take_the_answers(self):
+        # Six calls for a picture are sent at once, and no answer is taken.
+        # All six were read before the first answer was there, so that
+        # holding standard input did not hold them: each was sent to
+        # OXT-Beyond and its picture kept in memory with the rest. Now the
+        # next is not sent while megabytes of answers wait.
+        self.big_pictures()
+        read_on = self.start_unread()
+        ids = self.ask_unread(*[('look_at_card', {})] * 6)
+        self.wait_for_the_picture()
+        time.sleep(1)
+        self.assertLessEqual(len(self.calls_got()), 2, 'the rest wait for the client to take the first')
+        # The client reads again: every call is made and answered, in order
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+        for sent in ids:
+            reply = self.receive()
+            self.assertEqual(reply['id'], sent)
+            self.assertEqual(len(reply['result']['content'][1]['data']), 6 * 1024 * 1024)
+        self.assertEqual(self.calls_got(), ['look_at_card'] * 6)
+
+    def test_a_call_that_waited_too_long_for_the_client_says_so(self):
+        # A call that waits its turn longer than OXT_MCP_BUSY_WAIT_MS is
+        # refused and not sent later. Here it is the client that holds it
+        # up, and the refusal says that, not that OXT-Beyond is busy
+        self.big_pictures()
+        # (the picture must come sooner than that, on a slow computer too)
+        read_on = self.start_unread(OXT_MCP_BUSY_WAIT_MS='6000')
+        ids = self.ask_unread(*[('look_at_card', {})] * 5)
+        self.wait_for_the_picture()
+        time.sleep(6.5)
+        made = len(self.calls_got())
+        self.assertLessEqual(made, 2)
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+        replies = [self.receive() for _ in ids]
+        self.assertEqual(sorted(reply['id'] for reply in replies), ids)
+        refused = [reply['result'] for reply in replies if reply['result'].get('isError')]
+        self.assertEqual(len(refused), len(ids) - made)
+        for result in refused:
+            self.assertEqual(result['content'][0]['text'], 'Not sent to OXT-Beyond, and nothing was done: your app has not yet '
+                             'taken the answers to earlier calls. Send this call again.')
+        time.sleep(0.3)
+        self.assertEqual(len(self.calls_got()), made, 'a call that was refused is not sent later')
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerCancelWhileHeldTest(McpBridgeServerUnreadBase):
     """A call the client cancels while the server reads nothing from it
     (the client takes no answers: writeMessage in server.js)."""
 
@@ -3525,18 +3629,12 @@ class McpBridgeServerCancelWhileHeldTest(McpBridgeServerBase):
         # hold was made to read first, the call went to OXT-Beyond the
         # moment the answers were taken, before the cancellation was read:
         # a run the user had stopped was asked for, or ran, all the same.
-        faults = McpBridgeServerFaultsTest
-        faults.big_pictures(self)
-        read_on = faults.start_unread(self)
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        # Written at once, as a client that asks for several things does
-        calls = [{'jsonrpc': '2.0', 'id': 10 + index, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}
-                 for index, (name, arguments) in enumerate((('look_at_card', {}), ('look_at_card', {}), ('run_code', {'code': 'put 1'})))]
-        self.proc.stdin.write(''.join(json.dumps(call) + '\n' for call in calls).encode('utf-8'))
-        self.proc.stdin.flush()
-        self.assertTrue(faults.wait_for(self, lambda: len(faults.calls_got(self)) >= 1))
-        time.sleep(1.5)
-        self.assertNotIn('run_code', faults.calls_got(self), 'the run waits while the pictures are not taken')
+        self.big_pictures()
+        read_on = self.start_unread()
+        self.ask_unread(('look_at_card', {}), ('look_at_card', {}), ('run_code', {'code': 'put 1'}))
+        self.wait_for_the_picture()
+        time.sleep(1)
+        self.assertNotIn('run_code', self.calls_got(), 'the run waits while the pictures are not taken')
         self.send('notifications/cancelled', {'requestId': 12, 'reason': 'the user pressed stop'}, notify=True)
         time.sleep(0.3)
         read_on()
@@ -3546,7 +3644,7 @@ class McpBridgeServerCancelWhileHeldTest(McpBridgeServerBase):
         # is that of the call after it
         after = self.send('tools/call', {'name': 'list_stacks', 'arguments': {}})
         self.assertEqual(self.receive()['id'], after)
-        self.assertEqual(faults.calls_got(self), ['look_at_card', 'look_at_card', 'list_stacks'])
+        self.assertEqual(self.calls_got(), ['look_at_card', 'look_at_card', 'list_stacks'])
 
     def test_nothing_is_read_from_a_client_that_takes_no_answers(self):
         # That standard input itself is left unread. The calls are held
@@ -3554,25 +3652,12 @@ class McpBridgeServerCancelWhileHeldTest(McpBridgeServerBase):
         # OXT-Beyond got pass with standard input read all the while, and
         # none of them holds this: what the client writes stays in its
         # pipe, and a client that writes more than the pipe holds waits.
-        faults = McpBridgeServerFaultsTest
-        faults.big_pictures(self)
-        read_on = faults.start_unread(self)
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        self.send('tools/call', {'name': 'look_at_card', 'arguments': {}})
-        self.assertTrue(faults.wait_for(self, lambda: faults.calls_got(self) == ['look_at_card']))
-        time.sleep(0.7)
+        self.big_pictures()
+        read_on = self.start_unread()
+        self.ask_unread(('look_at_card', {}))
+        self.wait_for_the_picture()
         # 2 MB of pings: far more than a pipe and the server's own buffer hold
-        pings = (json.dumps({'jsonrpc': '2.0', 'id': 'p', 'method': 'ping'}) + '\n').encode('utf-8') * 50000
-        written = threading.Event()
-
-        def write():
-            try:
-                self.proc.stdin.write(pings)
-                self.proc.stdin.flush()
-            except (OSError, ValueError):
-                pass
-            written.set()
-        threading.Thread(target=write, daemon=True).start()
+        written = self.write_aside(*[{'jsonrpc': '2.0', 'id': 'p', 'method': 'ping'}] * 50000)
         self.assertFalse(written.wait(1.5), 'the server read on while megabytes of answers waited to be taken')
         # The client reads again, and so does the server
         read_on()
@@ -4085,7 +4170,7 @@ class McpBridgeWebPageOnAnOlderNodeTest(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
-class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
+class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerUnreadBase):
     """A call that waited while nothing was read from the client (it took
     no answers: writeMessage in server.js) goes to OXT-Beyond only once
     what the client wrote meanwhile has been read, however much it is: the
@@ -4095,43 +4180,15 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
         """A server with the pictures of requests 10 and 11 not taken and a
         run_code, request 12, that waits for that; what it gives makes the
         client take its answers."""
-        faults = McpBridgeServerFaultsTest
-        faults.big_pictures(self)
-        read_on = faults.start_unread(self, **settings)
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        self.write(*({'jsonrpc': '2.0', 'id': 10 + index, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments}}
-                     for index, (name, arguments) in enumerate((('look_at_card', {}), ('look_at_card', {}), ('run_code', {'code': 'put 1'})))))
+        self.big_pictures()
+        read_on = self.start_unread(**settings)
+        self.ask_unread(('look_at_card', {}), ('look_at_card', {}), ('run_code', {'code': 'put 1'}))
+        self.wait_for_the_picture()
         self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card', 'look_at_card']))
         return read_on
 
-    def write(self, *messages):
-        """Writes the messages at once, in one write."""
-        self.proc.stdin.write(''.join(json.dumps(message) + '\n' for message in messages).encode('utf-8'))
-        self.proc.stdin.flush()
-
-    def write_aside(self, *messages):
-        """write, in a thread of its own; the event returned is set when it
-        has written all of it, which more than a pipe holds never is while
-        nothing is read."""
-        written = threading.Event()
-
-        def write():
-            try:
-                self.write(*messages)
-            except (OSError, ValueError):
-                pass
-            written.set()
-        threading.Thread(target=write, daemon=True).start()
-        return written
-
     def ping(self, id, size=0):
         return {'jsonrpc': '2.0', 'id': id, 'method': 'ping', 'params': {'pad': 'y' * size}}
-
-    def wait_for(self, condition, seconds=10):
-        return McpBridgeServerFaultsTest.wait_for(self, condition, seconds)
-
-    def calls_got(self):
-        return McpBridgeServerFaultsTest.calls_got(self)
 
     CANCELLED = {'jsonrpc': '2.0', 'method': 'notifications/cancelled', 'params': {'requestId': 12, 'reason': 'the user pressed stop'}}
 
@@ -4149,41 +4206,55 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
         # wait: the run went to OXT-Beyond while the cancellation was still
         # in the client's hands.
         read_on = self.held()
-        time.sleep(0.7)
         written = self.write_aside(self.ping(90, 5 * 1024 * 1024), self.CANCELLED)
         self.assertFalse(written.wait(0.5), 'it does not fit the pipe, so the cancellation is not in it yet')
         self.assertNotIn('run_code', self.calls_got(), 'the run waits while the pictures are not taken')
         read_on()
         self.assertTrue(written.wait(60))
         self.assertIn('serverInfo', self.receive()['result'])
-        self.assertEqual([self.receive()['id'] for _ in range(3)], [10, 11, 90])
+        # (the second picture may come after the ping's answer)
+        self.assertEqual(sorted(self.receive()['id'] for _ in range(3)), [10, 11, 90])
         self.assert_the_run_was_not_sent()
 
     def test_the_call_waits_on_while_more_keeps_coming(self):
         # One moment is not enough when what the client wrote takes longer
         # to arrive: each piece of it starts the moment again
         read_on = self.held(OXT_MCP_INPUT_QUIET_MS='600')
+        enough = threading.Event()
+
+        def write():
+            index = 1000
+            while not enough.wait(0.1):
+                self.write(self.ping(index))
+                index += 1
+        writer = threading.Thread(target=write, daemon=True)
+        writer.start()
         read_on()
-        self.assertIn('serverInfo', self.receive()['result'])
-        self.assertEqual([self.receive()['id'] for _ in range(2)], [10, 11])
-        for index in range(7):
-            self.write(self.ping(90 + index))
-            time.sleep(0.15)
+        answered = []
+        while not {10, 11} <= set(answered):
+            answered.append(self.receive().get('id'))
+        time.sleep(1)
+        enough.set()
+        writer.join(timeout=30)
         self.write(self.CANCELLED)
-        self.assertEqual([self.receive()['id'] for _ in range(7)], list(range(90, 97)))
-        self.assert_the_run_was_not_sent()
+        after = self.send('tools/call', {'name': 'list_stacks', 'arguments': {}})
+        while after not in answered:
+            answered.append(self.receive().get('id'))
+        self.assertNotIn(12, answered)
+        self.assertEqual(self.calls_got(), ['look_at_card', 'look_at_card', 'list_stacks'])
 
     def test_the_call_waits_on_when_reading_is_stopped_again(self):
         # The client takes nothing at all. After OXT_MCP_OUTPUT_WAIT_MS the
         # server reads from it all the same, answers the first ping, and
         # stops reading again, with the cancellation still to come. That
         # nothing more came then does not say that all has been read.
+        self.needs_a_server_that_goes_on()
         read_on = self.held(OXT_MCP_OUTPUT_WAIT_MS='1000')
         written = self.write_aside(self.ping(90), self.ping(91, 400000), self.CANCELLED)
         self.assertTrue(written.wait(30))
         read_on()
         self.assertIn('serverInfo', self.receive()['result'])
-        self.assertEqual([self.receive()['id'] for _ in range(4)], [10, 11, 90, 91])
+        self.assertEqual(sorted(self.receive()['id'] for _ in range(4)), [10, 11, 90, 91])
         self.assert_the_run_was_not_sent()
 
     def test_a_client_that_never_stops_writing_holds_no_call_up_for_good(self):
@@ -4210,6 +4281,7 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
         # The answers not taken are not those of the calls: the first call
         # is still with OXT-Beyond when the server reads again, and ends
         # just then. The next one's turn has come, and it was sent at once.
+        self.needs_a_server_that_goes_on()
         release = threading.Event()
         self.addCleanup(release.set)
 
@@ -4218,9 +4290,8 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
                 release.wait(20)
             return {'ok': True, 'isError': False, 'text': request['tool']}
         self.start_oxt(handler)
-        read_on = McpBridgeServerFaultsTest.start_unread(self, OXT_MCP_INPUT_QUIET_MS='1500')
-        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
-        self.write({'jsonrpc': '2.0', 'id': 10, 'method': 'tools/call', 'params': {'name': 'look_at_card', 'arguments': {}}})
+        read_on = self.start_unread(OXT_MCP_INPUT_QUIET_MS='1500')
+        self.ask_unread(('look_at_card', {}))
         self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card']))
         # 200 lists of the tools are about 6 MB
         self.write({'jsonrpc': '2.0', 'id': 12, 'method': 'tools/call', 'params': {'name': 'run_code', 'arguments': {'code': 'put 1'}}},
@@ -4238,6 +4309,7 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
     def test_what_came_while_the_server_was_busy_is_read_first(self):
         # The moment in which nothing came is over, but the server was busy
         # for all of it, and the cancellation came meanwhile
+        self.needs_a_server_that_goes_on()
         busy = os.path.join(self.folder, 'busy.js')
         with open(busy, 'w') as f:
             f.write("process.on('SIGUSR2', () => { const until = Date.now() + 1500; while (Date.now() < until) { } });")
@@ -4251,6 +4323,27 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerBase):
         time.sleep(0.2)
         self.write(self.CANCELLED)
         self.assert_the_run_was_not_sent()
+
+
+@unittest.skipIf(os.name == 'nt', 'the tests above are of that here')
+class McpBridgeServerUnreadAnswersAtOnceTest(McpBridgeServerUnreadAnswersTest):
+    """The same with standard output written to as on Windows."""
+    stands_still = True
+
+
+@unittest.skipIf(os.name == 'nt', 'the tests above are of that here')
+class McpBridgeServerCancelWhileHeldAtOnceTest(McpBridgeServerCancelWhileHeldTest):
+    """The same with standard output written to as on Windows."""
+    stands_still = True
+
+
+@unittest.skipIf(os.name == 'nt', 'the tests above are of that here')
+class McpBridgeServerReadsBeforeItSendsAtOnceTest(McpBridgeServerReadsBeforeItSendsTest):
+    """The same with standard output written to as on Windows. A run that
+    the user had stopped went to OXT-Beyond all the same there: the server
+    stood still until the client took the picture, and the cancellation was
+    read just after the run had gone."""
+    stands_still = True
 
 
 class McpBridgeServerReadmeTest(unittest.TestCase):
