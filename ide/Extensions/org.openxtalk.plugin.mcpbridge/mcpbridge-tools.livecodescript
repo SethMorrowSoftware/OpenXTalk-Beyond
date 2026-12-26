@@ -3518,8 +3518,28 @@ private function mcbToolRunCode pArguments
    if tRan["entry"] is not empty then
       put return & "This is change" && tRan["entry"] & "; undo_changes takes the stack back to before the run." after tText
    end if
+   put mcbRunsOtherChanges(tRan) after tText
    return mcbResult(tText, tRan["ok"] is not true)
 end mcbToolRunCode
+
+-- A run in the sandbox that changed more than one of the user's stacks has
+-- a change for each stack (the run's "entries"), and the line that names
+-- its change names the first alone: this says which the others are
+private function mcbRunsOtherChanges pRan
+   local tOthers
+   put line 2 to -1 of pRan["entries"] into tOthers
+   if tOthers is empty then
+      return empty
+   end if
+   if the number of lines of tOthers is 1 then
+      put "is change" && tOthers into tOthers
+   else
+      replace return with ", " in tOthers
+      put "are changes" && tOthers into tOthers
+   end if
+   return return & "That change is the first of these stacks alone. The next, in the order they are named," && tOthers & \
+         ": undo_changes takes each stack back by its own number."
+end mcbRunsOtherChanges
 
 -- Saves a stack (its main stack, with its substacks) to its file, after
 -- the user says yes in OXT-Beyond, every time (unless they chose not to be
