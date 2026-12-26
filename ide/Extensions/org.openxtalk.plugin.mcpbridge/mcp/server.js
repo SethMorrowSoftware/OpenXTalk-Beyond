@@ -185,32 +185,35 @@ const WEB_WATCH_MS = envMs('OXT_MCP_WEB_WATCH_MS', 3000);
 const RELAY_WINDOW_MS = 60000;
 const RELAY_MAX_REQUEST = 16 * 1024 * 1024;
 
+// What Claude's app shows the model about these tools before any is called.
+// Claude Code cuts it where it is longer than it takes (2,048 characters
+// before its v2.1.296, 4,096 since), so it stays under 2,048, and the first
+// 512 say by themselves what to begin with.
 const INSTRUCTIONS = [
   'These tools work in OXT-Beyond, a free IDE for xTalk Script (the language of LiveCode Community 9 and',
-  'OpenXTalk, descended from HyperCard), on the stacks the user has open in it.',
-  'Call xtalk_guide once before you write xTalk code: it is the house guide to the language and this engine.',
-  'Find the user\'s stacks with list_stacks, and what they have in front of them (the selection, the script open in',
-  'the Script Editor, the last error) with ide_context. Read a stack with read_stack (an outline first, then cards or',
-  'controls by their ids), find text in its scripts with search_scripts, and see a card with look_at_card.',
-  'Build with make_changes (controls, cards, a new stack,',
-  'properties and scripts, as one checked batch), try code with run_code, and save with save_stack.',
-  'A long script is read in parts with read_script and changed a handler or a range of lines at a time with edit_script.',
+  'OpenXTalk, descended from HyperCard), on the user\'s open stacks.',
+  'Call xtalk_guide once before you write xTalk code.',
+  'list_stacks finds the stacks, and ide_context what the user has in front of them (the selection, the open script,',
+  'the last error). Read with read_stack, build with make_changes, try code with run_code, undo with',
+  'undo_changes, and look things up with lookup_dictionary rather than guess.',
+  // The first 512 characters end here
+  'ide_info says which IDE this is. read_stack gives an outline first, then cards or controls by',
+  'their ids; search_scripts finds text in scripts; look_at_card shows a card. A long script is read in parts with',
+  'read_script and changed in parts with edit_script. check_code compiles without running,',
+  'save_stack saves, list_changes lists what was changed or run.',
   'A change is made as soon as the user allows the tool here; OXT-Beyond asks the user itself before every run of code',
-  '(showing it), before saving, and before undoing what they changed since. The user can turn off its asking before runs',
-  'and saves (Stop Asking in OXT-Beyond, or set_asking, which asks them first); then they go ahead at once, so take the',
+  '(showing it), before saving, and before undoing what they changed since. The user can turn that asking off for runs',
+  'and saves (Stop Asking in OXT-Beyond, or set_asking, which asks them first); they then go ahead at once, so take the',
   'same care as if the user were watching.',
-  'undo_changes takes back what you changed or ran on a stack. Check code with check_code and look up what you',
-  'are not sure of with lookup_dictionary rather than guess.',
   'When a call waits or is refused as busy, its text says what OXT-Beyond waits for: the user\'s answer to its question',
-  '(ask them to look for that window), a script paused in the debugger (stop_paused_script), or a dialog a stack opened',
-  '(answer_dialog). Those two answer even while another call waits. A call still waiting for the user\'s answer after about',
-  'forty seconds is answered that it waits; it goes on when they answer, and pending_result gives what came of it: do',
-  'not send it again. The same for a run that takes longer than that: it goes on, other calls wait for it, and',
-  'pending_result gives its result. For what goes on by itself after a call (a test run filling a report, a timer),',
-  'wait_until waits for a field or property to be as you say, with no code run.',
-  'close_stack closes the test stacks you made. import_hypercard imports a HyperCard stack, or one from a Mac disk image, without running its scripts.',
-  'set_script_from_file sets a script too long for a call from a file the user is shown. set_quiet turns the engine\'s',
-  'sounds off while you test stacks that play them. restart_ide quits OXT-Beyond and starts it again.'
+  '(ask them to look for that window), a script paused in the debugger (debug_state reads it, stop_paused_script',
+  'stops it), or a dialog a stack opened (answer_dialog). A call still',
+  'waiting or running after about forty seconds is answered that it is not done; it goes on, and',
+  'pending_result gives what came of it: do not send it again. wait_until waits, with no code run, for a field or',
+  'property to be as you say.',
+  'close_stack closes the test stacks you made. import_hypercard imports a HyperCard stack without running its scripts.',
+  'set_script_from_file sets a long script from a file. set_quiet turns the engine\'s',
+  'sounds off. restart_ide restarts OXT-Beyond.'
 ].join(' ');
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -223,6 +226,13 @@ const KINDS = ['button', 'default button', 'checkbox', 'radio button', 'option m
   'polygon', 'regular polygon', 'curve', 'scrollbar', 'slider', 'progress bar', 'image', 'player', 'group', 'widget', 'card',
   'stack'];
 const STACK = { type: 'string', description: 'The stack or substack, by name, as list_stacks gives it; empty for the one the user is working on' };
+// Claude Code keeps the tools of a server until it searches for them, bar
+// those marked so, which it loads with the session ("anthropic/alwaysLoad"
+// in a tool's _meta: its documentation of MCP, "Mark a tool to load upfront
+// or stay deferred"). Marked: the four every task begins with. A tool loaded
+// so may have a description of 2,048 characters there (4,096 since its
+// v2.1.296), which these stay under.
+const ALWAYS_LOADED = { 'anthropic/alwaysLoad': true };
 
 const TOOLS = [
   {
@@ -231,7 +241,8 @@ const TOOLS = [
     description: 'Gives the guide to writing xTalk Script for OXT-Beyond: the language, its objects, what this engine does ' +
       'differently from other xTalks, and the house style. Read it once, before you write xTalk code.',
     inputSchema: { type: 'object', properties: {} },
-    annotations: READ_ONLY
+    annotations: READ_ONLY,
+    _meta: ALWAYS_LOADED
   },
   {
     name: 'list_stacks',
@@ -240,7 +251,8 @@ const TOOLS = [
       'substacks, whether it is open in a window or only loaded, with no window, whether it has changes that are not saved, ' +
       'and which one the user is working on (that of the script open in the Script Editor, else the stack in front).',
     inputSchema: { type: 'object', properties: {} },
-    annotations: READ_ONLY
+    annotations: READ_ONLY,
+    _meta: ALWAYS_LOADED
   },
   {
     name: 'ide_context',
@@ -252,7 +264,8 @@ const TOOLS = [
       'last lines the Message Box showed, and ' +
       'whether a script is paused in the debugger. Use it when the user speaks of "this", "the selected button" or "the error".',
     inputSchema: { type: 'object', properties: {} },
-    annotations: READ_ONLY
+    annotations: READ_ONLY,
+    _meta: ALWAYS_LOADED
   },
   {
     name: 'ide_info',
@@ -287,7 +300,8 @@ const TOOLS = [
         all_properties: { type: 'boolean', description: 'Every property with a short value, not only those a new object would not have' }
       }
     },
-    annotations: READ_ONLY
+    annotations: READ_ONLY,
+    _meta: ALWAYS_LOADED
   },
   {
     name: 'read_script',
@@ -387,10 +401,8 @@ const TOOLS = [
       'does not have, with the nearest names, a value it refuses, a script that does not compile) comes back with nothing changed, to correct and ' +
       'send again. A batch is made whole or not at all, with messages locked (none of the user\'s handlers runs), and ' +
       'undo_changes takes it back. The result gives the ids of what was created. Read the stack first to know its cards, ' +
-      'ids and scripts. Each change has an action: create (kind: button, default button, checkbox, radio button, option ' +
-      'menu, pulldown menu, popup menu, combo box, tab panel, field, text area, label, list field, table field, rectangle, ' +
-      'round rectangle, oval, line, polygon, regular polygon, curve, scrollbar, slider, progress bar, image, player, group, ' +
-      'widget (give its widget_kind), card or stack; with name, rect, properties, custom_properties, script, and ref, a word ' +
+      'ids and scripts. Each change has an action: create (a kind, one of those the schema lists: a control, a group, a ' +
+      'widget (give its widget_kind), a card or a stack; with name, rect, properties, custom_properties, script, and ref, a word ' +
       'the later changes of the batch can use for it as object, card or group); set (object, and properties, ' +
       'custom_properties or script); or delete (object: a control or a card). A new stack is the first change of its ' +
       'batch, and the rest of the batch is in it; a new card goes after the current card. A script replaces the object\'s ' +
@@ -411,11 +423,11 @@ const TOOLS = [
               kind: { type: 'string', enum: KINDS, description: 'create: what to create' },
               name: { type: 'string', description: 'create: its name' },
               ref: { type: 'string', description: 'create: a word the later changes of this batch name it by' },
-              card: { description: 'create: the card to put it on (an id, a ref or a card\'s name); the current card when none' },
-              group: { description: 'create: the group to put it in (an id or a ref)' },
-              rect: { type: 'array', items: { type: 'integer' }, description: 'create: left, top, right, bottom' },
+              card: { type: ['integer', 'string'], description: 'create: the card to put it on (an id, a ref or a card\'s name); the current card when none' },
+              group: { type: ['integer', 'string'], description: 'create: the group to put it in (an id or a ref)' },
+              rect: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: 'create: left, top, right, bottom' },
               widget_kind: { type: 'string', description: 'create, a widget: its kind, such as com.livecode.widget.svgpath' },
-              object: { description: 'set and delete: an id, a ref, or the word stack for the stack itself' },
+              object: { type: ['integer', 'string'], description: 'set and delete: an id, a ref, or the word stack for the stack itself' },
               properties: { type: 'object', description: 'Properties of the engine\'s, by name' },
               custom_properties: { type: 'object', description: 'Custom properties, by name' },
               script: { type: 'string', description: 'The object\'s whole new script: handlers' }
@@ -639,7 +651,8 @@ const TOOLS = [
     title: 'Wait for a stack',
     description: 'Waits, without running any code of yours, until something on a stack of the user\'s is as you say, and ' +
       'tells you when it is: use it after you start something that goes on by itself (a test run that fills a report ' +
-      'field, an animation, a download) instead of asking again and again with run_code. Name the stack and, with id, a ' +
+      'field, an animation, a download) instead of asking again and again with run_code. Give the stack (the one the user ' +
+      'is working on when none) and, with id, a ' +
       'card or control of it; then one of contains, lacks or equals, compared with the property (text when none: the text ' +
       'of a field, the label of a button), or exists (true: wait for the stack, card or control to be there; false: to be ' +
       'gone). The stack\'s own messages and timers go on while it waits. It waits timeout_seconds at most (20 when none, ' +
@@ -2088,14 +2101,174 @@ function resultOf(reply) {
   return { content, isError: !!reply.isError };
 }
 
+// --- What a call's parameters are named -------------------------------------
+
+// Other names for a parameter, by tool: one idea is id in one tool, target
+// in another and object in a change, and so with handler and handlers,
+// entry and request. Each is read as the proper name where that one is
+// absent, never in its place, before the call goes on. Until 0.4.0 such a
+// name was dropped in silence and the call did something else: edit_script
+// with target changed the stack's own script.
+const ALIASES = {
+  read_stack: { target: 'id', object: 'id' },
+  read_script: { target: 'id', object: 'id', handlers: 'handler' },
+  look_at_card: { target: 'id', object: 'id' },
+  edit_script: { target: 'id', object: 'id', handlers: 'handler' },
+  run_code: { id: 'target', object: 'target', handler: 'handlers' },
+  set_script_from_file: { target: 'id', object: 'id' },
+  wait_until: { target: 'id', object: 'id' },
+  undo_changes: { request: 'entry' },
+  pending_result: { entry: 'request' }
+};
+// And in a change of make_changes that sets or deletes
+const CHANGE_ALIASES = { id: 'object', target: 'object' };
+// The parameters each tool has
+const PARAMETERS = new Map(TOOLS.map((tool) => [tool.name, Object.keys(tool.inputSchema.properties || {})]));
+
+function absent(value) {
+  return value === undefined || value === null;
+}
+
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+// values with each other name in aliases read as its proper name: values
+// itself when it has none of them, else a copy
+function renamed(values, aliases) {
+  let out = values;
+  for (const alias of Object.keys(aliases)) {
+    const proper = aliases[alias];
+    if (!hasOwn(out, alias) || absent(out[alias]) || !absent(out[proper])) {
+      continue;
+    }
+    if (out === values) {
+      out = Object.assign({}, values);
+    }
+    // The word stack in place of an id is the stack itself, which is what
+    // no id gives (and what such a call got before)
+    const itself = (proper === 'id' || proper === 'target') && typeof out[alias] === 'string' &&
+      out[alias].trim().toLowerCase() === 'stack';
+    if (!itself) {
+      out[proper] = out[alias];
+    }
+    delete out[alias];
+  }
+  return out;
+}
+
+// The arguments of a call of the tool name, with the proper names
+function properNames(name, args) {
+  let out = ALIASES[name] ? renamed(args, ALIASES[name]) : args;
+  if (name === 'make_changes' && Array.isArray(out.changes)) {
+    let changes = null;
+    out.changes.forEach((change, index) => {
+      if (!change || typeof change !== 'object' || Array.isArray(change)) {
+        return;
+      }
+      const action = typeof change.action === 'string' ? change.action.trim().toLowerCase() : '';
+      const proper = action === 'set' || action === 'delete' ? renamed(change, CHANGE_ALIASES) : change;
+      if (proper !== change) {
+        changes = changes || out.changes.slice();
+        changes[index] = proper;
+      }
+    });
+    if (changes) {
+      out = Object.assign({}, out, { changes });
+    }
+  }
+  return out;
+}
+
+// How many letters must be changed, added or taken out to make a of b
+function lettersApart(a, b) {
+  let row = [];
+  for (let j = 0; j <= b.length; j++) {
+    row.push(j);
+  }
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next.push(Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+
+// The one of known that given was most likely meant to be, or '' when
+// none is near
+function nearestName(given, known) {
+  const plain = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const asked = plain(given);
+  let best = '';
+  let least = Infinity;
+  for (const name of known) {
+    const there = plain(name);
+    // One inside the other (timeout, timeout_seconds) is near whatever
+    // the letters between them
+    const apart = asked.length > 2 && (there.includes(asked) || asked.includes(there)) ? 1 : lettersApart(asked, there);
+    if (apart < least) {
+      best = name;
+      least = apart;
+    }
+  }
+  return least <= Math.max(1, Math.floor(asked.length / 2)) ? best : '';
+}
+
+function listed(names) {
+  return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+}
+
+// What a call's result says of the arguments that are no parameter of
+// its tool, or '': the call is made all the same, with them as they came
+// (an OXT-Beyond newer than this server may know them)
+function unknownNote(name, args) {
+  const known = PARAMETERS.get(name) || [];
+  const unknown = Object.keys(args).filter((key) => !known.includes(key));
+  if (unknown.length === 0) {
+    return '';
+  }
+  const aliases = ALIASES[name] || {};
+  const said = unknown.slice(0, 5).map((key) => {
+    // Another name of a parameter that was given too is no use beside it
+    const near = hasOwn(aliases, key) ? aliases[key] : nearestName(key, known);
+    return '"' + key.slice(0, 60).replace(/["\r\n]/g, ' ') + '"' + (unknown.length === 1 ? ' of ' + name : '') + ' (' +
+      (near ? 'the nearest is "' + near + '"' : known.length ? 'it takes ' + listed(known) : 'it takes none') + ')';
+  });
+  if (unknown.length > 5) {
+    said.push((unknown.length - 5) + ' more');
+  }
+  return 'Note: this server knows no parameter ' + said.join(', nor ') + (unknown.length === 1 ? '' : ' of ' + name) +
+    '. A parameter that is not known is not used.';
+}
+
+// result with note at the end of its text
+function withNote(result, note) {
+  if (!note || !result || !Array.isArray(result.content)) {
+    return result;
+  }
+  const content = result.content.slice();
+  const at = content.findIndex((part) => part && part.type === 'text');
+  if (at < 0) {
+    content.unshift({ type: 'text', text: note });
+  } else {
+    content[at] = Object.assign({}, content[at], { text: (content[at].text ? content[at].text + '\n\n' : '') + note });
+  }
+  return Object.assign({}, result, { content });
+}
+
 async function callTool(params, state) {
   const name = params && params.name;
   if (!TOOL_NAMES.has(name)) {
     return textResult('There is no tool named "' + name + '".', true);
   }
-  const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+  const given = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+  // What is no list of named values goes on as it came, as it did
+  const args = Array.isArray(given) ? given : properNames(name, given);
+  const note = Array.isArray(given) ? '' : unknownNote(name, args);
   if (name === 'pending_result') {
-    return pendingResult(args, state);
+    return withNote(await pendingResult(args, state), note);
   }
   let sent = bridge.call(name, args, state);
   if (name === 'restart_ide') {
@@ -2117,7 +2290,7 @@ async function callTool(params, state) {
       return textResult(e.message, true);
     }
     throw e;
-  });
+  }).then((result) => withNote(result, note));
   state.tool = name;
   state.work = work;
   if (!(ANSWER_WAIT_MS > 0)) {

@@ -2349,6 +2349,187 @@ class McpBridgeServerToolsTest(McpBridgeServerBase):
         for word in ('.oxtstack', '.oxtscript', '.livecodescript'):
             self.assertIn(word, file)
 
+    # --- The schemas put in order (0.4.0) ---
+
+    #: The tools, in the order they are listed in
+    ORDER = ['xtalk_guide', 'list_stacks', 'ide_context', 'ide_info', 'read_stack', 'read_script', 'search_scripts',
+             'look_at_card', 'lookup_dictionary', 'check_code', 'make_changes', 'edit_script', 'run_code', 'save_stack',
+             'list_changes', 'undo_changes', 'debug_state', 'stop_paused_script', 'answer_dialog', 'import_hypercard',
+             'set_asking', 'close_stack', 'set_script_from_file', 'wait_until', 'set_quiet', 'restart_ide', 'pending_result']
+
+    def test_the_tools_come_in_one_order(self):
+        self.start_server()
+        self.initialize()
+        first = [t['name'] for t in self.request('tools/list')['result']['tools']]
+        self.assertEqual(first, self.ORDER)
+        self.assertEqual([t['name'] for t in self.request('tools/list')['result']['tools']], first)
+
+    def test_every_parameter_has_a_type(self):
+        kinds = {'string', 'integer', 'number', 'boolean', 'array', 'object'}
+        seen = []
+
+        def walk(where, schema):
+            given = schema.get('type')
+            self.assertTrue(given, where + ' has no type')
+            for kind in (given if isinstance(given, list) else [given]):
+                self.assertIn(kind, kinds, where)
+            seen.append(where)
+            for name, inner in schema.get('properties', {}).items():
+                walk(where + '.' + name, inner)
+            if 'items' in schema:
+                walk(where + '[]', schema['items'])
+
+        tools = self.listed()
+        for name, tool in tools.items():
+            self.assertEqual(tool['inputSchema']['type'], 'object', name)
+            walk(name, tool['inputSchema'])
+        self.assertIn('make_changes.changes[].object', seen)
+        change = tools['make_changes']['inputSchema']['properties']['changes']['items']['properties']
+        # An id or a ref: a number or a word, as before, and now said
+        for name in ('card', 'group', 'object'):
+            self.assertEqual(change[name]['type'], ['integer', 'string'], name)
+        self.assertEqual((change['rect']['minItems'], change['rect']['maxItems']), (4, 4))
+        # No tool refuses a parameter it does not list: one not known is
+        # noted, and the call made (below)
+        for name, tool in tools.items():
+            self.assertNotIn('additionalProperties', tool['inputSchema'], name)
+
+    def test_the_kinds_are_listed_once(self):
+        tool = self.listed()['make_changes']
+        kinds = tool['inputSchema']['properties']['changes']['items']['properties']['kind']['enum']
+        for kind in ('button', 'round rectangle', 'regular polygon', 'table field', 'widget', 'card', 'stack'):
+            self.assertIn(kind, kinds)
+        # ... and no longer in the words above them as well
+        for kind in ('round rectangle', 'regular polygon', 'pulldown menu'):
+            self.assertNotIn(kind, tool['description'])
+        for word in ('widget_kind', 'a card or a stack', 'the schema lists', 'ref', 'undo_changes', 'edit_script'):
+            self.assertIn(word, tool['description'])
+
+    def test_wait_until_says_the_stack_may_be_left_out(self):
+        tool = self.listed()['wait_until']
+        self.assertNotIn('Name the stack', tool['description'])
+        self.assertIn('the one the user is working on when none', tool['description'])
+        self.assertIn('empty for the one the user is working on', tool['inputSchema']['properties']['stack']['description'])
+
+    def test_another_name_for_a_parameter_is_read_as_its_own(self):
+        self.echo()
+        for tool, given, sent in (
+                ('read_script', {'stack': 'X', 'target': 1005}, {'stack': 'X', 'id': 1005}),
+                ('read_script', {'object': 1005, 'handlers': 'mouseUp'}, {'id': 1005, 'handler': 'mouseUp'}),
+                ('read_stack', {'object': 1005}, {'id': 1005}),
+                ('look_at_card', {'target': 1005, 'labels': True}, {'id': 1005, 'labels': True}),
+                ('edit_script', {'target': 12, 'handlers': 'mouseUp', 'code': 'x'}, {'id': 12, 'handler': 'mouseUp', 'code': 'x'}),
+                ('run_code', {'code': 'put 1', 'where': 'stack', 'id': 7}, {'code': 'put 1', 'where': 'stack', 'target': 7}),
+                ('run_code', {'code': 'a', 'handler': 'on a\nend a'}, {'code': 'a', 'handlers': 'on a\nend a'}),
+                ('set_script_from_file', {'file': '/tmp/a', 'object': 9}, {'file': '/tmp/a', 'id': 9}),
+                ('wait_until', {'object': 5, 'contains': 'x'}, {'id': 5, 'contains': 'x'}),
+                ('undo_changes', {'request': 3}, {'entry': 3}),
+                # The word stack for an id is the stack itself: no id, as
+                # such a call got before
+                ('read_stack', {'object': 'stack'}, {}),
+                ('run_code', {'code': 'put 1', 'object': ' Stack '}, {'code': 'put 1'})):
+            result = self.call(tool, given)
+            self.assertEqual(self.told(result), [tool, sent], given)
+            self.assertNotIn('Note:', result['content'][0]['text'], given)
+
+    def test_another_name_in_a_change_is_read_as_object(self):
+        self.echo()
+        given = {'stack': 'X', 'changes': [
+            {'action': 'set', 'id': 5, 'script': ''},
+            {'action': ' Delete ', 'target': 'stack'},
+            # Not where the change creates: id and target mean nothing there
+            {'action': 'create', 'kind': 'button', 'id': 9},
+            # ... nor beside the proper name
+            {'action': 'set', 'id': 3, 'object': 4, 'properties': {'label': 'a'}}]}
+        sent = {'stack': 'X', 'changes': [
+            {'action': 'set', 'object': 5, 'script': ''},
+            {'action': ' Delete ', 'object': 'stack'},
+            {'action': 'create', 'kind': 'button', 'id': 9},
+            {'action': 'set', 'id': 3, 'object': 4, 'properties': {'label': 'a'}}]}
+        self.assertEqual(self.told(self.call('make_changes', given)), ['make_changes', sent])
+
+    def test_the_proper_name_wins_over_another(self):
+        self.echo()
+        given = {'stack': 'X', 'id': 7, 'target': 1005}
+        result = self.call('read_script', given)
+        self.assertEqual(self.told(result), ['read_script', given])
+        self.assertIn('Note: this server knows no parameter "target" of read_script (the nearest is "id").',
+                      result['content'][0]['text'])
+
+    def test_a_parameter_not_known_is_noted_and_the_call_made(self):
+        self.echo()
+        # A call with the parameters its tool has is answered as it was
+        result = self.call('run_code', {'code': 'put 1', 'where': 'stack'})
+        self.assertEqual(result['content'][0]['text'], json.dumps(['run_code', {'code': 'put 1', 'where': 'stack'}], sort_keys=True))
+        # One with a name it has not is made all the same, as it came, and
+        # its result says so, with the name most likely meant
+        given = {'code': 'put 1', 'were': 'stack'}
+        result = self.call('run_code', given)
+        self.assertEqual(self.told(result), ['run_code', given])
+        note = result['content'][0]['text'].split('\n\n', 1)[1]
+        self.assertEqual(note, 'Note: this server knows no parameter "were" of run_code (the nearest is "where"). '
+                               'A parameter that is not known is not used.')
+        for tool, given, words in (
+                ('wait_until', {'contains': 'x', 'timeout': 3}, ('"timeout" of wait_until', 'the nearest is "timeout_seconds"')),
+                ('list_stacks', {'stack': 'X'}, ('"stack" of list_stacks', 'it takes none')),
+                ('save_stack', {'path': '/tmp/a'}, ('"path" of save_stack', 'it takes stack, file and name')),
+                ('read_stack', {'objectId': 4, 'foo': 1}, ('"objectId" (the nearest is "id")', 'nor "foo"', 'of read_stack'))):
+            result = self.call(tool, given)
+            self.assertEqual(self.told(result), [tool, given])
+            self.assertEqual(result['content'][0]['text'].count('Note:'), 1, given)
+            for word in words:
+                self.assertIn(word, result['content'][0]['text'], given)
+
+    def test_a_refusal_carries_the_note_too(self):
+        self.start_oxt(lambda request: {'ok': True, 'isError': True, 'text': 'Nothing ran: no.'})
+        self.start_server()
+        self.initialize()
+        result = self.call('run_code', {'code': 'put 1', 'were': 'stack'})
+        self.assertTrue(result['isError'])
+        self.assertTrue(result['content'][0]['text'].startswith('Nothing ran: no.\n\nNote: this server knows no parameter "were"'), result)
+
+    def test_pending_result_knows_its_parameters_by_other_names(self):
+        self.start_server()
+        self.initialize()
+        # entry for request: the call asked for is looked for
+        result = self.call('pending_result', {'entry': 99})
+        self.assertTrue(result['isError'])
+        self.assertIn('There is no call 99 here', result['content'][0]['text'])
+        self.assertNotIn('Note:', result['content'][0]['text'])
+        result = self.call('pending_result', {'wait': 1})
+        self.assertFalse(result['isError'])
+        self.assertIn('No call is waiting', result['content'][0]['text'])
+        self.assertIn('Note: this server knows no parameter "wait" of pending_result (the nearest is "wait_seconds").',
+                      result['content'][0]['text'])
+
+    def test_the_instructions_are_short_and_begin_with_what_matters(self):
+        self.start_server()
+        instructions = self.initialize()['result']['instructions']
+        self.assertLess(len(instructions), 2048)
+        for word in ('xtalk_guide', 'list_changes', 'debug_state', 'pending_result', 'do not send it again', 'Stop Asking',
+                     'set_asking', 'ide_info', 'stop_paused_script', 'answer_dialog', 'wait_until'):
+            self.assertIn(word, instructions)
+        # The first 512 characters stand alone: whole sentences that say
+        # what this is and what a task begins with
+        head = instructions[:512]
+        head = head[:head.rindex('. ') + 1]
+        self.assertGreater(len(head), 400)
+        for word in ('OXT-Beyond', 'xTalk Script', 'xtalk_guide', 'list_stacks', 'ide_context', 'read_stack', 'make_changes',
+                     'run_code', 'undo_changes', 'lookup_dictionary'):
+            self.assertIn(word, head)
+        self.assertTrue(instructions.startswith(head))
+        self.assertNotIn('!', instructions)
+        self.assertNotIn('\u2014', instructions)
+
+    def test_four_tools_are_loaded_with_the_session(self):
+        tools = self.listed()
+        marked = sorted(name for name, tool in tools.items() if '_meta' in tool)
+        self.assertEqual(marked, ['ide_context', 'list_stacks', 'read_stack', 'xtalk_guide'])
+        for name in marked:
+            self.assertEqual(tools[name]['_meta'], {'anthropic/alwaysLoad': True})
+            # What Claude Code keeps of the description of a tool loaded so
+            self.assertLess(len(tools[name]['description']), 2048, name)
+
 
 if __name__ == '__main__':
     unittest.main()
