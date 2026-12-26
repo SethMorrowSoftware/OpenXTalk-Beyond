@@ -1979,6 +1979,54 @@ on TestStacksNamed
    delete stack "xtaTestOtherStack"
 end TestStacksNamed
 
+-- "stack" or "target" without "where" is a run in the sandbox, which
+-- reads neither: the run's answer says so
+on TestRunSaysWhenTheStackWasNotUsed
+   local tStack, tRun, tRan
+   put TestUserStack() into tStack
+   put TestRunPlan("{`code`:`put the number of cards of this stack`,`stack`:`xtaTestUserStack`,`target`:1002}", tStack) into tRun
+   TestAssert "checked, for the sandbox", tRun["ok"] is true and tRun["where"] is "sandbox"
+   TestAssert "the plan notes it", tRun["note"] contains "ran in the sandbox"
+   put xtaRunCode(tRun) into tRan
+   TestAssert "it ran in the sandbox as before", tRan["output"] is 1
+   TestAssert "and the answer says that the stack was not used", tRun["note"] is not empty and tRan["text"] contains tRun["note"]
+   put TestRunPlan("{`code`:`put 1`}", tStack) into tRun
+   TestAssert "no note without them", tRun["note"] is empty
+   put xtaRunCode(tRun) into tRan
+   TestAssert "nor in the answer", not (tRan["text"] contains "Note:")
+   put TestRunPlan("{`code`:`put 1`,`where`:`stack`,`stack`:`xtaTestUserStack`}", tStack) into tRun
+   TestAssert "nor for a run on the stack", tRun["ok"] is true and tRun["note"] is empty
+end TestRunSaysWhenTheStackWasNotUsed
+
+-- The sandbox does not keep code from the user's stacks: a run that names
+-- one carries the risk, and says which
+on TestARunThatNamesTheUsersStacks
+   local tStack, tRun
+   put TestUserStack() into tStack
+   get TestNewStack("xtaTestOtherStack")
+   put TestRunPlan("{`code`:`delete button \`Go\` of card 1 of stack \`xtaTestUserStack\``}", tStack) into tRun
+   TestAssert "the user's stacks", tRun["ok"] is true and "the user's stacks" is among the lines of tRun["risks"]
+   TestAssert "which of them", tRun["stacksNamed"] is the long id of stack kUserStack
+   TestAssert "and the scan cannot vouch for it", "names a stack" is among the lines of tRun["unseen"]
+   put TestRunPlan("{`code`:`put the short name of the topStack`}", tStack) into tRun
+   TestAssert "the topStack", "the user's stacks" is among the lines of tRun["risks"]
+   put TestRunPlan("{`code`:`put the mainStacks`}", tStack) into tRun
+   TestAssert "the mainStacks", "the user's stacks" is among the lines of tRun["risks"]
+   put TestRunPlan("{`code`:`put the openStacks`}", tStack) into tRun
+   TestAssert "the openStacks", "the user's stacks" is among the lines of tRun["risks"] \
+         and the long id of stack "xtaTestOtherStack" is among the lines of tRun["stacksNamed"]
+   put TestRunPlan("{`code`:`put the number of cards of this stack`}", tStack) into tRun
+   TestAssert "the sandbox itself is none", tRun["risks"] is empty and tRun["unseen"] is empty and tRun["stacksNamed"] is empty
+   put TestRunPlan("{`code`:`put the number of cards of stack \`xtaTestUserStack\``,`where`:`stack`}", tStack) into tRun
+   TestAssert "a run on the stack may name that stack", tRun["ok"] is true and tRun["risks"] is empty and tRun["unseen"] is empty
+   put TestRunPlan("{`code`:`delete card 1 of stack \`xtaTestOtherStack\``,`where`:`stack`}", tStack) into tRun
+   TestAssert "another of the user's is a risk there too", "the user's stacks" is among the lines of tRun["risks"] \
+         and tRun["stacksNamed"] is the long id of stack "xtaTestOtherStack"
+   put TestRunPlan("{`code`:`put the short name of the topStack`,`where`:`stack`}", tStack) into tRun
+   TestAssert "one that the text does not settle is asked about", tRun["risks"] is empty and tRun["unseen"] is "names a stack"
+   delete stack "xtaTestOtherStack"
+end TestARunThatNamesTheUsersStacks
+
 -- What xtaCodeScan finds in code written with ` for each double quote
 private function TestScan pCode
    replace "`" with quote in pCode

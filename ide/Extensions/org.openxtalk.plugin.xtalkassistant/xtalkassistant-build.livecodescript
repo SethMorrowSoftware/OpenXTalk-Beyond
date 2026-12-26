@@ -3415,9 +3415,16 @@ end xtbSayRunClosedItsStack
 -- "problems" (for the model), "where", "code", "handlers", "stack" (the
 -- long id of the user's stack, for a run on it), "target", "risks" (what
 -- it does that cannot be undone, as xtaRiskScan gives it) and "label"
--- (for the user).
+-- (for the user). The sandbox is a stack in the same engine, so it does
+-- not keep code from the user's stacks: "risks" has "the user's stacks"
+-- when the code names one that it does not run on, "stacksNamed" has
+-- their long ids, and "unseen" has what keeps the scan from vouching for
+-- the code (xtaCodeScan). "note" (for the model, and in the run's answer)
+-- says when "stack" or "target" came for a run in the sandbox, which
+-- reads neither.
 function xtaRunPlan pInput, pStack
    local tRun, tWhere, tCode, tHandlers, tCounts, tCheck, tLine, tTarget, tTargetValue, tStack
+   local tScan, tNamed, tOthers, tMain, tOwn, tName, tRisk
    put false into tRun["ok"]
    put toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "where"))) into tWhere
    if tWhere is empty then
@@ -3502,11 +3509,70 @@ function xtaRunPlan pInput, pStack
       put "Run on the stack" && quote & the short name of xtbMainStackOf(tStack) & quote & ", as" && xtbLabel(tRun["target"]) into tRun["label"]
    else
       put "Run in a sandbox (a hidden stack made for the run)" into tRun["label"]
+      if word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "stack")) is not empty \
+            or word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "target")) is not empty then
+         put "Note: stack and target count only with where" && quote & "stack" & quote & \
+               ". This code ran in the sandbox, where" && quote & "this stack" & quote && "is the sandbox, and not on that stack." into tRun["note"]
+      end if
    end if
-   put xtaRiskScan(tHandlers & return & tCode) into tRun["risks"]
+
+   put xtaCodeScan(tHandlers & return & tCode) into tScan
+   put tScan["unseen"] into tRun["unseen"]
+   put xtbStacksNamed(tScan) into tNamed
+   put tScan["stacks"] into tOthers
+   if tWhere is "stack" then
+      -- The stack it runs on has a checkpoint, so that stack named is
+      -- neither a risk nor a thing unseen: any other stack is
+      put xtbMainStackOf(tStack) into tMain
+      put xtbWithoutLine(tNamed, tMain) into tNamed
+      put the short name of tMain & return & the effective fileName of tMain & return & the substacks of tMain into tOwn
+      put empty into tOthers
+      repeat for each line tName in tScan["stacks"]
+         if tName is not among the lines of tOwn then
+            put tName & return after tOthers
+         end if
+      end repeat
+      if tScan["anyStack"] is true and tOthers is empty then
+         -- (which stack, the text does not settle: the user is asked)
+         put empty into tNamed
+      end if
+   end if
+   put xtbWithoutLine(tScan["risks"], "other stacks") into tRun["risks"]
+   if tNamed is not empty then
+      put "the user's stacks" into tRisk
+   else if tOthers is not empty or (tWhere is "sandbox" and tScan["anyStack"] is true) then
+      put "other stacks" into tRisk
+   end if
+   if tRisk is not empty then
+      if tRun["risks"] is not empty then
+         put return after tRun["risks"]
+      end if
+      put tRisk after tRun["risks"]
+   end if
+   if tNamed is empty and tOthers is empty and tScan["anyStack"] is not true then
+      put xtbWithoutLine(tRun["unseen"], "names a stack") into tRun["unseen"]
+   else if "names a stack" is not among the lines of tRun["unseen"] then
+      if tRun["unseen"] is not empty then
+         put return before tRun["unseen"]
+      end if
+      put "names a stack" before tRun["unseen"]
+   end if
+   put tNamed into tRun["stacksNamed"]
    put true into tRun["ok"]
    return tRun
 end xtaRunPlan
+
+-- pLines without the lines that are pLine
+private function xtbWithoutLine pLines, pLine
+   local tOut, tLine
+   repeat for each line tLine in pLines
+      if tLine is not pLine then
+         put tLine & return after tOut
+      end if
+   end repeat
+   delete the last char of tOut
+   return tOut
+end xtbWithoutLine
 
 -- Runs pRun (xtaRunPlan's, ok). Returns an array: "ok" (true when it ran
 -- without an error), "ran" (false when it could not start: then "error"
@@ -3691,6 +3757,9 @@ function xtaRunCode pRun
       else
          put return & "It put nothing into the Message Box (to see a value, put it without a container: return gives nothing back in a run on the stack)." after tResult["text"]
       end if
+   end if
+   if pRun["note"] is not empty then
+      put return & pRun["note"] after tResult["text"]
    end if
    xtbSayRunClosedItsStack tResult, tEntry
    return tResult
