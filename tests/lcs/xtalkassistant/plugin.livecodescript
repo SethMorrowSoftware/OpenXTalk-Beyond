@@ -108,6 +108,9 @@ on TestTeardown
       end if
    end repeat
    put empty into sServers
+   -- (a test that ended early may have left the plugin deciding as it
+   -- does for the provider's own address)
+   TestAsAtABaseUrlAgain
    if there is a file (sPrefsFolder & "/xTalk Assistant Memory.txt") then
       delete file (sPrefsFolder & "/xTalk Assistant Memory.txt")
    end if
@@ -1428,11 +1431,11 @@ on TestLookAtTheCard
          and xtaJsonText(xtaJsonGet(tContent, "2/source/media_type")) is "image/png" \
          and byte 2 to 4 of base64Decode(xtaJsonText(xtaJsonGet(tContent, "2/source/data"))) is "PNG"
    put TestBodyOf(sRequests[4]) into tBody
-   -- (0.2.9 sent the newest two, and told the model the first was no
-   -- longer sent: that changed a result already sent, which Claude's
-   -- models that think refuse, and which empties the provider's cache)
-   TestAssert "the three pictures go with the last request, each with its result", TestCount(tBody, TestQ("media_type") & ":" & TestQ("image/png")) is 3
-   TestAssert "and no result is changed after it was sent", not (tBody contains "The picture is no longer sent")
+   -- (so for a server of the user's own, as here, which keeps nothing in
+   -- a cache. At Anthropic's own address every picture stays with its
+   -- result: TestAtTheProvidersOwnAddressWhatWasSentStaysAsItWas)
+   TestAssert "of three pictures, the newest two go with the last request", TestCount(tBody, TestQ("media_type") & ":" & TestQ("image/png")) is 2
+   TestAssert "and the model is told why the first is not there", tBody contains "The picture is no longer sent"
    TestDiagnostic field "Conversation" of stack kWindow
    TestAssert "the window says what was looked at", \
          ("Looked at card id" && the id of this card of stack "xtaTestWork" && "of the stack" && quote & "xtaTestWork" & quote) \
@@ -3005,6 +3008,7 @@ on TestThinkingGoesBackAsItCame
    put "[" & TestThinkingBlock() & "," & TestTextBlock("It places a value.") & "]" into tSecond
    put TestStartServer("200 OK", TestContentAnswer(tFirst, "tool_use")) into tPort
    TestQueueAnswer "200 OK", TestContentAnswer(tSecond, "end_turn")
+   TestAsAtTheProvidersOwnAddress
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    put "What does put do?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
@@ -3035,6 +3039,11 @@ on TestThinkingGoesBackAsItCame
          and TestMessageOf(3, 2) is TestMessageOf(2, 2) and TestMessageOf(3, 3) is TestMessageOf(2, 3)
    TestAssert "and the second answer as it came", xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/4/content")) is tSecond \
          and xtaJsonCount(xtaJsonMember(tDoc, "messages")) is 5
+   TestAsAtABaseUrlAgain
+   put "And set?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestBodyOf(sRequests[4]) into tBody
+   put xtaJsonParse(tBody) into tDoc
    TestAssert "a server of the user's own is asked for nothing new", xtaJsonType(xtaJsonMember(tDoc, "thinking")) is "missing" \
          and not (tBody contains "budget_tokens") and not (tBody contains "temperature")
 end TestThinkingGoesBackAsItCame
@@ -3048,6 +3057,7 @@ on TestThinkingIsLeftOutAfterTheToolsChange
    set the caseSensitive to true
    put "[" & TestThinkingBlock() & "," & TestTextBlock("Hello.") & "]" into tContent
    put TestStartServer("200 OK", TestContentAnswer(tContent, "end_turn")) into tPort
+   TestAsAtTheProvidersOwnAddress
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    put "Hi" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
@@ -3066,6 +3076,7 @@ on TestThinkingIsLeftOutAfterTheToolsChange
    put xtaJsonParse(tBody) into tDoc
    TestAssert "the answer made since goes back as it came", xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/4/content")) is tContent
    TestAssert "and the older one as it was sent the last time", TestMessageOf(3, 2) is TestMessageOf(2, 2)
+   TestAsAtABaseUrlAgain
    revIDESetPreference "cXTalkAssistant,build", empty
 end TestThinkingIsLeftOutAfterTheToolsChange
 
@@ -3079,11 +3090,13 @@ on TestRefusedThinkingIsAskedAgainWithoutIt
          TestQ("type") & ":" & TestQ("invalid_request_error") & "," & TestQ("message") & ":" & \
          TestQ("messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.") & "}}"
    TestQueueAnswer "200 OK", TestAnswer("Hello again.")
+   TestAsAtTheProvidersOwnAddress
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    put "Hi" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
    put "Hi again" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
+   TestAsAtABaseUrlAgain
    TestAssert "asked again after the refusal", sServed is 3
    TestAssert "first with the thinking", TestBodyOf(sRequests[2]) contains "signature"
    put TestBodyOf(sRequests[3]) into tBody
@@ -3113,6 +3126,7 @@ on TestTheScriptStaysWithItsQuestion
    put return & "function revIDEStackOfObject pObject" & return & "return pObject" & return & "end revIDEStackOfObject" after tStub
    set the script of stack "xtaTestIDE" to tStub
    put TestStartServer("200 OK", TestAnswer("It beeps.")) into tPort
+   TestAsAtTheProvidersOwnAddress
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    put "What does it do?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain with empty, empty, true
@@ -3137,6 +3151,7 @@ on TestTheScriptStaysWithItsQuestion
    TestAssert "what was sent stays as it was", TestMessageOf(3, 1) is TestMessageOf(1, 1) and TestMessageOf(3, 3) is TestMessageOf(2, 3)
    put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[3])), "messages/5/content")) into tText
    TestAssert "the changed script goes with the third question", tText contains "beep 2" and tText contains "```livecodescript"
+   TestAsAtABaseUrlAgain
    delete stack "xtaTestEditor"
    delete stack "xtaTestWork"
 end TestTheScriptStaysWithItsQuestion
@@ -3152,6 +3167,7 @@ on TestPicturesStayWithTheirResults
    TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
    TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
    TestQueueAnswer "200 OK", TestAnswer("The button fits.")
+   TestAsAtTheProvidersOwnAddress
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    create stack "xtaTestWork"
    go stack "xtaTestWork"
@@ -3160,6 +3176,7 @@ on TestPicturesStayWithTheirResults
    put "How does my card look?" into field "Prompt" of stack kWindow
    TestAnswerAsks "yes"
    dispatch "xtaSendPrompt" to stack kMain
+   TestAsAtABaseUrlAgain
    TestAssert "asked four times", sServed is 4
    put true into tSame
    repeat with tIndex = 1 to 5
@@ -3425,6 +3442,7 @@ on TestPicturesAreSentUpToAsManyAsARequestHolds
    TestQueueAnswer "200 OK", TestAnswer("Seen.")
    TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
    TestQueueAnswer "200 OK", TestAnswer("Seen again.")
+   TestAsAtTheProvidersOwnAddress
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    create stack "xtaTestWork"
    go stack "xtaTestWork"
@@ -3437,6 +3455,7 @@ on TestPicturesAreSentUpToAsManyAsARequestHolds
    TestAssert "sixteen pictures go with their results", TestCount(TestBodyOf(sRequests[2]), "image/png") is 16
    put "And now?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
+   TestAsAtABaseUrlAgain
    TestAssert "asked four times", sServed is 4
    put TestBodyOf(sRequests[4]) into tBody
    TestDiagnostic TestCount(tBody, "image/png") && TestCount(tBody, "The picture is not sent")
@@ -5074,3 +5093,325 @@ on TestADictionaryThatCannotBeReadSaysSoForATerm
          and tAnswer["text"] begins with "The Dictionary has no entry for"
    TestRemoveDictionary
 end TestADictionaryThatCannotBeReadSaysSoForATerm
+
+--------------------------------------------------------------------------------
+-- What a conversation sends again with each request: where the request
+-- asks Anthropic for its cache (its own address), what was sent stays as
+-- it was sent; behind a base URL of the user's own, which keeps nothing
+-- in a cache, the conversation is sent as it was up to 0.2.9.
+
+-- Has the plugin decide as it does for the provider's own address, while
+-- its requests go on to the test server: what the core is asked about
+-- (xtaRequestOptions) reaches it without the base URL, so the request
+-- asks for the cache as a request to Anthropic's own address does
+private command TestAsAtTheProvidersOwnAddress
+   local tStub
+   if there is not a stack "xtaTestOwnAddress" then
+      put "local sInside" & return & \
+            "function xtaRequestOptions pSettings" & return & "local tOptions" & return & \
+            "if sInside is true then" & return & "pass xtaRequestOptions" & return & "end if" & return & \
+            "put true into sInside" & return & "put empty into pSettings[`baseUrl`]" & return & \
+            "dispatch function `xtaRequestOptions` to stack `" & kCore & "` with pSettings" & return & \
+            "put the result into tOptions" & return & "put false into sInside" & return & \
+            "return tOptions" & return & "end xtaRequestOptions" into tStub
+      replace "`" with quote in tStub
+      create invisible stack "xtaTestOwnAddress"
+      set the script of stack "xtaTestOwnAddress" to tStub
+      insert the script of stack "xtaTestOwnAddress" into front
+   end if
+end TestAsAtTheProvidersOwnAddress
+
+private command TestAsAtABaseUrlAgain
+   if there is a stack "xtaTestOwnAddress" then
+      remove the script of stack "xtaTestOwnAddress" from front
+      delete stack "xtaTestOwnAddress"
+   end if
+end TestAsAtABaseUrlAgain
+
+-- The messages of request pRequest, exactly as they were sent
+private function TestMessagesOf pRequest
+   local tBody
+   put TestBodyOf(sRequests[pRequest]) into tBody
+   return xtaJsonRaw(tBody, xtaJsonMember(xtaJsonParse(tBody), "messages"))
+end TestMessagesOf
+
+-- A conversation of five requests: a question with the open script, to
+-- which the model looks at the card three times before it answers, and,
+-- after the user has edited the script, a second question. Messages 3, 5
+-- and 7 of the later requests are the results with the pictures, 8 is the
+-- first answer in words and 9 the second question. (pFirstAnswer, when
+-- given, is the answer that first asks for a picture, and pInWords the
+-- one in words.)
+private command TestThreePicturesAndAnEditedScript pFirstAnswer, pInWords
+   local tPort, tCalls
+   put "look_at_card" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   if pFirstAnswer is empty then
+      put TestToolAnswer(tCalls) into pFirstAnswer
+   end if
+   if pInWords is empty then
+      put TestAnswer("The button fits.") into pInWords
+   end if
+   put TestStartServer("200 OK", pFirstAnswer) into tPort
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", pInWords
+   TestQueueAnswer "200 OK", TestAnswer("It still fits.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   set the width of stack "xtaTestWork" to 320
+   set the height of stack "xtaTestWork" to 240
+   go stack "xtaTestWork"
+   set the defaultStack to "xtaTestWork"
+   create button "Hello"
+   TestOpenInScriptEditor the long id of stack "xtaTestWork", "on mouseUp" & return & "   beep" & return & "end mouseUp"
+   put "How does my card look?" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain with empty, empty, true
+   TestOpenInScriptEditor the long id of stack "xtaTestWork", "on mouseUp" & return & "   beep 2" & return & "end mouseUp"
+   put "And now?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain with empty, empty, true
+   TestCloseScriptEditor
+   delete stack "xtaTestWork"
+end TestThreePicturesAndAnEditedScript
+
+-- Behind a base URL (a gateway, a company's proxy, a server of the user's
+-- own that speaks Anthropic's API) every picture and every copy of the
+-- open script is paid for again with each request. So the newest two
+-- pictures go, the script goes with the latest question only, and an
+-- answer of plain text goes back as a text, which is all some servers
+-- take: all as 0.2.9 sent them.
+on TestBehindABaseUrlAConversationIsSentAsBefore
+   local tBody, tDoc, tMessages, tScript
+   set the caseSensitive to true
+   TestThreePicturesAndAnEditedScript
+   TestAssert "asked five times", sServed is 5
+   put TestBodyOf(sRequests[4]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "of three pictures, the newest two go with a request", TestCount(TestMessagesOf(4), TestQ("media_type") & ":" & TestQ("image/png")) is 2 \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/5/content/1/content/2/type")) is "image" \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/7/content/1/content/2/type")) is "image"
+   TestAssert "and the result of the first says why its picture is not there", xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/1/content")) \
+         ends with (return & "(The picture is no longer sent: you saw it then. Look again for how it is now.)")
+   put TestBodyOf(sRequests[5]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   put TestMessagesOf(5) into tMessages
+   TestDiagnostic the number of chars of tMessages && "chars of messages"
+   TestAssert "the second question is the ninth message", xtaJsonCount(xtaJsonMember(tDoc, "messages")) is 9
+   TestAssert "the same two pictures go with it", TestCount(tMessages, TestQ("media_type") & ":" & TestQ("image/png")) is 2
+   put "on mouseUp" & return & "   beep 2" & return & "end mouseUp" into tScript
+   TestAssert "the open script goes with the latest question, as it is now", xtaJsonText(xtaJsonGet(tDoc, "messages/9/content")) is \
+         ("And now?" & return & return & "The script I am editing, of stack" && quote & "xtaTestWork" & quote & ":" & return & \
+         "```livecodescript" & return & tScript & return & "```")
+   TestAssert "and with no other question", xtaJsonText(xtaJsonGet(tDoc, "messages/1/content")) is "How does my card look?" \
+         and TestCount(tMessages, "```livecodescript") is 1
+   TestAssert "an answer of plain text goes back as a text", xtaJsonType(xtaJsonGet(tDoc, "messages/8/content")) is "string" \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/8/content")) is "The button fits."
+   TestAssert "the cache is not asked for", xtaJsonType(xtaJsonMember(tDoc, "cache_control")) is "missing"
+end TestBehindABaseUrlAConversationIsSentAsBefore
+
+-- At the provider's own address the same conversation is sent as it has
+-- been since 0.2.9: every message goes again as it went, so that
+-- Anthropic's cache holds it and Claude's thinking stays valid
+on TestAtTheProvidersOwnAddressWhatWasSentStaysAsItWas
+   local tBody, tDoc, tMessages, tIndex, tSame
+   set the caseSensitive to true
+   TestAsAtTheProvidersOwnAddress
+   TestThreePicturesAndAnEditedScript
+   TestAsAtABaseUrlAgain
+   TestAssert "asked five times", sServed is 5
+   put TestBodyOf(sRequests[5]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   put TestMessagesOf(5) into tMessages
+   TestDiagnostic the number of chars of tMessages && "chars of messages"
+   TestAssert "the request asks for the cache", xtaJsonText(xtaJsonGet(tDoc, "cache_control/type")) is "ephemeral"
+   TestAssert "the three pictures stay with their results", TestCount(tMessages, TestQ("media_type") & ":" & TestQ("image/png")) is 3 \
+         and not (tMessages contains "The picture is no longer sent")
+   put true into tSame
+   repeat with tIndex = 1 to 7
+      if TestMessageOf(5, tIndex) is not TestMessageOf(4, tIndex) then
+         put false into tSame
+      end if
+   end repeat
+   TestAssert "every message sent before goes again as it went", tSame and TestMessageOf(5, 1) is TestMessageOf(1, 1)
+   TestAssert "the script stays with the first question, and the edited one goes with the second", \
+         TestCount(tMessages, "```livecodescript") is 2 and TestMessageOf(5, 1) contains "   beep\nend mouseUp" \
+         and TestMessageOf(5, 9) contains "   beep 2\nend mouseUp"
+   TestAssert "an answer goes back as it came, in its blocks", \
+         xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/8/content")) is ("[" & TestTextBlock("The button fits.") & "]")
+end TestAtTheProvidersOwnAddressWhatWasSentStaysAsItWas
+
+-- A gateway to Claude's models that think sends their thinking with an
+-- answer, asked for or not. The conversation is sent there as before all
+-- the same: no thinking goes back, and every answer goes as its text and
+-- its calls. (Claude's models refuse thinking that comes back after
+-- something before it changed, not a conversation that has none.)
+on TestBehindABaseUrlNoThinkingGoesBack
+   local tFirst, tBody, tDoc, tMessages, tHidden
+   set the caseSensitive to true
+   -- (thinking the provider gives only in a form nobody can read, too)
+   put "{" & TestQ("type") & ":" & TestQ("redacted_thinking") & "," & TestQ("data") & ":" & TestQ("aGlkZGVu") & "}" into tHidden
+   put "[" & TestThinkingBlock() & "," & tHidden & "," & TestTextBlock("Let me look.") & "," & TestCallBlock("look_at_card", "{}", 1) & "]" into tFirst
+   TestThreePicturesAndAnEditedScript TestContentAnswer(tFirst, "tool_use"), \
+         TestContentAnswer("[" & TestThinkingBlock() & "," & TestTextBlock("The button fits.") & "]", "end_turn")
+   TestAssert "asked five times", sServed is 5
+   put TestBodyOf(sRequests[2]) into tBody
+   TestDiagnostic xtaJsonRaw(tBody, xtaJsonGet(xtaJsonParse(tBody), "messages/2/content"))
+   TestAssert "an answer with a call goes back as its text and its call", \
+         xtaJsonRaw(tBody, xtaJsonGet(xtaJsonParse(tBody), "messages/2/content")) is \
+         ("[" & TestTextBlock("Let me look.") & "," & TestCallBlock("look_at_card", "{}", 1) & "]")
+   put TestBodyOf(sRequests[5]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   put TestMessagesOf(5) into tMessages
+   TestAssert "and one of plain text as a text", xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/8/content")) is TestQ("The button fits.")
+   TestAssert "no thinking goes back", not (tMessages contains "thinking") and not (tMessages contains "signature")
+   TestAssert "the newest two pictures go, and the script with the latest question", \
+         TestCount(tMessages, TestQ("media_type") & ":" & TestQ("image/png")) is 2 \
+         and TestCount(tMessages, "```livecodescript") is 1 and TestMessageOf(5, 9) contains "   beep 2\nend mouseUp"
+   TestAssert "and nothing new is asked for", xtaJsonType(xtaJsonMember(tDoc, "cache_control")) is "missing" \
+         and xtaJsonType(xtaJsonMember(tDoc, "thinking")) is "missing"
+end TestBehindABaseUrlNoThinkingGoesBack
+
+-- The answer to request pNumber, as a model that thinks gives it: its
+-- thinking has the signature sig-pNumber
+private function TestSignedAnswer pText, pNumber
+   local tContent
+   put "[" & TestThinkingBlock() & "," & TestTextBlock(pText) & "]" into tContent
+   replace TestQ("c2ln") with TestQ("sig-" & pNumber) in tContent
+   return TestContentAnswer(tContent, "end_turn")
+end TestSignedAnswer
+
+-- What Anthropic asks of thinking that comes back, for request pRequest:
+-- that the answer it came with was made with the same system text, the
+-- same tools and the same messages before it. Gives the numbers of the
+-- answers whose thinking the request has, by items, and "refused" with
+-- one that Anthropic would refuse.
+private function TestThinkingSent pRequest
+   local tBody, tDoc, tMade, tMadeBody, tMadeDoc, tIndex, tAt, tSent, tMember
+   set the caseSensitive to true
+   put TestBodyOf(sRequests[pRequest]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   repeat with tMade = 1 to pRequest - 1
+      put 0 into tAt
+      repeat with tIndex = 1 to xtaJsonCount(xtaJsonMember(tDoc, "messages"))
+         if TestMessageOf(pRequest, tIndex) contains TestQ("sig-" & tMade) then
+            put tIndex into tAt
+         end if
+      end repeat
+      if tAt is 0 then
+         next repeat
+      end if
+      if tSent is not empty then
+         put comma after tSent
+      end if
+      put tMade after tSent
+      put TestBodyOf(sRequests[tMade]) into tMadeBody
+      put xtaJsonParse(tMadeBody) into tMadeDoc
+      repeat for each item tMember in "system,tools"
+         if xtaJsonRaw(tMadeBody, xtaJsonMember(tMadeDoc, tMember)) is not xtaJsonRaw(tBody, xtaJsonMember(tDoc, tMember)) then
+            put " refused" after tSent
+         end if
+      end repeat
+      if xtaJsonCount(xtaJsonMember(tMadeDoc, "messages")) is not tAt - 1 then
+         put " refused" after tSent
+      end if
+      repeat with tIndex = 1 to tAt - 1
+         if TestMessageOf(tMade, tIndex) is not TestMessageOf(pRequest, tIndex) then
+            put " refused" after tSent
+         end if
+      end repeat
+   end repeat
+   return tSent
+end TestThinkingSent
+
+-- Asks the next question of a conversation, with pScript open in the
+-- Script Editor
+private command TestAskWithTheScript pQuestion, pScript
+   TestOpenInScriptEditor the long id of stack "xtaTestWork", pScript
+   put pQuestion into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain with empty, empty, true
+end TestAskWithTheScript
+
+-- The user can set a base URL, or take it out, in the middle of a
+-- conversation. Each request then goes in the way of the address it is
+-- sent to; and what a model thought goes back only where nothing before
+-- it has changed since, so not in a request of the other way, nor in the
+-- first after it.
+on TestTheAddressChangesInAConversation
+   local tPort, tFirst, tSecond, tBody, tDoc, tIndex, tSame
+   set the caseSensitive to true
+   put "on mouseUp" & return & "   beep" & return & "end mouseUp" into tFirst
+   put "on mouseUp" & return & "   beep 2" & return & "end mouseUp" into tSecond
+   put TestStartServer("200 OK", TestSignedAnswer("It beeps.", 1)) into tPort
+   repeat with tIndex = 2 to 5
+      TestQueueAnswer "200 OK", TestSignedAnswer("Answer" && tIndex & ".", tIndex)
+   end repeat
+   create stack "xtaTestWork"
+   TestAsAtTheProvidersOwnAddress
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+
+   -- At the provider's own address, then at a base URL
+   TestAskWithTheScript "What does it do?", tFirst
+   TestAsAtABaseUrlAgain
+   TestAskWithTheScript "And now?", tSecond
+   put TestBodyOf(sRequests[2]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestDiagnostic TestMessagesOf(2)
+   TestAssert "at the base URL the answer of before goes as a text", xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/2/content")) is TestQ("It beeps.")
+   TestAssert "without its thinking", TestThinkingSent(2) is empty
+   TestAssert "the script goes with the latest question only", TestCount(TestMessagesOf(2), "```livecodescript") is 1 \
+         and TestMessageOf(2, 1) is ("{" & TestQ("role") & ":" & TestQ("user") & "," & TestQ("content") & ":" & TestQ("What does it do?") & "}")
+   TestAssert "and no cache is asked for", xtaJsonType(xtaJsonMember(tDoc, "cache_control")) is "missing"
+
+   -- And back at the provider's own address, for two questions
+   TestAsAtTheProvidersOwnAddress
+   TestAskWithTheScript "And then?", tSecond
+   put TestBodyOf(sRequests[3]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestDiagnostic TestMessagesOf(3)
+   TestAssert "at the provider's own address again, the cache is asked for", xtaJsonText(xtaJsonGet(tDoc, "cache_control/type")) is "ephemeral"
+   TestAssert "each question has the script it went with", TestMessageOf(3, 1) is TestMessageOf(1, 1) \
+         and TestMessageOf(3, 3) contains "   beep 2\nend mouseUp" and TestMessageOf(3, 5) contains "is as I last sent it" \
+         and TestCount(TestMessagesOf(3), "```livecodescript") is 2
+   TestAssert "neither answer goes with its thinking: the second was made with other things before it", TestThinkingSent(3) is empty
+   TestAssert "but as a text", xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/2/content")) is TestQ("It beeps.") \
+         and xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/4/content")) is TestQ("Answer 2.")
+   TestAskWithTheScript "And last?", tSecond
+   put TestBodyOf(sRequests[4]) into tBody
+   TestDiagnostic TestThinkingSent(4)
+   TestAssert "the third answer, made there, goes back with its thinking", TestThinkingSent(4) is "3"
+   put true into tSame
+   repeat with tIndex = 1 to 5
+      if TestMessageOf(4, tIndex) is not TestMessageOf(3, tIndex) then
+         put false into tSame
+      end if
+   end repeat
+   TestAssert "and what was sent before it goes again as it went", tSame
+
+   -- The other way round: a conversation begun at a base URL
+   put TestStartServer("200 OK", TestSignedAnswer("It beeps.", 1)) into tPort
+   repeat with tIndex = 2 to 5
+      TestQueueAnswer "200 OK", TestSignedAnswer("Answer" && tIndex & ".", tIndex)
+   end repeat
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   dispatch "xtaNewConversation" to stack kMain
+   TestAsAtABaseUrlAgain
+   TestAskWithTheScript "What does it do?", tFirst
+   TestAsAtTheProvidersOwnAddress
+   TestAskWithTheScript "And now?", tSecond
+   put TestBodyOf(sRequests[2]) into tBody
+   TestAssert "begun at a base URL, its answer goes to the provider as a text", \
+         xtaJsonRaw(tBody, xtaJsonGet(xtaJsonParse(tBody), "messages/2/content")) is TestQ("It beeps.") and TestThinkingSent(2) is empty
+   TestAssert "each question with its script", TestCount(TestMessagesOf(2), "```livecodescript") is 2
+   TestAskWithTheScript "And then?", tSecond
+   TestDiagnostic TestThinkingSent(3)
+   TestAssert "the answer made at the provider's own address goes back with its thinking", TestThinkingSent(3) is "2"
+   TestAsAtABaseUrlAgain
+   TestAskWithTheScript "And last?", tFirst
+   put TestMessagesOf(4) into tBody
+   TestAssert "and back at the base URL none does", TestThinkingSent(4) is empty and not (tBody contains "thinking") \
+         and TestCount(tBody, TestQ("content") & ":[") is 0
+   TestAssert "nor any script but the latest", TestCount(tBody, "```livecodescript") is 1 and TestMessageOf(4, 7) contains "   beep\nend mouseUp"
+   TestCloseScriptEditor
+   delete stack "xtaTestWork"
+end TestTheAddressChangesInAConversation

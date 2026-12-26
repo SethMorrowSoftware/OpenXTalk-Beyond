@@ -164,7 +164,7 @@ constant kTickMilliseconds = 125
 -- left out, as the model has seen it already)
 constant kPictureSide = 1024
 constant kKeptPictures = 2
--- With Anthropic's API a picture stays with the request it went with
+-- At Anthropic's own address a picture stays with the request it went with
 -- (xtaTurnsToSend), so a conversation sends this many at most, and this
 -- many characters of them (as base64): its requests would otherwise grow
 -- past what the provider takes
@@ -6895,7 +6895,8 @@ end xtaRetryWhy
 -- not sent them, in the middle of the conversation. An answer the provider
 -- stopped on safety grounds is left out (its "refused"): what it said is
 -- not whole, and the model is not to go on from it.
--- With Anthropic's API, what was sent once is sent the same way from then
+-- Where the request asks Anthropic for its cache (its own address, see
+-- xtaRequestOptions), what was sent once is sent the same way from then
 -- on: Claude's models that think keep their thinking only while nothing
 -- before it changes (an answer goes back with it, its "blocks"), and the
 -- provider's cache holds only what begins the same. So the open script
@@ -6905,11 +6906,22 @@ end xtaRetryWhy
 -- that which ones go never changes. Only the Settings take pictures back:
 -- then the answers so far go without their thinking (the "mode" of the
 -- request says which way it was sent, see xtaRequestBody).
+-- A server of the user's own (a base URL: a gateway, a company's proxy)
+-- is not asked for a cache, so there every picture and every copy of the
+-- script would be paid for again with each request, and one that takes an
+-- answer as a text may refuse it as blocks: it is sent the conversation
+-- as it was up to 0.2.9, by the rules at the top, and every answer as its
+-- text and calls alone. That holds for Claude's models that think too:
+-- they refuse thinking that comes back with something changed before it,
+-- not a conversation that has none. So that an answer's thinking never
+-- goes back in a request sent the other way (the user set a base URL in
+-- the middle of the conversation, or took it out), the "mode" has the way.
 -- The "options" of the turns are what else the request carries
 -- (xtaRequestOptions), which xtaRequestBody reads from them.
 private function xtaTurnsToSend
-   local tTurns, tIndex, tLast, tCall, tPictures, tKeep, tAppend, tSentScript, tSentName, tChars
-   put (xtaProvider() is "anthropic") into tAppend
+   local tTurns, tIndex, tLast, tCall, tPictures, tKeep, tAppend, tSentScript, tSentName, tChars, tOptions
+   put xtaRequestOptions(xtaSettings()) into tOptions
+   put (tOptions["cache"] is true) into tAppend
    -- (a script that differs only in capitals has changed)
    set the caseSensitive to true
    put 0 into tLast
@@ -6994,11 +7006,14 @@ private function xtaTurnsToSend
          end if
       end repeat
    end repeat
-   put xtaRequestOptions(xtaSettings()) into tTurns["options"]
+   put tOptions into tTurns["options"]
    if tKeep > 0 then
       put "pictures" into tTurns["options"]["mode"]
    else
       put "no pictures" into tTurns["options"]["mode"]
+   end if
+   if not tAppend then
+      put ", as up to 0.2.9" after tTurns["options"]["mode"]
    end if
    return tTurns
 end xtaTurnsToSend
@@ -7006,8 +7021,11 @@ end xtaTurnsToSend
 -- With the answer just kept as turn pTurn of the conversation, from pReply
 -- (as xtaParseReply gives it): the summary of what the model thought, for
 -- the window, and Anthropic's answer as it came (its "blocks"), which goes
--- back to it so with the requests after this one, with what its thinking
--- is bound to (xtaRequestBody). An answer whose calls were not carried
+-- back to it so with the requests after this one (at its own address, see
+-- xtaTurnsToSend), with what its thinking is bound to (xtaRequestBody). An
+-- answer that came from a base URL keeps them too: once the user takes the
+-- base URL out, they tell that the answers up to it were made with other
+-- things before them. An answer whose calls were not carried
 -- out (cut off, stopped on safety grounds, or asked for with no tools
 -- sent) goes back as its text alone, as it always has: its blocks have
 -- the calls, and Anthropic refuses a call without its result.
