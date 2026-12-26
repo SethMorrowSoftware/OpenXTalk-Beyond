@@ -2056,8 +2056,7 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
         self.assertIn('No call is waiting', self.call('pending_result')['content'][0]['text'])
 
     def test_a_pending_result_cancelled_twice_leaves_the_result(self):
-        # The same with the cancellation said twice, and the next
-        # pending_result sent before the run ends
+        # The same with the cancellation said twice
         release = self.held_call(status='OXT-Beyond is carrying out run_code (for 0 seconds).', asking=False)
         self.start_server(OXT_MCP_ANSWER_WAIT_MS='200')
         self.initialize()
@@ -2068,6 +2067,11 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
         # A cancellation said again changes nothing
         self.send('notifications/cancelled', {'requestId': first, 'reason': 'test'}, notify=True)
         release.set()
+        # Only once the run has ended does the next pending_result say who
+        # took its result: one sent before waits for the same result, and
+        # has it whatever the cancelled one does. Calls go to OXT-Beyond
+        # one at a time, so the answer to this one says that it has ended.
+        self.call('list_stacks')
         result = self.call('pending_result', {'wait_seconds': 5})
         self.assertIn('Call 1 (run_code) is done', result['content'][0]['text'])
 
