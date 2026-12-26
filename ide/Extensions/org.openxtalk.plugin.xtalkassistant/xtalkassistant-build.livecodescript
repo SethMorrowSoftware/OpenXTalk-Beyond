@@ -3385,6 +3385,17 @@ private function xtbNameAfterRun pName, pRef, pMains
    return empty
 end xtbNameAfterRun
 
+-- A run that left its stack closed (its journal entry pEntry is "closed")
+-- kept a checkpoint that nothing can be taken back to: the text for the
+-- model does not say that the user can go back to it, and says why not
+private command xtbSayRunClosedItsStack @xResult, pEntry
+   if pEntry["state"] is not "closed" then
+      exit xtbSayRunClosedItsStack
+   end if
+   replace ", after a checkpoint that the user can go back to" with empty in xResult["text"]
+   put return & "The stack is not open any more after this run (the run closed it, or made it part of another stack), so this run cannot be undone." after xResult["text"]
+end xtbSayRunClosedItsStack
+
 --------------------------------------------------------------------------------
 -- Runs
 --
@@ -3636,7 +3647,11 @@ function xtaRunCode pRun
       end if
       put tEntry into sJournal[tEntry["number"]]
       xtbWatchStacks
-      put tEntry["number"] into tResult["entry"]
+      -- "entry" is the entry that reverts the run: one whose stack the
+      -- run closed reverts nothing, and is not given as one that does
+      if tEntry["state"] is "applied" then
+         put tEntry["number"] into tResult["entry"]
+      end if
    end if
 
    if tWhere is "sandbox" then
@@ -3675,6 +3690,7 @@ function xtaRunCode pRun
          put return & "It put nothing into the Message Box (to see a value, put it without a container: return gives nothing back in a run on the stack)." after tResult["text"]
       end if
    end if
+   xtbSayRunClosedItsStack tResult, tEntry
    return tResult
 end xtaRunCode
 

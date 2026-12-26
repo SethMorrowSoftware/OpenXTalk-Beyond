@@ -1801,3 +1801,56 @@ on TestABehaviorIsNamedByRefOrById
    TestAssert "a ref that was not made is refused", tApplied["ok"] is false and tApplied["error"] contains "nope" \
          and there is not a button "Lone" of card 1 of tStack
 end TestABehaviorIsNamedByRefOrById
+
+-- A run that closes the stack it runs on (deletes it from memory) is
+-- answered for: xtaRunCode threw once the code had run. What it did can
+-- never be undone, and neither the run nor the journal says that it can.
+on TestARunThatClosesItsStack
+   local tStack, tRan, tError, tEntries, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   try
+      put xtaRunCode(TestRunPlan("{`code`:`put 5 into field \`Notes\`\ndelete stack \`" & kUserStack & "\``,`where`:`stack`}", tStack)) into tRan
+   catch tError
+      TestDiagnostic "xtaRunCode threw:" && tError
+   end try
+   TestDiagnostic tRan["text"]
+   TestAssert "the run is answered for", tError is empty and tRan["ok"] is true
+   TestAssert "the stack is closed", there is not a stack kUserStack
+   TestAssert "no entry is given as one that takes the run back", tRan["entry"] is empty
+   TestAssert "the text does not say that the user can go back", not (tRan["text"] contains "can go back") \
+         and tRan["text"] contains "cannot be undone"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the journal has the run, as one that cannot be undone", the number of elements of tEntries is 1 \
+         and tEntries[1]["state"] is "closed"
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "and undo says so", tUndone["ok"] is false and tUndone["error"] contains "closed"
+end TestARunThatClosesItsStack
+
+-- A run that makes its stack a substack of another stack: the run's entry
+-- was made on that other stack, and undoing it took the other stack back
+-- to the checkpoint of the first, so all that was in the other was lost.
+-- Now the run cannot be undone, and the other stack is left alone.
+on TestARunThatMakesItsStackPartOfAnother
+   local tStack, tOther, tRan, tError, tEntries, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOther") into tOther
+   create button "Theirs" in card 1 of tOther
+   try
+      put xtaRunCode(TestRunPlan("{`code`:`set the mainStack of this stack to \`xtaTestOther\`\nput 5 into field \`Notes\``,`where`:`stack`}", tStack)) into tRan
+   catch tError
+      TestDiagnostic "xtaRunCode threw:" && tError
+   end try
+   TestDiagnostic tRan["text"]
+   TestAssert "the run is answered for", tError is empty and tRan["ok"] is true
+   TestAssert "the stack is part of the other now", kUserStack is among the lines of the substacks of stack "xtaTestOther"
+   TestAssert "no entry is given as one that takes the run back", tRan["entry"] is empty
+   put xtaBuildEntries() into tEntries
+   TestAssert "the run's entry is not one of the other stack", tEntries[1]["main"] is kUserStack and tEntries[1]["state"] is "closed"
+   put xtaBuildUndoAll(false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "nothing is undone", tUndone["ok"] is false and tUndone["undone"] is empty
+   TestAssert "the other stack is as it was", there is a stack "xtaTestOther" and there is a button "Theirs" of card 1 of stack "xtaTestOther" \
+         and the number of cards of stack "xtaTestOther" is 1
+end TestARunThatMakesItsStackPartOfAnother
