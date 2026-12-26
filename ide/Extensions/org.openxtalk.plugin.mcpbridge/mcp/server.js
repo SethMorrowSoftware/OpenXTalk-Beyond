@@ -2808,6 +2808,13 @@ async function handle(message, out) {
     }
     return;
   }
+  // A request that names no method (it has none, or one that is no text)
+  // is no request: JSON-RPC's -32600. Until 0.4.0 it was answered -32601,
+  // "Method not found: undefined".
+  if (typeof method !== 'string') {
+    respondError(id, -32600, 'Invalid request: it names no method', out);
+    return;
+  }
   switch (method) {
     case 'initialize': {
       const asked = params && params.protocolVersion;

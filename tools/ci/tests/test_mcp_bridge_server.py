@@ -2131,7 +2131,7 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
         self.assertEqual(self.receive(), {'jsonrpc': '2.0', 'id': ping, 'result': {}})
         # A request with no method is still told so
         self.raw('{"jsonrpc":"2.0","id":97}')
-        self.assertEqual(self.receive()['error']['code'], -32601)
+        self.assertEqual(self.receive()['error']['code'], -32600)
 
     def test_a_batch_is_answered_for_the_version_that_has_batches(self):
         # MCP 2025-03-26, which this server offers, says a server must take
@@ -3788,6 +3788,46 @@ class McpBridgeServerNamesThatFitTest(McpBridgeServerBase):
             sent = {key: change[key] for key in change if key not in ('id', 'target')}
             sent['object'] = value
             self.assertEqual(self.told(self.call('make_changes', {'changes': [change]})), ['make_changes', {'changes': [sent]}], change)
+
+
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerSmallFaultsTest(McpBridgeServerBase):
+    """A request that names no method."""
+
+    def raw(self, text):
+        McpBridgeServerFaultsTest.raw(self, text)
+
+    def test_a_request_that_names_no_method_is_no_request(self):
+        # JSON-RPC: -32600, Invalid Request. Until 0.4.0 it was answered
+        # -32601, "Method not found: undefined"
+        self.start_server()
+        self.initialize()
+        for line, sent in (('{"jsonrpc":"2.0","id":97}', 97),
+                           ('{"jsonrpc":"2.0","id":"a","params":{}}', 'a'),
+                           # A method is a name: a number or a list is none
+                           ('{"jsonrpc":"2.0","id":98,"method":5}', 98),
+                           ('{"jsonrpc":"2.0","id":99,"method":["ping"]}', 99),
+                           ('{"jsonrpc":"2.0","id":100,"method":null}', 100)):
+            self.raw(line)
+            self.assertEqual(self.receive(), {'jsonrpc': '2.0', 'id': sent,
+                                              'error': {'code': -32600, 'message': 'Invalid request: it names no method'}}, line)
+        # A method this server does not have is still not found
+        reply = self.request('resources/list')
+        self.assertEqual((reply['error']['code'], reply['error']['message']), (-32601, 'Method not found: resources/list'))
+        # And what has no id is answered nothing, as before
+        self.raw('{"jsonrpc":"2.0"}')
+        self.raw('{"jsonrpc":"2.0","method":7}')
+        self.assertEqual(self.request('ping')['result'], {})
+
+    def test_a_request_that_names_no_method_in_a_batch(self):
+        self.start_server()
+        self.initialize('2025-03-26')
+        self.raw(json.dumps([{'jsonrpc': '2.0', 'id': 'a', 'method': 'ping'}, {'jsonrpc': '2.0', 'id': 'b'},
+                             {'jsonrpc': '2.0', 'id': 'c', 'method': 'nothing/here'}]))
+        by_id = {answer['id']: answer for answer in self.receive()}
+        self.assertEqual(by_id['a']['result'], {})
+        self.assertEqual(by_id['b']['error']['code'], -32600)
+        self.assertEqual(by_id['c']['error']['code'], -32601)
 
 
 if __name__ == '__main__':
