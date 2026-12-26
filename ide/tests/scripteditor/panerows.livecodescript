@@ -23,15 +23,15 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- chosen had white words on a light grey.
 --
 -- Each test takes a copy of the row that the editor copies for its lists,
--- in a stack with the editor's behavior. The dark appearance is stood in
--- for by a back script that answers for the IDE's library: the engine that
--- runs these tests (-ui) has no theme.
+-- in a stack with the editor's behavior. For the dark appearance
+-- _darkdesktop.livecodescript is in the back: the engine that runs these
+-- tests (-ui) has no theme.
 
 constant kStack = "TestScriptEditorPaneRows"
 constant kDarkPane = "45,50,52"
 constant kLightPane = "232,232,231"
 
-local sBackScript
+local sDark
 
 on TestSetup
    local tMain
@@ -57,19 +57,14 @@ on TestTeardown
 end TestTeardown
 
 private command __Dark pDark
-   if sBackScript is not empty then
-      remove the script of stack "TestScriptEditorDark" from back
-      delete stack "TestScriptEditorDark"
-      put empty into sBackScript
-   end if
+   local tFile
+   if sDark is not empty then remove the script of sDark from back
+   put empty into sDark
    if pDark then
-      lock messages
-      create stack "TestScriptEditorDark"
-      set the script of stack "TestScriptEditorDark" to "function revIDEAppearanceIsDark" & return & \
-            "return true" & return & "end revIDEAppearanceIsDark"
-      insert the script of stack "TestScriptEditorDark" into back
-      put true into sBackScript
-      unlock messages
+      set the itemDelimiter to slash
+      put item 1 to -3 of the filename of this me & "/_darkdesktop.livecodescript" into tFile
+      put the long id of stack tFile into sDark
+      insert the script of sDark into back
    end if
    if there is a stack kStack then
       set the defaultStack to kStack

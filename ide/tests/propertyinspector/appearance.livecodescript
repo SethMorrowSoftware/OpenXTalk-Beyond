@@ -24,6 +24,8 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 
 constant kStack = "TestInspectorAppearance"
 
+local sDark
+
 on TestSetup
    create stack kStack
    set the rect of stack kStack to 60,60,360,260
@@ -31,9 +33,12 @@ on TestSetup
    create button "Push"
    set the rect of button "Push" to 140,20,240,50
    set the uOne of button "Push" to "first"
+   create field "Words"
+   set the rect of field "Words" to 20,60,240,120
 end TestSetup
 
 on TestTeardown
+   __Dark false
    __CloseInspectors
    choose browse tool
    if kStack is among the lines of the mainStacks then
@@ -54,19 +59,34 @@ private command __CloseInspectors
    end repeat
 end __CloseInspectors
 
+-- the dark appearance is stood in for (_darkdesktop.livecodescript)
+private command __Dark pDark
+   local tFile
+   if sDark is not empty then remove the script of sDark from back
+   put empty into sDark
+   if pDark then
+      set the itemDelimiter to slash
+      put item 1 to -3 of the filename of this me & "/_darkdesktop.livecodescript" into tFile
+      put the long id of stack tFile into sDark
+      insert the script of sDark into back
+   end if
+end __Dark
+
 private function __ButtonID
    return the long id of button "Push" of card 1 of stack kStack
 end __ButtonID
 
--- The Inspector open on the button at pSection, or empty
-private function __Inspector pSection
+-- The Inspector open at pSection on the object pObject, or on the button
+-- when none is given; or empty
+private function __Inspector pSection, pObject
    local tStack
    __CloseInspectors
    go stack kStack
    choose pointer tool
-   revIDESelectObjects __ButtonID()
+   if pObject is empty then put __ButtonID() into pObject
+   if word 1 of pObject is not "stack" then revIDESelectObjects pObject
    wait 200 milliseconds with messages
-   revIDEInspectObjects __ButtonID()
+   revIDEInspectObjects pObject
    wait 500 milliseconds with messages
    repeat for each line tStack in the openStacks
       if tStack begins with "revPropertyInspector" then
@@ -95,6 +115,93 @@ private function __Section pInspector
    dispatch function "inspectorSectionGetName" to stack pInspector
    return the result
 end __Section
+
+-- The control pControl ("field", say, or "button") called pName anywhere in
+-- the Inspector, or empty
+private function __Control pInspector, pKind, pName
+   local i, tID
+   repeat with i = 1 to the number of controls of stack pInspector
+      put the long id of control i of stack pInspector into tID
+      if word 1 of tID is pKind and the short name of control i of stack pInspector is pName then return tID
+   end repeat
+   return empty
+end __Control
+
+on TestTheTreeInDark
+   local tInspector, tEditor
+   repeat for each item tDark in "false,true"
+      __Dark tDark
+      put __Inspector("Custom") into tInspector
+      if tInspector is empty then
+         TestAssert "the Inspector opens", false
+         exit TestTheTreeInDark
+      end if
+      put __Editor(tInspector, "customProperties") into tEditor
+      if tDark then
+         TestAssert "dark: the tree is dark", the backgroundColor of widget 1 of tEditor is "30,30,30"
+         TestAssert "dark: with light words", the foregroundColor of widget 1 of tEditor is "220,220,220"
+      else
+         TestAssert "light: the tree has the widget's own colours", \
+               the backgroundColor of widget 1 of tEditor is not "30,30,30"
+      end if
+   end repeat
+end TestTheTreeInDark
+
+-- The Geometry page: a picture of a window, with the names of its four
+-- sides, four menus and the selected object in it
+on TestTheGeometryPage
+   local tInspector, tWindow, tPicture, tField, tButton
+   repeat for each item tDark in "false,true"
+      __Dark tDark
+      put __Inspector("Geometry Manager") into tInspector
+      if tInspector is empty then
+         TestAssert "the Inspector opens", false
+         exit TestTheGeometryPage
+      end if
+      put __Control(tInspector, "button", "Window") into tWindow
+      put __Control(tInspector, "field", "Top object") into tField
+      put __Control(tInspector, "button", "New Button") into tButton
+      TestAssert "the page has its picture", tWindow is not empty
+      TestAssert "and what is in it", tField is not empty and tButton is not empty
+      if tWindow is empty or tField is empty or tButton is empty then exit repeat
+      put the icon of tWindow into tPicture
+      TestDiagnostic "dark" && tDark & ": picture" && tPicture & ", a side's name" && the foregroundColor of tField
+      if tDark then
+         TestAssert "dark: the window is the dark one", tPicture is among the items of "1210116,1210117,1210118"
+         TestAssert "dark: the names of its sides are light", item 1 of the foregroundColor of tField > 180
+         TestAssert "dark: the selected object is not as light as its words", item 1 of the backgroundColor of tButton < 100
+      else
+         TestAssert "light: the window is the light one", tPicture is among the items of "210116,210117,210118"
+         TestAssert "light: the selected object has no colour of its own", the backgroundColor of tButton is empty
+      end if
+   end repeat
+end TestTheGeometryPage
+
+-- The lines of two lists, as light on a dark field as on a white one: the
+-- one between the columns of a stack's Stack files, and those of the grid
+-- in a field's Contents
+on TestTheLinesOfLists
+   local tInspector, tField, tColour
+   repeat for each item tDark in "false,true"
+      __Dark tDark
+      put __Inspector("Stack files", the long id of stack kStack) into tInspector
+      put __Control(tInspector, "field", "stackFilesField") into tField
+      TestAssert "a stack has its files", tField is not empty
+      if tField is not empty then
+         put the borderColor of tField into tColour
+         TestDiagnostic "dark" && tDark & ": Stack files' line" && tColour
+         TestAssert "dark" && tDark & ": the line of Stack files", (tColour is "90,90,90") is tDark
+      end if
+      put __Inspector("Contents", the long id of field "Words" of card 1 of stack kStack) into tInspector
+      put __Control(tInspector, "field", "htmltext") into tField
+      TestAssert "a field has its contents", tField is not empty
+      if tField is not empty then
+         put the borderColor of tField into tColour
+         TestDiagnostic "dark" && tDark & ": the grid's lines" && tColour
+         TestAssert "dark" && tDark & ": the lines of Contents", (tColour is "90,90,90") is tDark
+      end if
+   end repeat
+end TestTheLinesOfLists
 
 -- The desktop switches: what the IDE sends its windows then
 private command __Switch
