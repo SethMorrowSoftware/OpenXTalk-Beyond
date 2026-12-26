@@ -141,8 +141,9 @@ Claude can do the same things the xTalk Assistant's tools do:
   (never over another file), giving a stack never saved its name as it
   is saved. Close a stack when Claude is done with it: one Claude made
   and never saved closes at once, with a copy kept in the temporary
-  folder; any other is closed only after you say yes, if it has changes
-  it would lose.
+  folder, unless you have added a card or a control to it since; any
+  other is closed only after you say yes, if it has changes it would
+  lose.
 - **When OXT-Beyond is held up:** say what a call waits for (a question
   of OXT-Beyond's behind other windows, a script paused in the debugger,
   a dialog open in front of you), stop a paused script as Stop in the
@@ -184,6 +185,8 @@ itself in these cases:
   other programs), and no check of its text can see all of what it does,
   so read it before you press **Run**;
 - before saving a stack;
+- before opening a stack file that is not open in OXT-Beyond, when
+  Claude names a stack by the path of its file (once for each file);
 - before setting a script from a file, and before restarting OXT-Beyond;
 - before undoing something that you have changed since Claude changed it.
 

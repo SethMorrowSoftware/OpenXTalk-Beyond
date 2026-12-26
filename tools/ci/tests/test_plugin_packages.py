@@ -263,6 +263,23 @@ class PluginPackages(unittest.TestCase):
         self.assertNotIn('!', section)
         self.assertNotIn('\u2014', section)
 
+    def test_bridge_readme_names_the_question_before_a_stack_file(self):
+        """The README lists the questions OXT-Beyond asks by itself. The
+        one before a stack file is loaded is among them, and a stack
+        Claude made is said to close unasked only while it is as made."""
+        zf = zipfile.ZipFile(io.BytesIO(self.read('org.openxtalk.plugin.mcpbridge')))
+        readme = zf.read('mcp/README.md').decode('utf-8')
+        tools = zf.read('mcpbridge-tools.livecodescript').decode('utf-8')
+        # The questions as the bridge asks them
+        self.assertIn('"Claude asks to open a stack file."', tools)
+        self.assertIn('private function mcbIsMade', tools)
+        asked = readme.split('OXT-Beyond asks you\nitself in these cases:\n', 1)[1]
+        asked = asked.lstrip('\n').split('\n\n', 1)[0]
+        self.assertIn('- before opening a stack file that is not open in OXT-Beyond', asked)
+        self.assertIn('once for each file', asked)
+        closing = ' '.join(readme.split('Close a stack when Claude is done', 1)[1].split('\n- ', 1)[0].split())
+        self.assertIn('unless you have added a card or a control to it since', closing)
+
 
 if __name__ == '__main__':
     unittest.main()
