@@ -161,6 +161,10 @@ const RESTART_LOOK_MS = 500;
 // busy; and how long one may take
 const UNBLOCKING_TOOLS = new Set(['stop_paused_script', 'answer_dialog']);
 const ASIDE_TIMEOUT_MS = 30000;
+// How much may wait to be written to the client before this server stops
+// reading from it, and how long it then waits at most (writeMessage)
+const OUTPUT_HIGH_BYTES = 4 * 1024 * 1024;
+const OUTPUT_WAIT_MS = envMs('OXT_MCP_OUTPUT_WAIT_MS', 30000);
 // For the web IDE (see the top of this file): whether this server is for
 // it, the port it listens on for the tab, the key the two ends share, the
 // origins it lets connect, the largest message it reads from the tab (a
@@ -2194,9 +2198,33 @@ async function pendingResult(args, state) {
   return { content, isError: !!entry.result.isError };
 }
 
-// One message to the client, as a line
+// One message to the client, as a line. While more than OUTPUT_HIGH_BYTES
+// of them wait to be taken (the client is not reading its answers, or
+// slowly), nothing more is read from the client, so that it is not asked
+// for more than it takes: until 0.4.0 every answer was kept in memory
+// meanwhile (twelve pictures of 8 MB each, 450 MB). Reading goes on when
+// the client has taken them, or after OUTPUT_WAIT_MS at the latest, so
+// that a client stuck writing its requests is never left stuck for good.
+// It is standard input itself that is paused, which the file Claude's app
+// started reads for whichever code serves.
+let inputHeld = false;
+
 function writeMessage(message) {
   process.stdout.write(JSON.stringify(message) + '\n');
+  if (inputHeld || !(process.stdout.writableLength > OUTPUT_HIGH_BYTES)) {
+    return;
+  }
+  inputHeld = true;
+  process.stdin.pause();
+  let timer = null;
+  const readOn = () => {
+    clearTimeout(timer);
+    process.stdout.removeListener('drain', readOn);
+    inputHeld = false;
+    process.stdin.resume();
+  };
+  timer = setTimeout(readOn, OUTPUT_WAIT_MS);
+  process.stdout.once('drain', readOn);
 }
 
 // An answer goes to the client as a line of its own, or to out when it is
@@ -2320,8 +2348,8 @@ async function handle(message, out) {
           // Not for a call cancelled while its status was asked
           if (text && !state.cancelled && inFlight.get(id) === state) {
             ticks++;
-            process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress',
-              params: { progressToken: token, progress: ticks, message: text } }) + '\n');
+            writeMessage({ jsonrpc: '2.0', method: 'notifications/progress',
+              params: { progressToken: token, progress: ticks, message: text } });
           }
         });
       }, STATUS_INTERVAL_MS);
@@ -2442,7 +2470,7 @@ function reloaded(line) {
   log('now serving with ' + target + (sameFile(target, LOADED.file) ? ', changed since it was loaded' : ''));
   bridge.close();
   if (host.initialized) {
-    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }) + '\n');
+    writeMessage({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
   }
   host.current.handleLine(line);
   return true;

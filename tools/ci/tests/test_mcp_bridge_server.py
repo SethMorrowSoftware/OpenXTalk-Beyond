@@ -2137,6 +2137,95 @@ class McpBridgeServerFaultsTest(McpBridgeServerBase):
             self.assertEqual(reply['result']['content'][0]['text'], 'There is no tool named "undefined".', version)
             self.assertTrue(reply['result']['isError'], version)
 
+    def start_unread(self, **settings):
+        """Starts a server whose standard output nobody reads yet, as a
+        client that is busy or stuck; read_on() begins to read it."""
+        env = dict(os.environ, OXT_MCP_BRIDGE_FILE=self.info, OXT_MCP_TIMEOUT_MS='20000', **settings)
+        self.proc = subprocess.Popen([NODE, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        proc = self.proc
+        proc.lines = queue.Queue()
+        proc.errors = []
+
+        def err():
+            try:
+                for chunk in iter(lambda: proc.stderr.read1(4096), b''):
+                    proc.errors.append(chunk)
+            except (OSError, ValueError):
+                pass
+
+        def out():
+            try:
+                for line in iter(proc.stdout.readline, b''):
+                    proc.lines.put(line)
+            except (OSError, ValueError):
+                pass
+            proc.lines.put(None)
+        proc.readers = [threading.Thread(target=err, daemon=True)]
+        proc.readers[0].start()
+
+        def read_on():
+            proc.readers.append(threading.Thread(target=out, daemon=True))
+            proc.readers[-1].start()
+        return read_on
+
+    def big_pictures(self):
+        """A stand-in whose look_at_card gives a picture of 6 MB."""
+        picture = 'A' * (6 * 1024 * 1024)
+
+        def handler(request):
+            if request['tool'] == 'look_at_card':
+                return {'ok': True, 'isError': False, 'text': 'A picture', 'image': picture, 'imageType': 'image/png'}
+            return {'ok': True, 'isError': False, 'text': request['tool']}
+        self.start_oxt(handler)
+
+    def calls_got(self):
+        return [r.get('tool') for r in self.oxt.requests if r['method'] == 'call']
+
+    def test_a_client_that_does_not_read_is_not_asked_for_more(self):
+        # The client takes no answers (it is busy, or stuck) and goes on
+        # asking: every answer was kept in memory until it read again. Now
+        # nothing more is read from it while megabytes wait to be taken.
+        self.big_pictures()
+        read_on = self.start_unread()
+        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
+        picture = self.send('tools/call', {'name': 'look_at_card', 'arguments': {}})
+        self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card']))
+        time.sleep(0.7)
+        later = [self.send('tools/call', {'name': 'list_stacks', 'arguments': {}}) for _ in range(3)]
+        time.sleep(1.2)
+        self.assertEqual(self.calls_got(), ['look_at_card'], 'no call is read while the picture waits to be taken')
+        # The client reads again: everything asked is answered, in order
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+        reply = self.receive()
+        self.assertEqual(reply['id'], picture)
+        self.assertEqual(len(reply['result']['content'][1]['data']), 6 * 1024 * 1024)
+        self.assertEqual([self.receive()['id'] for _ in later], later)
+        self.assertEqual(self.calls_got(), ['look_at_card', 'list_stacks', 'list_stacks', 'list_stacks'])
+
+    def test_a_client_that_does_not_read_is_read_again_after_a_while(self):
+        # Never for good: a client stuck writing its requests while it reads
+        # nothing would stay stuck. After OXT_MCP_OUTPUT_WAIT_MS it is read
+        # again, as before 0.4.0
+        self.big_pictures()
+        read_on = self.start_unread(OXT_MCP_OUTPUT_WAIT_MS='600')
+        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
+        self.send('tools/call', {'name': 'look_at_card', 'arguments': {}})
+        self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card']))
+        time.sleep(0.3)
+        self.send('tools/call', {'name': 'list_stacks', 'arguments': {}})
+        self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card', 'list_stacks'], 5))
+        read_on()
+        self.assertIn('serverInfo', self.receive()['result'])
+
+    def wait_for(self, condition, seconds=10):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if condition():
+                return True
+            time.sleep(0.02)
+        return bool(condition())
+
     def test_the_version_agreed_is_kept_through_a_reload(self):
         # The file serving is loaded again (OXT-Beyond was updated): the
         # client is still one of 2025-03-26, whose batches are answered
