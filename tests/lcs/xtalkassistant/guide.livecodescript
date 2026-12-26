@@ -822,7 +822,9 @@ end TestGuideFileUrlsAreNotUtf8
 on TestGuideWhereFilesGo
    local tPart
    put guideFlat(guidePart("## 2.")) into tPart
-   TestAssert "the documents folder is given on every desktop", specialFolderPath("documents") is not empty and specialFolderPath("home") is not empty
+   if the platform is among the items of "Linux,MacOS,Win32" then
+      TestAssert "the documents folder is given on every desktop", specialFolderPath("documents") is not empty and specialFolderPath("home") is not empty
+   end if
    if the platform is "Linux" then
       TestAssert "Linux has no support folder", specialFolderPath("support") is empty
    else if the platform is "MacOS" or the platform is "Win32" then
@@ -976,6 +978,7 @@ on TestGuideScriptOnlyStackKeepsItsScriptAlone
    set the defaultStack to tDefault
    delete stack "xtaGuideProbe"
    put textDecode(url ("binfile:" & tPath), "UTF-8") into tText
+   replace crlf with return in tText
    TestDiagnostic tText
    TestAssert "the file is text that begins with the word script and the stack's name", \
          tText contains ("script " & quote & "xtaGuideProbe" & quote & return & "on guideHello") and offset("script ", tText) <= 2
@@ -1003,17 +1006,25 @@ on TestGuidePassInACalledCommand
          and the cWentOn of tStack is not true
    -- keyDown: typing into a field whose handler keeps the message
    set the defaultStack to "xtaGuideProbe"
+   create field "Plain"
    create field "Kept"
    create field "Passed"
    set the script of field "Kept" to "on keyDown pKey" & return & "end keyDown"
    set the script of field "Passed" to "on keyDown pKey" & return & "   pass keyDown" & return & "end keyDown"
    go invisible stack "xtaGuideProbe"
-   select after text of field "Kept"
+   select after text of field "Plain"
    type "ab"
-   select after text of field "Passed"
-   type "ab"
-   TestAssert "a keyDown handler that does not pass stops the typing", field "Kept" is empty
-   TestAssert "one that passes does not", field "Passed" is "ab"
+   if field "Plain" is "ab" then
+      select after text of field "Kept"
+      type "ab"
+      select after text of field "Passed"
+      type "ab"
+      TestAssert "a keyDown handler that does not pass stops the typing", field "Kept" is empty
+      TestAssert "one that passes does not", field "Passed" is "ab"
+   else
+      -- Where a hidden stack's field cannot be typed into at all
+      TestSkip "a keyDown handler that does not pass stops the typing", "typing reaches no field of a hidden stack here"
+   end if
    put guideFlat(guidePart("## 4.")) into tPart
    TestAssert "the guide says so", tPart contains "runs and then throws in its caller when nothing further on handles it (3.7)" \
          and tPart contains "handler that does not `pass` it stops the typing, the closing or the quitting"
