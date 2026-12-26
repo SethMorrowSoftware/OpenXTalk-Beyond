@@ -1519,31 +1519,33 @@ void MCRedrawCatchUpScreen(void)
 // Now that an update can come after any later statement
 // (MCRedrawIsScreenUpdateDue), it can come after a return and before the
 // caller has the value, which was then empty, and before the caller looks
-// at the result of a command. So what runs in an update gets a result of
-// its own, as what the debugger runs does (MCB_message).
+// at the result of a command. So what runs in an update starts with no
+// result, and what it leaves goes when the script gets its own back.
+//
+// The value is set aside, not the variable: externals are given the result
+// as the variable it was when the first of them asked
+// (MCExternalContextQuery). One made for the update would be freed while
+// they still have it, and with the script's own put away, what they do in a
+// handler that runs in the update would be done to the script's result.
 class MCRedrawKeepResult
 {
 public:
 	MCRedrawKeepResult(void)
-		: m_result(MCresult), m_result_mode(MCresultmode)
+		: m_result_mode(MCresultmode)
 	{
-		// Out of memory: the update is made all the same, with the one result
-		if (!MCVariable::createwithname(kMCEmptyName, MCresult))
-			MCresult = m_result;
+		MCresult -> exchangevalue(m_result);
 	}
 
 	~MCRedrawKeepResult(void)
 	{
-		if (MCresult != m_result)
-		{
-			delete MCresult;
-			MCresult = m_result;
-		}
+		MCresult -> exchangevalue(m_result);
+		MCExecTypeRelease(m_result);
 		MCresultmode = m_result_mode;
 	}
 
 private:
-	MCVariable *m_result;
+	// (nothing, until the constructor has the result's value here)
+	MCExecValue m_result;
 	MCExecResultMode m_result_mode;
 };
 #endif

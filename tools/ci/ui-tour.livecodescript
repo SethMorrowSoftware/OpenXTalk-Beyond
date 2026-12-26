@@ -13564,14 +13564,15 @@ end tour_minimize_restore
 -- list of the IDE's metadata types had come back empty while the menu bar
 -- was being restored, and its own unIconifyStack ran just then.
 --
--- So here a window is minimized and then restored by a script that waits
--- for nothing. It changes a field of another window before each call of a
--- function and of a command whose return works for longer than an update is
--- put off, so that the updates come there, and with one of them the first
--- window's iconifyStack or unIconifyStack. The INFO lines say in which
--- handler each ran: where that is neither tourKeptValue nor
--- tourKeptCommand, the step had nothing to catch. The Mac alone: elsewhere
--- an update lets nothing in
+-- So here a window is minimized and restored, twice, by a script that waits
+-- for nothing. It changes a field of another window twice before each call
+-- of a function and of a command whose return works for a tenth of a second.
+-- The first change is on the screen at once, or with the next one; the
+-- second has to wait for its turn, which comes in the return. So does what
+-- the system had for the first window meanwhile, its iconifyStack or
+-- unIconifyStack. The INFO lines say in which handler each ran: where that
+-- is neither tourKeptValue nor tourKeptCommand, the step had nothing to
+-- catch. The Mac alone: elsewhere an update lets nothing in
 constant kKeptWindow = "oxt_result_kept"
 constant kKeptScreen = "oxt_result_kept_screen"
 
@@ -13603,7 +13604,7 @@ on tour_result_kept
       go stack kKeptWindow
       tourWait 800
       put tourKeptBytes() into tBytes
-      repeat for each item tIconic in "true,false"
+      repeat for each item tIconic in "true,false,true,false"
          if tIconic then put "iconifyStack" into tMessage
          else put "unIconifyStack" into tMessage
          put empty into gTourKeptRan
@@ -13616,8 +13617,10 @@ on tour_result_kept
          repeat while gTourKeptRan is empty and the milliseconds - tStarted < 4000
             add 1 to tCalls
             set the text of field "Count" of stack kKeptScreen to tCalls
+            set the text of field "Count" of stack kKeptScreen to tCalls && "function"
             if tourKeptValue(tBytes) is not "kept" then add 1 to tValues
-            set the text of field "Count" of stack kKeptScreen to tCalls && "again"
+            set the text of field "Count" of stack kKeptScreen to tCalls && "called"
+            set the text of field "Count" of stack kKeptScreen to tCalls && "command"
             tourKeptCommand tBytes
             if the result is not "kept" then add 1 to tResults
          end repeat

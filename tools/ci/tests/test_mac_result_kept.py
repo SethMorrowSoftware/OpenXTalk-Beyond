@@ -27,12 +27,14 @@ after a return: the IDE tour stopped once on "invalid_type: general",
 because the IDE's list of its metadata types had come back empty while its
 menu bar was being restored (#821's run on Apple silicon).
 
-So an update on a Mac keeps the result, and what kind of result it is, as
-the debugger does for what it runs (MCB_message, engine/src/debug.cpp). The
-IDE tour's step result-kept (tools/ci/ui-tour.livecodescript) minimizes and
-restores a window on a real Mac while it calls a function and a command.
-This test reads the source, so that every platform's checks hold the rule
-and the step.
+So an update on a Mac keeps the result, and what kind of result it is. It
+sets the value aside, not the variable, because externals are given the
+result through a container on it that is made once
+(MCExternalContextQuery, engine/src/externalv1.cpp); engine/test/
+test_variable.cpp tries that exchange. The IDE tour's step result-kept
+(tools/ci/ui-tour.livecodescript) minimizes and restores a window on a real
+Mac while it calls a function and a command. This test reads the source, so
+that every platform's checks hold the rule and the step.
 
   python3 -m unittest discover -s tools/ci/tests
 """
@@ -73,13 +75,38 @@ class AnUpdateKeepsTheResult(unittest.TestCase):
 
     def test_what_is_kept_comes_back(self):
         keep = between(self.source, 'class MCRedrawKeepResult', '\n};')
-        self.assertIn(': m_result(MCresult), m_result_mode(MCresultmode)', keep)
         start, end = keep.split('~MCRedrawKeepResult(void)')
-        # a result of its own for what runs in the update, and the one
-        # result still there when there is no memory for it
-        self.assertRegex(start, r'if \(!MCVariable::createwithname\(kMCEmptyName, MCresult\)\)\s*MCresult = m_result;')
-        self.assertRegex(end, r'if \(MCresult != m_result\)\s*\{\s*delete MCresult;\s*MCresult = m_result;\s*\}'
-                              r'\s*MCresultmode = m_result_mode;')
+        # what runs in the update starts with no result
+        self.assertRegex(start, r': m_result_mode\(MCresultmode\)\s*\{\s*'
+                                r'MCresult -> exchangevalue\(m_result\);\s*\}')
+        # and what it leaves goes, when the script's own is back
+        self.assertRegex(end, r'\{\s*MCresult -> exchangevalue\(m_result\);\s*MCExecTypeRelease\(m_result\);'
+                              r'\s*MCresultmode = m_result_mode;\s*\}')
+        self.assertRegex(end, r'\n\tMCExecValue m_result;\n')
+
+    def test_the_result_stays_the_same_variable(self):
+        # An external keeps a container on the variable that the result was
+        # when the first external asked for it. (LiveCode's debugger puts
+        # another in its place while it runs, MCB_message, and always has)
+        external = read('engine', 'src', 'externalv1.cpp')
+        self.assertRegex(external, r'if \(s_external_v1_result == nil\)\s*\{\s*s_external_v1_result_container = '
+                                   r'new \(nothrow\) MCContainer\(MCresult\);')
+        self.assertNotRegex(self.source, r'\bMCresult\s*=[^=]')
+        self.assertNotRegex(self.source, r'\bdelete MCresult\b|\(MCresult\)|, MCresult\)')
+        # and no other file makes the result another variable, but where the
+        # engine starts and stops
+        places = []
+        for name in sorted(os.listdir(os.path.join(REPO, 'engine', 'src'))):
+            if name.endswith(('.cpp', '.mm', '.h')):
+                for line in read('engine', 'src', name).splitlines():
+                    if re.search(r'\bMCresult\s*=[^=]|\bdelete MCresult\b|create\w*\([^;]*\bMCresult\)', line):
+                        places.append(name)
+        self.assertEqual(sorted(set(places)), ['debug.cpp', 'dskmain.cpp', 'em-main.cpp', 'globals.cpp'])
+
+    def test_a_value_is_exchanged_and_not_copied(self):
+        body = between(read('engine', 'src', 'variable.cpp'), '\nvoid MCVariable::exchangevalue(MCExecValue& x_value)\n', '\n}\n')
+        self.assertEqual([line.strip() for line in body.strip().splitlines()[2:]],
+                         ['MCExecValue t_value = value;', 'value = x_value;', 'x_value = t_value;'])
 
     def test_a_statement_is_what_an_update_can_follow(self):
         # the reason for it: the update comes after the return, and the
@@ -110,10 +137,15 @@ class TheTourTriesIt(unittest.TestCase):
         # a wait lets the message in as well, and there is no value to lose
         loop = between(self.step, 'repeat while gTourKeptRan is empty', 'end repeat')
         self.assertNotRegex(loop, r'(?i)\bwait\b|tourWait|tourRecord|tourShot')
-        # what changes on the screen before each call
-        self.assertEqual(loop.count('set the text of field "Count" of stack kKeptScreen to'), 2)
-        self.assertIn('if tourKeptValue(tBytes) is not "kept" then add 1 to tValues', loop)
-        self.assertRegex(loop, r'tourKeptCommand tBytes\s*if the result is not "kept" then add 1 to tResults')
+        # What changes on the screen before each call: twice, because the
+        # first change is shown at once where the update before it was made
+        # long enough ago, as it was before a call that works for a tenth of
+        # a second. The second has to wait, and its update comes in the return
+        change = r'set the text of field "Count" of stack kKeptScreen to [^\n]*\n\s*'
+        self.assertEqual(len(re.findall(change, loop)), 4)
+        self.assertRegex(loop, change + change + r'if tourKeptValue\(tBytes\) is not "kept" then add 1 to tValues\n')
+        self.assertRegex(loop, change + change + r'tourKeptCommand tBytes\n\s*'
+                                                 r'if the result is not "kept" then add 1 to tResults\n')
 
     def test_the_updates_come_in_the_returns(self):
         # one statement each, its return, which works for longer than an
@@ -129,7 +161,7 @@ class TheTourTriesIt(unittest.TestCase):
         self.assertGreater(works, 1000 / due)
 
     def test_a_lost_value_fails(self):
-        self.assertIn('repeat for each item tIconic in "true,false"', self.step)
+        self.assertIn('repeat for each item tIconic in "true,false,true,false"', self.step)
         self.assertIn('set the iconic of stack kKeptWindow to tIconic', self.step)
         self.assertIn('if tValues > 0 then', self.step)
         self.assertIn('if tResults > 0 then', self.step)
