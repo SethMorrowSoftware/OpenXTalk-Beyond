@@ -1805,11 +1805,15 @@ private command xtaDocTools @xDoc, pResults, pStates, pNew
    end repeat
 end xtaDocTools
 
+-- How many lines of a run's code the conversation shows
+constant kShownCode = 12
+
 -- Under a run: what it put into the Message Box (its first lines) and
--- what it returned, in the code's face
+-- what it returned, in the code's face, then the code that ran (its first
+-- lines), so that a run that was not asked about can be seen afterwards
 private command xtaDocRunOutput @xDoc, pResult
-   local tMono, tPara, tLines, tCount, tLine, tValue
-   if pResult["output"] is empty and pResult["value"] is empty then
+   local tMono, tPara, tLines, tCount, tLine, tValue, tCode
+   if pResult["output"] is empty and pResult["value"] is empty and pResult["code"] is empty then
       exit xtaDocRunOutput
    end if
    put xtaCodeFont() into tMono["textFont"]
@@ -1841,6 +1845,26 @@ private command xtaDocRunOutput @xDoc, pResult
       end if
       put xtaUi("InkSoft") into tMono["textColor"]
       xtaDocLine xDoc, "returned" && tValue, tMono, tPara
+   end if
+   if pResult["code"] is not empty then
+      put pResult["code"] into tCode
+      if pResult["handlers"] is not empty then
+         put pResult["handlers"] & return before tCode
+      end if
+      put xtaUi("Muted") into tMono["textColor"]
+      xtaDocLine xDoc, "The code that ran:", tMono, tPara
+      put the number of lines of tCode into tLines
+      put 0 into tCount
+      repeat for each line tLine in tCode
+         add 1 to tCount
+         if tCount > kShownCode then
+            xtaDocLine xDoc, "... and" && tLines - kShownCode && "more lines (Copy the Conversation has them all)", tMono, tPara
+            exit repeat
+         end if
+         put xtaUi("InkSoft") into tMono["textColor"]
+         xtaDocLine xDoc, tLine, tMono, tPara
+         put xtaUi("Muted") into tMono["textColor"]
+      end repeat
    end if
 end xtaDocRunOutput
 
@@ -4409,7 +4433,7 @@ end xtaToolSaveStack
 -- applied only when the user presses Apply. A batch with mistakes goes
 -- back to the model without asking the user.
 private function xtaToolMakeChanges pInput
-   local tWork, tPlan, tWhat, tTitle, tAnswer, tApplied, tResult
+   local tWork, tPlan, tWhat, tTitle, tAnswer, tApplied, tResult, tDetail, tRisks
    put xtaWorkStack() into tWork
    xtaPhase "tool", "Checking the changes the model asks for"
    put xtaBuildPlan(pInput, tWork["stack"]) into tPlan
@@ -4430,7 +4454,15 @@ private function xtaToolMakeChanges pInput
    else
       put "Apply these" && tPlan["count"] && "changes to" && tWhat & "?" into tTitle
    end if
-   put xtaAskUser("changes", tTitle, tPlan["lines"] & return & return & "Undo, in the conversation, takes them back.", "Apply", empty, "Don't Apply") \
+   put tPlan["lines"] & return & return & "Undo, in the conversation, takes them back." into tDetail
+   if tPlan["risks"] is not empty then
+      -- What the scripts it installs seem to use, as for code that is run
+      put tPlan["risks"] into tRisks
+      replace return with ", " in tRisks
+      put "Careful: a script in these changes uses" && tRisks & ". Undo takes the script back, but not what it did when it ran." & \
+            return & return before tDetail
+   end if
+   put xtaAskUser("changes", tTitle, tDetail, "Apply", empty, "Don't Apply") \
          into tAnswer
    if tAnswer is "stop" then
       put "Nothing was changed: the user pressed Stop." into tResult["text"]
@@ -4521,10 +4553,13 @@ end xtaPlaceBeside
 -- when the user presses Run, or at once where they allowed runs for the
 -- session (the sandbox, or a stack); code that reaches what cannot be
 -- undone (files, the network, other programs...) is asked about every
--- time. A run on a stack is saved as a checkpoint first, which Undo goes
--- back to.
+-- time, and so is code that the check cannot vouch for (it names a stack,
+-- sends a message, or calls a handler that is not in it): an allowance is
+-- for code whose text says all that it does. A run on a stack is saved as
+-- a checkpoint first, which Undo goes back to. The run's code is kept
+-- with its answer, for the conversation to show what ran.
 private function xtaToolRunCode pInput
-   local tWork, tRun, tPlace, tTitle, tDetail, tSession, tAnswer, tRan, tResult, tRisks
+   local tWork, tRun, tPlace, tTitle, tDetail, tSession, tAnswer, tRan, tResult, tRisks, tUnseen, tWarning
    put xtaWorkStack() into tWork
    xtaPhase "tool", "Checking the code the model asks to run"
    put xtaRunPlan(pInput, tWork["stack"]) into tRun
@@ -4539,7 +4574,7 @@ private function xtaToolRunCode pInput
    else
       put xtaMainStackOf(tRun["stack"]) into tPlace
    end if
-   if sRunAllowed[tPlace] is not true or tRun["risks"] is not empty then
+   if sRunAllowed[tPlace] is not true or tRun["risks"] is not empty or tRun["unseen"] is not empty then
       if tRun["where"] is "sandbox" then
          put "Run this code in a sandbox?" into tTitle
          put "It runs in a hidden stack made for the run, and deleted after it." into tDetail
@@ -4551,11 +4586,19 @@ private function xtaToolRunCode pInput
       end if
       if tRun["risks"] is not empty then
          put tRun["risks"] into tRisks
+         replace "the user's stacks" with "your open stacks" in tRisks
          replace return with ", " in tRisks
-         put "Careful: it uses" && tRisks & ", and what it does there cannot be undone." & return & tDetail into tDetail
+         put "Careful: it uses" && tRisks & ", and what it does there cannot be undone." & return into tWarning
          -- Asked about every time
          put empty into tSession
       end if
+      if tRun["unseen"] is not empty then
+         put tRun["unseen"] into tUnseen
+         replace return with ", " in tUnseen
+         put "It is asked about each time, because the check cannot see all that it does: it" && tUnseen & "." & return after tWarning
+         put empty into tSession
+      end if
+      put tWarning before tDetail
       put return & return & tRun["code"] after tDetail
       if tRun["handlers"] is not empty then
          put return & return & "-- With these handlers:" & return & tRun["handlers"] after tDetail
@@ -4587,6 +4630,10 @@ private function xtaToolRunCode pInput
    -- What it put into the Message Box and returned, for the window
    put tRan["output"] into tResult["output"]
    put tRan["value"] into tResult["value"]
+   -- And the code itself, which the user did not see when it ran unasked
+   -- (the window shows it; what goes to the provider is "text" alone)
+   put tRun["code"] into tResult["code"]
+   put tRun["handlers"] into tResult["handlers"]
    if tRan["entry"] is not empty then
       xtaRefreshMoreMenu
    end if
@@ -5054,6 +5101,15 @@ private command xtaCopyConversation
          end if
          repeat with tCall = 1 to the number of elements of tTurn["results"]
             put "- *" & tTurn["results"][tCall]["summary"] & "*" & return after tText
+            -- The code of a run, all of it
+            if tTurn["results"][tCall]["code"] is not empty then
+               put tTurn["results"][tCall]["code"] into tBody
+               if tTurn["results"][tCall]["handlers"] is not empty then
+                  put tTurn["results"][tCall]["handlers"] & return before tBody
+               end if
+               replace return with return & "  " in tBody
+               put return & "  ```" & return & "  " & tBody & return & "  ```" & return & return after tText
+            end if
          end repeat
          put return after tText
          next repeat

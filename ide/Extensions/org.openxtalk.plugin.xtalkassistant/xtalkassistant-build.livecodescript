@@ -294,8 +294,10 @@ end xtbKindList
 -- Returns an array: "ok", "problems" (one per line, for the model; empty
 -- when ok), "changes" (each checked and in the form xtaBuildApply takes),
 -- "stack" (the long id of the stack; empty when the batch makes it),
--- "newStack" (true when it does), "name" (the stack's name), "count" and
--- "lines" (what each change does, one per line, for the user).
+-- "newStack" (true when it does), "name" (the stack's name), "count",
+-- "lines" (what each change does, one per line, for the user) and "risks"
+-- (what the scripts it installs seem to use that cannot be undone, as
+-- xtaRiskScan gives it).
 --
 -- pCompileOnly, when true, checks each script of the batch only as the
 -- engine does when it is set (xtaCompileProblem): for a script from a file
@@ -373,9 +375,49 @@ private function xtbBuildPlan pInput, pStack
       put tPlan["changes"][tIndex]["label"] & return after tPlan["lines"]
    end repeat
    delete the last char of tPlan["lines"]
+   put xtbPlanRisks(tPlan) into tPlan["risks"]
    put true into tPlan["ok"]
    return tPlan
 end xtbBuildPlan
+
+-- What the scripts that a batch installs seem to use that cannot be undone
+-- (xtaRiskScan's words, one per line), for the user to be told before
+-- they apply it: Undo takes a script back, but not what it did when it
+-- ran. A script may name the stack it goes into, and its globals are the
+-- user's program's own.
+private function xtbPlanRisks pPlan
+   local tOwn, tMain, tIndex, tScan, tRisk, tName, tOther, tRisks
+   put pPlan["name"] into tOwn
+   if pPlan["stack"] is not empty then
+      put xtbMainStackOf(pPlan["stack"]) into tMain
+      put return & the short name of tMain & return & the substacks of tMain after tOwn
+   end if
+   repeat with tIndex = 1 to pPlan["count"]
+      if word 1 to -1 of pPlan["changes"][tIndex]["script"] is empty then
+         next repeat
+      end if
+      put xtaCodeScan(pPlan["changes"][tIndex]["script"]) into tScan
+      repeat for each line tRisk in tScan["risks"]
+         if tRisk is "global variables" or tRisk is among the lines of tRisks then
+            next repeat
+         end if
+         if tRisk is "other stacks" and tScan["anyStack"] is not true then
+            put false into tOther
+            repeat for each line tName in tScan["stacks"]
+               if tName is not among the lines of tOwn then
+                  put true into tOther
+               end if
+            end repeat
+            if not tOther then
+               next repeat
+            end if
+         end if
+         put tRisk & return after tRisks
+      end repeat
+   end repeat
+   delete the last char of tRisks
+   return tRisks
+end xtbPlanRisks
 
 -- What becomes of a stack file that a tool names and that is not in memory.
 -- The engine loads such a file at the first mention of its path, so a tool

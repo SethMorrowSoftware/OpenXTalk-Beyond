@@ -2053,3 +2053,73 @@ on TestAToolDoesNotLoadAStackFile
    put empty into sAnswers
    delete file tFile
 end TestAToolDoesNotLoadAStackFile
+
+--------------------------------------------------------------------------------
+-- What a run can reach, and what the user is told of it
+
+-- An allowance is for code whose text says all that it does: code that
+-- calls a handler it did not bring is asked about again, with no button
+-- to allow it. The code of each run is shown with what it put.
+on TestAnAllowanceIsForCodeTheCheckCanSee
+   local tPort, tPlain, tCalling, tConversation, tAt, tText
+   put "run_code" into tPlain[1]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("put 6 * 7") & "}" into tPlain[1]["input"]
+   put "run_code" into tCalling[1]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("put xtaTestHelper(2)") & "}" into tCalling[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tPlain)) into tPort
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalling)
+   TestQueueAnswer "200 OK", TestToolAnswer(tPlain)
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Run these." into field "Prompt" of stack kWindow
+   TestAnswerAsks "session,no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the sandbox was allowed for the session", item 1 of line 1 of sAsked is "Run this code in a sandbox?" \
+         and item 3 of line 1 of sAsked is true
+   TestAssert "code that calls a handler it did not bring is asked about all the same", the number of lines of sAsked is 2 \
+         and item 2 of line 2 of sAsked contains "put xtaTestHelper(2)"
+   TestAssert "the bar says why", item 2 of line 2 of sAsked contains \
+         "the check cannot see all that it does: it calls handlers that are not in this code (xtaTestHelper)."
+   TestAssert "with no button to allow it for the session", item 3 of line 2 of sAsked is false
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[3])), "messages/5/content/1/content")) into tText
+   TestAssert "Don't Run: it did not run", tText contains "chose not to run"
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[4])), "messages/7/content/1/content")) into tText
+   TestAssert "plain code after it still runs unasked", tText contains "It put into the Message Box:" & return & "42"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   put lineOffset("Ran the code in a sandbox: no error", tConversation) into tAt
+   TestAssert "the conversation shows the code that ran, under what it put", tAt > 0 and line tAt + 1 of tConversation is "42" \
+         and line tAt + 2 of tConversation is "The code that ran:" and line tAt + 3 of tConversation is "put 6 * 7"
+   TestAssert "the provider is sent what it was sent before", not (TestBodyOf(sRequests[2]) contains "The code that ran") \
+         and not (TestBodyOf(sRequests[4]) contains "The code that ran")
+   if TestClipboardWorks() then
+      dispatch "xtaMoreMenuPick" to stack kMain with "Copy the Conversation"
+      put the clipboardData["text"] into tText
+      TestAssert "the copied conversation has the code too", tText contains ("  ```" & return & "  put 6 * 7" & return & "  ```")
+   end if
+end TestAnAllowanceIsForCodeTheCheckCanSee
+
+-- The scripts of a batch are scanned as a run's code is: the bar says
+-- what they seem to use before Apply
+on TestChangesSayWhatTheirScriptsUse
+   local tPort, tCalls
+   put "make_changes" into tCalls[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Fetch") & "," & \
+         TestQ("script") & ":" & TestQ("on mouseUp" & return & "   put url " & quote & "https://example.com/" & quote & " into field 1" & \
+         return & "   -- never quit" & return & "end mouseUp") & "}]}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Then I will not.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "Add a button that fetches a page" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the bar asked", item 1 of line 1 of sAsked is ("Apply this change to the stack" && quote & "xtaTestWork" & quote & "?")
+   TestAssert "and said what the script uses", item 2 of line 1 of sAsked begins with "Careful: a script in these changes uses the network."
+   TestAssert "then what the change does", item 2 of line 1 of sAsked contains ("Create a button" && quote & "Fetch" & quote)
+   delete stack "xtaTestWork"
+end TestChangesSayWhatTheirScriptsUse
