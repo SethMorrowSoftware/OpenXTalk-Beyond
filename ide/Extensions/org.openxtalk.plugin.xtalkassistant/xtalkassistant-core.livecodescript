@@ -2146,9 +2146,10 @@ function xtaHttpGet pUrl, pHeaders, pTimeout
 end xtaHttpGet
 
 -- pTimeout: how many seconds the request may go without data, or empty
--- for kRequestTimeoutMilliseconds
-private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
-   local tOldTimeout, tData, tResult, tError, tAnswer, tOuterUrl, tOuterCancelled, tCancelled, tOuterWaiting
+-- for kRequestTimeoutMilliseconds. pSentOn is true for the one more
+-- request a "get" makes when the server sent it on (xtaSentOnTo)
+private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout, pSentOn
+   local tOldTimeout, tData, tResult, tError, tAnswer, tOuterUrl, tOuterCancelled, tCancelled, tOuterWaiting, tThere
    put the socketTimeoutInterval into tOldTimeout
    -- (a request made while another waits is refused by libURL at once: the
    -- one that waits is still the one that xtaHttpCancel ends)
@@ -2192,6 +2193,16 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    put tOuterUrl into sHttpUrl
    put tOuterCancelled into sHttpCancelled
 
+   -- Sent on to another address of the same server: asked again there, as
+   -- the first time, key and all. Once only: when that address sends the
+   -- request on too, the key goes no further.
+   if pMethod is "get" and pSentOn is not true and not tCancelled then
+      put xtaSentOnTo(pUrl, tResult) into tThere
+      if tThere is not empty then
+         return xtaHttp(pMethod, tThere, pHeaders, empty, pTimeout, true)
+      end if
+   end if
+
    -- libURL leaves the result empty for a success; an HTTP error answer
    -- gives "error <status> <reason>" with the answer's body in "it".
    -- Anything else means no answer came.
@@ -2229,6 +2240,56 @@ private function xtaHttp pMethod, pUrl, pHeaders, pBody, pTimeout
    put xtaHttpAnswerHead(tAnswer["status"]) into tAnswer["headers"]
    return tAnswer
 end xtaHttp
+
+-- Where the server sent the request for pUrl on to, when that is another
+-- address of the same server (the same scheme, host and port), which is
+-- to be asked with the key as pUrl was; empty when the request was not
+-- sent on, and when it was to any other address: the key never goes there.
+-- pResult is what libURL said. It follows the server with a request of its
+-- own, which has no key, and gives the address when that fails ("error
+-- Redirect failed <address> - <why>"); an answer without the key is as
+-- good as any. A 308 it does not follow: the address is then in the head
+-- of the answer. (Up to 0.2.9 libURL's own request had the key, for
+-- whatever address the server named.)
+private function xtaSentOnTo pUrl, pResult
+   local tThere, tServer, tRoot
+   if word 1 to 3 of pResult is "error Redirect failed" then
+      put word 4 of pResult into tThere
+   else if word 1 to 2 of pResult is "error 308" then
+      put word 1 of xtaHeaderValue(xtaHttpAnswerHead(308), "Location") into tThere
+   end if
+   put xtaServerOf(pUrl) into tServer
+   if tThere is empty or tServer is empty then
+      return empty
+   end if
+   -- (a path alone is on the server that said it)
+   if char 1 of tThere is "/" and char 2 of tThere is not "/" and matchText(pUrl, "^([^:/]+://[^/]+)", tRoot) then
+      return tRoot & tThere
+   end if
+   if xtaServerOf(tThere) is tServer then
+      return tThere
+   end if
+   return empty
+end xtaSentOnTo
+
+-- The scheme, the host and the port of a URL as one text to compare
+-- ("https://api.example.com:443"); empty for one that is not written
+-- plainly, as with a user's name in it, where another reader could see
+-- another host
+private function xtaServerOf pUrl
+   local tScheme, tHost, tPort
+   if not matchText(toLower(pUrl), "^(https?)://([a-z0-9._-]+)(:[0-9]+)?(/.*)?$", tScheme, tHost, tPort) then
+      return empty
+   end if
+   if tPort is empty then
+      if tScheme is "https" then
+         put ":443" into tPort
+      else
+         put ":80" into tPort
+      end if
+   end if
+   return tScheme & "://" & tHost & tPort
+end xtaServerOf
 
 -- The head of the answer that just came with pStatus, as libURL keeps it
 -- (the status line, then the headers); empty where libURL keeps none, or

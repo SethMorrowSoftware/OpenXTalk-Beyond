@@ -3005,3 +3005,163 @@ on TestABlankTextBlockIsNotSentBack
    TestAssert "an answer of blank text alone is not sent", xtaJsonCount(xtaJsonMember(tDoc, "messages")) is tCount - 1 \
          and xtaJsonText(xtaJsonGet(tDoc, "messages/4/content")) is "And my stack?"
 end TestABlankTextBlockIsNotSentBack
+
+--------------------------------------------------------------------------------
+-- A list of models that the server sends on to another address. To another
+-- path of the same server the key goes along, as it always did; to any
+-- other address it does not.
+
+-- The test server that sends requests on: its "port" and that of another
+-- ("elsewhere"), the "status" and the address ("to") it answers the first
+-- request with, and those of "/moved" (none: it answers), what came
+-- ("asked", a line each: the port and the path, then "key" when the key
+-- came with it and "version" when the other headers did), and "stop" to
+-- press Stop when a request comes for "/moved"
+local sSentOn
+
+private command TestStartSendingOn
+   delete variable sSentOn
+   TestSkipIfNot "sockets"
+   accept connections on port 0 with message "xtaTestSentOnAccept"
+   put it into sSentOn["port"]
+   put it & return after sServers
+   accept connections on port 0 with message "xtaTestSentOnElsewhereAccept"
+   put it into sSentOn["elsewhere"]
+   put it & return after sServers
+end TestStartSendingOn
+
+on xtaTestSentOnAccept pSocket
+   put sSentOn["port"] into sSentOn["at"][pSocket]
+   read from socket pSocket for 1 char with message "xtaTestSentOnBegins"
+end xtaTestSentOnAccept
+
+on xtaTestSentOnElsewhereAccept pSocket
+   put sSentOn["elsewhere"] into sSentOn["at"][pSocket]
+   read from socket pSocket for 1 char with message "xtaTestSentOnBegins"
+end xtaTestSentOnElsewhereAccept
+
+-- (a request over https begins with no letter: this server has none)
+on xtaTestSentOnBegins pSocket, pData
+   if pData is not "G" then
+      put sSentOn["at"][pSocket] && "https" & return after sSentOn["asked"]
+      close socket pSocket
+      exit xtaTestSentOnBegins
+   end if
+   read from socket pSocket until crlf & crlf with message "xtaTestSentOnHead"
+end xtaTestSentOnBegins
+
+on xtaTestSentOnHead pSocket, pData
+   local tPath, tAnswer
+   put word 2 of pData into tPath
+   put sSentOn["at"][pSocket] && tPath after sSentOn["asked"]
+   if pData contains "x-api-key: sk-sent-on" then
+      put " key" after sSentOn["asked"]
+   end if
+   if pData contains "anthropic-version: " and pData contains "Accept: application/json" then
+      put " version" after sSentOn["asked"]
+   end if
+   put return after sSentOn["asked"]
+   if tPath begins with "/v1/models" then
+      put TestLoopAnswer(sSentOn["status"], "{}", "Location:" && sSentOn["to"]) into tAnswer
+   else if tPath begins with "/moved" and sSentOn["again"] is not empty then
+      put TestLoopAnswer(sSentOn["status"], "{}", "Location:" && sSentOn["again"]) into tAnswer
+   else if pData contains "x-api-key: sk-sent-on" then
+      put TestLoopAnswer("200 OK", "{" & TestQ("data") & ":[{" & TestQ("id") & ":" & TestQ("claude-sonnet-9") & "}]}") into tAnswer
+   else
+      put TestLoopAnswer("401 Unauthorized", TestLoopError("authentication_error", "x-api-key header is required")) into tAnswer
+   end if
+   if tPath begins with "/moved" and sSentOn["stop"] is true then
+      put xtaHttpCancel() into sSentOn["stopped"]
+   end if
+   write tAnswer to socket pSocket
+   close socket pSocket
+end xtaTestSentOnHead
+
+-- Asks the test server for its models, sent on with pStatus to pTo (and
+-- from "/moved" to pAgain, when given), and gives what xtaListModels does
+private function TestListSentOn pStatus, pTo, pAgain
+   local tSettings, tResult
+   put empty into sSentOn["asked"]
+   put pStatus into sSentOn["status"]
+   put pTo into sSentOn["to"]
+   put pAgain into sSentOn["again"]
+   put "anthropic" into tSettings["provider"]
+   put "http://127.0.0.1:" & sSentOn["port"] into tSettings["baseUrl"]
+   put "sk-sent-on" into tSettings["key"]
+   put 5 into tSettings["timeout"]
+   put xtaListModels(tSettings) into tResult
+   TestDiagnostic pStatus & ", to" && pTo & ":" && tResult["models"] & "/" && tResult["error"]
+   TestDiagnostic sSentOn["asked"]
+   return tResult
+end TestListSentOn
+
+on TestAListSentOnToTheSameServerStillComes
+   local tServer, tStatus, tResult, tFirst, tMoved
+   TestStartSendingOn
+   put "http://127.0.0.1:" & sSentOn["port"] into tServer
+   put sSentOn["port"] && "/v1/models?limit=100 key version" into tFirst
+   put sSentOn["port"] && "/moved/models" into tMoved
+   set the httpHeaders to "X-Before: 1"
+   repeat for each item tStatus in "301 Moved Permanently,302 Found,303 See Other,307 Temporary Redirect"
+      put TestListSentOn(tStatus, tServer & "/moved/models") into tResult
+      TestAssert "after a" && word 1 of tStatus && "the list comes", tResult["error"] is empty and tResult["models"] is "claude-sonnet-9"
+      -- (libURL asks first, without the key)
+      TestAssert "asked there again, once, with the key and the other headers", sSentOn["asked"] is \
+            (tFirst & return & tMoved & return & tMoved && "key version" & return)
+   end repeat
+   -- (libURL does not follow a 308)
+   put TestListSentOn("308 Permanent Redirect", tServer & "/moved/models") into tResult
+   TestAssert "after a 308 the list comes", tResult["error"] is empty and tResult["models"] is "claude-sonnet-9"
+   TestAssert "asked there once, with the key and the other headers", sSentOn["asked"] is \
+         (tFirst & return & tMoved && "key version" & return)
+   put TestListSentOn("302 Found", "/moved/models") into tResult
+   TestAssert "a path alone is on the same server: the list comes", tResult["models"] is "claude-sonnet-9" \
+         and sSentOn["asked"] is (tFirst & return & tMoved && "key version" & return)
+   put TestListSentOn("302 Found", "HTTP://127.0.0.1:" & sSentOn["port"] & "/moved/models") into tResult
+   TestAssert "the same server in capitals is the same server", tResult["models"] is "claude-sonnet-9"
+   TestAssert "the user's headers are there afterwards", the httpHeaders is "X-Before: 1"
+   if not TestIsInStandalone() then
+      TestAssert "and the key is not in libURL's record", not (libURLLastHTTPHeaders() contains "sk-sent-on")
+   end if
+   set the httpHeaders to empty
+end TestAListSentOnToTheSameServerStillComes
+
+on TestAListSentOnElsewhereDoesNotTakeTheKey
+   local tServer, tThere, tResult, tFirst, tKeys, tLine, tTo
+   TestStartSendingOn
+   put "http://127.0.0.1:" & sSentOn["port"] into tServer
+   put sSentOn["port"] && "/v1/models?limit=100 key version" into tFirst
+   put "http://127.0.0.1:" & sSentOn["elsewhere"] & "/moved/models" & return & \
+         "http://localhost:" & sSentOn["port"] & "/moved/models" & return & \
+         "https://127.0.0.1:" & sSentOn["port"] & "/moved/models" & return & \
+         "http://127.0.0.1:" & sSentOn["port"] & "@127.0.0.1:" & sSentOn["elsewhere"] & "/moved/models" into tThere
+   repeat for each line tTo in tThere
+      put TestListSentOn("302 Found", tTo) into tResult
+      put empty into tKeys
+      repeat for each line tLine in sSentOn["asked"]
+         if "key" is among the words of tLine then
+            put tLine & return after tKeys
+         end if
+      end repeat
+      TestAssert "only the first request had the key", tKeys is (tFirst & return)
+      TestAssert "no list, and the user is told where it was sent and what to do", tResult["models"] is empty \
+            and tResult["error"] is ("The server sent the request on to another address," && tTo & ", where it failed. The API key is not sent on to another address: if that address is right, change the base URL in the settings to match it.")
+   end repeat
+   put TestListSentOn("308 Permanent Redirect", "http://127.0.0.1:" & sSentOn["elsewhere"] & "/moved/models") into tResult
+   TestAssert "a 308 to another address is not followed at all", sSentOn["asked"] is (tFirst & return) \
+         and tResult["error"] begins with "The provider answered with an error (308)."
+
+   -- One more request, and never a second: the server sends that on too
+   put TestListSentOn("302 Found", tServer & "/moved/models", tServer & "/again/models") into tResult
+   TestAssert "sent on twice: the second address is not asked with the key", tResult["models"] is empty \
+         and (sSentOn["port"] && "/moved/models key version") is among the lines of sSentOn["asked"] \
+         and (sSentOn["port"] && "/again/models") is among the lines of sSentOn["asked"] \
+         and not (sSentOn["asked"] contains "/again/models key")
+   TestAssert "and the user is told that address", tResult["error"] begins with ("The server sent the request on to another address," && tServer & "/again/models,")
+
+   -- Stop, while libURL asks where it was sent on to
+   put true into sSentOn["stop"]
+   put TestListSentOn("302 Found", tServer & "/moved/models") into tResult
+   TestAssert "a request the user stopped is not made again", sSentOn["stopped"] is true and tResult["models"] is empty \
+         and not (sSentOn["asked"] contains "/moved/models key")
+end TestAListSentOnElsewhereDoesNotTakeTheKey
