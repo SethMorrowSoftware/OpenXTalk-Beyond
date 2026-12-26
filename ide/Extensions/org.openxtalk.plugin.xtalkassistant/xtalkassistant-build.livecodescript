@@ -124,6 +124,8 @@ constant kAbortErrors = "98,160,171,240,251,324,470,488,538,604,624"
 local sJournal
 -- True once the IDE was asked to say when a stack is closed or renamed
 local sWatching
+-- How many steps the last xtbUndoSteps could not undo
+local sStepsFailed
 -- This session's folder of checkpoints, and how many it has
 local sCheckpointFolder, sCheckpointCount
 -- True while xtaBuildPlan checks a batch whose scripts are only compiled
@@ -2197,8 +2199,9 @@ end xtbRenamedRef
 -- what they made since: then "changed" lists what, for the plugin to ask
 -- about. Returns "ok", "undone" (the entries, one per line), "summary"
 -- (for the user), "changed", or "error". "left" is the part of "error"
--- that is about entries not undone, which stay applied (their stack is
--- not open now), one reason per line.
+-- that is about entries not undone, which stay applied and can be undone
+-- later (their stack is not open now, or a script that undoing would
+-- replace is running), one reason per line.
 function xtaBuildUndo pEntry, pForce
    local tResult, tList, tIndex, tMain
    if pEntry is an integer and sJournal[pEntry]["state"] is "closed" then
@@ -2237,7 +2240,7 @@ function xtaBuildUndoAll pForce
 end xtaBuildUndoAll
 
 private function xtbUndoEntries pList, pForce
-   local tResult, tIndex, tChanged, tOldDefault, tProblems, tCount, tMain, tAsked, tWhy, tList
+   local tResult, tIndex, tChanged, tOldDefault, tProblems, tCount, tMain, tAsked, tWhy, tList, tBlocked, tKeep, tWas
    put false into tResult["ok"]
    -- Each stack is found again by its name before any id an entry took is
    -- used. The entries of a stack that is not in memory under that name
@@ -2261,6 +2264,15 @@ private function xtbUndoEntries pList, pForce
       delete the last char of tResult["error"]
       return tResult
    end if
+   -- A script that undoing would replace or delete cannot be while it
+   -- runs: that is said before anything is undone, and the entries stay
+   put xtbUndoBlocked(pList) into tBlocked
+   if tBlocked is not empty then
+      put tBlocked & return after tResult["error"]
+      put tBlocked & return after tResult["left"]
+      delete the last char of tResult["error"]
+      return tResult
+   end if
    if pForce is not true then
       put xtbChangedSince(pList) into tChanged
       if tChanged is not empty then
@@ -2273,22 +2285,46 @@ private function xtbUndoEntries pList, pForce
    lock screen
    lock messages
    put 0 into tCount
+   put empty into tList
    repeat for each line tIndex in pList
+      put false into tKeep
       if sJournal[tIndex]["kind"] is "run" then
+         put xtbPrint(sJournal[tIndex]["stack"]) into tWas
          put xtaCheckpointRestore(sJournal[tIndex]["checkpoint"], sJournal[tIndex]["stack"], sJournal[tIndex]["checkpointName"]) into tProblems
+         -- The engine would not revert the stack (a handler of it is
+         -- running, for one): the stack is as it was and the checkpoint
+         -- is still good, so the run can be undone later
+         if tProblems is not empty and there is a file sJournal[tIndex]["checkpoint"] then
+            if there is a sJournal[tIndex]["stack"] then
+               put xtbSamePrint(xtbPrint(sJournal[tIndex]["stack"]), tWas) into tKeep
+            end if
+         end if
+         if tKeep then
+            put "the stack could not be taken back to how it was before the run (" & tProblems & "). If one of its scripts is running, stop it, then undo again" into tProblems
+         end if
       else
          xtbUndoSteps sJournal[tIndex]["steps"]
          put the result into tProblems
+         -- Not one of its steps could be undone
+         put (sStepsFailed > 0 and sStepsFailed >= the number of elements of sJournal[tIndex]["steps"]) into tKeep
       end if
-      put "undone" into sJournal[tIndex]["state"]
-      add 1 to tCount
       if tProblems is not empty then
          put tProblems & return after tResult["error"]
       end if
+      -- An entry of which nothing could be undone is not spent: it stays
+      -- applied, with those before it on the list (they are undone after it)
+      if tKeep then
+         put tProblems & return after tResult["left"]
+         exit repeat
+      end if
+      put "undone" into sJournal[tIndex]["state"]
+      put tIndex & return after tList
+      add 1 to tCount
    end repeat
    unlock messages
    xtbRestoreDefaultStack tOldDefault
    unlock screen
+   put tList into pList
    repeat for each line tIndex in pList
       if sJournal[tIndex]["kind"] is not "run" then
          xtbTellIDEOfSteps sJournal[tIndex]["steps"], true
@@ -2300,21 +2336,99 @@ private function xtbUndoEntries pList, pForce
    put pList into tResult["undone"]
    if tCount is 1 then
       put "Undid 1 set of changes" into tResult["summary"]
-   else
+   else if tCount > 0 then
       put "Undid" && tCount && "sets of changes" into tResult["summary"]
    end if
    put (tResult["error"] is empty) into tResult["ok"]
    return tResult
 end xtbUndoEntries
 
+-- Empty, or why the entries of pList cannot be undone now: the script of
+-- an object that undoing would set back or delete is running (the debugger
+-- is paused in it, or it called what led here). The engine refuses both
+-- then, and what could not be undone was once counted as undone.
+-- (A handler that itself waits is not among the engine's
+-- executionContexts, so it is not seen here: see xtbUndoEntries, which
+-- keeps an entry of which nothing could be undone.)
+private function xtbUndoBlocked pList
+   local tRunning, tLine, tContext, tIndex, tStep, tSteps, tObject, tBlocked
+   repeat for each line tLine in the executionContexts
+      put xtbParseContext(tLine) into tContext
+      if tContext["object"] is empty then
+         next repeat
+      end if
+      if there is a tContext["object"] then
+         put the long id of tContext["object"] & return after tRunning
+      end if
+   end repeat
+   repeat for each line tIndex in pList
+      put empty into tBlocked
+      if sJournal[tIndex]["kind"] is "run" then
+         -- Reverting replaces every script of the stack
+         put sJournal[tIndex]["stack"] into tObject
+         if xtbRunsIn(tRunning, tObject, true) then
+            put tObject into tBlocked
+         end if
+      else
+         put sJournal[tIndex]["steps"] into tSteps
+         repeat with tStep = 1 to the number of elements of tSteps
+            put tSteps[tStep]["object"] into tObject
+            if tObject is empty or tSteps[tStep]["op"] is "deleted" then
+               next repeat
+            end if
+            if there is not a tObject then
+               next repeat
+            end if
+            if tSteps[tStep]["op"] is "changed" then
+               -- Its script is set back only when it is another now
+               set the caseSensitive to true
+               if the script of tObject is not tSteps[tStep]["snapshot"]["script"] and xtbRunsIn(tRunning, tObject, false) then
+                  put tObject into tBlocked
+               end if
+               set the caseSensitive to false
+            else if xtbRunsIn(tRunning, tObject, true) then
+               -- Made by the entry: it is deleted, with what it holds
+               put tObject into tBlocked
+            end if
+            if tBlocked is not empty then
+               exit repeat
+            end if
+         end repeat
+      end if
+      if tBlocked is not empty then
+         return "a script of" && xtbLabel(tBlocked) && "is running (the debugger is paused in it, or it waits), and undoing would replace it:" && \
+               "ask the user to stop it (Stop, in the Script Editor), then undo again"
+      end if
+   end repeat
+   return empty
+end xtbUndoBlocked
+
+-- True when pObject is among pRunning (long ids, a line each) or, with
+-- pHolds, holds one of them: the long id of what an object holds ends
+-- with its own
+private function xtbRunsIn pRunning, pObject, pHolds
+   local tLine
+   repeat for each line tLine in pRunning
+      if tLine is pObject then
+         return true
+      end if
+      if pHolds and tLine ends with (" of" && pObject) then
+         return true
+      end if
+   end repeat
+   return false
+end xtbRunsIn
+
 -- Undoes the steps of an entry, the last first. The result is what could
 -- not be undone, if anything.
 private command xtbUndoSteps pSteps
    local tIndex, tError, tProblems
+   put 0 into sStepsFailed
    repeat with tIndex = the number of elements of pSteps down to 1
       try
          xtbUndoStep pSteps[tIndex]
       catch tError
+         add 1 to sStepsFailed
          put xtbErrorMessage(tError) & return after tProblems
       end try
    end repeat
@@ -2364,10 +2478,19 @@ end xtbSnapshot
 -- the properties the change set (pNames), newest first, then any other
 -- that changed with them
 private command xtbRestore pObject, pSnap, pNames
-   local tIndex, tName, tNow, tOldRelayer, tSet, tError, tIsControl
+   local tIndex, tName, tNow, tOldRelayer, tSet, tError, tIsControl, tScriptKept
    set the caseSensitive to true
+   -- The engine does not set a script while one of its handlers runs
+   -- (error 360). That once ended the restore at its first line, with no
+   -- property put back either: the rest is now put back, and the script
+   -- is named at the end as what could not be.
+   put false into tScriptKept
    if the script of pObject is not pSnap["script"] then
-      set the script of pObject to pSnap["script"]
+      try
+         set the script of pObject to pSnap["script"]
+      catch tError
+         put true into tScriptKept
+      end try
    end if
    if xtbValueText(the customProperties of pObject) is not xtbValueText(pSnap["custom"]) then
       set the customProperties of pObject to pSnap["custom"]
@@ -2413,6 +2536,9 @@ private command xtbRestore pObject, pSnap, pNames
       end if
    end repeat
    set the relayerGroupedControls to tOldRelayer
+   if tScriptKept then
+      throw "the script of" && xtbLabel(pObject) && "is running, so it was not put back (the rest of that change was): stop it, then undo again"
+   end if
 end xtbRestore
 
 -- What is needed to put pObject (a control or a card) back after it is

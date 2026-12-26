@@ -2494,3 +2494,27 @@ on TestCloseStackEndsWhatWasChangedInIt
          and there is a button "Mine" of card 1 of stack "mcbMadeStack"
    delete stack "mcbMadeStack"
 end TestCloseStackEndsWhatWasChangedInIt
+
+-- The user renames a stack never saved after Claude changed it. Its ids
+-- then named nothing: undo_changes skipped every step, answered that the
+-- change was undone and spent it. It now says that the stack is not open
+-- under its name, and the change stays listed.
+on TestUndoSaysWhenTheStackIsNotThere
+   local tReply, tStack
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestUserStack() into tStack
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Made`}]}") into tReply
+   TestAssert "a button is made", not TestIsError(tReply) and there is a button "Made" of card 1 of stack kUserStack
+   lock messages
+   set the name of stack kUserStack to "mcbTestRenamedByUser"
+   unlock messages
+   put TestCall("undo_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "undo says that the stack is not there", TestIsError(tReply) and TestText(tReply) begins with "Not undone:" \
+         and TestText(tReply) contains kUserStack and TestText(tReply) contains "not open any more"
+   TestAssert "the button is still there", there is a button "Made" of card 1 of stack "mcbTestRenamedByUser"
+   put TestCall("list_changes") into tReply
+   TestAssert "and the change is still listed as applied", TestText(tReply) contains "(applied)"
+   delete stack "mcbTestRenamedByUser"
+end TestUndoSaysWhenTheStackIsNotThere

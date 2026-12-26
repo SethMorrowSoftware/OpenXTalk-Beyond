@@ -1575,3 +1575,100 @@ on TestUndoOfADeleteInASharedGroupKeepsEachCardsText
    TestAssert "the button has its hilite on each", the hilite of button "Inner" of card 1 of stack kUserStack is false \
          and the hilite of button "Inner" of card 2 of stack kUserStack is true
 end TestUndoOfADeleteInASharedGroupKeepsEachCardsText
+
+-- Undo while the script it would set back is running. The engine does not
+-- set a script then: the restore ended at its first line with nothing put
+-- back, the entry was counted as undone all the same, and a second try
+-- was answered "That was undone already." Here the button's handler calls
+-- the one that undoes, as a script paused in the debugger does: undo says
+-- that the script is running before it undoes anything, and keeps the
+-- entry for later.
+on TestUndoIsRefusedWhileTheScriptItSetsBackRuns
+   local tStack, tButton, tApplied, tUndone, tEntries
+   put TestUserStack() into tStack
+   put the long id of button "Go" of card 1 of tStack into tButton
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tButton & ",`properties`:{`label`:`Changed`,`rect`:[5,5,200,60]}," & \
+         "`script`:`on xtaTestCall pTo\n   dispatch \`xtaTestUndoNow\` to pTo\nend xtaTestCall`}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true
+   put empty into sLate
+   put tApplied["entry"] into sLate["entry"]
+   dispatch "xtaTestCall" to tButton with the long id of me
+   put sLate["undone"] into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "undo was tried while the handler ran", sLate["done"] is true
+   TestAssert "it says that the script is running", tUndone["ok"] is false and tUndone["undone"] is empty and tUndone["error"] contains "is running" \
+         and tUndone["left"] is not empty
+   TestAssert "nothing was undone", the label of tButton is "Changed" and the rect of tButton is "5,5,200,60"
+   put xtaBuildEntries() into tEntries
+   TestAssert "and the entry is kept", tEntries[1]["state"] is "applied"
+   put xtaBuildUndo(tApplied["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "once the handler has ended it is undone", tUndone["ok"] is true and the label of tButton is empty \
+         and the rect of tButton is "10,10,90,33" and the script of tButton contains "beep"
+end TestUndoIsRefusedWhileTheScriptItSetsBackRuns
+
+on xtaTestUndoNow
+   put xtaBuildUndo(sLate["entry"], sLate["force"] is true) into sLate["undone"]
+   put true into sLate["done"]
+end xtaTestUndoNow
+
+-- A handler that itself waits is not among the engine's executionContexts,
+-- so undo cannot tell beforehand. It then puts back what it can (the
+-- properties), says that the script could not be, and keeps the entry: a
+-- second undo, once the handler has ended, puts the script back too.
+on TestUndoWhileAHandlerWaitsKeepsTheEntry
+   local tStack, tButton, tApplied, tUndone, tEntries
+   put TestUserStack() into tStack
+   put the long id of button "Go" of card 1 of tStack into tButton
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tButton & ",`properties`:{`label`:`Changed`,`rect`:[5,5,200,60]}," & \
+         "`script`:`on xtaTestWait\n   wait 600 milliseconds with messages\nend xtaTestWait`}]}", tStack)) into tApplied
+   TestAssert "applied", tApplied["ok"] is true
+   put empty into sLate
+   put tApplied["entry"] into sLate["entry"]
+   put true into sLate["force"]
+   send "xtaTestUndoNow" to me in 100 milliseconds
+   send "xtaTestWait" to tButton
+   put sLate["undone"] into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "undo was tried while the handler waited", sLate["done"] is true
+   TestAssert "it says that the script was not put back", tUndone["ok"] is false and tUndone["error"] contains "is running" \
+         and tUndone["undone"] is empty
+   TestAssert "the rest of the change was", the label of tButton is empty and the rect of tButton is "10,10,90,33"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the entry is kept", tEntries[1]["state"] is "applied"
+   put xtaBuildUndo(tApplied["entry"], true) into tUndone
+   TestDiagnostic tUndone["error"]
+   put xtaBuildEntries() into tEntries
+   TestAssert "a second undo puts the script back", tUndone["ok"] is true and the script of tButton contains "beep" \
+         and tEntries[1]["state"] is "undone"
+end TestUndoWhileAHandlerWaitsKeepsTheEntry
+
+-- The same for a run: the engine does not revert a stack while one of its
+-- handlers runs. The stack was left as it was and the entry was spent, so
+-- the checkpoint could never be gone back to.
+on TestUndoOfARunWhileAHandlerWaitsKeepsTheCheckpoint
+   local tStack, tButton, tRan, tUndone, tEntries
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   put xtaRunCode(TestRunPlan("{`code`:`put \`by the run\` into field \`Notes\``,`where`:`stack`}", tStack)) into tRan
+   TestAssert "the run changed the stack", tRan["ok"] is true and tRan["entry"] is 1
+   put the long id of button "Go" of card 1 of tStack into tButton
+   set the script of tButton to "on xtaTestWait" & return & "wait 600 milliseconds with messages" & return & "end xtaTestWait"
+   put empty into sLate
+   put tRan["entry"] into sLate["entry"]
+   put true into sLate["force"]
+   send "xtaTestUndoNow" to me in 100 milliseconds
+   send "xtaTestWait" to tButton
+   put sLate["undone"] into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "undo was tried while the handler waited", sLate["done"] is true
+   TestAssert "it says that the stack could not be taken back, and what to do", tUndone["ok"] is false and tUndone["undone"] is empty \
+         and tUndone["error"] contains "undo again"
+   put xtaBuildEntries() into tEntries
+   TestAssert "the stack is as it was, and the entry is kept", field "Notes" of card 1 of stack kUserStack is "by the run" \
+         and tEntries[1]["state"] is "applied"
+   put xtaBuildUndo(tRan["entry"], true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "a second undo goes back to the checkpoint", tUndone["ok"] is true and field "Notes" of card 1 of stack kUserStack is "hello"
+end TestUndoOfARunWhileAHandlerWaitsKeepsTheCheckpoint

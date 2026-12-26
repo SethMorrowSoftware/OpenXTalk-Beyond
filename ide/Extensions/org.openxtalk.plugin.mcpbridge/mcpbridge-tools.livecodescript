@@ -3476,6 +3476,26 @@ private function mcbUndo pEntry, pAsk, pForUser
       end if
       put xtaBuildUndo(pEntry, true) into tUndone
    end if
+   -- Left for later: the stack is not open under its name, or a script
+   -- that undoing would replace is running. What was left is still
+   -- applied, so it is not said to be undone, nor that it cannot be
+   if tUndone["ok"] is not true and tUndone["left"] is not empty then
+      put false into tResult["ok"]
+      if tUndone["undone"] is empty then
+         if pForUser then
+            put "It could not be undone:" && tUndone["error"] into tResult["text"]
+         else
+            put "Not undone:" && tUndone["error"] & return & "The change is still listed (list_changes), and can be undone later." \
+                  into tResult["text"]
+         end if
+      else if pForUser then
+         put tUndone["summary"] & ", but not all of it:" & return & tUndone["error"] into tResult["text"]
+      else
+         put tUndone["summary"] & ", but not all that was asked for:" && tUndone["error"] & return & \
+               "Read the stack again. What was not undone is still listed (list_changes), and can be undone later." into tResult["text"]
+      end if
+      return tResult
+   end if
    -- Undone, but some of it could not be put back: the entries are undone
    -- (a second try is refused), so this is not "Nothing was undone"
    if tUndone["ok"] is not true and tUndone["undone"] is not empty then
