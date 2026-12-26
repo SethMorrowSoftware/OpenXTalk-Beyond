@@ -6669,10 +6669,10 @@ end tourBmStyleRow
 -- first row's two icons, where it is the sheet, and over the icon of every
 -- row that is on it: the sheet must be white, and some of each icon ink,
 -- in the light appearance; in the dark one the sheet must be dark, and
--- some of each icon light (Linux's systemAppearance is light, a dark GTK
--- theme or not, and so is its sheet). Then the widget's colour is taken
--- off for a moment, as it was, and what the screen shows of the first
--- row's icon is logged
+-- some of each icon light (on Linux too: its systemAppearance is always
+-- light, so the editor asks for the dark sheet itself, editModeDark). Then
+-- the widget's colour is taken off for a moment, as it was, and what the
+-- screen shows of the first row's icon is logged
 on tour_inspector_navbar
    local tCard, tNav, tPI, tEditor, tWidget, tItems, tRows, tRow, tShown, tRead, tFails, tError, tDark, tSheet
    get tourSampleStack()
@@ -6699,7 +6699,7 @@ on tour_inspector_navbar
                ", not the labels' black" & return after tFails
       end if
       -- (the sheet, between the first row's icon and its highlighted icon)
-      put the systemAppearance is "dark" and revIDEAppearanceIsDark() into tDark
+      put revIDEAppearanceIsDark() into tDark
       put tourNbSheet(tPI, tWidget) into tSheet
       tourRecord "INFO inspector-navbar: the sheet on the screen" && tSheet & ", dark expected" && tDark
       if tSheet is not "hidden" then

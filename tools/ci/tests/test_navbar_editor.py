@@ -134,8 +134,11 @@ class TheSheet(unittest.TestCase):
 
     def test_the_sheet_is_dark_in_the_dark_appearance(self):
         # as the widget's colours go dark: the engine's own answer
+        # (or the editor's, on Linux, where that is always light)
         dark = lcb_handler(self.source, 'sheetIsDark')
         self.assertIn('MCWidgetGetMyAppearanceIsDark(tDark)', dark)
+        self.assertIn('return tDark or mEditModeDark', dark)
+        self.assertIn('metadata editModeDark.user_visible is "false"', self.source)
         paint = lcb_handler(self.source, 'sheetPaint')
         for location, kind, name in (('background', 'editmode-fill', 'kSheetDark'),
                                      ('background', 'editmode-stroke', 'kSheetFrameDark'),
@@ -216,9 +219,20 @@ class TheEditor(unittest.TestCase):
         self.assertIn('metadata hiliteColor.default is "%d,%d,%d"' % colours['kHighlight'], source)
         self.assertGreater(contrast(colours['kHighlight'], sheet_paint(source, 'background', 'editmode-fill')), 4.5)
         self.assertGreater(contrast(colours['kHighlightDark'], dark_colour(source, 'kSheetDark')), 4.5)
+        # (on Linux the dark sheet is the editor's own, and so is the blue)
         choose = handler(self.behavior, 'function', 'navbarHighlight')
-        self.assertLess(choose.index('if pPlatform is not "MacOS" then return empty'),
-                        choose.index('return kHighlightDark'))
+        self.assertRegex(choose, r'if pPlatform is "Linux" and pAppearance is "dark" then return kHighlightDark\n'
+                                 r'\s+if pPlatform is not "MacOS" then return empty\n'
+                                 r'\s+if pAppearance is "dark" then return kHighlightDark')
+
+    def test_a_dark_linux_desktop_has_the_dark_sheet_too(self):
+        # there the systemAppearance, which the widget goes by, is light
+        init = handler(self.behavior, 'on', 'editorInitialize')
+        self.assertIn('set the editModeDark of widget 1 of me to (the platform is "Linux" and '
+                      'navbarAppearance() is "dark")', init)
+        appearance = handler(self.behavior, 'private function', 'navbarAppearance')
+        self.assertIn('if the platform is not "Linux" then return the systemAppearance', appearance)
+        self.assertIn('put revIDEAppearanceIsDark() into tDark', appearance)
 
     def test_the_colour_is_the_labels_on_the_sheet(self):
         source = read('extensions', 'widgets', 'navbar', 'navbar.lcb')
@@ -323,7 +337,7 @@ class TheTests(unittest.TestCase):
         self.assertIn('else if item 1 of tShown < 40 then', step)
         # the sheet: dark in the dark appearance, white in the light one,
         # and in the dark each icon light on it
-        self.assertIn('put the systemAppearance is "dark" and revIDEAppearanceIsDark() into tDark', step)
+        self.assertIn('put revIDEAppearanceIsDark() into tDark', step)
         self.assertIn('put tourNbSheet(tPI, tWidget) into tSheet', step)
         self.assertIn('if tDark and max(item 1 to 3 of tSheet) > 80 then', step)
         self.assertIn('else if not tDark and min(item 1 to 3 of tSheet) < 240 then', step)

@@ -147,6 +147,26 @@ on TestTheTreeInDark
    end repeat
 end TestTheTreeInDark
 
+-- A navigation bar's items: the editor is a navigation bar itself, which
+-- goes by the systemAppearance, and on Linux that is light on a dark desktop
+-- too. There the editor asks it for its dark sheet
+on TestTheItemsOfANavigationBar
+   local tInspector, tEditor, tDark
+   set the defaultStack to kStack
+   create widget "Bar" as "com.livecode.widget.navbar"
+   repeat for each item tDark in "false,true"
+      __Dark tDark
+      put __Inspector("Basic", the long id of widget "Bar" of card 1 of stack kStack) into tInspector
+      if tInspector is not empty then put __Editor(tInspector, "itemArray") into tEditor
+      TestAssert "dark" && tDark & ": the Inspector shows the items", tEditor is not empty
+      if tEditor is empty then exit repeat
+      TestAssert "dark" && tDark & ": the sheet", \
+            the editModeDark of widget 1 of tEditor is (tDark and the platform is "Linux")
+      TestAssert "dark" && tDark & ": and the blue of its highlighted icons", \
+            (the hiliteColor of widget 1 of tEditor is "90,160,255") is (tDark and the platform is "Linux")
+   end repeat
+end TestTheItemsOfANavigationBar
+
 -- The Geometry page: a picture of a window, with the names of its four
 -- sides, four menus and the selected object in it
 on TestTheGeometryPage

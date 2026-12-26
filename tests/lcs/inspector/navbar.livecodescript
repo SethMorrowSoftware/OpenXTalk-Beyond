@@ -222,7 +222,28 @@ on TestTheHighlightedIconsBlueOnAMac
    TestAssert "Windows: the system's", the result is empty
    dispatch function "navbarHighlight" to tEditor with "light", "Linux"
    TestAssert "Linux: the system's", the result is empty
+   dispatch function "navbarHighlight" to tEditor with "dark", "Linux"
+   TestAssert "Linux, on the dark sheet: the lighter blue", the result is "90,160,255"
    dispatch function "navbarHighlight" to tEditor
    TestAssert "the editor's widget has this desktop's", the hiliteColor of widget 1 of tEditor is the result
    TestAssert "none of its own but on macOS", (the hiliteColor of widget 1 of tEditor is not empty) is (the platform is "MacOS")
 end TestTheHighlightedIconsBlueOnAMac
+
+-- The dark sheet, which the editor asks for on a dark Linux desktop, where
+-- the systemAppearance is always light (editModeDark): dark, with light
+-- icons, and white again without it. The engine's tests run on a light
+-- desktop, so the editor has not asked for it
+on TestTheDarkSheetThatTheEditorAsksFor
+   local tEditor, tWidget
+   set the foregroundColor of stack kStack to "0,0,0"
+   put makeEditor() into tEditor
+   put the long id of widget 1 of tEditor into tWidget
+   TestAssert "a light desktop: the editor does not ask for it", the editModeDark of tWidget is false
+   set the editModeDark of tWidget to true
+   TestDiagnostic "the sheet" && pixelAt(tWidget, the width of tWidget - 105, 25)
+   TestAssert "asked for, the sheet is dark", pixelAt(tWidget, the width of tWidget - 105, 25) is "36,36,36"
+   TestAssert "and the middle of an icon is light on it", pixelAt(tWidget, the width of tWidget - 130, 25) is "240,240,240"
+   set the editModeDark of tWidget to false
+   TestAssert "not asked for, it is white", pixelAt(tWidget, the width of tWidget - 105, 25) is "255,255,255"
+   TestAssert "and the icon black", pixelAt(tWidget, the width of tWidget - 130, 25) is "0,0,0"
+end TestTheDarkSheetThatTheEditorAsksFor

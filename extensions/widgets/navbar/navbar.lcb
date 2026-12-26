@@ -412,6 +412,13 @@ with the add button.
 property editMode get mEditMode set setEditMode
 metadata editMode.user_visible is "false"
 
+-- OXT-Beyond: whether the edit mode's sheet is the dark one whatever the
+-- appearance says (sheetIsDark). The Inspector asks for it on a dark Linux
+-- desktop, where the systemAppearance is always light. It is not saved, and
+-- without the edit mode it changes nothing.
+property editModeDark get mEditModeDark set setEditModeDark
+metadata editModeDark.user_visible is "false"
+
 /**
 Syntax: get the desiredHeight of <widget>
 
@@ -485,6 +492,7 @@ private variable mHeight as Real
 private variable mRecalculate as Boolean
 
 private variable mEditMode as Boolean
+private variable mEditModeDark as Boolean
 private variable mAddIcon as Path
 private variable mDeleteIcon as Path
 private variable mReorderIcon as Path
@@ -559,7 +567,7 @@ constant kSheetDragDark is [120, 120, 120]
 private handler sheetIsDark() returns Boolean
 	variable tDark as Boolean
 	MCWidgetGetMyAppearanceIsDark(tDark)
-	return tDark
+	return tDark or mEditModeDark
 end handler
 
 -- The edit mode's paint for pLocation and pType: getPaint's, but the dark
@@ -1404,6 +1412,11 @@ public handler setEditMode(in pEditMode as Boolean) returns nothing
 	put pEditMode into mEditMode
 
 	put true into mRecalculate
+	redraw all
+end handler
+
+public handler setEditModeDark(in pDark as Boolean) returns nothing
+	put pDark into mEditModeDark
 	redraw all
 end handler
 
