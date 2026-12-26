@@ -2560,3 +2560,54 @@ on TestUndoSaysWhatWasLeftForLater
    TestAssert "and is undone once the handler has ended", not TestIsError(tReply) and not (the script of tButton contains "mcbTestWait")
    delete stack kUserStack
 end TestUndoSaysWhatWasLeftForLater
+
+--------------------------------------------------------------------------------
+-- What a run can reach, and what its question and its answer say
+
+-- The sandbox does not keep code from the user's stacks, and the scan
+-- cannot see into a handler that the code calls: the question says both,
+-- and what the scripts that make_changes installed seem to use
+on TestTheRunQuestionSaysWhatTheCheckCannotSee
+   local tReply, tStack, tDetails
+   TestStart
+   put TestUserStack() into tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put TestCall("run_code", "{`code`:`delete button \`Go\` of card 1 of stack \`" & kUserStack & "\``}") into tReply
+   put mcbTestAskedDetails() into tDetails
+   TestDiagnostic tDetails
+   TestAssert "sandbox code that names the user's stack", \
+         tDetails contains "It seems to use your open stacks, and what it does there cannot be undone."
+   TestAssert "refused, it did not run", TestIsError(tReply) and there is a button "Go" of card 1 of tStack
+   put TestCall("run_code", "{`code`:`mcbTestHelper 1`}") into tReply
+   TestAssert "a handler that is not in the code", \
+         mcbTestAskedDetails() contains "The check cannot see all that it does: it calls handlers that are not in this code (mcbTestHelper)."
+   TestAssert "no script installed yet, none named", not (mcbTestAskedDetails() contains "Scripts that Claude put")
+   put TestCall("make_changes", "{`stack`:`" & kUserStack & "`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Fetch`," & \
+         "`script`:`on mouseUp\n  get url \`https://example.com/\`\nend mouseUp`}]}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a script that uses the network is installed, as before", not TestIsError(tReply) and there is a button "Fetch" of tStack
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & kUserStack & "`,`code`:`send \`mouseUp\` to button \`Fetch\``}") into tReply
+   put mcbTestAskedDetails() into tDetails
+   TestDiagnostic tDetails
+   TestAssert "the question before a run that may run it says what the script uses", \
+         tDetails contains "The check cannot see all that it does: it sends messages." \
+         and tDetails contains "Scripts that Claude put into your stacks earlier seem to use the network, and this code may run them."
+   TestAssert "refused, it did not run", TestIsError(tReply)
+end TestTheRunQuestionSaysWhatTheCheckCannotSee
+
+-- "stack" with no "where" is a run in the sandbox, which does not read
+-- it: the answer says so
+on TestARunSaysWhenItsStackWasNotUsed
+   local tReply
+   TestStart
+   get TestUserStack()
+   create card "Second" in stack kUserStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("run_code", "{`stack`:`" & kUserStack & "`,`code`:`put the number of cards of this stack`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "it ran in the sandbox, as before", not TestIsError(tReply) and TestText(tReply) begins with "Ran in a sandbox" \
+         and TestText(tReply) contains ("It put into the Message Box:" & return & "1")
+   TestAssert "and says that the stack was not used", TestText(tReply) contains "Note: stack and target count only with where"
+   put TestCall("run_code", "{`code`:`put 6 * 7`}") into tReply
+   TestAssert "nothing is added to a run without it", not (TestText(tReply) contains "Note:")
+end TestARunSaysWhenItsStackWasNotUsed

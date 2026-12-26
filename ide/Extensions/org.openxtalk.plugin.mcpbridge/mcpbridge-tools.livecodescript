@@ -2796,10 +2796,16 @@ end mcbTrimEnd
 --------------------------------------------------------------------------------
 -- The tools that change, run and save
 
+-- What the scripts that make_changes installed seem to use that cannot be
+-- undone (xtaRiskScan's words, one per line): a change is made at once,
+-- with no question, so the question before a run that may run them says
+-- it (mcbToolRunCode)
+local sScriptRisks
+
 -- A batch of changes, checked (a mistake goes back with nothing changed),
 -- then made whole or not at all, and journaled for undo_changes
 private function mcbToolMakeChanges pArguments
-   local tPlan, tApplied, tText, tChange, tMoved
+   local tPlan, tApplied, tText, tChange, tMoved, tRisk
    -- A script copied from a cut read would put the cut one in place of the
    -- whole
    repeat for each element tChange in mcbChangesOf(pArguments)
@@ -2817,6 +2823,11 @@ private function mcbToolMakeChanges pArguments
       return mcbResult(tApplied["error"], true)
    end if
    put tApplied["text"] into tText
+   repeat for each line tRisk in tPlan["risks"]
+      if tRisk is not among the lines of sScriptRisks then
+         put tRisk & return after sScriptRisks
+      end if
+   end repeat
    -- A new stack whose rect put part of its window off the screen (0,0,...
    -- hides its title bar above it) is moved whole onto the screen
    if tPlan["newStack"] is true and there is a stack tPlan["name"] then
@@ -2848,13 +2859,16 @@ end mcbChangesOf
 -- undo_changes goes back to), after the user says yes in OXT-Beyond, every
 -- time (unless they chose not to be asked: mcbAllow). The sandbox is a hidden stack in this same engine, so its code can
 -- do whatever the IDE can; and xtaRiskScan reads the code's text, which
--- code can always word so that it is not seen ("the shell of", a "do" of
--- text it builds, a handler the code calls), so it only says what the
--- code seems to use. In the xTalk Assistant the user reads the code in
+-- code can always word so that it is not seen (text that it builds and
+-- runs, a handler the code calls), so it only says what the code seems
+-- to use, and the question says what keeps the scan from seeing more (a
+-- stack named, a message sent, a handler that is not in the code, and
+-- what the scripts that make_changes installed seem to use). In the
+-- xTalk Assistant the user reads the code in
 -- its window before Run; through the bridge, Claude's app may have been
 -- told to allow every call, so this question is the user's only look.
 private function mcbToolRunCode pArguments
-   local tRun, tRisks, tTitle, tDetail, tRan, tText, tParts, tLong, tMax, tPaused
+   local tRun, tRisks, tTitle, tDetail, tRan, tText, tParts, tLong, tMax, tPaused, tUnseen
    put xtaRunPlan(pArguments, mcbWorkStack()) into tRun
    if tRun["ok"] is not true then
       return mcbResult("Nothing ran:" && tRun["problems"], true)
@@ -2862,8 +2876,19 @@ private function mcbToolRunCode pArguments
    put "Claude asks to run code." into tTitle
    if tRun["risks"] is not empty then
       put tRun["risks"] into tRisks
+      replace "the user's stacks" with "your open stacks" in tRisks
       replace return with ", " in tRisks
       put "It seems to use" && tRisks & ", and what it does there cannot be undone." & return into tDetail
+   end if
+   if tRun["unseen"] is not empty then
+      put tRun["unseen"] into tUnseen
+      replace return with ", " in tUnseen
+      put "The check cannot see all that it does: it" && tUnseen & "." & return after tDetail
+      if sScriptRisks is not empty then
+         put word 1 to -1 of sScriptRisks into tRisks
+         replace return with ", " in tRisks
+         put "Scripts that Claude put into your stacks earlier seem to use" && tRisks & ", and this code may run them." & return after tDetail
+      end if
    end if
    put tRun["label"] & "." && "It can do anything " & mcbHostName() & " can: run it only if you know what it does." after tDetail
    put tDetail into tParts["prose"]
