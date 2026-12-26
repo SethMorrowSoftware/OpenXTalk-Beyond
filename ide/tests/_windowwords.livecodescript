@@ -80,7 +80,7 @@ end fontsToMeasureIn
 -- formatted size has a margin on each side (8 points for a field, 4 for a
 -- button), and nothing is cut off while one of the two is still there
 function wordsWithoutRoom pStack, pCard
-   local tCut, tControl, tCard, tKind, tMargin, tWraps, tHigh, i
+   local tCut, tControl, tCard, tKind, tMargin, tWraps, tHigh, tShown, i
    if pCard is empty then put 1 into pCard
    put the long id of card pCard of stack pStack into tCard
    repeat with i = 1 to the number of controls of tCard
@@ -97,9 +97,18 @@ function wordsWithoutRoom pStack, pCard
          end if
       else if tKind is "button" then
          if not the showName of tControl or the style of tControl is "menu" and the menuMode of tControl is not "option" then next repeat
-         if (the label of tControl is empty and the short name of tControl is empty) then next repeat
+         if the label of tControl is empty and (the short name of tControl is empty or the short name of tControl is the abbreviated id of tControl) then next repeat
          put 4 into tMargin
          put false into tWraps
+         -- (the words of a check box are around its middle, up to half a
+         -- point lower than that, so the tails of a "g" or a "p" need a
+         -- point more than the line is high)
+         put the label of tControl into tShown
+         if tShown is empty then put the short name of tControl into tShown
+         if the style of tControl is among the items of "checkbox,radiobutton" and matchText(tShown, "[gjpqy]") and \
+               the formattedHeight of tControl - 2 * tMargin + 1 > the height of tControl then
+            put describeControl(tControl) && "is" && the height of tControl && "high, not" && the formattedHeight of tControl - 2 * tMargin + 1 & return after tCut
+         end if
       else
          next repeat
       end if
