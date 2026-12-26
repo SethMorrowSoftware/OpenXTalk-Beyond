@@ -3517,6 +3517,37 @@ class McpBridgeServerCancelWhileHeldTest(McpBridgeServerBase):
         self.assertEqual(self.receive()['id'], after)
         self.assertEqual(faults.calls_got(self), ['look_at_card', 'look_at_card', 'list_stacks'])
 
+    def test_nothing_is_read_from_a_client_that_takes_no_answers(self):
+        # That standard input itself is left unread. The calls are held
+        # back besides (outputTaken), so the tests that count the calls
+        # OXT-Beyond got pass with standard input read all the while, and
+        # none of them holds this: what the client writes stays in its
+        # pipe, and a client that writes more than the pipe holds waits.
+        faults = McpBridgeServerFaultsTest
+        faults.big_pictures(self)
+        read_on = faults.start_unread(self)
+        self.send('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '1'}})
+        self.send('tools/call', {'name': 'look_at_card', 'arguments': {}})
+        self.assertTrue(faults.wait_for(self, lambda: faults.calls_got(self) == ['look_at_card']))
+        time.sleep(0.7)
+        # 2 MB of pings: far more than a pipe and the server's own buffer hold
+        pings = (json.dumps({'jsonrpc': '2.0', 'id': 'p', 'method': 'ping'}) + '\n').encode('utf-8') * 50000
+        written = threading.Event()
+
+        def write():
+            try:
+                self.proc.stdin.write(pings)
+                self.proc.stdin.flush()
+            except (OSError, ValueError):
+                pass
+            written.set()
+        threading.Thread(target=write, daemon=True).start()
+        self.assertFalse(written.wait(1.5), 'the server read on while megabytes of answers waited to be taken')
+        # The client reads again, and so does the server
+        read_on()
+        self.assertTrue(written.wait(60))
+        self.assertIn('serverInfo', self.receive()['result'])
+
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
 class McpBridgeWebRelayCutOffTest(McpBridgeWebLaterBase):
