@@ -51,6 +51,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.join(REPO, 'tools', 'oxt'))
 
+import make_runtimes_asset  # noqa: E402
 import package  # noqa: E402
 import package_dist  # noqa: E402
 import xtalk_extensions  # noqa: E402
@@ -364,6 +365,18 @@ class TheRuntimesAsset(unittest.TestCase):
         pinned = {a['id'] for a in json.loads(read('tools/oxt/external-assets.json'))['assets']}
         named = set(re.findall(r'oxt-runtimes-\d+(?:\.\d+)*(?:-[a-z]+(?:\.\d+)*)?', read('THIRD-PARTY-NOTICES.md')))
         self.assertEqual(named - pinned, {'oxt-runtimes-1.15'})
+
+    def test_openxtalk_lites_source_is_where_it_can_be_had(self):
+        # A few of the Android files may be builds of its source. The page
+        # that had it, on openxtalk.net, stopped opening in December 2026:
+        # a notice that sends its reader there offers no source
+        with tempfile.TemporaryDirectory() as empty:
+            written = make_runtimes_asset.provenance('oxt-runtimes-1.15', empty, [], [], None, None, None, [])
+        for name, text in (('THIRD-PARTY-NOTICES.md', read('THIRD-PARTY-NOTICES.md')),
+                           ('HISTORY.md', read('HISTORY.md')), ('the PROVENANCE file', written)):
+            with self.subTest(name):
+                self.assertNotRegex(text, r'https?://(?:www\.)?openxtalk\.net')
+                self.assertIn('https://github.com/SethMorrowSoftware/OpenXTalk-Lite-1.15', text)
 
 
 class TheArchives(unittest.TestCase):

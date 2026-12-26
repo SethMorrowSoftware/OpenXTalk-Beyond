@@ -696,12 +696,17 @@ Licences and corresponding source:
   repository's history contains the upstream commits up to that tag.
 - **The other Android files** (the engines that report `9.6.3-rc-3`,
   `Manifest.xml` and the arm64 `DbMysql`): GPLv3. They are as
-  Tom Perry shipped them in OpenXTalk Lite; how each one was built is not
-  recorded. They may be LiveCode builds (source: tag
+  Tom Perry shipped them in OpenXTalk Lite; how the engines and `DbMysql`
+  were built is not recorded. They may be LiveCode builds (source: tag
   [`9.6.3-rc-3`](https://github.com/livecode/livecode/tree/9.6.3-rc-3)
   or [`9.6.3`](https://github.com/livecode/livecode/tree/9.6.3)) or
-  builds by Tom (source: his archives at
-  [openxtalk.net/OXT-lite-source](https://www.openxtalk.net/OXT-lite-source/index.php)).
+  builds of OpenXTalk Lite's source, which is unchanged in
+  [OpenXTalk-Lite-1.15](https://github.com/SethMorrowSoftware/OpenXTalk-Lite-1.15),
+  at the tags
+  [`tom-perry-1.15`](https://github.com/SethMorrowSoftware/OpenXTalk-Lite-1.15/tree/tom-perry-1.15)
+  (Windows) and
+  [`tom-perry-1.15-macos`](https://github.com/SethMorrowSoftware/OpenXTalk-Lite-1.15/tree/tom-perry-1.15-macos).
+  `Manifest.xml` is `engine/rsrc/android-manifest.xml` of the second.
 - **IANA time zone data** (`resources/zoneinfo`): public domain; the
   source is in `extensions/libraries/timezone/tz/`.
 
