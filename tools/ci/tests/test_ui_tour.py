@@ -711,11 +711,12 @@ class GtkTheme(unittest.TestCase):
 
 
 class ControlsThatOpenAMenu(unittest.TestCase):
-    """The step controls: the arrow of a combo box points down, and an option
-    menu can be read while it has the focus. macOS 26 drew the first upside
-    down, and on Linux the words of the second turned white on the theme's
-    light grey: with the engine of 0.2.9 the step fails there in the light
-    appearance (32 of 223), and passes since."""
+    """The step controls: the arrow of a combo box points down, an option menu
+    can be read while it has the focus, and a menu that was closed leaves no
+    menuButton. macOS 26 drew the first upside down, and on Linux the words of
+    the second turned white on the theme's light grey: with the engine of
+    0.2.9 the step fails there in the light appearance (32 of 223), and passes
+    since."""
 
     def setUp(self):
         with open(TOUR, encoding='utf-8-sig') as f:
@@ -778,6 +779,31 @@ class ControlsThatOpenAMenu(unittest.TestCase):
         self.assertFalse(can_be_read(32, 223))
         self.assertTrue(can_be_read(223, 223))
         self.assertTrue(can_be_read(210, 210))
+
+    def test_the_menu_button_after_each_way_to_close_a_menu(self):
+        # with the engine of 0.2.9 four of these five checks fail
+        check = handler(self.tour, 'command', 'tourCheckMenuButton')
+        did = re.findall(r'^   (click at the loc of button "Menu \d"|type numToChar\(27\)|delete stack kMenuButtons|'
+                         r'tourCtlCheck the menuButton is (?:empty|the name of button "Menu \d"))',
+                         check.replace('\n      delete stack', '\n   delete stack'), re.M)
+        self.assertEqual(did, [
+            'click at the loc of button "Menu 1"', 'tourCtlCheck the menuButton is the name of button "Menu 1"',
+            'type numToChar(27)', 'tourCtlCheck the menuButton is empty',
+            'click at the loc of button "Menu 2"', 'tourCtlCheck the menuButton is the name of button "Menu 2"',
+            'click at the loc of button "Menu 2"', 'tourCtlCheck the menuButton is empty',
+            'delete stack kMenuButtons'])
+        # a click opens a menu with the browse tool only, and the key goes to
+        # the control with the focus
+        self.assertLess(check.index('choose browse tool'), check.index('click at'))
+        self.assertLess(check.index('focus on button "Menu 1"'), check.index('type numToChar(27)'))
+        self.assertIn('set the traversalOn of it to true', check)
+        # what the tour had is given back
+        self.assertIn('choose tTool\n   set the defaultStack to tDefault', check)
+        # a Mac opens these menus itself, and has no menuButton for them
+        part = self.step[self.step.index('-- An option menu keeps the keyboard focus'):]
+        part = part[:part.index('-- The window colour')]
+        self.assertLess(part.index('if the platform is not "MacOS" then'), part.index('tourCheckMenuButton'))
+        self.assertLess(part.index('tourCheckMenuButton'), part.index('\n   end if\n'))
 
 
 class LongMenu(unittest.TestCase):

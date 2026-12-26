@@ -574,6 +574,33 @@ class OwnLibrariesNotTheUsers(unittest.TestCase):
         self.assertIn('throw "the IDE lists its own stacks among the user\'s stacks:"', check)
 
 
+class ScriptEditorMenu(unittest.TestCase):
+    """Escape closes a menu of the Script Editor in the web IDE too. The
+    engine asks the scripts before it closes a menu for the key, and the
+    editor's own handler for it kept it, so a menu stayed open.
+    ide/tests/scripteditor/escapemenu has that handler; the tour opens the
+    menu with the page's mouse and presses the page's key."""
+
+    def test_the_tour_has_the_step(self):
+        with open(os.path.join(REPO, 'tools', 'ci', 'web-ide-tour.livecodescript'), encoding='utf-8') as f:
+            tour = f.read()
+        steps = [line for line in tour.splitlines() if line.startswith('constant kSteps')][0]
+        steps = steps.split('"')[1].split(',')
+        self.assertEqual(steps.index('script-editor-menu'), steps.index('script-editor') + 1)
+        step = tour.split('\non tour_script_editor_menu\n', 1)[1].split('\nend tour_script_editor_menu', 1)[0]
+        # the menu is the editor's own, not the one of the IDE's menu bar
+        # with the same name: its place is asked for in the editor's window
+        asked = step.index('put the globalLoc of the loc of button "File" of group "Menubar" of stack tSE into tPlace')
+        self.assertLess(step.index('set the defaultStack to tSE'), asked)
+        clicked = step.index('tourAct "click" && item 1 of tPlace && item 2 of tPlace')
+        opened = step.index('is not tWindows + 1 then')
+        escaped = step.index('tourAct "key Escape"')
+        closed = step.index('is not tWindows then')
+        self.assertEqual([asked, clicked, opened, escaped, closed],
+                         sorted([asked, clicked, opened, escaped, closed]))
+        self.assertIn('throw tProblem', step)
+
+
 class TooltipText(unittest.TestCase):
     """bwmilby, openxtalk.org p=26171: in a dark browser the web engine drew
     a tooltip's background dark and its text black. The engine now writes

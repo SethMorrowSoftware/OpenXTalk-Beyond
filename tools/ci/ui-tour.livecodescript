@@ -90,6 +90,7 @@
 constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vector,tools-modern,tools-modern-wide,tools-modern-names,tools-modern-large,tools-modern-check,tools-modern-sizes,tools-modern-use,tools-modern-drawn,tools-modern-switch,tools-modern-default,tools-widget-install,tools-widget-builder,menubar,menubar-modern,menubar-mac,menu-marks,menu-words,menu-armed-words,menu-submenu-marks,menu-long,new-stack-sizes,sample,appearance-switch,controls,title-bar,card-border,field-scroll,field-fill,image-frames,widget-appearance,icon-picker,svg-paths,svg-curves,svg-menu,svg-import,scrollbar-orientation,inspector,inspector-tabs,inspector-text,inspector-scrollbar,inspector-image-id,inspector-gravity,inspector-hypercard,hypercard-disk-image,edit-image-numbers,inspector-graphic,graphic-line-thin,inspector-gradient,inspector-clear-colour,inspector-reset-colour,inspector-clear-button,inspector-clear-pattern,inspector-button-menu,inspector-navbar,inspector-multiple,tooltip-inspector,player,script-editor,script-editor-search,script-editor-handlers,script-editor-text-size,message-box,project-browser,app-browser,project-browser-choices,dictionary,guides,text-dictionary,preferences,standalone-settings,ext-mergjson,menu-builder,extension-manager,extensions-theme-pass,extension-builder,extension-builder-errors,message-watcher,error-display,search,search-wide,replicate,object-library,resize-together,navigator,about,dictionary-online,release-notes,home,look-accent,kit-dialog,share-stack,community-stacks,community-libraries,components,learn,example,academy,home-ways-in,home-places,xtalk-assistant,xtalk-chat,answer,ask,icon-chooser,appearance-message,system-switch,minimize-restore,code-font,ide-stacks,screen-end,background-default"
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
+constant kMenuButtons = "OXT Tour Menu Buttons"
 -- the card's own colour in the step controls (tourNearCardColour)
 constant kCardOwnColour = "60,170,90"
 -- The inspector's sections for a button, as the icons in its header name
@@ -3021,6 +3022,7 @@ on tour_controls
       focus on nothing
       tourRecord "INFO controls: the words of the option menu differ from its face by" && tOff & ", and while it has the focus by" && tOn
       tourCtlCheck tOn >= tOff * 0.75, "an option menu that has the focus can be read (" & tOn && "to" && tOff && "without it)"
+      tourCheckMenuButton
    end if
 
    -- The window colour: on the Mac in light mode the card turns the
@@ -3109,6 +3111,58 @@ function tourLabelInk pName, pFace
    put tourLum(pFace, sPixHeight div 2) into tFace
    return tourMaxDiff(pFace + 4, 5, sPixWidth - pFace - 4, sPixHeight - 5, tFace)
 end tourLabelInk
+
+-- The menuButton is the button whose menu is open, and with no menu open
+-- there is none. A button whose menu Escape had closed, or a second click on
+-- the button, was it still: a stack menu that two buttons show, as in the
+-- Dictionary's entry, was told the wrong one, and neither the button nor its
+-- stack could be deleted (engine/src/button.cpp). The clicks and the key are
+-- a script's, which the engine takes as it takes a person's. Not on the Mac,
+-- which opens the menus of these buttons itself and has no menuButton for them
+command tourCheckMenuButton
+   local tDefault, tTool, tNumber, tError
+   put the defaultStack into tDefault
+   put the tool into tTool
+   lock messages
+   create stack kMenuButtons
+   set the rect of stack kMenuButtons to "240,160,520,260"
+   set the defaultStack to kMenuButtons
+   repeat with tNumber = 1 to 2
+      create button ("Menu" && tNumber)
+      set the style of it to "menu"
+      set the menuMode of it to "pulldown"
+      -- (a key that a script types goes to the control with the focus)
+      set the traversalOn of it to true
+      set the text of it to "One" & return & "Two"
+      set the rect of it to tNumber * 130 - 110, 20, tNumber * 130, 45
+   end repeat
+   unlock messages
+   go stack kMenuButtons
+   choose browse tool
+   tourWait 500
+   set the defaultStack to kMenuButtons
+
+   focus on button "Menu 1"
+   click at the loc of button "Menu 1"
+   tourCtlCheck the menuButton is the name of button "Menu 1", "a button whose menu is open is the menuButton (" & the menuButton & ")"
+   type numToChar(27)
+   tourCtlCheck the menuButton is empty, "after Escape there is no menuButton (" & the menuButton & ")"
+   click at the loc of button "Menu 2"
+   tourCtlCheck the menuButton is the name of button "Menu 2", "the next menu's button is the menuButton (" & the menuButton & ")"
+   click at the loc of button "Menu 2"
+   tourCtlCheck the menuButton is empty, "after a second click on the button there is no menuButton (" & the menuButton & ")"
+
+   choose tTool
+   set the defaultStack to tDefault
+   -- (the stack of a button that is the menuButton cannot be deleted either)
+   try
+      delete stack kMenuButtons
+   catch tError
+      tourCtlCheck false, "a stack whose menus are closed can be deleted (" & tourJoin(tError) & ")"
+      close stack kMenuButtons
+   end try
+   tourRecord "INFO controls: the menuButton was looked at after Escape and after a second click"
+end tourCheckMenuButton
 
 command tourCtlCheck pTrue, pWhat
    add 1 to sCtlChecks

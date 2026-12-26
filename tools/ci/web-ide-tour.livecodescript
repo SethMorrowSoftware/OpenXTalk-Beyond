@@ -16,7 +16,8 @@ script "oxtwebidetour"
 -- a stack of the user with the usual controls, the Property Inspector
 -- (and its section icons clicked: inspector-tabs; a button's colour given
 -- and reset in it, and set by a script: inspector-reset-colour), the
--- Script Editor, the Message Box, the Project Browser, the user's stacks
+-- Script Editor, one of its menus closed with Escape (script-editor-menu),
+-- the Message Box, the Project Browser, the user's stacks
 -- once one has opened and Autocomplete is ticked, with none of the IDE's
 -- own libraries among them (own-libraries), a stack hidden and shown again
 -- where it was, and every window after the menu bar is minimized
@@ -66,7 +67,7 @@ Screenshots of the web IDE for its CI job (tools/ci/web_ide_tour.py).
 Only CI's copy of the site has it.
 */
 
-constant kSteps = "start,storage-open,keep,kept,sample,inspector,inspector-tabs,inspector-reset-colour,script-editor,message-box,project-browser,own-libraries,hidden-window,browse,answer-mouse,page-keys,stack-script-key,keep-picked,dictionary,preferences,file-menu,download-to,download-file,new-controls,narrow,phone-menu,touch-menu,import-stack-marks,appearance,message-box-colours,tooltip,storage"
+constant kSteps = "start,storage-open,keep,kept,sample,inspector,inspector-tabs,inspector-reset-colour,script-editor,script-editor-menu,message-box,project-browser,own-libraries,hidden-window,browse,answer-mouse,page-keys,stack-script-key,keep-picked,dictionary,preferences,file-menu,download-to,download-file,new-controls,narrow,phone-menu,touch-menu,import-stack-marks,appearance,message-box-colours,tooltip,storage"
 constant kSample = "Web Tour Sample"
 -- Steps that run only when web_ide_tour.py --only names them: keep, on
 -- the released web IDE, saves a stack and a preference in the home
@@ -466,6 +467,42 @@ on tour_script_editor
    tourShot "04-script-editor"
    close stack tSE
 end tour_script_editor
+
+-- script-editor-menu: Escape closes a menu of the Script Editor. The engine
+-- asks the scripts before it closes a menu for the key, and the editor's own
+-- handler for it, which hides the search bar, kept it: a menu stayed open
+-- until a click beside it
+on tour_script_editor_menu
+   local tSE, tDefault, tPlace, tWindows, tProblem
+   revIDEEditScriptOfObject tourSample("Push")
+   tourWait 2500
+   put tourStackNamed("revNewScriptEditor") into tSE
+   if tSE is empty then
+      throw "no script editor opened:" && tourJoin(the openStacks)
+   end if
+   -- (the globalLoc is that of a point of the defaultStack)
+   put the defaultStack into tDefault
+   set the defaultStack to tSE
+   put the globalLoc of the loc of button "File" of group "Menubar" of stack tSE into tPlace
+   set the defaultStack to tDefault
+   put the number of lines of tourWindowRects() into tWindows
+   tourAct "click" && item 1 of tPlace && item 2 of tPlace
+   tourWait 1000
+   if the number of lines of tourWindowRects() is not tWindows + 1 then
+      put "a click on the Script Editor's File menu did not open it:" && tourJoin(tourWindowRects()) into tProblem
+   else
+      tourShot "04b-script-editor-menu"
+      tourAct "key Escape"
+      tourWait 800
+      if the number of lines of tourWindowRects() is not tWindows then
+         put "Escape left the Script Editor's File menu open:" && tourJoin(tourWindowRects()) into tProblem
+      end if
+   end if
+   close stack tSE
+   if tProblem is not empty then
+      throw tProblem
+   end if
+end tour_script_editor_menu
 
 on tour_message_box
    local tStack
