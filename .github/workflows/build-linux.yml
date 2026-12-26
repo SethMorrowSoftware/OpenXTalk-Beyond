@@ -2370,8 +2370,10 @@ jobs:
       # (GNOME's color-scheme) only while a script has set the
       # useDesktopAppearance, and systemAppearanceChanged comes once for
       # each switch: a standalone on its own X server with GSettings'
-      # keyfile backend, whose setting the check switches
-      # (tools/ci/appearance_check.py)
+      # keyfile backend, whose setting the check switches. And under a dark
+      # GTK theme the words of an older stack are black on its light
+      # colours, as under a light one: up to 0.2.10 they were the dark
+      # theme's white there (tools/ci/appearance_check.py)
       - name: Desktop appearance check
         if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 5

@@ -1740,11 +1740,11 @@ bool MCObject::getwordsbackcolor(MCContextType p_type, MCColor &r_back)
 }
 
 /* OXT-Beyond: in the dark appearance (Windows' "app mode", the Mac's, a
- * Linux desktop's while the useDesktopAppearance is true, a dark browser
- * on the web), the words of a control with no colour of their own are the
- * appearance's: white. A stack made before there was one sets the
- * backgroundColor of a field, a button, a group or a card to a light colour
- * and leaves its words to the engine, which drew them black in LiveCode
+ * dark GTK theme on Linux, a dark browser on the web), the words of a
+ * control with no colour of their own are the appearance's: white. A stack
+ * made before there was one sets the backgroundColor of a field, a button,
+ * a group or a card to a light colour and leaves its words to the engine,
+ * which drew them black in LiveCode
  * Community: in the dark appearance they were white on that colour, and
  * could not be read (a field with a white background of its own showed
  * white words on white: seth's Windows PC in dark mode, 2026-11-21, the
@@ -1837,6 +1837,17 @@ void MCObject::getlegacywords(uint2 p_di, MCContextType p_type, MCColor &x_words
 
 	MCSystemAppearance t_appearance;
 	MCscreen -> getsystemappearance(t_appearance);
+#if defined(TARGET_PLATFORM_LINUX)
+	// On Linux the words are the GTK theme's, and a dark theme's are light
+	// whether or not a script has the systemAppearance follow the desktop
+	// (the useDesktopAppearance, false by default): there a theme whose
+	// windows are dark is a dark appearance too. Up to 0.2.10 the words of
+	// an old stack stayed white on its light colours on such a desktop
+	MCColor t_window;
+	if (MCPlatformGetControlThemePropColor(kMCPlatformControlTypeWindow, kMCPlatformControlPartNone, kMCPlatformControlStateNormal, kMCPlatformThemePropertyBackgroundColor, t_window) &&
+	    !MCObjectColorIsLight(t_window))
+		t_appearance = kMCSystemAppearanceDark;
+#endif
 	if (t_appearance != kMCSystemAppearanceDark)
 		return;
 
