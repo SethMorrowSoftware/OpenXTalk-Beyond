@@ -1401,10 +1401,12 @@ jobs:
           done
           tar -xJf "$RUNNER_TEMP"/release/*-linux-x86_64-binaries.tar.xz -C "$RUNNER_TEMP/release"
           bin=$(dirname "$(find "$RUNNER_TEMP/release" -type f -name standalone-community | head -n 1)")
-          # (its own failures do not fail this job)
+          # (its own failures do not fail this job; a test that never ends
+          # there, as TestMySQLSilentServer with 0.2.8 and 0.2.9, is
+          # stopped after a minute)
           python3 tools/ci/run_engine_tests.py --bin "$bin" --suite lcs --suite ext \
             --filter '^(lcs: core/database/|ext: script-libraries/asyncdatabase/)' \
-            --retries 0 --log release-database-tests.log --output release-database-tests-output.txt || true
+            --retries 0 --timeout 60 --log release-database-tests.log --output release-database-tests-output.txt || true
 
       - name: Compare with the newest release
         if: ${{ !cancelled() && hashFiles('release-database-tests-output.txt') != '' && hashFiles('database-tests-output.txt') != '' }}
