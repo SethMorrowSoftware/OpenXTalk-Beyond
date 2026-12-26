@@ -6706,7 +6706,9 @@ on TestARunThatWasStoppedIsAskedAboutNextTime
    TestQueueAnswer "200 OK", TestAnswer("Done.")
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    put "Go there and click" into field "Prompt" of stack kWindow
-   TestAnswerAsks "session,yes"
+   -- (more answers than are asked for: a question too many fails the test,
+   -- and does not leave it waiting)
+   TestAnswerAsks "session,yes,no,no"
    dispatch "xtaSendPrompt" to stack kMain
    TestDiagnostic sAsked
    TestAssert "the first time it is stopped, unasked", TestToldOfRun(2) contains "mouseUp was stopped on its way to the stack"
