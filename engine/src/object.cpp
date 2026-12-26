@@ -975,6 +975,33 @@ void MCObject::freeretiredhandlers(void)
 	}
 }
 
+// OXT-Beyond: tells what watches the messages (messageHandled, sent while the
+//   messageMessages is true) of a handler that is about to run. A call keeps
+//   its arguments in its own parameters until the handler takes them. What
+//   watches can come by the same call, in a function that it uses as well, and
+//   that call leaves the parameters empty: the handler then ran without its
+//   arguments. So each argument is put aside until what watches is done.
+//   (Not part of its callers, which are on the stack once for every handler
+//   that runs.)
+static ATTRIBUTE_NOINLINE void MCObjectReportHandler(MCObject *p_object, MCHandler *p_handler, MCParameter *p_params)
+{
+	if (p_params == nil)
+	{
+		p_object -> sendmessage(p_handler -> gettype(), p_handler -> getname(), True);
+		return;
+	}
+	
+	MCContainer *t_container = nil;
+	MCExecValue t_value;
+	t_value . type = kMCExecValueTypeNone;
+	t_value . valueref_value = nil;
+	
+	p_params -> swap_argument(t_container, t_value);
+	MCObjectReportHandler(p_object, p_handler, p_params -> getnext());
+	p_params -> swap_argument(t_container, t_value);
+	MCExecTypeRelease(t_value);
+}
+
 Exec_stat MCObject::exechandler(MCHandler *hptr, MCParameter *params)
 {
 	Exec_stat stat;
@@ -986,7 +1013,7 @@ Exec_stat MCObject::exechandler(MCHandler *hptr, MCParameter *params)
 	}
 
 	if (MCmessagemessages)
-		sendmessage(hptr -> gettype(), hptr -> getname(), True);
+		MCObjectReportHandler(this, hptr, params);
 	
 	lockforexecution();
     MCExecContext ctxt(this, hlist, hptr);
@@ -1039,7 +1066,7 @@ Exec_stat MCObject::execparenthandler(MCHandler *hptr, MCParameter *params, MCPa
 	}
 
 	if (MCmessagemessages)
-		sendmessage(hptr -> gettype(), hptr -> getname(), True);
+		MCObjectReportHandler(this, hptr, params);
 
 	MCObject *t_parentscript_object = parentscript->GetParent()->GetObject();
 	t_parentscript_object->lockforexecution();
