@@ -2113,6 +2113,7 @@ function xtaBuildApply pPlan
    xtbOpenCardsMade tEntry, tStack
    xtbTakePrints tEntry
    xtbTakeAfterPrints tEntry
+   xtbNoteRenames tEntry
    unlock messages
    xtbRestoreDefaultStack tOldDefault
    unlock screen
@@ -3304,7 +3305,7 @@ end xtaBuildUndoAll
 
 private function xtbUndoEntries pList, pForce
    local tResult, tIndex, tChanged, tOldDefault, tProblems, tCount, tMain, tAsked, tWhy, tList, tBlocked, tKeep, tWas
-   local tChecked, tWaiting, tStill, tGone, tWhole, tWith
+   local tChecked, tWaiting, tStill, tGone, tWhole, tWith, tBack
    put false into tResult["ok"]
    -- Each stack is found again by its name before any id an entry took is
    -- used. The entries of a stack that is not in memory under that name
@@ -3460,15 +3461,21 @@ private function xtbUndoEntries pList, pForce
       end if
    end repeat
    put tList into pList
+   put empty into tBack
    repeat for each line tIndex in pList
       if sJournal[tIndex]["kind"] is not "run" then
          xtbTellIDEOfSteps sJournal[tIndex]["steps"], true
+      else if sJournal[tIndex]["main"] is not among the lines of tBack then
+         put sJournal[tIndex]["main"] & return after tBack
       end if
       -- (a stack that the undo took out of memory is not asked for: by its
       -- long id, the engine loads a file of that name)
       if not xtbIsStaleStack(sJournal[tIndex]["stack"]) and there is a sJournal[tIndex]["stack"] then
          xtbMarkEdited sJournal[tIndex]["stack"]
       end if
+   end repeat
+   repeat for each line tMain in tBack
+      xtbTellIDEOfStackBack tMain
    end repeat
    put pList into tResult["undone"]
    put tCount into tResult["count"]
@@ -3740,6 +3747,7 @@ end xtbUndoStep
 private function xtbSnapshot pObject
    local tSnap, tSet, tOwner
    put the properties of pObject into tSnap["properties"]
+   put xtbGivenName(pObject) into tSnap["given"]
    -- The group a control is in, or 0: its layer alone does not say
    -- (xtbSetLayer)
    if word 1 of pObject is not among the items of "stack,card" then
@@ -7543,19 +7551,21 @@ end xtbShortValue
 --------------------------------------------------------------------------------
 -- Telling the IDE
 --
--- The IDE learns of a new or deleted object from the engine's messages
--- (newButton, deleteCard...), which a locked change does not send, so it
--- is told as revIDECreateObject tells it: ideNewControl and the others,
--- and the stack marked as edited, so that closing it asks to save. Outside
--- the IDE there is nobody to tell.
+-- The IDE learns of a new, renamed or deleted object from the engine's
+-- messages (newButton, nameChanged, deleteCard...), which a locked change
+-- does not send, so it is told as its own handlers of them tell it:
+-- ideNewControl and the others, and the stack marked as edited, so that
+-- closing it asks to save. Outside the IDE there is nobody to tell.
 
 private command xtbTellIDEOfSteps pSteps, pUndone
-   local tIndex, tStep, tObject
+   local tIndex, tStep, tObject, tStacks
+   put false into tStacks
    repeat with tIndex = 1 to the number of elements of pSteps
       put pSteps[tIndex] into tStep
       put tStep["object"] into tObject
       switch tStep["op"]
          case "createdStack"
+            put true into tStacks
             if pUndone then
                xtbTellIDE "ideDestroyStack", tObject
             else
@@ -7575,6 +7585,16 @@ private command xtbTellIDEOfSteps pSteps, pUndone
                xtbTellIDE "ideNewControl", tObject
             end if
             break
+         case "changed"
+            if tStep["renamed"] is not an array then
+               break
+            end if
+            if pUndone then
+               xtbTellIDEOfName tObject, tStep["renamed"]["now"], tStep["renamed"]["was"]
+            else
+               xtbTellIDEOfName tObject, tStep["renamed"]["was"], tStep["renamed"]["now"]
+            end if
+            break
          case "deleted"
             if word 1 of tObject is "card" then
                if pUndone then
@@ -7590,6 +7610,10 @@ private command xtbTellIDEOfSteps pSteps, pUndone
             break
       end switch
    end repeat
+   if tStacks then
+      -- (the Message Box and the menus follow the stack in front)
+      xtbTellIDE "ideActiveStacksChanged"
+   end if
 end xtbTellIDEOfSteps
 
 private command xtbTellIDE pMessage, pTarget
@@ -7599,6 +7623,68 @@ private command xtbTellIDE pMessage, pTarget
    catch tError
    end try
 end xtbTellIDE
+
+-- pObject's name went from pOld to pNew: names as nameChanged gives them,
+-- without the kind, and empty for none
+private command xtbTellIDEOfName pObject, pOld, pNew
+   local tParams, tError
+   put pOld into tParams[1]
+   put pNew into tParams[2]
+   put pObject into tParams[3]
+   try
+      ideMessageSendWithParameters "ideNameChanged", pObject, tParams
+   catch tError
+   end try
+end xtbTellIDEOfName
+
+-- The main stack pMain was put back whole, from the copy saved before a
+-- run: what it had is gone from memory, and its copy is new there. The
+-- Project Browser went on listing what the run had made and named.
+private command xtbTellIDEOfStackBack pMain
+   local tStack
+   if xtbStackNamedInMemory(pMain, false) is empty then
+      exit xtbTellIDEOfStackBack
+   end if
+   put the long id of stack pMain into tStack
+   xtbTellIDE "ideDestroyStack", tStack
+   xtbTellIDE "ideNewStack", tStack
+end xtbTellIDEOfStackBack
+
+-- Notes in each step of xEntry that changed an object whether the batch
+-- renamed it: "renamed", its name before ("was") and after ("now"). Its
+-- names do not say so: they are those of the first change to it.
+private command xtbNoteRenames @xEntry
+   local tIndex, tStep, tObject, tNow, tRenamed
+   set the caseSensitive to true
+   repeat with tIndex = 1 to the number of elements of xEntry["steps"]
+      put xEntry["steps"][tIndex] into tStep
+      if tStep["op"] is not "changed" or word 1 of tStep["object"] is "stack" then
+         next repeat
+      end if
+      put xtbFind(tStep["object"]) into tObject
+      if tObject is empty then
+         next repeat
+      end if
+      put xtbGivenName(tObject) into tNow
+      if tNow is not tStep["snapshot"]["given"] then
+         put empty into tRenamed
+         put tStep["snapshot"]["given"] into tRenamed["was"]
+         put tNow into tRenamed["now"]
+         put tRenamed into xEntry["steps"][tIndex]["renamed"]
+      end if
+   end repeat
+end xtbNoteRenames
+
+-- The name pObject was given, or empty for one that has none, whose name
+-- the engine makes of its id (button id 1003)
+private function xtbGivenName pObject
+   local tName
+   put the name of pObject into tName
+   if char 1 of word 2 of tName is not quote then
+      return empty
+   end if
+   return char (offset(quote, tName) + 1) to -2 of tName
+end xtbGivenName
 
 private command xtbMarkEdited pStack
    local tError

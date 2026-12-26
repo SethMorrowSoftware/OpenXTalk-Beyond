@@ -29,6 +29,10 @@ on TestSetup
    put "local sTold, sEdited" & return & \
          "on ideMessageSend pMessage, pTarget" & return & "put pMessage && pTarget & return after sTold" & return & \
          "end ideMessageSend" & return & \
+         "on ideMessageSendWithParameters pMessage, pObjects, pParams" & return & \
+         "put pMessage && pParams[1] & slash & pParams[2] & slash & pParams[3] & return after sTold" & return & \
+         "end ideMessageSendWithParameters" & return & \
+         "on xtaTestForget" & return & "put empty into sTold" & return & "end xtaTestForget" & return & \
          "on revIDESetEdited pStack" & return & "put pStack & return after sEdited" & return & "end revIDESetEdited" & return & \
          "function xtaTestTold" & return & "return sTold" & return & "end xtaTestTold" & return & \
          "function xtaTestEdited" & return & "return sEdited" & return & "end xtaTestEdited" & return into tStub
@@ -261,6 +265,67 @@ on TestApplyAndUndoCreates
    put xtaBuildUndo(1, false) into tUndone
    TestAssert "undone only once", tUndone["ok"] is false and tUndone["error"] contains "undone already"
 end TestApplyAndUndoCreates
+
+-- The IDE hears of a new name from nameChanged, which a locked change does
+-- not send: its Project Browser went on showing the old name of what a
+-- batch renamed, though the new objects of the same batch had their rows
+on TestTheIDEIsToldOfANewName
+   local tStack, tButton, tCard, tApplied, tUndone
+   put TestUserStack() into tStack
+   put the long id of button "Go" of card "Main" of tStack into tButton
+   put the long id of card "Other" of tStack into tCard
+   xtaTestForget
+   -- (the button's name comes in a later change than the first to it, and
+   -- the field gets the name it has)
+   put xtaBuildApply(TestPlan("{`changes`:[" & \
+         "{`action`:`set`,`object`:" & the id of tButton & ",`properties`:{`label`:`Press`}}," & \
+         "{`action`:`set`,`object`:" & the id of tButton & ",`properties`:{`name`:`Send it`}}," & \
+         "{`action`:`set`,`object`:" & the id of tCard & ",`properties`:{`name`:``}}," & \
+         "{`action`:`set`,`object`:" & the id of field "Notes" of card "Main" of tStack & ",`properties`:{`name`:`Notes`,`textSize`:20}}" & \
+         "]}", tStack)) into tApplied
+   TestAssert "applied" & TestWhy(tApplied["error"]), tApplied["ok"] is true
+   TestAssert "the old name, the new one and the object" & TestWhy(xtaTestTold()), \
+         xtaTestTold() is ("ideNameChanged Go/Send it/" & tButton & return & "ideNameChanged Other//" & tCard & return)
+   xtaTestForget
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "undone" & TestWhy(tUndone["error"]), tUndone["ok"] is true and the short name of tButton is "Go" and the short name of tCard is "Other"
+   TestAssert "and back" & TestWhy(xtaTestTold()), \
+         xtaTestTold() is ("ideNameChanged Send it/Go/" & tButton & return & "ideNameChanged /Other/" & tCard & return)
+end TestTheIDEIsToldOfANewName
+
+-- The Message Box and the menus follow the stack in front, which the IDE's
+-- own handlers of newStack and deleteStack tell them of: after Undo the
+-- Message Box named the stack that was gone
+on TestTheIDEIsToldOfTheStackInFront
+   local tApplied, tUndone, tNew
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`xtaTestFresh`},{`action`:`create`,`kind`:`button`,`name`:`One`}]}", empty)) into tApplied
+   TestAssert "applied" & TestWhy(tApplied["error"]), tApplied["ok"] is true
+   put the long id of stack "xtaTestFresh" into tNew
+   TestAssert "of a new stack, once it is there" & TestWhy(xtaTestTold()), \
+         xtaTestTold() begins with ("ideNewStack" && tNew & return) and the last line of xtaTestTold() is "ideActiveStacksChanged "
+   xtaTestForget
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "undone" & TestWhy(tUndone["error"]), tUndone["ok"] is true and "xtaTestFresh" is not among the lines of the mainStacks
+   TestAssert "and of its going" & TestWhy(xtaTestTold()), \
+         ("ideDestroyStack" && tNew) is among the lines of xtaTestTold() and the last line of xtaTestTold() is "ideActiveStacksChanged "
+end TestTheIDEIsToldOfTheStackInFront
+
+-- Undo of a run puts the stack back whole, from the copy saved before it,
+-- with messages locked: the Project Browser went on listing the button
+-- that the run had made, and the names it had given
+on TestTheIDEIsToldOfAStackPutBack
+   local tStack, tRan, tUndone
+   put TestUserStack() into tStack
+   put xtaRunCode(TestRunPlan("{`code`:`create button \`ByRun\``,`where`:`stack`}", tStack)) into tRan
+   put xtaRunCode(TestRunPlan("{`code`:`set the name of button \`ByRun\` to \`Again\``,`where`:`stack`}", tStack)) into tRan
+   TestAssert "two runs" & TestWhy(tRan["text"]), tRan["ok"] is true and tRan["entry"] is 2
+   xtaTestForget
+   put xtaBuildUndo(1, false) into tUndone
+   TestAssert "undone" & TestWhy(tUndone["error"]), tUndone["ok"] is true and the number of lines of tUndone["undone"] is 2 \
+         and there is not a button "ByRun" of card 1 of stack kUserStack and there is not a button "Again" of card 1 of stack kUserStack
+   TestAssert "of the stack, once: what it was is gone, and it is there" & TestWhy(xtaTestTold()), \
+         xtaTestTold() is ("ideDestroyStack" && the long id of stack kUserStack & return & "ideNewStack" && the long id of stack kUserStack & return)
+end TestTheIDEIsToldOfAStackPutBack
 
 on TestUndoDoesNotAskAfterTheNewCardOpens
    local tStack, tDump, tPlan, tApplied, tUndone
