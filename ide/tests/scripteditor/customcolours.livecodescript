@@ -30,7 +30,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 constant kPicked = "1,2,3"
 constant kPickedLine = 5
 
-local sFolder, sPopup, sUtilities, sSwatchScript, sUpdateScript, sScheme
+local sFolder, sPopup, sUtilities, sSwatchScript, sUpdateScript, sScheme, sBackground
 
 on TestSetup
    put the temporary folder & "/oxt-custom-colours-" & the milliseconds into sFolder
@@ -40,6 +40,7 @@ on TestSetup
    create folder sFolder & "/Home"
 
    put revIDEGetPreference("cScriptEditor,colorization,scheme") into sScheme
+   put revIDEGetPreference("cScriptEditor,editor,backgroundcolor") into sBackground
 
    -- the popup is a substack of the preferences' stack file
    get the short name of stack "revPreferencesGUI"
@@ -60,6 +61,7 @@ on TestTeardown
    set the script of button "update" of sPopup to sUpdateScript
    delete sUtilities
    revIDESetPreference "cScriptEditor,colorization,scheme", sScheme
+   revIDESetPreference "cScriptEditor,editor,backgroundcolor", sBackground
    revDeleteFolder sFolder
 end TestTeardown
 
@@ -83,8 +85,53 @@ private function __Loaded
    return tPrefs["colorization,config"]
 end __Loaded
 
-private command __ColoursAreKept pPlatform, pFile
-   local tKept, tLine
+-- How well the colour pOne is read on pOther, 1 to 21 (WCAG 2)
+private function __Contrast pOne, pOther
+   local tLight, tDark
+   put max(__Luminance(pOne), __Luminance(pOther)) into tLight
+   put min(__Luminance(pOne), __Luminance(pOther)) into tDark
+   return (tLight + 0.05) / (tDark + 0.05)
+end __Contrast
+
+private function __Luminance pColour
+   local tSum, tValue, i
+   put 0 into tSum
+   repeat with i = 1 to 3
+      put item i of pColour / 255 into tValue
+      if tValue <= 0.03928 then
+         put tValue / 12.92 into tValue
+      else
+         put ((tValue + 0.055) / 1.055) ^ 2.4 into tValue
+      end if
+      add tValue * item i of "0.2126,0.7152,0.0722" to tSum
+   end repeat
+   return tSum
+end __Luminance
+
+-- (pBackground is the editor's: the colours to start from are those of the
+-- window for a dark one, and the light scheme's for a light one)
+private command __ColoursAreKept pPlatform, pFile, pBackground
+   local tKept, tLine, tStart, tScheme, tWorst
+
+   if pBackground is empty then put "30,30,30" into pBackground
+   revIDESetPreference "cScriptEditor,editor,backgroundcolor", pBackground
+   put field "defaultCustom" of sPopup into tStart
+   if pBackground is "255,255,255" then
+      put empty into tScheme
+      dispatch "seColorizationLoadScheme" to stack "revSEUtilities" with "default", tScheme
+      put tScheme["colorization,config"] into tStart
+   end if
+   -- (the two lists have the same names in the same order)
+   TestAssert "the colours to start from name the same words:" && pPlatform, \
+         the number of lines of tStart is the number of lines of field "defaultCustom" of sPopup and \
+         word 1 to 3 of line kPickedLine of tStart is word 1 to 3 of line kPickedLine of field "defaultCustom" of sPopup
+   put 21 into tWorst
+   repeat for each line tLine in tStart
+      if the number of items of the last word of tLine is not 3 then next repeat
+      put min(tWorst, __Contrast(the last word of tLine, pBackground)) into tWorst
+   end repeat
+   TestDiagnostic pPlatform & ", on" && pBackground & ": the least that can be read," && round(tWorst, 1)
+   TestAssert "and can be read on the editor's background:" && pPlatform, tWorst >= 3
 
    set the script of sUtilities to __On(pPlatform, the script of stack "revSEUtilities")
    set the script of graphic "cSwatch" of sPopup to __On(pPlatform, sSwatchScript)
@@ -104,7 +151,14 @@ private command __ColoursAreKept pPlatform, pFile
    end repeat
    put URL ("file:" & sFolder & pFile) into tKept
    TestAssert "the colours to start from are kept:" && pPlatform, \
-         the number of lines of tKept > kPickedLine and tKept is field "defaultCustom" of sPopup
+         the number of lines of tKept > kPickedLine and tKept is tStart
+
+   -- (the names are on the editor's background, each in its colour, and
+   -- the chosen one is on a colour near it)
+   TestAssert "the names are on the editor's background:" && pPlatform, \
+         the backgroundColor of field "iHateArrays" of sPopup is pBackground
+   TestAssert "the chosen name's row is near it:" && pPlatform, \
+         __Contrast(the hiliteColor of field "iHateArrays" of sPopup, pBackground) < 1.7
 
    TestAssert "the first line is picked:" && pPlatform, \
          the hilitedLine of field "iHateArrays" of sPopup is 1 and the cClickedPart of graphic "cSwatch" of sPopup is 1
@@ -116,7 +170,7 @@ private command __ColoursAreKept pPlatform, pFile
    put line kPickedLine of tKept into tLine
    TestAssert "a picked colour is kept:" && pPlatform, the last word of tLine is kPicked
    TestAssert "the other colours are as they were:" && pPlatform, \
-         line 1 to kPickedLine - 1 of tKept is line 1 to kPickedLine - 1 of field "defaultCustom" of sPopup
+         line 1 to kPickedLine - 1 of tKept is line 1 to kPickedLine - 1 of tStart
    TestAssert "the script editor loads the picked colour:" && pPlatform, \
          __Loaded() is tKept and tKept is not empty
 end __ColoursAreKept
@@ -134,6 +188,13 @@ end TestCustomColoursOnMacOS
 on TestCustomColoursOnLinux
    __ColoursAreKept "Linux", "/Home/.runrev/xtalk/PreferencescustomScriptColours.dat"
 end TestCustomColoursOnLinux
+
+-- On a light editor the colours to start from are those of the light
+-- scheme: the window's own, yellow, pale green and light grey, could hardly
+-- be read there
+on TestCustomColoursOnALightEditor
+   __ColoursAreKept "Win32", "/Roaming/xtalk/Preferences/customScriptColours.dat", "255,255,255"
+end TestCustomColoursOnALightEditor
 
 -- With the folder there already, as after OpenXTalk Lite, nothing changes:
 -- the colours in it are the ones that load
