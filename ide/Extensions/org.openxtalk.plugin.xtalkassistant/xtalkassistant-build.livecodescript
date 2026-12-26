@@ -88,6 +88,7 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --                                     menu bar and Tools palette
 --    xtaClearRect(pRect, pFrame, pArea, pBar, pTools)   where it goes
 --    xtaFreeArea(pArea)               the part of a screen those two leave
+--    xtaOpenModal pStack              a dialog that was just made opens
 --    xtaThrownText(pError)           an error thrown, in words
 --    xtaBuildCleanup                  forgets all of it (turning off)
 
@@ -2290,6 +2291,37 @@ private function xtbPaletteRect pName
    end if
    return the effective rect of stack pName
 end xtbPaletteRect
+
+-- Opens pStack (a name), a dialog that was made with "create invisible
+-- stack", as a modal window where it was put, and returns when it has
+-- closed. "modal" returns at once for an invisible stack, so the stack has
+-- to be visible first; but a stack just made is open already, as an
+-- ordinary window that is not shown. Made visible as it was, that window
+-- came on the screen, and at once another took its place, the modal one:
+-- on Linux the window manager could leave the dialog behind the
+-- assistant's window, or at the top left of the screen. So the stack is
+-- closed first (it stays in memory), and opens once, as what it is. And
+-- the engine centres a modal window over the defaultStack's, wherever it
+-- was put, so its place is given back to it as it opens.
+command xtaOpenModal pStack
+   local tDestroy
+   if there is not a stack pStack then
+      exit xtaOpenModal
+   end if
+   lock messages
+   put the destroyStack of stack pStack into tDestroy
+   set the destroyStack of stack pStack to false
+   close stack pStack
+   set the destroyStack of stack pStack to tDestroy
+   set the cXtaOpenAt of stack pStack to the rect of stack pStack
+   if not (the script of stack pStack contains "on preOpenStack") then
+      set the script of stack pStack to the script of stack pStack & return & "on preOpenStack" & return & \
+            "   set the rect of me to the cXtaOpenAt of me" & return & "   pass preOpenStack" & return & "end preOpenStack" & return
+   end if
+   set the visible of stack pStack to true
+   unlock messages
+   modal stack pStack
+end xtaOpenModal
 
 -- True when two rects have a part in common; an empty one has none
 private function xtbRectsMeet pOne, pOther

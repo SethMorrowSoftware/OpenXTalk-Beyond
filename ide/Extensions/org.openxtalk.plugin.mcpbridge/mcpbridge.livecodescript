@@ -531,12 +531,7 @@ private command mcbToolsDialog
    end if
    put mcbBuildToolsWindow(mcbToolNames(), revIDEGetPreference(kPrefToolsOff), mcbChangingTools(), revIDEGetPreference(kPrefReadOnly) is true) into tStack
    set the loc of tStack to the screenLoc
-   -- It is built invisible, and "modal" returns at once for an invisible
-   -- stack, so it is shown first
-   lock screen
-   set the visible of tStack to true
-   unlock screen
-   modal stack kToolsWindow
+   xtaOpenModal kToolsWindow
 end mcbToolsDialog
 
 -- A few plain words on what a tool does, for its tick; empty for a tool
@@ -654,6 +649,9 @@ function mcbBuildToolsWindow pTools, pOff, pChanging, pReadOnly
          create button ("Tool" && tName)
          put the long id of button ("Tool" && tName) into tButton
          set the style of tButton to "checkbox"
+         -- Ticked, a checkbox made by script is drawn with a raised frame
+         -- (hiliteBorder); the Tools palette's have none
+         set the hiliteBorder of tButton to false
          set the cTool of tButton to tName
          if mcbToolSays(tName) is empty then
             set the label of tButton to tName

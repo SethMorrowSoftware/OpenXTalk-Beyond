@@ -3497,7 +3497,7 @@ end TestTheLinkHonoursTheSwitches
 -- them to the bridge: at once when the user chooses, and before a bridge
 -- that starts takes its first request
 on TestTheMenusSwitchesAreKept
-   local tPlugin, tWindow, tIndex, tTicks, tOff, tNames
+   local tPlugin, tWindow, tIndex, tTicks, tOff, tNames, tFramed
    TestStart
    TestPrefsStandIn
    put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
@@ -3527,6 +3527,9 @@ on TestTheMenusSwitchesAreKept
          if the hilite of button tIndex of card 1 of tWindow then
             add 1 to tTicks
          end if
+         if the hiliteBorder of button tIndex of card 1 of tWindow then
+            put true into tFramed
+         end if
       end if
    end repeat
    sort lines of tNames
@@ -3535,6 +3538,7 @@ on TestTheMenusSwitchesAreKept
    TestAssert "a tick box for every tool", line 1 to -1 of tNames is tOff
    TestAssert "ticked, but for the two turned off", tTicks is the number of lines of mcbToolNames() - 2 \
          and the hilite of button "Tool save_stack" of card 1 of tWindow is false and the hilite of button "Tool read_script" of card 1 of tWindow
+   TestAssert "drawn as the Tools palette's are, with no frame around a tick", tFramed is empty
    TestAssert "it says that Read Only is on", there is a field "Read Only" of card 1 of tWindow
    set the hilite of button "Tool run_code" of card 1 of tWindow to true
    set the hilite of button "Tool look_at_card" of card 1 of tWindow to false

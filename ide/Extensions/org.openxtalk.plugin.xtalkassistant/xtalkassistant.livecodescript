@@ -3008,12 +3008,7 @@ end xtaMoreMenuPick
 -- is built each time, and goes when it closes.
 private function xtaOpenSettings pFocus
    xtaSettingsPrepare pFocus
-   -- It is built invisible, and "modal" returns at once for an invisible
-   -- stack, so it is shown first
-   lock screen
-   set the visible of stack kSettingsWindow to true
-   unlock screen
-   modal stack kSettingsWindow
+   xtaOpenModal kSettingsWindow
    return xtaSettingsDone()
 end xtaOpenSettings
 
@@ -4470,12 +4465,9 @@ private function xtaMemoryDialog pWork, pYou, pStackNotes
    set the defaultStack to tOldDefault
    set the loc of stack kMemoryWindow to the screenLoc
    xtaKeepOnScreen the long id of stack kMemoryWindow, false
-   -- Made invisible, so it is shown before it opens as a modal window (as
-   -- the assistant's window must be)
    xtaUiButtons kMemoryWindow, "Save"
-   set the visible of stack kMemoryWindow to true
    unlock screen
-   modal stack kMemoryWindow
+   xtaOpenModal kMemoryWindow
 
    if there is not a stack kMemoryWindow then
       put "cancel" into tResult["choice"]

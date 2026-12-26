@@ -987,6 +987,39 @@ on TestANewStackIsClearOfTheIDEsPalettes
    TestAssert "the free part of the screen without the IDE", xtaFreeArea(tArea) is tArea
 end TestANewStackIsClearOfTheIDEsPalettes
 
+-- What the dialog of the next test said as it opened and closed
+local sDialogSaid
+
+on xtaTestDialogSaid pWhat
+   put pWhat & return after sDialogSaid
+end xtaTestDialogSaid
+
+-- A dialog made with "create invisible stack" opens once (xtaOpenModal), as
+-- a modal window, where it was put: it opened first as an ordinary window,
+-- and again as a modal one, over the defaultStack's window
+on TestADialogOpensOnceWhereItWasPut
+   put empty into sDialogSaid
+   create stack "xtaTestUnderDialog"
+   set the rect of stack "xtaTestUnderDialog" to 20,40,120,140
+   create invisible stack "xtaTestDialog"
+   set the destroyStack of stack "xtaTestDialog" to true
+   set the rect of stack "xtaTestDialog" to 300,200,700,500
+   set the script of stack "xtaTestDialog" to "on openStack" & return & \
+         "   dispatch " & quote & "xtaTestDialogSaid" & quote & " to " & the long id of me & " with " & quote & "open" & quote & " && the mode of me && the destroyStack of me && the rect of me" & return & \
+         "   send " & quote & "xtaTestDialogClose" & quote & " to me in 50 milliseconds" & return & "end openStack" & return & \
+         "on xtaTestDialogClose" & return & "   set the destroyStack of me to false" & return & "   close me" & return & "end xtaTestDialogClose" & return & "on closeStack" & return & \
+         "   dispatch " & quote & "xtaTestDialogSaid" & quote & " to " & the long id of me & " with " & quote & "close" & quote & return & "end closeStack"
+   set the defaultStack to "xtaTestUnderDialog"
+   xtaOpenModal "xtaTestDialog"
+   TestDiagnostic sDialogSaid
+   TestAssert "it opened once, as a modal window, where it was put, and closed once", \
+         sDialogSaid is ("open 5 true 300,200,700,500" & return & "close" & return)
+   delete stack "xtaTestDialog"
+   delete stack "xtaTestUnderDialog"
+   TestAssert "no such stack: nothing happens", there is not a stack "xtaTestNoDialog"
+   xtaOpenModal "xtaTestNoDialog"
+end TestADialogOpensOnceWhereItWasPut
+
 --------------------------------------------------------------------------------
 -- Which stacks are the IDE's own (xtaBuildIsIDEStack), and the stack a
 -- tool names (xtaTargetStack)
