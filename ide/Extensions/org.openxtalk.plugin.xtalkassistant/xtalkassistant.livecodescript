@@ -5419,6 +5419,9 @@ private command xtaUndoEntry pEntry
    if not xtaBuildLoaded() or pEntry is not an integer then
       exit xtaUndoEntry
    end if
+   if xtaUndoWaits() then
+      exit xtaUndoEntry
+   end if
    put xtaBuildUndo(pEntry, false) into tResult
    if tResult["changed"] is not empty then
       answer question "You have changed some of this since the assistant did it:" & return & tResult["changed"] & return & return & \
@@ -5431,9 +5434,24 @@ private command xtaUndoEntry pEntry
    xtaUndone tResult
 end xtaUndoEntry
 
+-- While a question is being answered, Undo waits: the question's tools go
+-- by what they made and read, and would build on objects that are gone.
+-- (More > Undo All Changes... is disabled then; the link in the
+-- conversation was not.) True, with a line that says so, while one is.
+private function xtaUndoWaits
+   if sBusy is not true then
+      return false
+   end if
+   xtaStatus "Undo has to wait until this question is answered. Stop ends it sooner.", "warn"
+   return true
+end xtaUndoWaits
+
 -- More > Undo All Changes...
 private command xtaUndoAll
    local tCount, tResult
+   if xtaUndoWaits() then
+      exit xtaUndoAll
+   end if
    put xtaAppliedCount() into tCount
    if tCount is 0 then
       xtaStatus "There is nothing to undo."

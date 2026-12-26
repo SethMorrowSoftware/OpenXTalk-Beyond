@@ -3661,3 +3661,71 @@ on TestTheOpenScriptSentInPartSaysSo
    TestCloseScriptEditor
    delete stack "xtaTestWork"
 end TestTheOpenScriptSentInPartSaysSo
+
+--------------------------------------------------------------------------------
+-- Undo while a question is being answered
+
+-- What came of the Undo link clicked while the bar asked
+-- (xtaTestUndoWhileAsked)
+local sUndoTried
+
+-- Clicks the Undo link of the first set of changes as soon as the bar asks
+-- about the second, notes what came of it, and then has the bar answered
+-- (Apply)
+on xtaTestUndoWhileAsked
+   if there is not a stack kWindow then
+      exit xtaTestUndoWhileAsked
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send "xtaTestUndoWhileAsked" to me in 20 milliseconds
+      exit xtaTestUndoWhileAsked
+   end if
+   dispatch "xtaConversationLink" to stack kMain with "undo,1"
+   put true into sUndoTried["clicked"]
+   put (there is a button "Hello" of stack "xtaTestWork") into sUndoTried["kept"]
+   put field "Status" of stack kWindow into sUndoTried["status"]
+   put the text of button "More" of stack kWindow into sUndoTried["more"]
+   TestAnswerAsks "yes"
+end xtaTestUndoWhileAsked
+
+-- The question that is being answered builds on what the questions before
+-- it made: Undo, the link in the conversation, waits until it is answered,
+-- as More > Undo All Changes... does
+on TestUndoWaitsWhileAQuestionIsAnswered
+   local tPort, tFirst, tSecond
+   put "make_changes" into tFirst[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "}]}" into tFirst[1]["input"]
+   put "make_changes" into tSecond[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("World") & "}]}" into tSecond[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tFirst)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("There is your button.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tSecond)
+   TestQueueAnswer "200 OK", TestAnswer("And the second one.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "Add a button" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the first button was made", there is a button "Hello" of stack "xtaTestWork"
+
+   -- The second question asks before it adds its button: the user clicks
+   -- Undo after the first set of changes while the bar is up
+   put empty into sUndoTried
+   put "And one more" into field "Prompt" of stack kWindow
+   send "xtaTestUndoWhileAsked" to me in 20 milliseconds
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the link was clicked while the bar asked", sUndoTried["clicked"] is true
+   TestDiagnostic sUndoTried["status"]
+   TestAssert "nothing was undone then", sUndoTried["kept"] is true
+   TestAssert "and the status line said that Undo waits", sUndoTried["status"] contains "Undo has to wait until this question is answered"
+   TestAssert "as Undo All does", "(Undo All Changes..." is among the lines of sUndoTried["more"]
+   TestAssert "the question went on", there is a button "World" of stack "xtaTestWork" and sServed is 4
+
+   -- Once it is answered, the link works as before
+   dispatch "xtaConversationLink" to stack kMain with "undo,1"
+   TestAssert "after the answer, Undo takes the button away", there is not a button "Hello" of stack "xtaTestWork"
+   delete stack "xtaTestWork"
+end TestUndoWaitsWhileAQuestionIsAnswered
