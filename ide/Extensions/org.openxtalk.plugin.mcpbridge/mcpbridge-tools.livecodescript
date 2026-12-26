@@ -459,7 +459,7 @@ end mcbStopParts
 -- mcbServerStart does, with no socket, file or token. Returns true; throws
 -- when the assistant's files cannot be loaded or the server is on.
 function mcbLinkStart pAssistantFolder, pAsker
-   local tError
+   local tError, tFailed
    if sLink is true then
       return true
    end if
@@ -472,9 +472,12 @@ function mcbLinkStart pAssistantFolder, pAsker
    try
       mcbEnsureParts
    catch tError
+      put true into tFailed
+   end try
+   if tFailed is true then
       put empty into sAsker
       throw tError
-   end try
+   end if
    mcbStartErrorHook
    put true into sLink
    if sLinkGeneration is not an integer then
@@ -986,7 +989,7 @@ end mcbHandleLine
 -- IDE's link (mcbLinkHandle), which carries no token; false for one from
 -- a socket, which must carry the server's.
 private function mcbAnswerLine pLine, pFromLink
-   local tRequest, tError, tId, tMethod, tArguments, tResult, tReply, tTool, tUntil
+   local tRequest, tError, tFailed, tId, tMethod, tArguments, tResult, tReply, tTool, tUntil
    -- Stopped: nothing is read, and the assistant's libraries, which read
    -- JSON, may be gone
    if pFromLink is true then
@@ -1084,12 +1087,15 @@ private function mcbAnswerLine pLine, pFromLink
       try
          put mcbCallTool(tTool, tArguments) into tResult
       catch tError
-         put false into sBusy
-         put empty into sBusyTool
-         throw tError
+         put true into tFailed
       end try
       put false into sBusy
       put empty into sBusyTool
+      -- (after the try: LiveCode 9.6.3 and HyperXTalk lose an error that
+      -- is thrown inside a catch, and Claude was told the call had worked)
+      if tFailed is true then
+         throw tError
+      end if
    end if
    put "{" & mcbJsonString("id") & ":" & tId & "," & mcbJsonString("ok") & ":true," & \
          mcbJsonString("isError") & ":" & (tResult["error"] is true) & "," & \
@@ -3737,7 +3743,7 @@ end mcbRunsOtherChanges
 -- stack never saved otherwise waited on a file dialog of the system's,
 -- which Claude cannot answer and during which the engine reads no socket)
 private function mcbToolSaveStack pStackName, pFile, pNewName
-   local tTarget, tMain, tName, tFile, tDetail, tDone, tError, tAs, tTitle, tProblem, tOldName
+   local tTarget, tMain, tName, tFile, tDetail, tDone, tError, tFailed, tAs, tTitle, tProblem, tOldName
    put mcbTarget(pStackName) into tTarget
    if tTarget["problem"] is not empty then
       return mcbResult("Nothing was saved:" && tTarget["problem"], true)
@@ -3799,6 +3805,9 @@ private function mcbToolSaveStack pStackName, pFile, pNewName
       end if
       put the result into tDone
    catch tError
+      put true into tFailed
+   end try
+   if tFailed is true then
       -- Without the IDE (the tests): the engine's own save, which needs a
       -- file
       put empty into tDone
@@ -3811,7 +3820,7 @@ private function mcbToolSaveStack pStackName, pFile, pNewName
          save tMain
          put the result into tDone
       end if
-   end try
+   end if
    put the effective filename of tMain into tFile
    if tDone is "Cancelled" or tDone is not empty or tFile is empty or there is not a file tFile or (tAs is not empty and not mcbSamePath(tFile, tAs)) then
       if tOldName is not empty and there is a tMain then

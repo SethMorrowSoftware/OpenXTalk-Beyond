@@ -14,15 +14,22 @@
 # You should have received a copy of the GNU General Public License
 # along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.
 
-"""The scripts of the xTalk Assistant and the xTalk MCP Bridge name no
-constant and no script variable above the line that declares it.
+"""What the engine does not say about the scripts of the xTalk Assistant
+and the xTalk MCP Bridge.
 
-The engine reads a script from its top. In a handler above the line
+They name no constant and no script variable above the line that declares
+it. The engine reads a script from its top. In a handler above the line
 "constant kName = ...", kName is no constant yet: it is the text "kName",
 and a script variable (local sName, outside the handlers) is a variable of
 that handler alone. Nothing says so: the script compiles, and the handler
 compares with, or keeps, the wrong thing. These scripts are thousands of
 lines long, and a section moved or added in the middle is enough.
+
+They throw nothing inside a catch or a finally. OXT-Beyond passes such an
+error on to the caller, but LiveCode 9.6.3 and HyperXTalk, which the
+plugins' packages are for as well, lose it and go on after the "end try",
+as though nothing had failed. The tests run on OXT-Beyond's engine and
+cannot show it.
 
   python3 -m unittest tools/ci/tests/test_plugin_scripts.py
 """
@@ -38,6 +45,7 @@ PLUGINS = ('org.openxtalk.plugin.xtalkassistant', 'org.openxtalk.plugin.mcpbridg
 BEGINS = re.compile(r'\s*(?:private\s+)?(?:on|command|function|getprop|setprop|before|after)\s+([^\s,(]+)', re.I)
 ENDS = re.compile(r'\s*end\s+(\S+)', re.I)
 DECLARES = re.compile(r'\s*(local|global|constant)\s+(.*)', re.I)
+THROWS = re.compile(r'(?:^\s*|\bthen\s+|\belse\s+)throw\b', re.I)
 
 
 def code_lines(script):
@@ -108,16 +116,43 @@ def named_too_early(script):
     return early
 
 
+def thrown_and_lost(script):
+    """The numbers of the lines of a script that throw inside the catch or
+    the finally part of a try."""
+    lost = []
+    parts = []
+    for number, line in enumerate(code_lines(script.replace('\r\n', '\n').replace('\r', '\n')), 1):
+        words = line.lower().split()
+        if words[:1] == ['try']:
+            parts.append('try')
+        elif words[:1] in (['catch'], ['finally']) and parts:
+            parts[-1] = words[0]
+        elif words[:2] == ['end', 'try'] and parts:
+            parts.pop()
+        elif THROWS.search(line) and parts and parts[-1] != 'try':
+            lost.append(number)
+    return lost
+
+
 class PluginScriptsTest(unittest.TestCase):
-    def test_no_name_is_used_above_its_declaration(self):
+    def scripts(self):
+        """(path from the root, text) of each script of the two plugins."""
         for plugin in PLUGINS:
             files = sorted(glob.glob(os.path.join(ROOT, 'ide', 'Extensions', plugin, '*.livecodescript')))
             self.assertGreaterEqual(len(files), 3, plugin)
             for path in files:
                 with open(path, encoding='utf-8') as f:
-                    early = named_too_early(f.read())
-                self.assertEqual(early, [], '%s: move the declaration above the first handler that names it '
-                                 '(name, line declared, line named)' % os.path.relpath(path, ROOT))
+                    yield os.path.relpath(path, ROOT), f.read()
+
+    def test_no_name_is_used_above_its_declaration(self):
+        for path, script in self.scripts():
+            self.assertEqual(named_too_early(script), [], '%s: move the declaration above the first handler that '
+                             'names it (name, line declared, line named)' % path)
+
+    def test_nothing_is_thrown_inside_a_catch(self):
+        for path, script in self.scripts():
+            self.assertEqual(thrown_and_lost(script), [], '%s: keep the error in a variable and throw it after the '
+                             '"end try", on these lines' % path)
 
 
 class NamedTooEarlyTest(unittest.TestCase):
@@ -139,6 +174,22 @@ class NamedTooEarlyTest(unittest.TestCase):
                                          'constant kBB = 1\n'), [])
         self.assertEqual(named_too_early('on a\n   put "it is /* kB" & 1\nend a\nconstant kB = 1\n'), [])
         self.assertEqual(named_too_early('on a\n   local sA\n   put 1 into sA\nend a\non b\nend b\n'), [])
+
+
+class ThrownAndLostTest(unittest.TestCase):
+    """What the check itself sees and does not see."""
+
+    def test_a_throw_in_a_catch_or_a_finally(self):
+        self.assertEqual(thrown_and_lost('on a\n  try\n    b\n  catch tE\n    throw tE\n  end try\nend a\n'), [5])
+        self.assertEqual(thrown_and_lost('try\nb\ncatch tE\nif tE is 1 then throw tE\nend try\n'), [4])
+        self.assertEqual(thrown_and_lost('try\nb\nfinally\nTHROW "x"\nend try\n'), [4])
+        # (what a try inside the catch throws, its own catch gets)
+        self.assertEqual(thrown_and_lost('try\nb\ncatch tE\ntry\nthrow 1\ncatch tF\nend try\nthrow tE\nend try\n'), [8])
+
+    def test_a_throw_anywhere_else(self):
+        self.assertEqual(thrown_and_lost('try\nthrow 1\ncatch tE\nend try\nif tE is not empty then\nthrow tE\nend if\n'), [])
+        self.assertEqual(thrown_and_lost('try\nb\ncatch tE\n-- throw tE\nput "throw" & tE\nput throwable into tF\nend try\n'), [])
+        self.assertEqual(thrown_and_lost('try\nb\ncatch tE\nend try\ntry\nthrow tE\ncatch tF\nend try\n'), [])
 
 
 if __name__ == '__main__':

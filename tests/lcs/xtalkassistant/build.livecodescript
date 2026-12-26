@@ -108,6 +108,24 @@ on TestPlanRefusesMistakes
    TestAssert "nothing changed in the user's stack", xtaStackDump(tStack) is tDump
 end TestPlanRefusesMistakes
 
+-- An error inside a plan reaches the caller, which says so. (Where a throw
+-- inside a catch is lost, as in LiveCode 9.6.3 and HyperXTalk, the plan
+-- came back empty and nothing said why.)
+on TestAnErrorInAPlanReachesTheCaller
+   local tStack, tBatch, tPlan, tError
+   put TestUserStack() into tStack
+   put "{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`width`:420}}]}" into tBatch
+   try
+      put TestPlan(tBatch, the long id of button 1 of card 1 of tStack) into tPlan
+   catch tError
+   end try
+   TestDiagnostic tError
+   TestAssert "a plan on what is no stack fails out loud", tError is not empty and tPlan is empty
+   put TestPlan(tBatch, tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "and the next plan is made", tPlan["ok"] is true
+end TestAnErrorInAPlanReachesTheCaller
+
 -- A batch whose scripts are only compiled (xtaBuildPlan's third
 -- parameter, for a script from a file of the user's): what the engine
 -- takes is taken, and the batch after it is checked as before
@@ -1725,6 +1743,10 @@ on TestARefusedDeleteLeavesNoSecondCopy
          "{`action`:`delete`,`object`:" & tCard & "}]}", tStack)) into tApplied
    TestDiagnostic tApplied["error"]
    TestAssert "the batch fails as a whole", tApplied["ok"] is false and tApplied["error"] contains "Nothing was changed"
+   -- (the copy is set not to be deleted too: it stayed, and its error, with
+   -- the library's own stack in it, was the one given)
+   TestAssert "the error names what was refused, not its copy", tApplied["error"] contains kUserStack and not (tApplied["error"] contains kHoldStack)
+   TestAssert "and no copy is left", the number of cards of stack kHoldStack is 1
    TestAssert "and is taken back cleanly", not (tApplied["error"] contains "did not all work")
    TestAssert "the stack has its two cards", the number of cards of tStack is 2
    TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
@@ -1732,7 +1754,8 @@ on TestARefusedDeleteLeavesNoSecondCopy
 end TestARefusedDeleteLeavesNoSecondCopy
 
 -- What the engine would refuse to delete is refused when the batch is
--- checked: a card or a group set not to be deleted
+-- checked: a card or a group set not to be deleted, or that holds a group
+-- that is
 on TestADeleteOfWhatIsKeptIsRefusedWhenChecked
    local tStack, tPlan
    put TestUserStack() into tStack
@@ -1747,6 +1770,17 @@ on TestADeleteOfWhatIsKeptIsRefusedWhenChecked
    set the cantDelete of group "Box" of card 1 of tStack to false
    put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of group "Box" of card 1 of tStack & "}]}", tStack) into tPlan
    TestAssert "a group that is not kept is deleted as before", tPlan["ok"] is true
+   create group "Inside" in group "Box" of card 1 of tStack
+   set the cantDelete of it to true
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of group "Box" of card 1 of tStack & "}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a group that holds such a group", tPlan["ok"] is false and tPlan["problems"] contains "cantDelete" and tPlan["problems"] contains "Inside"
+   set the cantDelete of card 2 of tStack to false
+   create group "Kept" in card 2 of tStack
+   set the cantDelete of it to true
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of card 2 of tStack & "}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a card that holds such a group", tPlan["ok"] is false and tPlan["problems"] contains "cantDelete" and tPlan["problems"] contains "Kept"
 end TestADeleteOfWhatIsKeptIsRefusedWhenChecked
 
 -- and a group or a card that holds a control whose handler is running:

@@ -344,15 +344,20 @@ end xtbKindList
 -- a script is checked as code the model wrote (xtaCheckScript).
 
 function xtaBuildPlan pInput, pStack, pCompileOnly
-   local tPlan, tError
+   local tPlan, tError, tFailed
    put (pCompileOnly is true) into sCompileOnly
    try
       put xtbBuildPlan(pInput, pStack) into tPlan
    catch tError
-      put false into sCompileOnly
-      throw tError
+      put true into tFailed
    end try
    put false into sCompileOnly
+   -- (after the try, here and wherever an error is passed on: LiveCode
+   -- 9.6.3 and HyperXTalk lose one that is thrown inside a catch, and go
+   -- on as though nothing had failed)
+   if tFailed is true then
+      throw tError
+   end if
    return tPlan
 end xtaBuildPlan
 
@@ -1442,14 +1447,24 @@ private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
          end if
       end if
       -- What the engine would refuse is refused here, before anything is
-      -- changed: a card or group the user set not to be deleted, and one
-      -- that holds a control whose script is running
+      -- changed: a card or group the user set not to be deleted, one that
+      -- holds such a group, and one that holds a control whose script is
+      -- running
       if xChange["objectType"] is "card" or xChange["objectType"] is "group" then
          if the cantDelete of tObject is true then
             put "the" && xChange["objectType"] && "is set not to be deleted (its cantDelete is true);" && \
                   "the assistant does not delete it: ask the user to" into xChange["problem"]
             exit xtbPlanDelete
          end if
+         repeat with tIndex = 1 to the number of groups of tObject
+            put the long id of group tIndex of tObject into tControl
+            if the cantDelete of tControl is true then
+               put "the" && xChange["objectType"] && "holds the group" && quote & the short name of tControl & quote & \
+                     ", which is set not to be deleted (its cantDelete is true);" && \
+                     "the assistant does not delete it: ask the user to" into xChange["problem"]
+               exit xtbPlanDelete
+            end if
+         end repeat
       end if
       if xtbIsRunning(tObject) then
          put "the script of" && xtbLabel(tObject) && "is running: ask the user to stop it first" into xChange["problem"]
@@ -2398,7 +2413,7 @@ end xtbMainRefOf
 -- xEntry the journal entry being made. The result is what was done, for
 -- the model; an error is thrown on.
 private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
-   local tObject, tIn, tStep, tCard, tOldDefault, tDone, tCount, tName, tError
+   local tObject, tIn, tStep, tCard, tOldDefault, tDone, tCount, tName, tError, tRefused
    switch pChange["action"]
       case "create"
          switch pChange["type"]
@@ -2487,14 +2502,16 @@ private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
             -- The step is kept once the object is gone, not before: when
             -- the engine refuses the delete the object is still there,
             -- and taking the batch back copied it in a second time
+            put false into tRefused
             try
                delete tObject
             catch tError
-               if there is a tStep["record"]["copy"] then
-                  delete tStep["record"]["copy"]
-               end if
-               throw tError
+               put true into tRefused
             end try
+            if tRefused is true then
+               xtbDropCopy tStep["record"]["copy"]
+               throw tError
+            end if
             xtbAddStep xEntry, tStep
          else
             delete tObject
@@ -3933,6 +3950,24 @@ private function xtbKeepForUndo pObject
    end if
    return tRecord
 end xtbKeepForUndo
+
+-- Deletes pCopy, a copy kept for undo that is not needed after all. What it
+-- was made of may be set not to be deleted, or hold a group that is; then
+-- so is the copy, which would stay, and its error took the place of the
+-- one that says what was refused.
+private command xtbDropCopy pCopy
+   local tIndex, tError
+   try
+      if word 1 of pCopy is among the items of "card,group" then
+         set the cantDelete of pCopy to false
+         repeat with tIndex = 1 to the number of groups of pCopy
+            set the cantDelete of group tIndex of pCopy to false
+         end repeat
+      end if
+      delete pCopy
+   catch tError
+   end try
+end xtbDropCopy
 
 -- A control in a group that several cards show (a background, as every
 -- stack brought in from HyperCard has) can hold a text for each card, and

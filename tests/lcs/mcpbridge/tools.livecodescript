@@ -1192,6 +1192,23 @@ on TestTheLinkAnswersWithoutAToken
    TestAssert "nothing is answered once stopped", tReply contains (quote & "ok" & quote & ":false") and tReply contains "turned off"
 end TestTheLinkAnswersWithoutAToken
 
+-- Without the assistant's files the link does not come on, and its caller
+-- hears why (where a throw inside a catch is lost, as in LiveCode 9.6.3 and
+-- HyperXTalk, it came on with nothing behind it)
+on TestTheLinkIsNotOnWithoutItsFiles
+   local tError
+   try
+      get mcbLinkStart(TestGetIDERepositoryPath() & "/Extensions/no-such-folder", the long id of stack "mcbTestIDE")
+   catch tError
+   end try
+   TestDiagnostic tError
+   TestAssert "the caller is told", tError contains "files are not in"
+   TestAssert "and the link is off", not mcbLinkIsOn()
+   TestStartLink
+   TestAssert "with its files it comes on", mcbLinkIsOn()
+   mcbLinkStop
+end TestTheLinkIsNotOnWithoutItsFiles
+
 on TestTheLinkAndTheServerAreNeverOnTogether
    local tError
    TestStartLink
