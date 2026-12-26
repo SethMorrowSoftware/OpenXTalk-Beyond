@@ -2313,3 +2313,168 @@ on TestARateLimitThatNamesTheBillingPage
    TestAssert "an account whose billing is not active is not", TestLoopRetry("429 Too Many Requests", empty, \
          TestLoopError("billing_not_active", "Your account is not active, please check your billing details.")) is "false,,false"
 end TestARateLimitThatNamesTheBillingPage
+
+--------------------------------------------------------------------------------
+-- Claude's models that think: an answer goes back as it came, with its
+-- thinking; what a request asks of the model beyond the conversation
+
+-- An answer of Anthropic's with its thinking before a call, spaced and
+-- escaped as no writer of ours would write it, so that a test sees that
+-- it is not rebuilt
+private function TestThinkingContent
+   return "[ {" & TestQ("type") & ":" & TestQ("thinking") & "," & TestQ("thinking") & ":" & TestQ("") & "," & TestQ("signature") & ":" & TestQ("c2lnMQ==") & "} ," & \
+         "{" & TestQ("type") & " : " & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Caf" & numToChar(92) & "u00e9: let me look.") & "}," & \
+         "{" & TestQ("type") & ":" & TestQ("tool_use") & "," & TestQ("id") & ":" & TestQ("toolu_01") & "," & TestQ("name") & ":" & TestQ("lookup_dictionary") & "," & \
+         TestQ("input") & ":{ " & TestQ("term") & " : " & TestQ("put") & " }} ]"
+end TestThinkingContent
+
+on TestParseReplyKeepsTheBlocks
+   local tBody, tReply
+   set the caseSensitive to true
+   put "{" & TestQ("content") & ":" & TestThinkingContent() & "," & TestQ("stop_reason") & ":" & TestQ("tool_use") & "}" into tBody
+   put xtaParseReply("anthropic", 200, tBody) into tReply
+   TestDiagnostic tReply["blocks"]
+   TestAssert "the content, exactly as it came", tReply["blocks"] is TestThinkingContent()
+   TestAssert "its text and its call are read as before", tReply["text"] is ("Caf" & numToCodepoint(233) & ": let me look.") \
+         and tReply["calls"][1]["id"] is "toolu_01" and tReply["calls"][1]["input"] is ("{ " & TestQ("term") & " : " & TestQ("put") & " }")
+   TestAssert "thinking that comes back empty is no summary", tReply["thinking"] is empty
+   -- Asked for a summary, the model says what it thought
+   put "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("thinking") & "," & TestQ("thinking") & ":" & TestQ("The Dictionary has it.") & "," & \
+         TestQ("signature") & ":" & TestQ("c2ln") & "},{" & TestQ("type") & ":" & TestQ("redacted_thinking") & "," & TestQ("data") & ":" & TestQ("eHg=") & "}," & \
+         "{" & TestQ("type") & ":" & TestQ("thinking") & "," & TestQ("thinking") & ":" & TestQ("Then I answer.") & "," & TestQ("signature") & ":" & TestQ("c2ln") & "}," & \
+         "{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Hi") & "}]}" into tBody
+   put xtaParseReply("anthropic", 200, tBody) into tReply
+   TestAssert "the summary of the thinking, a line a part", tReply["thinking"] is ("The Dictionary has it." & return & "Then I answer.")
+   TestAssert "and the thinking is no part of the answer's text", tReply["text"] is "Hi"
+   TestAssert "blocks of a kind not known here are kept too", tReply["blocks"] contains "redacted_thinking"
+   -- Anthropic can give an empty text block, and refuses one sent to it
+   put "{" & TestQ("content") & ":[{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("") & "}," & \
+         "{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("Hi") & "}]}" into tBody
+   put xtaParseReply("anthropic", 200, tBody) into tReply
+   TestAssert "an answer with an empty text block cannot go back as it came", tReply["blocks"] is empty and tReply["text"] is "Hi"
+   put xtaParseReply("anthropic", 200, "{" & TestQ("content") & ":[]}") into tReply
+   TestAssert "nor one with no content", tReply["blocks"] is empty
+   put "{" & TestQ("choices") & ":[{" & TestQ("message") & ":{" & TestQ("content") & ":" & TestQ("x") & "}}]}" into tBody
+   put xtaParseReply("openai", 200, tBody) into tReply
+   TestAssert "OpenAI's answers have none", tReply["blocks"] is empty and tReply["thinking"] is empty
+end TestParseReplyKeepsTheBlocks
+
+-- The conversation of TestToolTurns, its answers with their content as
+-- it came and the key of the request that made them (pKey)
+private function TestBlockTurns pKey
+   local tTurns
+   put TestToolTurns() into tTurns
+   put TestThinkingContent() into tTurns[2]["blocks"]
+   put pKey into tTurns[2]["blocksKey"]
+   put "[{" & TestQ("type") & ":" & TestQ("thinking") & "," & TestQ("thinking") & ":" & TestQ("") & "," & TestQ("signature") & ":" & TestQ("c2lnMg==") & "}," & \
+         "{" & TestQ("type") & ":" & TestQ("text") & "," & TestQ("text") & ":" & TestQ("It places a value.") & "}]" into tTurns[4]["blocks"]
+   put pKey into tTurns[4]["blocksKey"]
+   return tTurns
+end TestBlockTurns
+
+on TestRequestBodySendsTheBlocksBack
+   local tBody, tDoc, tMessages, tKey, tOther, tTurns, tOptions
+   set the caseSensitive to true
+   get xtaRequestBody("anthropic", "m", "Be brief.", TestToolTurns(), empty, TestTools())
+   put xtaLastPrefixKey() into tKey
+   TestDiagnostic tKey
+   TestAssert "a request has a key", tKey is not empty
+   put TestBlockTurns(tKey) into tTurns
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   TestDiagnostic tBody
+   put xtaJsonParse(tBody) into tDoc
+   put xtaJsonMember(tDoc, "messages") into tMessages
+   TestAssert "an answer with calls goes back as it came, thinking first", xtaJsonRaw(tBody, xtaJsonGet(tMessages, "2/content")) is TestThinkingContent()
+   TestAssert "its results after it, as before", xtaJsonText(xtaJsonGet(tMessages, "3/content/1/tool_use_id")) is "toolu_01" \
+         and xtaJsonText(xtaJsonGet(tMessages, "3/content/2/is_error")) is "true"
+   TestAssert "and so does an answer of text", xtaJsonRaw(tBody, xtaJsonGet(tMessages, "4/content")) is tTurns[4]["blocks"]
+   TestAssert "eight messages still", xtaJsonCount(tMessages) is 8
+   TestAssert "an answer with no blocks goes as it did", xtaJsonText(xtaJsonGet(tMessages, "6/content/1/id")) is "call_6_1"
+   TestAssert "no budget, no thinking turned off, no temperature", not (tBody contains "budget_tokens") and not (tBody contains "disabled") \
+         and not (tBody contains "temperature") and not (tBody contains "top_p") and not (tBody contains "top_k")
+   TestAssert "and nothing about thinking unless asked", xtaJsonType(xtaJsonMember(tDoc, "thinking")) is "missing"
+
+   -- Told something else first, or given other tools, the model would
+   -- refuse the thinking: the answers go as their text and calls
+   put xtaRequestBody("anthropic", "m", "Be long.", tTurns, empty, TestTools()) into tBody
+   put xtaLastPrefixKey() into tOther
+   TestAssert "another system prompt is another key", tOther is not tKey
+   TestAssert "and the thinking is left out", not (tBody contains "signature") \
+         and xtaJsonText(xtaJsonGet(xtaJsonParse(tBody), "messages/2/content/1/text")) is "Let me look." \
+         and xtaJsonText(xtaJsonGet(xtaJsonParse(tBody), "messages/2/content/2/id")) is "toolu_01" \
+         and xtaJsonText(xtaJsonGet(xtaJsonParse(tBody), "messages/4/content")) is "It places a value."
+   put TestTools() into tDoc
+   put "Looks it up." into tDoc[1]["description"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, tDoc) into tBody
+   TestAssert "a tool described otherwise: left out too", not (tBody contains "signature") and xtaLastPrefixKey() is not tKey
+   put "pictures" into tOptions["mode"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools(), empty, tOptions) into tBody
+   TestAssert "and when the caller sends its turns another way", not (tBody contains "signature") and xtaLastPrefixKey() is (tKey & "pictures")
+   put xtaRequestBody("anthropic", "other-model", "Be brief.", tTurns, 500, TestTools()) into tBody
+   TestAssert "another model or room for the answer changes nothing", xtaLastPrefixKey() is tKey and tBody contains "c2lnMQ==" and tBody contains "c2lnMg=="
+
+   -- Thinking may be left out of the oldest answers, never of one between
+   -- two that have it: an answer made with another key takes those before
+   -- it along
+   put tOther into tTurns[4]["blocksKey"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   TestAssert "an older answer goes without, with the one that must", not (tBody contains "signature")
+   put xtaRequestBody("anthropic", "m", "Be long.", tTurns, empty, TestTools()) into tBody
+   TestAssert "the newer one keeps its own", tBody contains "c2lnMg==" and not (tBody contains "c2lnMQ==")
+
+   -- Calls that had to be mended, or that go without results
+   put TestBlockTurns(tKey) into tTurns
+   put "bad id!" into tTurns[2]["calls"][1]["id"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "a call whose id was mended is written anew, as its result names it", xtaJsonText(xtaJsonGet(tDoc, "messages/2/content/2/id")) is "call_2_1" \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/1/tool_use_id")) is "call_2_1" and not (tBody contains "c2lnMQ==")
+   get xtaRequestBody("anthropic", "m", "Be brief.", TestToolTurns(), empty)
+   put TestBlockTurns(xtaLastPrefixKey()) into tTurns
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "without tools an answer with calls goes as its text", xtaJsonText(xtaJsonGet(tDoc, "messages/2/content")) is "Let me look." \
+         and not (tBody contains "tool_use")
+   TestAssert "and one without calls as it came", tBody contains "c2lnMg=="
+   put xtaRequestBody("openai", "m", "Be brief.", TestBlockTurns(tKey), empty, TestTools()) into tBody
+   TestAssert "OpenAI is sent no blocks", not (tBody contains "signature") and not (tBody contains "thinking")
+
+   -- The options can come with the conversation
+   put TestBlockTurns(tKey) into tTurns
+   put "summarized" into tTurns["options"]["thinking"]
+   put xtaRequestBody("anthropic", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestDiagnostic tBody
+   TestAssert "asked for a summary of the thinking", xtaJsonText(xtaJsonGet(tDoc, "thinking/type")) is "adaptive" \
+         and xtaJsonText(xtaJsonGet(tDoc, "thinking/display")) is "summarized" and xtaJsonCount(xtaJsonMember(tDoc, "thinking")) is 2
+   TestAssert "the options are no turn", xtaJsonCount(xtaJsonMember(tDoc, "messages")) is 8
+   put xtaRequestBody("openai", "m", "Be brief.", tTurns, empty, TestTools()) into tBody
+   TestAssert "OpenAI is not asked", not (tBody contains "thinking") and xtaJsonCount(xtaJsonMember(xtaJsonParse(tBody), "messages")) is 10
+end TestRequestBodySendsTheBlocksBack
+
+private function TestOptionsFor pProvider, pBaseUrl, pModel
+   local tSettings
+   put pProvider into tSettings["provider"]
+   put pBaseUrl into tSettings["baseUrl"]
+   put pModel into tSettings["model"]
+   put "sk-secret" into tSettings["key"]
+   return xtaRequestOptions(tSettings)
+end TestOptionsFor
+
+on TestRequestOptionsThinking
+   local tModel, tOptions
+   repeat for each item tModel in "claude-sonnet-5-6,claude-opus-5-6,claude-fable-5-2,claude-haiku-5-5,claude-opus-5,claude-sonnet-5-5, claude-mythos-5-2 ,claude-opus-5-6-20261101"
+      put TestOptionsFor("anthropic", empty, tModel) into tOptions
+      TestAssert tModel & " thinks, and is asked for a summary", tOptions["thinking"] is "summarized"
+   end repeat
+   repeat for each item tModel in "claude-haiku-4-5,claude-sonnet-4-6,claude-opus-4-8,claude-3-5-sonnet-20241022,test-model,gpt-6-luna"
+      put TestOptionsFor("anthropic", empty, tModel) into tOptions
+      TestAssert tModel & " is not asked", tOptions["thinking"] is empty
+   end repeat
+   put TestOptionsFor("anthropic", "http://localhost:4000", "claude-sonnet-5-6") into tOptions
+   TestAssert "a server of the user's own gets the request it always got", tOptions["thinking"] is empty
+   put TestOptionsFor("openai", empty, "claude-sonnet-5-6") into tOptions
+   TestAssert "OpenAI is not asked", tOptions["thinking"] is empty
+   put TestOptionsFor("anthropic", empty, "claude-sonnet-5-6") into tOptions
+   TestAssert "the key is no option", tOptions["key"] is empty and not (the keys of tOptions contains "key")
+end TestRequestOptionsThinking

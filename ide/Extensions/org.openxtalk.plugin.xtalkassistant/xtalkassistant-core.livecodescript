@@ -701,6 +701,9 @@ function xtaRequestHeaders pProvider, pKey
    return tHeaders
 end xtaRequestHeaders
 
+-- The key of the last request made for Anthropic (xtaLastPrefixKey)
+local sPrefixKey
+
 -- The JSON of a request. pTurns is the conversation (keys 1 to N, "role" and
 -- "text"); turns with no text are left out, as both APIs refuse them.
 -- pSystem is what the model is told first: a text, or its parts (keys 1 to
@@ -718,14 +721,45 @@ end xtaRequestHeaders
 -- after it, a call with no result as one that was not run, since both APIs
 -- refuse a call without its result. Without pTools, the calls and results
 -- are left out, as a server that has no tools refuses them.
-function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, pTokensName
+-- An answer of Anthropic's that has its "blocks" (its content exactly as it
+-- came, from xtaParseReply) goes back as it came, its thinking blocks in
+-- their place: Claude's models that think refuse an answer of theirs sent
+-- back without them, or changed. A thinking block is bound to what was
+-- sent before it (xtaPrefixKey), and an answer has that in its "blocksKey":
+-- when this request sends something else before it, the block would be
+-- refused, so that answer and every one before it go as their text and
+-- calls alone, which Anthropic takes (the oldest thinking may be left
+-- out, never thinking in the middle).
+-- pOptions says what else the request carries, when the model and the
+-- server take it (xtaRequestOptions): "thinking" as "summarized" asks
+-- Anthropic for a summary of the model's thinking; "mode" is whatever
+-- else the caller's turns depend on, for xtaPrefixKey. The options may
+-- also come with the conversation, as its "options".
+function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, pTokensName, pOptions
    local tMessages, tIndex, tRole, tMax, tBody, tParts, tBlocks, tWithTools, tResults
+   local tKey, tKeepFrom, tAsCame
    if word 1 to -1 of pModel is empty then
       throw "xTalk Assistant: no model is chosen."
    end if
+   if pOptions is not an array then
+      put pTurns["options"] into pOptions
+   end if
+   delete variable pTurns["options"]
    put xtaSystemParts(pSystem) into tParts
    put (the number of elements of pTools > 0) into tWithTools
    put empty into tMessages
+   -- The first answer whose blocks go back as they came: the one after the
+   -- newest that was made with something else before it
+   put 1 into tKeepFrom
+   if pProvider is "anthropic" then
+      put xtaPrefixKey(tParts, pTools, pOptions["mode"]) into tKey
+      put tKey into sPrefixKey
+      repeat with tIndex = 1 to the number of elements of pTurns
+         if pTurns[tIndex]["blocks"] is not empty and pTurns[tIndex]["blocksKey"] is not tKey then
+            put tIndex + 1 into tKeepFrom
+         end if
+      end repeat
+   end if
    if pProvider is "openai" and the number of elements of tParts > 0 then
       put "{" & xtaJsonPair("role", xtaJsonString("system")) & comma & \
             xtaJsonPair("content", xtaJsonString(xtaSystemText(tParts))) & "}" into tMessages
@@ -735,6 +769,7 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
       if pTurns[tIndex]["kind"] is "tools" then
          next repeat
       end if
+      put (pProvider is "anthropic" and tIndex >= tKeepFrom and pTurns[tIndex]["blocks"] is not empty) into tAsCame
       if tWithTools and pTurns[tIndex]["role"] is "assistant" and the number of elements of pTurns[tIndex]["calls"] > 0 then
          put empty into tResults
          if pTurns[tIndex + 1]["kind"] is "tools" then
@@ -743,7 +778,7 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
          if tMessages is not empty then
             put comma after tMessages
          end if
-         put xtaCallMessages(pProvider, pTurns[tIndex], tResults, tIndex) after tMessages
+         put xtaCallMessages(pProvider, pTurns[tIndex], tResults, tIndex, tAsCame) after tMessages
          next repeat
       end if
       if pTurns[tIndex]["text"] is empty then
@@ -755,6 +790,13 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
       end if
       if tMessages is not empty then
          put comma after tMessages
+      end if
+      -- (an answer with calls that are not sent goes as its text: its
+      -- blocks have the calls, which Anthropic refuses without results)
+      if tAsCame and tRole is "assistant" and the number of elements of pTurns[tIndex]["calls"] is 0 then
+         put "{" & xtaJsonPair("role", xtaJsonString(tRole)) & comma & \
+               xtaJsonPair("content", pTurns[tIndex]["blocks"]) & "}" after tMessages
+         next repeat
       end if
       put "{" & xtaJsonPair("role", xtaJsonString(tRole)) & comma & \
             xtaJsonPair("content", xtaJsonString(pTurns[tIndex]["text"])) & "}" after tMessages
@@ -780,6 +822,12 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
          end repeat
          put comma & xtaJsonPair("system", "[" & tBlocks & "]") after tBody
       end if
+      -- Never a budget for the thinking, nor thinking turned off, nor a
+      -- temperature: Claude's current models refuse all three
+      if pOptions["thinking"] is "summarized" then
+         put comma & xtaJsonPair("thinking", "{" & xtaJsonPair("type", xtaJsonString("adaptive")) & comma & \
+               xtaJsonPair("display", xtaJsonString("summarized")) & "}") after tBody
+      end if
    end if
    -- OpenAI needs no limit; one the user set goes as pTokensName
    if pProvider is "openai" and pMaxTokens is an integer and pMaxTokens > 0 then
@@ -794,6 +842,66 @@ function xtaRequestBody pProvider, pModel, pSystem, pTurns, pMaxTokens, pTools, 
    put comma & xtaJsonPair("messages", "[" & tMessages & "]") & "}" after tBody
    return tBody
 end xtaRequestBody
+
+-- What a thinking block of Anthropic's is bound to, besides the messages
+-- before it: what the model was told first (pParts, as xtaSystemParts
+-- gives them) and the tools it was offered (pTools), as one short text
+-- that differs when any of them does. pMode stands for whatever else the
+-- caller's earlier messages depend on (the assistant: whether pictures
+-- are sent). An answer's thinking goes back only in a request with the
+-- key the answer was made with.
+private function xtaPrefixKey pParts, pTools, pMode
+   local tText, tIndex, tHex
+   repeat with tIndex = 1 to the number of elements of pParts
+      put pParts[tIndex]["text"] & numToChar(1) after tText
+   end repeat
+   put numToChar(2) after tText
+   repeat with tIndex = 1 to the number of elements of pTools
+      put pTools[tIndex]["name"] & numToChar(1) & pTools[tIndex]["description"] & numToChar(1) & \
+            pTools[tIndex]["schema"] & numToChar(1) after tText
+   end repeat
+   get binaryDecode("H*", sha1Digest(textEncode(tText, "UTF-8")), tHex)
+   return tHex & "/" & pMode
+end xtaPrefixKey
+
+-- What a request carries beyond the conversation, as xtaRequestBody takes
+-- it (its pOptions), for the model and the server of pSettings
+-- ("provider", "baseUrl" and "model"). Only what the model is known to
+-- take is asked for, and only of the provider's own address: a server of
+-- the user's own gets the request it always got, as it may refuse what
+-- it does not know.
+--    thinking   "summarized" for a model of Claude's that thinks before it
+--               answers: it then says in a few words what it thought,
+--               which the window shows (without it the thinking comes
+--               back empty)
+function xtaRequestOptions pSettings
+   local tOptions
+   if pSettings["provider"] is "anthropic" and pSettings["baseUrl"] is empty then
+      if xtaClaudeThinks(pSettings["model"]) then
+         put "summarized" into tOptions["thinking"]
+      end if
+   end if
+   return tOptions
+end xtaRequestOptions
+
+-- True for a model of Claude's that thinks before it answers without
+-- being asked to, by its name: Opus and Sonnet from 5, Haiku from 5.5,
+-- Fable and Mythos. Asking an older one for a summary would turn its
+-- thinking on, which the user did not ask for.
+private function xtaClaudeThinks pModel
+   local tFamily, tMajor
+   if not matchText(toLower(word 1 to -1 of pModel), "^claude-(opus|sonnet|haiku|fable|mythos)-([0-9]+)", tFamily, tMajor) then
+      return false
+   end if
+   return tMajor >= 5
+end xtaClaudeThinks
+
+-- The key (xtaPrefixKey) of the request xtaRequestBody made last for
+-- Anthropic: what the thinking of its answer is bound to, to keep with
+-- the answer as its "blocksKey"
+function xtaLastPrefixKey
+   return sPrefixKey
+end xtaLastPrefixKey
 
 -- The longest answer a request asks for, in tokens: pMaxTokens when the
 -- user set it; otherwise kDefaultMaxTokens for Anthropic, which requires
@@ -847,8 +955,10 @@ end xtaToolsJson
 -- ("image", base64, and "imageType", its media type) takes it along: in
 -- its tool_result for Anthropic, as a text and an image block; for
 -- OpenAI, whose tool messages take text alone, in a user message of the
--- pictures after the tool messages.
-private function xtaCallMessages pProvider, pTurn, pResults, pTurnIndex
+-- pictures after the tool messages. With pAsCame, Anthropic's answer goes
+-- back as it came (the turn's "blocks", see xtaRequestBody), unless a
+-- call of it had to be mended here: the results name the mended calls.
+private function xtaCallMessages pProvider, pTurn, pResults, pTurnIndex, pAsCame
    local tCall, tId, tName, tInput, tDoc, tError, tText, tIsError, tCalls, tAnswers, tContent
    local tImage, tImageType, tPictures
    repeat with tCall = 1 to the number of elements of pTurn["calls"]
@@ -857,6 +967,7 @@ private function xtaCallMessages pProvider, pTurn, pResults, pTurnIndex
       put pTurn["calls"][tCall]["name"] into tName
       if not matchText(tName, "^[A-Za-z0-9_-]{1,64}$") then
          put "unknown_tool" into tName
+         put false into pAsCame
       end if
       put pTurn["calls"][tCall]["input"] into tInput
       try
@@ -866,6 +977,10 @@ private function xtaCallMessages pProvider, pTurn, pResults, pTurnIndex
       end try
       if xtaJsonType(tDoc) is not "object" then
          put "{}" into tInput
+         put false into pAsCame
+      end if
+      if tId is not pTurn["calls"][tCall]["id"] then
+         put false into pAsCame
       end if
       put empty into tImage
       if pResults[tCall] is an array then
@@ -920,6 +1035,10 @@ private function xtaCallMessages pProvider, pTurn, pResults, pTurnIndex
       end if
    end repeat
    if pProvider is "anthropic" then
+      if pAsCame is true and pTurn["blocks"] is not empty then
+         return "{" & xtaJsonPair("role", xtaJsonString("assistant")) & comma & xtaJsonPair("content", pTurn["blocks"]) & "}," & \
+               "{" & xtaJsonPair("role", xtaJsonString("user")) & comma & xtaJsonPair("content", "[" & tAnswers & "]") & "}"
+      end if
       -- Anthropic refuses an empty text block
       if pTurn["text"] is not empty then
          put "{" & xtaJsonPair("type", xtaJsonString("text")) & comma & xtaJsonPair("text", xtaJsonString(pTurn["text"])) & "}," into tContent
@@ -994,10 +1113,18 @@ end xtaSystemText
 --                  (Anthropic counts it apart from inputTokens, OpenAI in it)
 --    calls         the tools it asked for, keys 1 to N, each with "id",
 --                  "name" and "input" (the JSON object of the arguments)
+--    blocks        Anthropic's: the answer's content exactly as it came (a
+--                  JSON array), to send back as it is (xtaRequestBody):
+--                  its thinking blocks have to go back unchanged. Empty
+--                  when it cannot go back so (an empty text block, which
+--                  Anthropic gives but does not take)
+--    thinking      Anthropic's: the summary of what the model thought,
+--                  when the request asked for one, its parts a line each
 --    status        pStatus
 --    error         why there is no answer, in words for the user
 function xtaParseReply pProvider, pStatus, pBody
    local tReply, tDoc, tError, tParts, tIndex, tPart, tText, tCalls, tCount, tInput
+   local tThinking, tAsCame
    put false into tReply["ok"]
    put pStatus into tReply["status"]
    put 0 into tCount
@@ -1016,17 +1143,33 @@ function xtaParseReply pProvider, pStatus, pBody
    switch pProvider
       case "anthropic"
          put xtaJsonMember(tDoc, "content") into tParts
+         put (xtaJsonCount(tParts) > 0) into tAsCame
          repeat with tIndex = 1 to xtaJsonCount(tParts)
             put xtaJsonItem(tParts, tIndex) into tPart
             if xtaJsonText(xtaJsonMember(tPart, "type")) is "text" then
                put xtaJsonText(xtaJsonMember(tPart, "text")) after tText
+               if xtaJsonText(xtaJsonMember(tPart, "text")) is empty then
+                  put false into tAsCame
+               end if
             else if xtaJsonText(xtaJsonMember(tPart, "type")) is "tool_use" then
                add 1 to tCount
                put xtaJsonText(xtaJsonMember(tPart, "id")) into tCalls[tCount]["id"]
                put xtaJsonText(xtaJsonMember(tPart, "name")) into tCalls[tCount]["name"]
                put xtaCallInput(pBody, xtaJsonMember(tPart, "input")) into tCalls[tCount]["input"]
+            else if xtaJsonText(xtaJsonMember(tPart, "type")) is "thinking" then
+               -- Empty unless the request asked for a summary
+               if xtaJsonText(xtaJsonMember(tPart, "thinking")) is not empty then
+                  if tThinking is not empty then
+                     put return after tThinking
+                  end if
+                  put xtaJsonText(xtaJsonMember(tPart, "thinking")) after tThinking
+               end if
             end if
          end repeat
+         put tThinking into tReply["thinking"]
+         if tAsCame then
+            put xtaJsonRaw(pBody, tParts) into tReply["blocks"]
+         end if
          put xtaJsonText(xtaJsonMember(tDoc, "stop_reason")) into tReply["stop"]
          put xtaJsonText(xtaJsonGet(tDoc, "stop_details/category")) into tReply["category"]
          put xtaJsonText(xtaJsonGet(tDoc, "usage/input_tokens")) into tReply["inputTokens"]

@@ -1425,8 +1425,11 @@ on TestLookAtTheCard
          and xtaJsonText(xtaJsonGet(tContent, "2/source/media_type")) is "image/png" \
          and byte 2 to 4 of base64Decode(xtaJsonText(xtaJsonGet(tContent, "2/source/data"))) is "PNG"
    put TestBodyOf(sRequests[4]) into tBody
-   TestAssert "of three pictures, the newest two go with the last request", TestCount(tBody, TestQ("media_type") & ":" & TestQ("image/png")) is 2
-   TestAssert "and the model is told why the first is not there", tBody contains "The picture is no longer sent"
+   -- (0.2.8 sent the newest two, and told the model the first was no
+   -- longer sent: that changed a result already sent, which Claude's
+   -- models that think refuse, and which empties the provider's cache)
+   TestAssert "the three pictures go with the last request, each with its result", TestCount(tBody, TestQ("media_type") & ":" & TestQ("image/png")) is 3
+   TestAssert "and no result is changed after it was sent", not (tBody contains "The picture is no longer sent")
    TestDiagnostic field "Conversation" of stack kWindow
    TestAssert "the window says what was looked at", \
          ("Looked at card id" && the id of this card of stack "xtaTestWork" && "of the stack" && quote & "xtaTestWork" & quote) \
@@ -2966,3 +2969,200 @@ on TestAskingAgainStopsWhenTheWindowIsClosed
    TestAssert "the question is in the prompt when the window opens", field "Prompt" of stack kWindow is "Hi there"
    TestAssert "and why it was not answered", field "Status" of stack kWindow begins with "Your last question was not answered:"
 end TestAskingAgainStopsWhenTheWindowIsClosed
+
+--------------------------------------------------------------------------------
+-- With Anthropic's API: an answer goes back as it came, its thinking in
+-- its place, and what was sent once is sent the same way from then on.
+-- Claude's models that think refuse an answer of theirs that comes back
+-- changed, or with something changed before it.
+
+-- An answer as Anthropic gives it, with pContent as its content (a JSON
+-- array) and pStop as why it stopped
+private function TestContentAnswer pContent, pStop
+   return "{" & TestQ("content") & ":" & pContent & "," & TestQ("stop_reason") & ":" & TestQ(pStop) & "," & \
+         TestQ("usage") & ":{" & TestQ("input_tokens") & ":10," & TestQ("output_tokens") & ":20}}"
+end TestContentAnswer
+
+-- Message pIndex of request pRequest, exactly as it was sent
+private function TestMessageOf pRequest, pIndex
+   local tBody
+   put TestBodyOf(sRequests[pRequest]) into tBody
+   return xtaJsonRaw(tBody, xtaJsonGet(xtaJsonParse(tBody), "messages/" & pIndex))
+end TestMessageOf
+
+on TestThinkingGoesBackAsItCame
+   local tPort, tFirst, tSecond, tBody, tDoc, tConversation, tLine
+   set the caseSensitive to true
+   -- (spaced as the assistant would not space it, to see it is not rebuilt)
+   put "[ {" & TestQ("type") & ":" & TestQ("thinking") & "," & TestQ("thinking") & ":" & TestQ("The Dictionary has it.") & "," & \
+         TestQ("signature") & ":" & TestQ("c2lnMQ==") & "} , " & \
+         TestCallBlock("lookup_dictionary", "{ " & TestQ("term") & " : " & TestQ("put") & " }", 1) & " ]" into tFirst
+   put "[" & TestThinkingBlock() & "," & TestTextBlock("It places a value.") & "]" into tSecond
+   put TestStartServer("200 OK", TestContentAnswer(tFirst, "tool_use")) into tPort
+   TestQueueAnswer "200 OK", TestContentAnswer(tSecond, "end_turn")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What does put do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked twice", sServed is 2
+   put TestBodyOf(sRequests[2]) into tBody
+   TestDiagnostic tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "the answer went back as it came, its thinking before its call", \
+         xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/2/content")) is tFirst
+   TestAssert "with the result of its call after it", xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/1/tool_use_id")) is "toolu_1" \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/1/content")) contains "put <value> into <container>"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   put lineOffset("Thought: The Dictionary has it.", tConversation) into tLine
+   TestAssert "the window says what the model thought, on one line", tLine > 0 and line tLine of tConversation is "Thought: The Dictionary has it."
+   TestAssert "a quiet one: small and in italics", the textStyle of line tLine of field "Conversation" of stack kWindow is "italic" \
+         and the textSize of line tLine of field "Conversation" of stack kWindow is 10
+   TestAssert "under who answers, before what the tool did", line tLine - 1 of tConversation is "xTalk Assistant" \
+         and line tLine + 1 of tConversation begins with "Looked up"
+   TestAssert "thinking that came back empty shows nothing", TestCount(tConversation, "Thought:") is 1
+
+   put "And get?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked a third time", sServed is 3
+   put TestBodyOf(sRequests[3]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "what was sent before is sent as it was", TestMessageOf(3, 1) is TestMessageOf(2, 1) \
+         and TestMessageOf(3, 2) is TestMessageOf(2, 2) and TestMessageOf(3, 3) is TestMessageOf(2, 3)
+   TestAssert "and the second answer as it came", xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/4/content")) is tSecond \
+         and xtaJsonCount(xtaJsonMember(tDoc, "messages")) is 5
+   TestAssert "a server of the user's own is asked for nothing new", xtaJsonType(xtaJsonMember(tDoc, "thinking")) is "missing" \
+         and not (tBody contains "budget_tokens") and not (tBody contains "temperature")
+end TestThinkingGoesBackAsItCame
+
+-- When what the model was told or offered changes in the middle of a
+-- conversation (here the user takes away the tools that change stacks),
+-- the thinking made before would be refused: the answers so far go back
+-- as their text, and the ones made from then on as they came
+on TestThinkingIsLeftOutAfterTheToolsChange
+   local tPort, tContent, tBody, tDoc
+   set the caseSensitive to true
+   put "[" & TestThinkingBlock() & "," & TestTextBlock("Hello.") & "]" into tContent
+   put TestStartServer("200 OK", TestContentAnswer(tContent, "end_turn")) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   revIDESetPreference "cXTalkAssistant,build", false
+   put "Hi again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put TestBodyOf(sRequests[2]) into tBody
+   TestDiagnostic tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "the answer made with the other tools goes back without its thinking", not (tBody contains "signature") \
+         and xtaJsonText(xtaJsonGet(tDoc, "messages/2/content")) is "Hello."
+   put "Once more" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked three times", sServed is 3
+   put TestBodyOf(sRequests[3]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestAssert "the answer made since goes back as it came", xtaJsonRaw(tBody, xtaJsonGet(tDoc, "messages/4/content")) is tContent
+   TestAssert "and the older one as it was sent the last time", TestMessageOf(3, 2) is TestMessageOf(2, 2)
+   revIDESetPreference "cXTalkAssistant,build", empty
+end TestThinkingIsLeftOutAfterTheToolsChange
+
+-- Should Anthropic all the same refuse the thinking sent back to it, the
+-- request is made again at once without it, and the user sees the answer
+on TestRefusedThinkingIsAskedAgainWithoutIt
+   local tPort, tContent, tBody
+   put "[" & TestThinkingBlock() & "," & TestTextBlock("Hello.") & "]" into tContent
+   put TestStartServer("200 OK", TestContentAnswer(tContent, "end_turn")) into tPort
+   TestQueueAnswer "400 Bad Request", "{" & TestQ("type") & ":" & TestQ("error") & "," & TestQ("error") & ":{" & \
+         TestQ("type") & ":" & TestQ("invalid_request_error") & "," & TestQ("message") & ":" & \
+         TestQ("messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation.") & "}}"
+   TestQueueAnswer "200 OK", TestAnswer("Hello again.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put "Hi again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked again after the refusal", sServed is 3
+   TestAssert "first with the thinking", TestBodyOf(sRequests[2]) contains "signature"
+   put TestBodyOf(sRequests[3]) into tBody
+   TestAssert "then without it, the answer as its text", not (tBody contains "signature") \
+         and xtaJsonText(xtaJsonGet(xtaJsonParse(tBody), "messages/2/content")) is "Hello."
+   TestAssert "and the answer is shown", field "Conversation" of stack kWindow contains "Hello again."
+end TestRefusedThinkingIsAskedAgainWithoutIt
+
+-- The open script stays with the question it went with: it is not moved
+-- to the latest question (as 0.2.8 moved it, changing a message already
+-- sent), and goes again only when it has changed
+on TestTheScriptStaysWithItsQuestion
+   local tPort, tStub, tScript, tText
+   set the caseSensitive to true
+   create stack "xtaTestWork"
+   -- A Script Editor with the stack's script open in it
+   put "on revSEGetCurrentObject" & return & "return the long id of stack `xtaTestWork`" & return & "end revSEGetCurrentObject" & return & \
+         "function revSEGetScript" & return & "return the cScript of me" & return & "end revSEGetScript" into tScript
+   replace "`" with quote in tScript
+   create invisible stack "xtaTestEditor"
+   set the script of stack "xtaTestEditor" to tScript
+   put "on mouseUp" & return & "   beep" & return & "end mouseUp" into tScript
+   set the cScript of stack "xtaTestEditor" to tScript
+   put the script of stack "xtaTestIDE" into tStub
+   replace ("function revTopMostScriptEditor" & return & "return empty") with \
+         ("function revTopMostScriptEditor" & return & "return the long id of stack " & quote & "xtaTestEditor" & quote) in tStub
+   put return & "function revIDEStackOfObject pObject" & return & "return pObject" & return & "end revIDEStackOfObject" after tStub
+   set the script of stack "xtaTestIDE" to tStub
+   put TestStartServer("200 OK", TestAnswer("It beeps.")) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What does it do?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain with empty, empty, true
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[1])), "messages/1/content")) into tText
+   TestDiagnostic tText
+   TestAssert "the script goes with the question", tText contains ("The script I am editing, of stack" && quote & "xtaTestWork" & quote & ":") \
+         and tText contains tScript
+   put "And when?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain with empty, empty, true
+   TestAssert "asked twice", sServed is 2
+   TestAssert "the first question is sent as it was sent, script and all", TestMessageOf(2, 1) is TestMessageOf(1, 1)
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content")) into tText
+   TestDiagnostic tText
+   TestAssert "the script has not changed: the second says so, without it", \
+         tText is ("And when?" & return & return & "(The script I am editing, of stack" && quote & "xtaTestWork" & quote & ", is as I last sent it.)")
+   -- The user edits the script
+   put "on mouseUp" & return & "   beep 2" & return & "end mouseUp" into tScript
+   set the cScript of stack "xtaTestEditor" to tScript
+   put "And now?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain with empty, empty, true
+   TestAssert "asked three times", sServed is 3
+   TestAssert "what was sent stays as it was", TestMessageOf(3, 1) is TestMessageOf(1, 1) and TestMessageOf(3, 3) is TestMessageOf(2, 3)
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[3])), "messages/5/content")) into tText
+   TestAssert "the changed script goes with the third question", tText contains "beep 2" and tText contains "```livecodescript"
+   delete stack "xtaTestEditor"
+   delete stack "xtaTestWork"
+end TestTheScriptStaysWithItsQuestion
+
+-- A picture stays with the result it came with: a request sends every
+-- message before its newest exactly as the request before sent it
+on TestPicturesStayWithTheirResults
+   local tPort, tCalls, tIndex, tSame
+   set the caseSensitive to true
+   put "look_at_card" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("The button fits.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   set the defaultStack to "xtaTestWork"
+   create button "Hello"
+   put "How does my card look?" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked four times", sServed is 4
+   put true into tSame
+   repeat with tIndex = 1 to 5
+      if TestMessageOf(4, tIndex) is not TestMessageOf(3, tIndex) then
+         put false into tSame
+      end if
+   end repeat
+   TestAssert "the fourth request sends the first five messages as the third did", tSame
+   TestAssert "the first picture among them", TestMessageOf(4, 3) contains "image/png" and TestMessageOf(4, 3) is TestMessageOf(2, 3)
+   delete stack "xtaTestWork"
+end TestPicturesStayWithTheirResults

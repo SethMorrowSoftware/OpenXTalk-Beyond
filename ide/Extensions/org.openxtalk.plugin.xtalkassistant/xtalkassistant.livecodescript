@@ -155,6 +155,15 @@ constant kTickMilliseconds = 125
 -- left out, as the model has seen it already)
 constant kPictureSide = 1024
 constant kKeptPictures = 2
+-- With Anthropic's API a picture stays with the request it went with
+-- (xtaTurnsToSend), so a conversation sends this many at most, and this
+-- many characters of them (as base64): its requests would otherwise grow
+-- past what the provider takes
+constant kMostPictures = 30
+constant kMostPictureChars = 12000000
+-- How much of the summary of the model's thinking the conversation shows,
+-- in characters: one quiet line
+constant kThinkingChars = 240
 
 -- Learn's colours, by value (revLearnKit's lkColor): the page, the
 -- panels and their hairline, the accent (violet) and the header's text,
@@ -1669,6 +1678,7 @@ private command xtaShowConversation
             next repeat
          end if
          if tTurn["role"] is "assistant" then
+            xtaDocThinking tDoc, tSpeaker, tTurn
             put xtaWithoutMemoryBlocks(tTurn["text"]) into tText
             -- An answer that only asked for tools shows as what they did
             if the number of elements of tTurn["calls"] > 0 and word 1 to -1 of tText is empty \
@@ -1950,6 +1960,29 @@ private command xtaDocNotes @xDoc, pTurn
       end switch
    end repeat
 end xtaDocNotes
+
+-- Before an answer, or what its tools did: what the model thought first,
+-- as one quiet line, when the provider gave a summary of it (the turn's
+-- "thinking"). The start of it is enough to see what it is about.
+private command xtaDocThinking @xDoc, @xSpeaker, pTurn
+   local tText, tRun, tPara
+   put pTurn["thinking"] into tText
+   replace return with space in tText
+   replace tab with space in tText
+   put word 1 to -1 of tText into tText
+   if tText is empty then
+      exit xtaDocThinking
+   end if
+   if the number of chars of tText > kThinkingChars then
+      put char 1 to kThinkingChars of tText & "..." into tText
+   end if
+   xtaDocSpeaker xDoc, xSpeaker, "xTalk Assistant"
+   put xtaUi("Muted") into tRun["textColor"]
+   put 10 into tRun["textSize"]
+   put "italic" into tRun["textStyle"]
+   put 2 into tPara["spaceBelow"]
+   xtaDocLine xDoc, "Thought:" && tText, tRun, tPara
+end xtaDocThinking
 
 -- At the end of a question's last block: how long the answer took, how
 -- many requests it made and the tokens they cost (its "stats", kept when
@@ -5471,6 +5504,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
             put empty into tTools
             next repeat
          end if
+         if xtaThinkingRefused(tReply) then next repeat
          -- The provider could not take the request just then (too many
          -- requests, overloaded, an error of its own, a model still
          -- loading): it is asked again after a moment, a few times, and
@@ -5567,6 +5601,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
       if tRefused then
          put true into sTurns[tCount]["refused"]
       end if
+      xtaKeepReply tCount, tReply
       -- Insert takes the code of the latest answer, or none when it has
       -- none; an answer that only asks for tools leaves it as the answers
       -- to this question had it
@@ -6042,8 +6077,23 @@ end xtaRetryWhy
 -- not sent them, in the middle of the conversation. An answer the provider
 -- stopped on safety grounds is left out (its "refused"): what it said is
 -- not whole, and the model is not to go on from it.
+-- With Anthropic's API, what was sent once is sent the same way from then
+-- on: Claude's models that think keep their thinking only while nothing
+-- before it changes (an answer goes back with it, its "blocks"), and the
+-- provider's cache holds only what begins the same. So the open script
+-- stays with the question it went with, and goes again only when it has
+-- changed since; and a picture stays with its result, up to kMostPictures
+-- and kMostPictureChars for the conversation, counted from its start, so
+-- that which ones go never changes. Only the Settings take pictures back:
+-- then the answers so far go without their thinking (the "mode" of the
+-- request says which way it was sent, see xtaRequestBody).
+-- The "options" of the turns are what else the request carries
+-- (xtaRequestOptions), which xtaRequestBody reads from them.
 private function xtaTurnsToSend
-   local tTurns, tIndex, tLast, tCall, tPictures, tKeep
+   local tTurns, tIndex, tLast, tCall, tPictures, tKeep, tAppend, tSentScript, tSentName, tChars
+   put (xtaProvider() is "anthropic") into tAppend
+   -- (a script that differs only in capitals has changed)
+   set the caseSensitive to true
    put 0 into tLast
    repeat with tIndex = 1 to the number of elements of sTurns
       if sTurns[tIndex]["context"] is not empty then
@@ -6059,6 +6109,10 @@ private function xtaTurnsToSend
       put sTurns[tIndex]["kind"] into tTurns[tIndex]["kind"]
       put sTurns[tIndex]["calls"] into tTurns[tIndex]["calls"]
       put sTurns[tIndex]["results"] into tTurns[tIndex]["results"]
+      if tAppend and sTurns[tIndex]["blocks"] is not empty then
+         put sTurns[tIndex]["blocks"] into tTurns[tIndex]["blocks"]
+         put sTurns[tIndex]["blocksKey"] into tTurns[tIndex]["blocksKey"]
+      end if
       if sTurns[tIndex]["attach"] is not empty then
          put return & return & sTurns[tIndex]["attach"] after tTurns[tIndex]["text"]
       end if
@@ -6066,7 +6120,16 @@ private function xtaTurnsToSend
          put return & return & "(Since your last answer I undid what follows, so it is no longer in the stack. Read the stack again before you change it.)" & \
                return & sTurns[tIndex]["undone"] after tTurns[tIndex]["text"]
       end if
-      if tIndex is tLast then
+      if tAppend and sTurns[tIndex]["context"] is not empty then
+         if sTurns[tIndex]["context"] is tSentScript and sTurns[tIndex]["contextName"] is tSentName then
+            put return & return & "(The script I am editing, of" && sTurns[tIndex]["contextName"] & ", is as I last sent it.)" after tTurns[tIndex]["text"]
+         else
+            put return & return & "The script I am editing, of" && sTurns[tIndex]["contextName"] & ":" & return & \
+                  "```livecodescript" & return & sTurns[tIndex]["context"] & return & "```" after tTurns[tIndex]["text"]
+            put sTurns[tIndex]["context"] into tSentScript
+            put sTurns[tIndex]["contextName"] into tSentName
+         end if
+      else if tIndex is tLast then
          put return & return & "The script I am editing, of" && sTurns[tIndex]["contextName"] & ":" & return & \
                "```livecodescript" & return & sTurns[tIndex]["context"] & return & "```" after tTurns[tIndex]["text"]
       end if
@@ -6076,6 +6139,25 @@ private function xtaTurnsToSend
       put 0 into tKeep
    end if
    put 0 into tPictures
+   if tAppend and tKeep > 0 then
+      put 0 into tChars
+      repeat with tIndex = 1 to the number of elements of tTurns
+         repeat with tCall = 1 to the number of elements of tTurns[tIndex]["results"]
+            if tTurns[tIndex]["results"][tCall]["image"] is empty then
+               next repeat
+            end if
+            add 1 to tPictures
+            add the number of chars of tTurns[tIndex]["results"][tCall]["image"] to tChars
+            if tPictures > kMostPictures or tChars > kMostPictureChars then
+               delete variable tTurns[tIndex]["results"][tCall]["image"]
+               put return & "(The picture is not sent: this conversation has sent as many pictures as it can. Tell the user to start a new chat to look at cards again.)" \
+                     after tTurns[tIndex]["results"][tCall]["text"]
+            end if
+         end repeat
+      end repeat
+      put tPictures + 1 into tKeep
+      put 0 into tPictures
+   end if
    repeat with tIndex = the number of elements of tTurns down to 1
       repeat with tCall = the number of elements of tTurns[tIndex]["results"] down to 1
          if tTurns[tIndex]["results"][tCall]["image"] is empty then
@@ -6094,8 +6176,62 @@ private function xtaTurnsToSend
          end if
       end repeat
    end repeat
+   put xtaRequestOptions(xtaSettings()) into tTurns["options"]
+   if tKeep > 0 then
+      put "pictures" into tTurns["options"]["mode"]
+   else
+      put "no pictures" into tTurns["options"]["mode"]
+   end if
    return tTurns
 end xtaTurnsToSend
+
+-- With the answer just kept as turn pTurn of the conversation, from pReply
+-- (as xtaParseReply gives it): the summary of what the model thought, for
+-- the window, and Anthropic's answer as it came (its "blocks"), which goes
+-- back to it so with the requests after this one, with what its thinking
+-- is bound to (xtaRequestBody). An answer whose calls were not carried
+-- out (cut off, stopped on safety grounds, or asked for with no tools
+-- sent) goes back as its text alone, as it always has: its blocks have
+-- the calls, and Anthropic refuses a call without its result.
+private command xtaKeepReply pTurn, pReply
+   if sTurns[pTurn]["role"] is not "assistant" then
+      exit xtaKeepReply
+   end if
+   if pReply["thinking"] is not empty then
+      put pReply["thinking"] into sTurns[pTurn]["thinking"]
+   end if
+   if pReply["blocks"] is empty or sTurns[pTurn]["cut"] is not empty or sTurns[pTurn]["refused"] is true then
+      exit xtaKeepReply
+   end if
+   if the number of elements of pReply["calls"] is not the number of elements of sTurns[pTurn]["calls"] then
+      exit xtaKeepReply
+   end if
+   put pReply["blocks"] into sTurns[pTurn]["blocks"]
+   put xtaLastPrefixKey() into sTurns[pTurn]["blocksKey"]
+end xtaKeepReply
+
+-- True when Anthropic refused the request because of the thinking sent
+-- back with it (a thinking block it takes for another conversation's),
+-- and there was some: the answers then lose their blocks for good, so
+-- that the request can be made again at once, and those after it, with
+-- the answers as their text and calls alone. It should not come to this
+-- (xtaTurnsToSend sends what was sent as it was sent), but a conversation
+-- that did would otherwise be refused at every question.
+private function xtaThinkingRefused pReply
+   local tIndex, tFound
+   if pReply["status"] is not 400 or not (pReply["error"] contains "thinking" and pReply["error"] contains "signature") then
+      return false
+   end if
+   put false into tFound
+   repeat with tIndex = 1 to the number of elements of sTurns
+      if sTurns[tIndex]["blocks"] is not empty then
+         delete variable sTurns[tIndex]["blocks"]
+         delete variable sTurns[tIndex]["blocksKey"]
+         put true into tFound
+      end if
+   end repeat
+   return tFound
+end xtaThinkingRefused
 
 --------------------------------------------------------------------------------
 -- The Script Editor
