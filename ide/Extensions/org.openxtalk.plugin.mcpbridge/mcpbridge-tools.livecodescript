@@ -141,6 +141,10 @@ constant kGuideFile = "xtalk-guide.md"
 -- The longest request line read, in bytes: a batch of 100 changes with
 -- their scripts fits many times over
 constant kMaxRequestBytes = 8000000
+-- The most a connection may send without the token, in bytes, before it is
+-- closed (mcbEarlyRead). The MCP server's first line on each connection
+-- begins with the token, however long the rest of it is.
+constant kMaxHelloBytes = 8192
 -- How long a connection may go without a line that carries the token, in
 -- seconds, before it is closed (mcbDropSilent). The MCP server says hello
 -- with the token as soon as it connects.
@@ -266,6 +270,9 @@ local sPort, sClients, sInfoFile, sAssistantFolder, sAsker
 -- connection's number, counted up as they are made, which tells a
 -- connection from an earlier one of the same name (mcbDropSilent).
 local sKnown, sSerials, sSerial
+-- By connection: what it has sent that no handler has had yet, and how
+-- many bytes it sent in all before it gave the token (mcbEarlyRead)
+local sEarly, sEarlyBytes
 -- True when this loaded the assistant's libraries (and so unloads them)
 local sLoadedCore, sLoadedBuild
 -- True while a tool runs; the tool, and when it began (the seconds)
@@ -355,6 +362,8 @@ function mcbServerStart pAssistantFolder, pAsker, pInfoFile
    put empty into sClients
    put empty into sKnown
    put empty into sSerials
+   put empty into sEarly
+   put empty into sEarlyBytes
    if pInfoFile is empty then
       put mcbInfoFilePath() into sInfoFile
    else
@@ -385,6 +394,8 @@ command mcbServerStop
    put empty into sClients
    put empty into sKnown
    put empty into sSerials
+   put empty into sEarly
+   put empty into sEarlyBytes
    if sPort is not empty then
       try
          close socket sPort
@@ -749,9 +760,76 @@ on mcbConnection pSocket
    filter sKnown without pSocket
    add 1 to sSerial
    put sSerial into sSerials[pSocket]
+   put empty into sEarly[pSocket]
+   put 0 into sEarlyBytes[pSocket]
    mcbWatchSilent pSocket
-   read from socket pSocket until numToChar(10) with message "mcbLineRead"
+   mcbReadOn pSocket
 end mcbConnection
+
+-- Goes on reading the connection pSocket: the next line, when it came
+-- together with the one before it (sEarly), or what comes next. A client,
+-- which has given the token, is waited for until its line ends, however
+-- long the line is. Any other is read as it sends, line end or not: until
+-- then the engine would hold all it sends, for as long as it ends no line.
+private command mcbReadOn pSocket
+   if byteOffset(numToByte(10), sEarly[pSocket]) > 0 then
+      send "mcbEarlyNext" && quote & pSocket & quote & comma & sSerials[pSocket] to me in 0 milliseconds
+   else if pSocket is among the lines of sKnown then
+      read from socket pSocket until numToChar(10) with message "mcbLineRead"
+   else
+      read from socket pSocket with message "mcbEarlyRead"
+   end if
+end mcbReadOn
+
+-- What the connection pSocket sent before it gave the token, as it came.
+-- With the token near its start it is a client's, and its first line is
+-- read as every later one. Without it, a connection that has sent more
+-- than a hello can be is another program's, and is told so and closed at
+-- once, also while a tool waits. (Three that sent data with no line end
+-- took 1.8 GB of memory in half a minute, and a client's calls waited for
+-- seconds.)
+on mcbEarlyRead pSocket, pData
+   local tError
+   if pSocket is not among the lines of sClients then
+      exit mcbEarlyRead
+   end if
+   if sEarly[pSocket] is empty then
+      put pData into sEarly[pSocket]
+   else
+      put sEarly[pSocket] & pData into sEarly[pSocket]
+   end if
+   add the number of bytes of pData to sEarlyBytes[pSocket]
+   if pSocket is not among the lines of sKnown then
+      if mcbLineHasToken(byte 1 to kMaxHelloBytes of sEarly[pSocket]) then
+         put pSocket & return after sKnown
+      else if sEarlyBytes[pSocket] > kMaxHelloBytes then
+         -- (its start is enough for the refusal: what has no token is
+         -- refused unread)
+         try
+            write textEncode(mcbHandleLine(textDecode(byte 1 to 400 of sEarly[pSocket], "UTF-8")) & numToChar(10), "UTF-8") to socket pSocket
+         catch tError
+         end try
+         mcbDropClient pSocket
+         exit mcbEarlyRead
+      end if
+   end if
+   mcbReadOn pSocket
+end mcbEarlyRead
+
+-- The first of the lines that the connection pSocket (numbered pSerial)
+-- sent together
+on mcbEarlyNext pSocket, pSerial
+   local tEnd, tLine
+   if not mcbSameConnection(pSocket, pSerial) then
+      exit mcbEarlyNext
+   end if
+   put byteOffset(numToByte(10), sEarly[pSocket]) into tEnd
+   if tEnd > 0 then
+      put byte 1 to tEnd of sEarly[pSocket] into tLine
+      delete byte 1 to tEnd of sEarly[pSocket]
+      mcbLineRead pSocket, tLine, true
+   end if
+end mcbEarlyNext
 
 -- Looks at the connection pSocket again (mcbDropSilent): in a few
 -- seconds, or, when pLast is true, in a moment and for the last time.
@@ -767,12 +845,12 @@ private command mcbWatchSilent pSocket, pLast, pLooks
          to me in tWait milliseconds
 end mcbWatchSilent
 
--- Closes the connection pSocket when it has sent no line with the token
--- since it was made, a few seconds ago: the bridge's own server says
--- hello at once, so this is another program's, and the engine would hold
--- whatever it sends for as long as it sends no line end. pSerial is the
--- connection's number, so that a later connection of the same name is
--- left alone; pDue when this was to be sent.
+-- Closes the connection pSocket when it has not sent the token since it
+-- was made, a few seconds ago: the bridge's own server says hello at once,
+-- so this is another program's. (One that sends more than a hello is
+-- closed sooner: mcbEarlyRead.) pSerial is the connection's number, so
+-- that a later connection of the same name is left alone; pDue when this
+-- was to be sent.
 -- It is closed at a second look only, a moment after the first and on
 -- time. The engine handles a message that is due before it reads its
 -- sockets: when a script kept it busy for those seconds, the first look
@@ -783,9 +861,9 @@ end mcbWatchSilent
 -- seconds are counted again.
 -- No more than kSilentLooks looks are late in a row, pLooks counting
 -- them: after each one the engine reads its sockets before it handles
--- the next, so a hello that was waiting has been heard by then. A
--- connection that sends data with no line end makes every look late,
--- the engine being busy reading it, and was never closed.
+-- the next, so a hello that was waiting has been heard by then. What
+-- keeps the engine busy can make every look late, and the connection was
+-- then never closed.
 on mcbDropSilent pSocket, pSerial, pDue, pLast, pLooks
    if pSocket is not among the lines of sClients or pSocket is among the lines of sKnown or sSerials[pSocket] is not pSerial then
       exit mcbDropSilent
@@ -801,10 +879,17 @@ on mcbDropSilent pSocket, pSerial, pDue, pLast, pLooks
    end if
 end mcbDropSilent
 
-on mcbLineRead pSocket, pData
+-- A line the connection pSocket sent. pEarly is true when it came with
+-- others and was kept (mcbEarlyNext); else it may be the end of one whose
+-- start was read before its sender was known for a client (mcbEarlyRead).
+on mcbLineRead pSocket, pData, pEarly
    local tReply, tError, tOuter, tOuterSerial, tSerial
    if pSocket is not among the lines of sClients then
       exit mcbLineRead
+   end if
+   if pEarly is not true and sEarly[pSocket] is not empty then
+      put sEarly[pSocket] & pData into pData
+      put empty into sEarly[pSocket]
    end if
    if the number of bytes of pData > kMaxRequestBytes then
       -- Said before the connection is closed, to the request's id where
@@ -845,7 +930,7 @@ on mcbLineRead pSocket, pData
    end if
    write textEncode(tReply & numToChar(10), "UTF-8") to socket pSocket
    if pSocket is among the lines of sClients then
-      read from socket pSocket until numToChar(10) with message "mcbLineRead"
+      mcbReadOn pSocket
    end if
 end mcbLineRead
 
@@ -862,6 +947,8 @@ private command mcbDropClient pSocket
    filter sClients without pSocket
    filter sKnown without pSocket
    delete variable sSerials[pSocket]
+   delete variable sEarly[pSocket]
+   delete variable sEarlyBytes[pSocket]
    try
       close socket pSocket
    catch tError
@@ -889,6 +976,8 @@ on socketClosed pSocket
       filter sClients without pSocket
       filter sKnown without pSocket
       delete variable sSerials[pSocket]
+      delete variable sEarly[pSocket]
+      delete variable sEarlyBytes[pSocket]
    else
       pass socketClosed
    end if
@@ -1082,7 +1171,7 @@ private command mcbEndAbandonedCall
    if tSocket is not empty and mcbSameConnection(tSocket, tSerial) then
       try
          write textEncode(tReply & numToChar(10), "UTF-8") to socket tSocket
-         read from socket tSocket until numToChar(10) with message "mcbLineRead"
+         mcbReadOn tSocket
       catch tError
       end try
    end if

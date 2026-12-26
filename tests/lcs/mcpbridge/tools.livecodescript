@@ -4859,3 +4859,164 @@ on TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly
    end if
    TestAssert "the other connection is not sent the ended call's answer", sLines[sTwinSecond] is empty
 end TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly
+
+-- The connection that the test below has send sFloodData in a moment
+local sFloodSocket, sFloodData
+
+-- (with a message, so that the engine goes on while it is sent)
+on mcbTestFloodGoes
+   local tError
+   try
+      write sFloodData to socket sFloodSocket with message "mcbTestFloodSent"
+      read from socket sFloodSocket until numToChar(10) with message "mcbTestLineBack"
+   catch tError
+   end try
+end mcbTestFloodGoes
+
+on mcbTestFloodSent
+end mcbTestFloodSent
+
+-- A connection that gives no token and sends data with no line end was
+-- read for as long as it went on, and all of it was kept in memory. It is
+-- closed as soon as it has sent more than a hello can be, also while a
+-- tool waits, and the client's connection goes on.
+on TestAConnectionWithNoTokenIsClosedOnceItSentTooMuch
+   local tClaude, tLines, tReply, tStart, tAfter, tIndex, tPart
+   TestStart
+   put empty into sClosed
+   put "127.0.0.1:" & mcbServerPort() & "|claude" into tClaude
+   put "127.0.0.1:" & mcbServerPort() & "|lines" into tLines
+   open socket to tClaude
+   put TestAskOnSocket(tClaude, TestHelloLine(1, TestToken()), 10) into tReply
+   TestAssert "a client is connected", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true" and mcbServerClients() is 1
+   put "0123456789" into tPart
+   repeat 11 times
+      put tPart & tPart into tPart
+   end repeat
+   -- (20 KB; its start has an id as a request has it, which the refusal
+   -- then names)
+   put "{" & quote & "id" & quote & ":4," & quote & "x" & quote & ":" & quote & tPart into sFloodData
+   put "127.0.0.1:" & mcbServerPort() & "|flood" into sFloodSocket
+   put empty into sLines[sFloodSocket]
+   open socket to sFloodSocket
+   put the milliseconds into tStart
+   mcbTestFloodGoes
+   repeat while not (sFloodSocket is among the lines of sClosed) and the milliseconds - tStart < 4000
+      wait 10 milliseconds with messages
+   end repeat
+   put the milliseconds - tStart into tAfter
+   TestDiagnostic "20 KB with no line end: closed after" && tAfter && "ms, and told" && sLines[sFloodSocket]
+   -- (a connection that says nothing is closed after five seconds)
+   TestAssert "it is closed as soon as it has sent more than a hello can be", sFloodSocket is among the lines of sClosed and tAfter < 3000
+   -- One line after another, none with the token: each is refused, and the
+   -- connection is closed once they are as much
+   open socket to tLines
+   repeat with tIndex = 1 to 20
+      put TestAskOnSocket(tLines, "{" & quote & "id" & quote & ":" & tIndex & "," & quote & "x" & quote & ":" & quote & char 1 to 1000 of tPart & quote & "}", 2) into tReply
+      if tIndex is 1 then
+         TestAssert "a line without the token is refused as before", xtaJsonText(xtaJsonMember(tReply, "error")) contains "The token is not the bridge's" \
+               and xtaJsonText(xtaJsonMember(tReply, "id")) is 1
+      end if
+      wait 50 milliseconds with messages
+      if tLines is among the lines of sClosed then
+         exit repeat
+      end if
+   end repeat
+   TestDiagnostic "1000 characters a line: closed after line" && tIndex
+   TestAssert "a connection that sent as much in lines is closed too", tLines is among the lines of sClosed and tIndex > 5 and tIndex < 12
+   -- While a tool waits: the user takes a second and a half to say yes to
+   -- a run, whose code then says which connections are open
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with "slow"
+   put "127.0.0.1:" & mcbServerPort() & "|second" into sFloodSocket
+   open socket to sFloodSocket
+   repeat with tIndex = 1 to 20
+      send "mcbTestTwinTick" to me in (tIndex * 100) milliseconds
+   end repeat
+   send "mcbTestFloodGoes" to me in 300 milliseconds
+   put TestAskOnSocket(tClaude, "{" & quote & "id" & quote & ":2," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
+         quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & "run_code" & quote & "," & \
+         quote & "arguments" & quote & ":{" & quote & "code" & quote & ":" & quote & "put the openSockets" & quote & "}}", 20) into tReply
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   TestDiagnostic TestText(tReply)
+   TestAssert "the client's call is carried out", xtaJsonText(xtaJsonMember(tReply, "id")) is 2 and TestText(tReply) contains "|claude"
+   TestAssert "and the other was closed while it waited", not (TestText(tReply) contains "|second")
+   TestAssert "the client is still one", mcbServerClients() is 1 and not (tClaude is among the lines of sClosed)
+   try
+      close socket sFloodSocket
+   catch tReply
+   end try
+   close socket tClaude
+end TestAConnectionWithNoTokenIsClosedOnceItSentTooMuch
+
+on mcbTestLinesBack pSocket, pData
+   put pData after sLines[pSocket]
+   read from socket pSocket until numToChar(10) with message "mcbTestLinesBack"
+end mcbTestLinesBack
+
+-- Sends the parts of pParts (numbered from 1, as bytes) on a new
+-- connection, each a moment after the one before it, and gives back the
+-- first pCount lines that answer them
+private function TestAskInParts pName, pParts, pCount
+   local tSocket, tIndex, tStart
+   put "127.0.0.1:" & mcbServerPort() & "|" & pName into tSocket
+   put empty into sLines[tSocket]
+   open socket to tSocket
+   read from socket tSocket until numToChar(10) with message "mcbTestLinesBack"
+   repeat with tIndex = 1 to the number of elements of pParts
+      write pParts[tIndex] to socket tSocket
+      wait 150 milliseconds with messages
+   end repeat
+   put the milliseconds into tStart
+   repeat while the number of lines of sLines[tSocket] < pCount and the milliseconds - tStart < 10000
+      wait 20 milliseconds with messages
+   end repeat
+   close socket tSocket
+   return textDecode(sLines[tSocket], "UTF-8")
+end TestAskInParts
+
+-- A client is answered the same however its first lines come: in pieces,
+-- several at once, or as one long line that begins with the token
+on TestAClientsFirstLinesMayComeInAnyPieces
+   local tHello, tLine, tParts, tReplies, tReply, tAt, tPart, tEnd
+   TestStart
+   put numToChar(10) into tEnd
+   put textEncode(TestHelloLine(1, TestToken()) & tEnd, "UTF-8") into tHello
+   -- The token itself cut in two
+   put byte 1 to 24 of tHello into tParts[1]
+   put byte 25 to -1 of tHello into tParts[2]
+   put TestAskInParts("pieces", tParts, 1) into tReplies
+   TestAssert "a hello in two pieces is answered", tReplies contains (quote & "id" & quote & ":1," & quote & "ok" & quote & ":true")
+   -- Three requests at once
+   put empty into tParts
+   put tHello & textEncode(TestRequestLine("status") & tEnd & TestRequestLine("call", "list_stacks") & tEnd, "UTF-8") into tParts[1]
+   put TestAskInParts("together", tParts, 3) into tReplies
+   TestDiagnostic tReplies
+   TestAssert "three requests sent together are each answered, in turn", the number of lines of tReplies is 3 \
+         and line 1 of tReplies contains "protocol" and line 2 of tReplies contains "asking" and line 3 of tReplies contains "isError"
+   -- A hello, and with it the start of a call, cut inside a letter that is
+   -- two bytes long
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put textEncode(TestRequestLine("call", "run_code", "{`code`:`put toUpper(\`caf" & numToCodepoint(233) & "\`)`}") & tEnd, "UTF-8") into tLine
+   put byteOffset(numToByte(195), tLine) into tAt
+   put empty into tParts
+   put tHello & byte 1 to tAt of tLine into tParts[1]
+   put byte tAt + 1 to -1 of tLine into tParts[2]
+   put TestAskInParts("cut", tParts, 2) into tReplies
+   TestDiagnostic tReplies
+   put xtaJsonParse(line 2 of tReplies) into tReply
+   TestAssert "a call cut inside a letter is read whole", tAt > 0 and the number of lines of tReplies is 2 \
+         and TestText(tReply) contains ("CAF" & numToCodepoint(201))
+   -- No hello, and a first line far longer than one, in three pieces: the
+   -- server sends some calls so, on a connection of their own
+   put "0123456789" into tPart
+   repeat 13 times
+      put tPart & tPart into tPart
+   end repeat
+   put textEncode(TestRequestLine("call", "list_stacks", "{`x`:`" & tPart & "`}") & tEnd, "UTF-8") into tLine
+   put empty into tParts
+   put byte 1 to 9000 of tLine into tParts[1]
+   put byte 9001 to 50000 of tLine into tParts[2]
+   put byte 50001 to -1 of tLine into tParts[3]
+   put TestAskInParts("long", tParts, 1) into tReplies
+   TestAssert "a long first line with the token is read whole", tReplies contains (quote & "ok" & quote & ":true") and tReplies contains "isError"
+end TestAClientsFirstLinesMayComeInAnyPieces
