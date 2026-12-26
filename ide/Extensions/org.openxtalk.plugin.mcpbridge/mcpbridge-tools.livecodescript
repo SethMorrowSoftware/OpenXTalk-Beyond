@@ -2272,12 +2272,20 @@ end mcbScriptOf
 -- getprop, setprop, before, after; "private" before it), tab, name, tab,
 -- first line, tab, last line. Read from the text, so that a script that
 -- does not compile has them too: a handler begins at a line whose first
--- word is its kind and ends at "end" and its name.
+-- word is its kind and ends at "end" and its name. What is inside a block
+-- comment (/* to */, over as many lines as it likes) is not code: a line
+-- of a header that begins "on Windows" is no handler, and neither is one
+-- that was commented out.
 private function mcbHandlers pScript
-   local tLineNo, tLine, tKind, tName, tStart, tList, tWords
+   local tLineNo, tLine, tKind, tName, tStart, tList, tWords, tInComment
    put 0 into tLineNo
+   put false into tInComment
    repeat for each line tLine in pScript
       add 1 to tLineNo
+      -- Only a line that a block comment touches is read sign by sign
+      if tInComment or tLine contains "/*" then
+         put mcbLineCode(tLine, tInComment) into tLine
+      end if
       put word 1 to -1 of tLine into tWords
       if tName is empty then
          if matchText(tWords, "(?i)^((?:private\s+)?(?:on|command|function|getprop|setprop|before|after))\s+([^\s(]+)", tKind, tName) then
@@ -2299,6 +2307,57 @@ private function mcbHandlers pScript
    end if
    return tList
 end mcbHandlers
+
+-- The code of one line of a script: the line without its block comments,
+-- a space where each was. xInComment says whether the line begins inside
+-- one, and comes back saying whether it ends inside one. As the engine
+-- reads a script: a /* inside a quoted literal opens nothing, and neither
+-- does one after --, # or //, where the rest of the line is a comment
+-- already, or after the backslash that carries a statement on to the next
+-- line; the comment ends at the first */ after its opening slash (so /*/
+-- is a whole comment), and can end on the line it began on.
+private function mcbLineCode pLine, @xInComment
+   local tOut, tAt, tLength, tChar, tPair, tEnd
+   put the number of chars of pLine into tLength
+   put 1 into tAt
+   repeat while tAt <= tLength
+      if xInComment then
+         put offset("*/", pLine, tAt - 1) into tEnd
+         if tEnd is 0 then
+            -- The rest of the line is comment
+            return tOut
+         end if
+         put false into xInComment
+         put space after tOut
+         add tEnd + 1 to tAt
+         next repeat
+      end if
+      put char tAt of pLine into tChar
+      if tChar is quote then
+         -- A literal, to its closing quote or the end of the line
+         put offset(quote, pLine, tAt) into tEnd
+         if tEnd is 0 then
+            return tOut & char tAt to -1 of pLine
+         end if
+         put char tAt to tAt + tEnd of pLine after tOut
+         add tEnd + 1 to tAt
+         next repeat
+      end if
+      put char tAt to tAt + 1 of pLine into tPair
+      if tChar is "#" or tChar is backslash or tPair is "--" or tPair is "//" then
+         return tOut
+      end if
+      if tPair is "/*" then
+         -- (its star may be the one that closes it)
+         put true into xInComment
+         add 1 to tAt
+         next repeat
+      end if
+      put tChar after tOut
+      add 1 to tAt
+   end repeat
+   return tOut
+end mcbLineCode
 
 -- The lines of pHandlers named pName (any kind), one per line
 private function mcbHandlersNamed pHandlers, pName

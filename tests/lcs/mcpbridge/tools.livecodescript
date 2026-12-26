@@ -2981,3 +2981,92 @@ on TestLookupDictionaryOfANameTwoLibrariesHave
    put TestText(TestCall("lookup_dictionary", "{`term`:`label`,`library`:`switch`}")) into tText
    TestAssert "an IDE that reads xTalk Script alone gives its entry", "label (property)" is among the lines of tText
 end TestLookupDictionaryOfANameTwoLibrariesHave
+
+--------------------------------------------------------------------------------
+-- The handler index and block comments (read_script, edit_script,
+-- search_scripts): a line inside /* */ is not code
+
+-- A header comment with a line that begins "on Windows" was read as a
+-- handler that held the whole script
+on TestACommentIsNotAHandler
+   local tStack, tReply, tScript
+   TestStart
+   put TestUserStack() into tStack
+   put "/*" & return & "This library does things." & return & "on Windows it uses the registry, elsewhere a file." & return & "*/" & return & return & \
+         "on first" & return & "  put 1" & return & "end first" & return & return & \
+         "function second pA" & return & "  return pA + 1" & return & "end second" into tScript
+   set the script of tStack to tScript
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the handlers are the two real ones", TestText(tReply) contains "- on first, lines 6 to 8" \
+         and TestText(tReply) contains "- function second, lines 10 to 12" and not (TestText(tReply) contains "on Windows, lines")
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`,`handler`:`second`}") into tReply
+   TestAssert "a handler after the comment is read by its name", not TestIsError(tReply) and TestText(tReply) contains "10: function second pA" \
+         and not (TestText(tReply) contains "6: on first")
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`return pA`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a line found is in its own handler", TestText(tReply) contains "line 11 (in function second): return pA + 1"
+   put TestCall("search_scripts", "{`stack`:`" & kUserStack & "`,`text`:`registry`}") into tReply
+   TestAssert "a line of the comment is in no handler", TestText(tReply) contains "line 3: on Windows it uses the registry"
+   put TestCall("edit_script", "{`stack`:`" & kUserStack & "`,`handler`:`second`,`code`:`function second pA\n  return pA + 2\nend second`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "and it is replaced by its name", not TestIsError(tReply) and TestText(tReply) contains "Replaced the handler second" \
+         and line 11 of the script of tStack is "  return pA + 2" and the number of lines of the script of tStack is 12
+end TestACommentIsNotAHandler
+
+-- A handler that is only inside a comment is not there: edit_script
+-- changed the comment and said it had replaced the handler, and with
+-- delete it emptied the comment
+on TestACommentedOutHandlerIsLeftAlone
+   local tStack, tReply, tScript
+   TestStart
+   put TestUserStack() into tStack
+   put "/*" & return & "on oldThing" & return & "  put 0" & return & "end oldThing" & return & "*/" & return & \
+         "on newThing" & return & "  put 1" & return & "end newThing" into tScript
+   set the script of tStack to tScript
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`,`handler`:`oldThing`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "it is not read as a handler", TestIsError(tReply) and TestText(tReply) contains "no handler named" \
+         and TestText(tReply) contains "- on newThing, lines 6 to 8"
+   put TestCall("edit_script", "{`stack`:`" & kUserStack & "`,`handler`:`oldThing`,`delete`:true}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "deleting it changes nothing", TestIsError(tReply) and TestText(tReply) contains "no handler named" \
+         and line 1 to 8 of the script of tStack is tScript and the number of lines of the script of tStack is 8
+   put TestCall("edit_script", "{`stack`:`" & kUserStack & "`,`handler`:`oldThing`,`code`:`on oldThing\n  put 5\nend oldThing`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a handler of its name is added, and the comment stays as it was", not TestIsError(tReply) \
+         and TestText(tReply) contains "Added the handler oldThing" and line 1 to 8 of the script of tStack is tScript \
+         and line -3 of the script of tStack is "on oldThing" and line -2 of the script of tStack is "  put 5"
+end TestACommentedOutHandlerIsLeftAlone
+
+-- What opens a comment and what does not: one that opens and closes on
+-- one line, a /* inside a quoted literal, and a /* after --, # or //
+on TestWhereABlockCommentBegins
+   local tStack, tReply, tScript
+   TestStart
+   put TestUserStack() into tStack
+   put "/* one line */ on a" & return & "  put " & quote & "/*" & quote & " into tOpen" & return & "end a" & return & \
+         "-- not this either: /*" & return & "on b" & return & "  put 1 /* inside */ + 2 into tSum /* and" & return & \
+         "on notOne" & return & "end notOne" & return & "*/" & return & "end b" & return & \
+         "# nor this /*" & return & "// nor this /*" & return & "function c" & return & "  return 3" & return & "end c" & return & \
+         "/*/ on d" & return & "end d" & return & "on e" & return & "  put 1 + \ /* nor here" & return & "  2 into tSum" & return & "end e" & return & \
+         "on f" & return & "end f" into tScript
+   set the script of tStack to tScript
+   put TestCall("read_script", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a handler after a comment on its own line", TestText(tReply) contains "- on a, lines 1 to 3"
+   TestAssert "a literal and a line comment open nothing, and a comment's handler is not one", \
+         TestText(tReply) contains "- on b, lines 5 to 10" and not (TestText(tReply) contains "notOne, lines")
+   TestAssert "the handler after them all", TestText(tReply) contains "- function c, lines 13 to 15"
+   TestAssert "a comment closed by its own star, and a /* after the backslash that carries a line on", \
+         TestText(tReply) contains "- on d, lines 16 to 17" and TestText(tReply) contains "- on f, lines 22 to 23"
+   -- The engine reads the script the same way
+   dispatch "a" to tStack
+   TestAssert "the engine has them as handlers too", it is "handled"
+   dispatch "d" to tStack
+   TestAssert "the one after /*/", it is "handled"
+   dispatch "f" to tStack
+   TestAssert "and the one after the backslash", it is "handled"
+   dispatch "notOne" to tStack
+   TestAssert "but not the one in the comment", it is "unhandled"
+end TestWhereABlockCommentBegins
