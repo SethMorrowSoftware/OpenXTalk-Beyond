@@ -270,6 +270,7 @@ words, is in the [README](README.md#the-ide) and on the
 - Databases: a query on a MySQL connection that the server closed while it was idle says "MySQL server has gone away" again, the text that scripts look for to connect again (#823)
 - Databases: LOAD DATA LOCAL INFILE, which sends a file of this computer to the MySQL server, works on Windows only again (#823)
 - Licences: ma_dtoa.c, the one file of MariaDB Connector/C that came under version 2 of the GNU Library GPL alone, is used under version 3 of the GNU GPL, as that licence allows (#823)
+- Linux, Xfce: the IDE no longer hangs when the Inspector or the Script Editor opens beside the Tools palette, and a stack that is clicked keeps the keyboard, which the Tools palette or the Inspector took from it (#824)
 - Installer artwork: the release's number takes a smaller size when it is too wide for the banner, so 0.2.10 fits where 0.2.9 did (#827)
 - Tests: updates/updatecheck runs the update check on versions whose last part has two digits: 0.2.10 is offered to 0.2.9 and to every earlier one, and never the other way round (#827)
 

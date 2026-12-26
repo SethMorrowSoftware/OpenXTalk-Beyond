@@ -2551,6 +2551,20 @@ jobs:
           python3 tools/ci/palette_above_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --log "$RUNNER_TEMP/logs/palette-above-check.log"
 
+      # The IDE under Xfce's window manager, which gives the keyboard to a
+      # window that is raised: with the Inspector, the Message Box and the
+      # Script Editor open the IDE is idle and what is typed after a click
+      # into a stack reaches the stack; in 0.2.9 the Tools palette and the
+      # Inspector took the keyboard from each other for ever. And in Ubuntu's
+      # session the palettes stay above the stack that was clicked
+      # (tools/ci/palette_keyboard_check.py)
+      - name: Palette keyboard check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 10
+        run: |
+          python3 tools/ci/palette_keyboard_check.py --install "$OXT_ROOT" \
+            --log "$RUNNER_TEMP/logs/palette-keyboard-check.log" --shots "$RUNNER_TEMP/logs/palette-keyboard-shots"
+
       # JPEGs with an embedded colour profile, as an image shows them (a
       # ROMM RGB one as macOS's sips writes, Display P3, sRGB and none),
       # through LittleCMS, which the engine loads when the machine has it.
