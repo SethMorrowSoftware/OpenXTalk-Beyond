@@ -2001,7 +2001,7 @@ async function callTool(params, state) {
   }
   const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
   if (name === 'pending_result') {
-    return pendingResult(args);
+    return pendingResult(args, state);
   }
   let sent = bridge.call(name, args, state);
   if (name === 'restart_ide') {
@@ -2089,8 +2089,9 @@ async function callTool(params, state) {
 }
 
 // pending_result: the outcome of a deferred call, once, waiting for it a
-// while when it has none yet
-async function pendingResult(args) {
+// while when it has none yet. state is that of this pending_result itself:
+// one the client cancels stops waiting, and leaves the outcome to be read.
+async function pendingResult(args, state) {
   const asked = Number.isInteger(args.request) ? args.request : undefined;
   const entry = pending.get(asked);
   if (!entry) {
@@ -2103,8 +2104,22 @@ async function pendingResult(args) {
   seconds = Math.max(0, Math.min(PENDING_WAIT_MAX_S, seconds));
   if (!entry.done && seconds > 0) {
     let timer;
-    await Promise.race([entry.settled, new Promise((resolve) => { timer = setTimeout(resolve, seconds * 1000); })]);
+    await Promise.race([entry.settled, new Promise((resolve) => {
+      timer = setTimeout(resolve, seconds * 1000);
+      if (state) {
+        state.onCancel = resolve;
+      }
+    })]);
     clearTimeout(timer);
+    if (state) {
+      state.onCancel = null;
+    }
+  }
+  // The client stopped waiting for this answer (notifications/cancelled),
+  // and gets none: the outcome stays here for the next pending_result.
+  // Until 0.4.0 it was taken all the same, and so read by nobody.
+  if (state && state.cancelled) {
+    return textResult('Cancelled.', true);
   }
   if (!entry.done) {
     const info = await bridge.statusInfo();
@@ -2138,6 +2153,11 @@ async function handle(message) {
     // answer; other notifications (initialized...) need nothing
     if (method === 'notifications/cancelled' && params && inFlight.has(params.requestId)) {
       const state = inFlight.get(params.requestId);
+      // Said twice, it is done once: the second time kept the same run
+      // under another number
+      if (state.cancelled) {
+        return;
+      }
       state.cancelled = true;
       if (typeof state.onCancel === 'function') {
         state.onCancel();

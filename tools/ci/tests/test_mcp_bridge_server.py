@@ -1823,5 +1823,85 @@ class McpBridgeWebServerTest(McpBridgeServerBase):
         self.assertEqual(self.call('list_stacks')['content'][0]['text'], 'from the page')
 
 
+@unittest.skipUnless(NODE, 'Node.js is not installed')
+class McpBridgeServerFaultsTest(McpBridgeServerBase):
+    """The faults of the review of 25 December 2026 (its item 13), with the
+    desktop IDE."""
+
+    def held_call(self, **fake):
+        """A stand-in whose run_code waits until the event returned is set
+        (as a run the user has not allowed yet), then gives 'the result'."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def handler(request):
+            if request['tool'] == 'run_code':
+                release.wait(20)
+                return {'ok': True, 'isError': False, 'text': 'the result'}
+            return {'ok': True, 'isError': False, 'text': request['tool']}
+        self.start_oxt(handler, **fake)
+        return release
+
+    def test_a_cancelled_pending_result_leaves_the_result(self):
+        # Claude's app stops waiting for a pending_result (the user pressed
+        # stop, or it timed out), and the run ends while that pending_result
+        # still waits here: until 0.4.0 it took the result, which went to
+        # nobody, and the next pending_result found no call
+        release = self.held_call(status='OXT-Beyond is waiting for the user to answer its question "Claude asks to run code."',
+                                 asking=True)
+        self.start_server(OXT_MCP_ANSWER_WAIT_MS='200')
+        self.initialize()
+        self.assertIn('request 1', self.call('run_code', {'code': 'put 6 * 7'})['content'][0]['text'])
+        waiting = self.send('tools/call', {'name': 'pending_result', 'arguments': {'request': 1, 'wait_seconds': 20}})
+        time.sleep(0.3)
+        self.send('notifications/cancelled', {'requestId': waiting, 'reason': 'the user pressed stop'}, notify=True)
+        time.sleep(0.2)
+        release.set()
+        time.sleep(0.5)
+        # The cancelled one is not answered: the next line is this call's
+        result = self.call('pending_result', {'request': 1, 'wait_seconds': 5})
+        self.assertFalse(result['isError'], result)
+        self.assertIn('Call 1 (run_code) is done', result['content'][0]['text'])
+        self.assertIn('the result', result['content'][0]['text'])
+        # Read once, as before
+        self.assertIn('No call is waiting', self.call('pending_result')['content'][0]['text'])
+
+    def test_a_pending_result_cancelled_twice_leaves_the_result(self):
+        # The same with the cancellation said twice, and the next
+        # pending_result sent before the run ends
+        release = self.held_call(status='OXT-Beyond is carrying out run_code (for 0 seconds).', asking=False)
+        self.start_server(OXT_MCP_ANSWER_WAIT_MS='200')
+        self.initialize()
+        self.assertIn('request 1', self.call('run_code', {'code': 'put 1'})['content'][0]['text'])
+        first = self.send('tools/call', {'name': 'pending_result', 'arguments': {'request': 1, 'wait_seconds': 20}})
+        time.sleep(0.2)
+        self.send('notifications/cancelled', {'requestId': first, 'reason': 'test'}, notify=True)
+        # A cancellation said again changes nothing
+        self.send('notifications/cancelled', {'requestId': first, 'reason': 'test'}, notify=True)
+        release.set()
+        result = self.call('pending_result', {'wait_seconds': 5})
+        self.assertIn('Call 1 (run_code) is done', result['content'][0]['text'])
+
+    def test_a_cancellation_sent_twice_keeps_the_run_once(self):
+        # The second notifications/cancelled for a call already sent kept
+        # the same run under a second number
+        release = self.held_call()
+        self.start_server(OXT_MCP_ANSWER_WAIT_MS='0')
+        self.initialize()
+        sent = self.send('tools/call', {'name': 'run_code', 'arguments': {'code': 'put 6 * 7'}})
+        time.sleep(0.3)
+        self.send('notifications/cancelled', {'requestId': sent, 'reason': 'timed out'}, notify=True)
+        time.sleep(0.1)
+        self.send('notifications/cancelled', {'requestId': sent, 'reason': 'timed out'}, notify=True)
+        time.sleep(0.2)
+        release.set()
+        result = self.call('pending_result', {'wait_seconds': 5})
+        self.assertIn('Call 1 (run_code) is done', result['content'][0]['text'])
+        self.assertIn('the result', result['content'][0]['text'])
+        result = self.call('pending_result', {'wait_seconds': 0})
+        self.assertIn('No call is waiting', result['content'][0]['text'])
+        self.assertEqual([r.get('tool') for r in self.oxt.requests if r['method'] == 'call'], ['run_code'])
+
+
 if __name__ == '__main__':
     unittest.main()
