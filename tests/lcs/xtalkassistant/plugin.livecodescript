@@ -6123,3 +6123,145 @@ on TestAScriptOfAnObjectTheAssistantMadeIsKnownToIt
          and item 2 of line 1 of sAsked contains "It has changed since the assistant wrote it."
    delete stack "xtaTestNew"
 end TestAScriptOfAnObjectTheAssistantMadeIsKnownToIt
+
+-- A search and a list have the comparison operators under the names a
+-- script has them by, and so has a lookup in a library: "<" with library
+-- "xTalk Script" was said to have no entry there.
+on TestTheDictionaryListsTheComparisonOperatorsAsTheyAreWritten
+   local tAnswer, tAlone
+   -- (the window's opening loads the core, which has the lookup)
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   dictTestAdd "LiveCode Script", "&lt;", "operator", "True if the first value is less than the second.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "&gt;=", "operator", "True if the first value is greater than or equal to the second.", empty, "1.0"
+   dictTestAdd "LiveCode Script", "&lt;&gt;", "operator", "True if two values are not equal.", empty, "1.0"
+   xtaDictionaryForget
+   put xtaDictionaryLookup("<>") into tAlone
+   TestDiagnostic tAlone["text"]
+   TestAssert "the entry has the name it was asked for by", tAlone["found"] is 1 and "<> (operator)" is among the lines of tAlone["text"] \
+         and not (tAlone["text"] contains "&lt;")
+   put xtaDictionaryLookup("<>", empty, empty, "xTalk Script") into tAnswer
+   TestAssert "with xTalk Script as its library: the same entry", tAnswer["found"] is 1 and tAnswer["text"] is tAlone["text"]
+   put xtaDictionaryLookup("&lt;&gt;", empty, empty, "xTalk Script") into tAnswer
+   TestAssert "and by the name the Dictionary files it under", tAnswer["found"] is 1 and "<> (operator)" is among the lines of tAnswer["text"]
+   put xtaDictionaryLookup("is less than") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "among the nearest entries", "< (operator, xTalk Script): True if the first value is less than the second." is among the lines of tAnswer["text"] \
+         and not (tAnswer["text"] contains "&lt;")
+   put xtaDictionaryLookup(empty, "<") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "a search for the sign", tAnswer["found"] is 2 and line 2 of tAnswer["text"] begins with "< (operator, xTalk Script)" \
+         and line 3 of tAnswer["text"] begins with "<> (operator, xTalk Script)"
+   put xtaDictionaryLookup(empty, "&gt;=") into tAnswer
+   TestAssert "also as the Dictionary writes it", tAnswer["found"] is 1 and line 2 of tAnswer["text"] begins with ">= (operator, xTalk Script)"
+   TestRemoveDictionary
+end TestTheDictionaryListsTheComparisonOperatorsAsTheyAreWritten
+
+-- A name that xTalk Script has, and a library has too: the entry was xTalk
+-- Script's, and nothing said that there was another
+on TestATermOfXTalkScriptTellsOfALibrarysEntryOfTheName
+   local tAnswer, tText
+   -- (the window's opening loads the core, which has the lookup)
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   dictTestAdd "LiveCode Script", "browser", "glossary", "A program that shows web pages.", empty, empty
+   dictTestAdd "Browser", "browser", "widget", "Shows a web page in a stack.", empty, empty
+   dictTestAdd "Browser", "browser", "message", "Another entry of the name.", empty, empty
+   dictTestAdd "LiveCode Script", "enabled", "property", "Whether a control reacts.", empty, "1.0"
+   dictTestAdd "Switch Button", "enabled", "property", "Whether the switch can be changed.", empty, empty
+   dictTestAdd "Header Bar", "enabled", "property", "Whether the bar reacts.", empty, empty
+   put xtaDictionaryText("browser", ideDocsFetchLCSData("browser")) into tText
+   put xtaDictionaryLookup("browser") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "the entry is xTalk Script's, as it was", tAnswer["found"] is 1 and tAnswer["text"] begins with tText \
+         and "browser (glossary)" is among the lines of tText
+   TestAssert "after it, one line says which library has the name too and how to read that one", \
+         char the number of chars of tText + 1 to -1 of tAnswer["text"] is (return & "The library" && quote & "Browser" & quote && "has an entry named" && \
+         quote & "browser" & quote && "too. To read it, give library" && quote & "Browser" & quote && "with the term.")
+   put xtaDictionaryLookup("browser", empty, empty, "Browser") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "doing so gives it, with no such line", tAnswer["found"] is 2 and "browser (widget, Browser)" is among the lines of tAnswer["text"] \
+         and not (tAnswer["text"] contains "To read it")
+   put xtaDictionaryLookup("the enabled") into tAnswer
+   TestAssert "two libraries: both, by name", line -1 of tAnswer["text"] is ("Other libraries have an entry named" && quote & "enabled" & quote && \
+         "too: Header Bar, Switch Button. To read one, give its library with the term.")
+   put xtaDictionaryLookup("enabled", empty, empty, "json") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "also when the library asked for has none", tAnswer["text"] contains "too: Header Bar, Switch Button." \
+         and line -1 of tAnswer["text"] begins with ("No library named like" && quote & "json" & quote)
+   put xtaDictionaryLookup("enabled", empty, empty, "xTalk Script") into tAnswer
+   TestAssert "xTalk Script asked for by name: its entry alone", tAnswer["text"] is xtaDictionaryText("enabled", ideDocsFetchLCSData("enabled"))
+   put xtaDictionaryLookup("put") into tAnswer
+   TestAssert "a name only xTalk Builder has too, which no script can use: nothing is said", tAnswer["text"] is xtaDictionaryText("put", ideDocsFetchLCSData("put"))
+   dictTestSetOlder true
+   put xtaDictionaryLookup("browser") into tAnswer
+   TestAssert "an IDE that reads xTalk Script alone gives its entry as it was", tAnswer["error"] is false and tAnswer["text"] is tText
+   TestRemoveDictionary
+end TestATermOfXTalkScriptTellsOfALibrarysEntryOfTheName
+
+-- The index of the Dictionary was made again only when the names of the
+-- libraries changed, so an entry that a new version of an extension
+-- brought to a library it had was not found until the IDE was started
+-- again. The index is made again when the file the IDE keeps its
+-- documentation in has changed.
+on TestTheDictionaryIsReadAgainWhenItsFileHasChanged
+   local tFolder, tFile, tAnswer, tStub
+   -- (the window's opening loads the core, which has the lookup)
+   TestOpenTheWindow "http://127.0.0.1:1"
+   TestMakeDictionary
+   put specialFolderPath("temporary") & "/xta-test-docs-" & the milliseconds into tFolder
+   create folder tFolder
+   put tFolder & "/api.sqlite" into tFile
+   put "function revIDESpecialFolderPath pKey" & return & "if pKey is `documentation cache` then return the cFolder of me" & return & \
+         "return empty" & return & "end revIDESpecialFolderPath" into tStub
+   replace "`" with quote in tStub
+   create invisible stack "xtaTestDocsFolder"
+   set the script of stack "xtaTestDocsFolder" to tStub
+   set the _ideoverride of stack "xtaTestDocsFolder" to true
+   set the cFolder of stack "xtaTestDocsFolder" to tFolder
+   start using stack "xtaTestDocsFolder"
+
+   -- Written, read and written again within a second: neither its size nor
+   -- its time tells the second from the first
+   put "one" into url ("binfile:" & tFile)
+   put xtaDictionaryLookup(empty, "json") into tAnswer
+   TestAssert "the Dictionary is read", tAnswer["found"] is 3
+   dictTestAdd "JSON Library", "JsonPretty", "handler", "Format JSON text for reading.", empty, empty
+   put "two" into url ("binfile:" & tFile)
+   put xtaDictionaryLookup(empty, "json") into tAnswer
+   TestAssert "an entry added in the second the index was made in is found", tAnswer["found"] is 4 and tAnswer["text"] contains "JsonPretty (handler, JSON Library)"
+
+   -- A file that has rested is read once
+   wait 2200 milliseconds with messages
+   put xtaDictionaryLookup(empty, "json") into tAnswer
+   dictTestForgetCalls
+   put xtaDictionaryLookup(empty, "json") into tAnswer
+   put xtaDictionaryLookup("zzzzzz") into tAnswer
+   TestDiagnostic dictTestCalls()
+   TestAssert "a file that has not changed is not read again", not (dictTestCalls() contains "LibraryEntries")
+
+   -- An entry more, in a library it knows, and the file as long as it was
+   dictTestAdd "JSON Library", "JsonMinify", "handler", "Format JSON text in one line.", empty, empty
+   put "six" into url ("binfile:" & tFile)
+   put xtaDictionaryLookup(empty, "json") into tAnswer
+   TestDiagnostic tAnswer["text"]
+   TestAssert "an entry added to a library it knows is found", tAnswer["found"] is 5 and tAnswer["text"] contains "JsonMinify (handler, JSON Library)"
+   put xtaDictionaryLookup("JsonMinify", empty, empty, "json") into tAnswer
+   TestAssert "and read with its library", tAnswer["found"] is 1 and "JsonMinify (handler, JSON Library)" is among the lines of tAnswer["text"]
+
+   -- (a file dated years ahead, as one copied from a clock that is wrong:
+   -- it must not be read at every lookup from then on)
+   if the platform is not "win32" then
+      get shell("touch -t 203501010000" && quote & tFile & quote)
+      put xtaDictionaryLookup(empty, "json") into tAnswer
+      dictTestForgetCalls
+      put xtaDictionaryLookup(empty, "json") into tAnswer
+      TestAssert "nor is one dated in the future", tAnswer["found"] is 5 and not (dictTestCalls() contains "LibraryEntries")
+   end if
+
+   stop using stack "xtaTestDocsFolder"
+   delete stack "xtaTestDocsFolder"
+   delete file tFile
+   delete folder tFolder
+   TestRemoveDictionary
+end TestTheDictionaryIsReadAgainWhenItsFileHasChanged

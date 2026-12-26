@@ -3412,3 +3412,44 @@ on TestANameAskedForComesFirstAndQuotesAskForEveryWord
    TestAssert "no entry has them all: those with the most of them, as before", TestDictionaryNames(tRanked) is "hide,button,text" \
          and tRanked["matched"] is 1 and tRanked["least"] is 1
 end TestANameAskedForComesFirstAndQuotesAskForEveryWord
+
+-- The Dictionary files the names of the comparison operators with &lt; for
+-- < and &gt; for >, and writes the signs of its syntax and its examples so
+-- too. An answer shows them as they are written in a script: a model that
+-- copied "if 3 &lt; 4 then beep" wrote a script that does not compile.
+on TestTheDictionaryShowsTheSignsOfAScript
+   local tEntries, tText
+   put "&lt;" into tEntries[1]["display name"]
+   put "operator" into tEntries[1]["Type"]
+   put "True if the first <value> is less than the second." into tEntries[1]["Summary"]
+   put "<value1> &lt; <value2>" into tEntries[1]["Syntax"][1]
+   put "Use the <&lt;> (less than) <operator>:" && quote & "a" & quote && "&lt;" && quote & "b" & quote & "." into tEntries[1]["Description"]
+   put "if 3 &lt; 4 then beep" into tEntries[1]["Example"][1]
+   put "&lt;=" into tEntries[1]["References"]["operator"][1]
+   put "&lt;&gt;" into tEntries[1]["References"]["operator"][2]
+   put xtaDictionaryText("<", tEntries) into tText
+   TestDiagnostic tText
+   TestAssert "the name", "< (operator)" is among the lines of tText
+   TestAssert "the syntax", "    <value1> < <value2>" is among the lines of tText
+   TestAssert "the example", "    if 3 < 4 then beep" is among the lines of tText
+   TestAssert "the names it refers to", "See also: operator <=, operator <>" is among the lines of tText
+   TestAssert "its text, where the sign is the operator", \
+         ("Use the < (less than) <operator>:" && quote & "a" & quote && "<" && quote & "b" & quote & ".") is among the lines of tText
+
+   -- In the text of any other entry <p> would be the name of an entry, so
+   -- a sign that is no name stays there as the Dictionary writes it
+   put empty into tEntries
+   put "HTMLText" into tEntries[1]["display name"]
+   put "property" into tEntries[1]["Type"]
+   put "pick [, &quot; <music> &quot;]" into tEntries[1]["Syntax"][1]
+   put "A line is in a &lt;p&gt; tag. Compare with <&gt;=>, <&lt;&gt;> or <is in>." into tEntries[1]["Description"]
+   put "set the HTMLText of field 1 to" && quote & "&lt;p&gt;Hello&lt;/p&gt;" & quote into tEntries[1]["Example"][1]
+   put "&#44;" into tEntries[1]["References"]["operator"][1]
+   put xtaDictionaryText("HTMLText", tEntries) into tText
+   TestDiagnostic tText
+   TestAssert "an example of any entry is a script", ("    set the HTMLText of field 1 to" && quote & "<p>Hello</p>" & quote) is among the lines of tText
+   TestAssert "so is its syntax", ("    pick [," && quote && "<music>" && quote & "]") is among the lines of tText
+   TestAssert "a comma it refers to", "See also: operator ," is among the lines of tText
+   TestAssert "its text keeps a tag apart from a name, and has the names of operators as they are", \
+         "A line is in a &lt;p&gt; tag. Compare with >=, <> or <is in>." is among the lines of tText
+end TestTheDictionaryShowsTheSignsOfAScript

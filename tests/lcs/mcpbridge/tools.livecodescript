@@ -2753,7 +2753,7 @@ private command TestRemoveDictionary
 end TestRemoveDictionary
 
 -- A term of xTalk Script answers as it always did, and reads nothing but
--- its own entry
+-- the entries of its name (a library's too, to say when there is one)
 on TestLookupDictionaryOfXTalkScript
    local tReply, tText
    TestStart
@@ -2764,7 +2764,7 @@ on TestLookupDictionaryOfXTalkScript
    TestAssert "the entry", not TestIsError(tReply) and line 1 of tText begins with ("The Dictionary's entry for" && quote & "put" & quote) \
          and "put (command)" is among the lines of tText and "Summary: Places a <value> into a <container>." is among the lines of tText
    TestAssert "xTalk Script's alone, with nothing of xTalk Builder's", not (tText contains "Builder") and not (tText contains "statement")
-   TestAssert "only that entry was read", dictTestCalls() is ("LCSData put" & return)
+   TestAssert "only the entries of that name were read", dictTestCalls() is ("LCSData put" & return & "ScriptData put" & return)
    TestAssert "the text is what it was", tText is xtaDictionaryText("put", ideDocsFetchLCSData("put"))
    put TestText(TestCall("lookup_dictionary", "{`term`:`the topStack`}")) into tText
    TestAssert "the topStack is topStack", "topStack (function)" is among the lines of tText \
@@ -2986,8 +2986,9 @@ on TestLookupDictionarySearchOnAnOlderIDE
 end TestLookupDictionarySearchOnAnOlderIDE
 
 -- A name that xTalk Script and a library both have (a widget's label):
--- term alone reads xTalk Script's entry, as ever, and with its library
--- the library's, which could not be read whole at all
+-- term alone reads xTalk Script's entry, as ever, and says that the library
+-- has one, and with its library the library's, which could not be read
+-- whole at all
 on TestLookupDictionaryOfANameTwoLibrariesHave
    local tText
    TestStart
@@ -2995,7 +2996,9 @@ on TestLookupDictionaryOfANameTwoLibrariesHave
    dictTestAdd "LiveCode Script", "label", "property", "Specifies the text shown on a button.", empty, "1.0"
    dictTestAdd "Switch Button", "label", "property", "The text beside the switch.", empty, empty
    put TestText(TestCall("lookup_dictionary", "{`term`:`label`}")) into tText
-   TestAssert "term alone: xTalk Script's entry", "label (property)" is among the lines of tText and not (tText contains "Switch")
+   TestAssert "term alone: xTalk Script's entry, then which library has one too", tText is (xtaDictionaryText("label", ideDocsFetchLCSData("label")) & return & \
+         "The library" && quote & "Switch Button" & quote && "has an entry named" && quote & "label" & quote && \
+         "too. To read it, give library" && quote & "Switch Button" & quote && "with the term.")
    put TestText(TestCall("lookup_dictionary", "{`term`:`label`,`library`:`switch`}")) into tText
    TestDiagnostic tText
    TestAssert "with its library: the library's entry", "label (property, Switch Button)" is among the lines of tText \

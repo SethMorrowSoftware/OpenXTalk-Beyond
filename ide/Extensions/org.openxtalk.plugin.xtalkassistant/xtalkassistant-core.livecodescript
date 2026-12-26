@@ -3507,7 +3507,11 @@ constant kDictionaryMissRare = 100000
 -- The words that say nothing of what is looked for: of several words in a
 -- search, these are not looked for
 constant kDictionarySmallWords = "a,an,the,to,of,in,on,at,by,as,for,with,from,into,and,or,how,what,is,are,it,do,does,i,my,can,you"
--- The Dictionary's index (xtaDictionaryIndex), made once and kept
+-- The names of the comparison operators as the Dictionary files them
+-- (xtaDictionarySigns has them as they are written in a script)
+constant kDictionaryFiledSigns = "&lt;,&gt;,&lt;=,&gt;=,&lt;&gt;"
+-- The Dictionary's index (xtaDictionaryIndex), kept until the Dictionary
+-- changes
 local sDictionaryIndex
 
 -- The Dictionary's entries for pTerm, as the IDE's ideDocsFetchLCSData gives
@@ -3517,6 +3521,8 @@ local sDictionaryIndex
 -- "Example" 1 to N, "Synonyms" 1 to N, "References" (by kind, 1 to N),
 -- "Introduced", "Platforms" 1 to N and "Changes"), as text for the model.
 -- The Dictionary writes a word that is another entry <thus>; that is kept.
+-- It writes < and > themselves as &lt; and &gt;: names, syntax and examples
+-- have them as a script does (xtaDictionarySigns).
 -- An entry of another library than xTalk Script itself (its "library", as
 -- ideDocsFetchScriptData and ideDocsFetchLibraryEntries give it) names it
 -- after its type: "JsonImport (handler, JSON Library)".
@@ -3541,9 +3547,9 @@ function xtaDictionaryText pTerm, pEntries
       end if
       if tIndex > kDictionaryMaxEntries or the number of chars of tText > kReadMaxChars then
          if tLibrary is empty then
-            put return & "Also:" && pEntries[tIndex]["display name"] && "(" & pEntries[tIndex]["Type"] & ")" after tText
+            put return & "Also:" && xtaDictionarySigns(pEntries[tIndex]["display name"]) && "(" & pEntries[tIndex]["Type"] & ")" after tText
          else
-            put return & "Also:" && pEntries[tIndex]["display name"] && "(" & xtaDictionaryKind(pEntries[tIndex]["Type"], tLibrary) & ")" after tText
+            put return & "Also:" && xtaDictionarySigns(pEntries[tIndex]["display name"]) && "(" & xtaDictionaryKind(pEntries[tIndex]["Type"], tLibrary) & ")" after tText
          end if
       else
          put return & xtaDictionaryEntry(pEntries[tIndex]) after tText
@@ -3579,9 +3585,21 @@ private function xtaDictionaryKind pType, pLibrary
    return pType & ", " & pLibrary
 end xtaDictionaryKind
 
+-- pText with the signs the Dictionary writes as HTML does, &lt; for < and
+-- its like, as they are written in a script. It is for names, syntax and
+-- examples. In an entry's text <p> is the name of another entry and
+-- &lt;p&gt; a tag, so there they tell the two apart.
+private function xtaDictionarySigns pText
+   replace "&lt;" with "<" in pText
+   replace "&gt;" with ">" in pText
+   replace "&quot;" with quote in pText
+   replace "&#44;" with comma in pText
+   return pText
+end xtaDictionarySigns
+
 private function xtaDictionaryEntry pEntry
-   local tText, tIndex, tKey, tKeys, tList, tName, tSeen, tDescription, tKind
-   put pEntry["display name"] into tText
+   local tText, tIndex, tKey, tKeys, tList, tName, tSeen, tDescription, tKind, tSign
+   put xtaDictionarySigns(pEntry["display name"]) into tText
    put xtaDictionaryKind(pEntry["Type"], xtaDictionaryEntryLibrary(pEntry)) into tKind
    if tKind is not empty then
       put " (" & tKind & ")" after tText
@@ -3593,7 +3611,7 @@ private function xtaDictionaryEntry pEntry
    if the number of elements of pEntry["Syntax"] > 0 then
       put "Syntax:" & return after tText
       repeat with tIndex = 1 to the number of elements of pEntry["Syntax"]
-         put xtaIndent(pEntry["Syntax"][tIndex]) & return after tText
+         put xtaIndent(xtaDictionarySigns(pEntry["Syntax"][tIndex])) & return after tText
       end repeat
    end if
    if the number of elements of pEntry["params"] > 0 then
@@ -3619,13 +3637,22 @@ private function xtaDictionaryEntry pEntry
    end if
    if pEntry["Description"] is not empty then
       put pEntry["Description"] into tDescription
+      -- The name of an operator, in its angle brackets, as the sign alone:
+      -- <&lt;> is easier to read as < than as <<>. In the entry of such an
+      -- operator the rest of the signs are the operator too.
+      repeat for each item tSign in kDictionaryFiledSigns
+         replace "<" & tSign & ">" with xtaDictionarySigns(tSign) in tDescription
+      end repeat
+      if pEntry["display name"] is among the items of kDictionaryFiledSigns then
+         put xtaDictionarySigns(tDescription) into tDescription
+      end if
       if the number of chars of tDescription > kDictionaryMaxDescription then
          put char 1 to kDictionaryMaxDescription of tDescription & " ... (the rest is left out)" into tDescription
       end if
       put "Description:" & return & tDescription & return after tText
    end if
    repeat with tIndex = 1 to min(kDictionaryMaxExamples, the number of elements of pEntry["Example"])
-      put "Example:" & return & xtaIndent(pEntry["Example"][tIndex]) & return after tText
+      put "Example:" & return & xtaIndent(xtaDictionarySigns(pEntry["Example"][tIndex])) & return after tText
    end repeat
    if the number of elements of pEntry["Synonyms"] > 0 then
       put empty into tList
@@ -3633,7 +3660,7 @@ private function xtaDictionaryEntry pEntry
          if tList is not empty then
             put ", " after tList
          end if
-         put pEntry["Synonyms"][tIndex] after tList
+         put xtaDictionarySigns(pEntry["Synonyms"][tIndex]) after tList
       end repeat
       put "Synonyms:" && tList & return after tText
    end if
@@ -3643,7 +3670,7 @@ private function xtaDictionaryEntry pEntry
       put empty into tList
       repeat for each line tKey in tKeys
          repeat with tIndex = 1 to the number of elements of pEntry["References"][tKey]
-            put tKey && pEntry["References"][tKey][tIndex] into tName
+            put tKey && xtaDictionarySigns(pEntry["References"][tKey][tIndex]) into tName
             if tSeen[tName] is true then
                next repeat
             end if
@@ -3697,7 +3724,7 @@ end xtaDictionaryEntry
 function xtaDictionaryLookup pTerm, pSearch, pType, pLibrary, pNewOnly
    local tTerm, tSearch, tKind, tLibrary, tNewOnly, tAnswer
    put word 1 to -1 of pTerm into tTerm
-   put word 1 to -1 of pSearch into tSearch
+   put xtaDictionarySigns(word 1 to -1 of pSearch) into tSearch
    put word 1 to -1 of pType into tKind
    put word 1 to -1 of pLibrary into tLibrary
    put (pNewOnly is true or pNewOnly is "yes" or pNewOnly is 1) into tNewOnly
@@ -3719,9 +3746,10 @@ end xtaDictionaryLookup
 -- name or part of it), the entry of that library: a widget's "enabled" is
 -- read no other way, because xTalk Script has an entry of the name too.
 -- When that library has none of the name, the answer is as without it,
--- and says so.
+-- and says so. After xTalk Script's entry one line says which libraries
+-- have the name too.
 private function xtaDictionaryTermAnswer pTerm, pLibrary
-   local tTerm, tFiled, tEntries, tError, tAnswer
+   local tTerm, tEntries, tError, tAnswer, tAlso
    put pTerm into tTerm
    put 0 into tAnswer["found"]
    if pLibrary is not empty then
@@ -3740,19 +3768,11 @@ private function xtaDictionaryTermAnswer pTerm, pLibrary
       put pTerm into tTerm
    end if
    try
-      put ideDocsFetchLCSData(tTerm) into tEntries
+      put xtaDictionaryScriptEntries(tTerm) into tEntries
       -- "the topStack" is the entry "topStack"
       if the number of elements of tEntries is 0 and word 1 of tTerm is "the" and the number of words of tTerm > 1 then
          put word 2 to -1 of tTerm into tTerm
-         put ideDocsFetchLCSData(tTerm) into tEntries
-      end if
-      -- The Dictionary files < and > in a name as &lt; and &gt;: the
-      -- entries of <, >, <=, >= and <> had "no entry" by their own names
-      if the number of elements of tEntries is 0 and (tTerm contains "<" or tTerm contains ">") then
-         put tTerm into tFiled
-         replace "<" with "&lt;" in tFiled
-         replace ">" with "&gt;" in tFiled
-         put ideDocsFetchLCSData(tFiled) into tEntries
+         put xtaDictionaryScriptEntries(tTerm) into tEntries
       end if
    catch tError
       put "The Dictionary cannot be read here." into tAnswer["text"]
@@ -3760,14 +3780,19 @@ private function xtaDictionaryTermAnswer pTerm, pLibrary
       put "Could not look up" && quote & tTerm & quote && "(the Dictionary cannot be read)" into tAnswer["summary"]
       return tAnswer
    end try
-   -- Not a word of xTalk Script: a handler of a library or a widget, perhaps
    if the number of elements of tEntries is 0 then
+      -- Not a word of xTalk Script: a handler of a library or a widget, perhaps
       put xtaDictionaryOtherEntries(pTerm, tTerm) into tEntries
+   else
+      put xtaDictionaryAlsoIn(tTerm) into tAlso
    end if
    put false into tAnswer["error"]
    put the number of elements of tEntries into tAnswer["found"]
    if tAnswer["found"] > 0 then
       put xtaDictionaryText(tTerm, tEntries) into tAnswer["text"]
+      if tAlso is not empty then
+         put return & tAlso after tAnswer["text"]
+      end if
       put "Looked up" && quote & tTerm & quote && "in the Dictionary" into tAnswer["summary"]
    else if not xtaDictionaryCanBeRead() then
       -- (or "no entry" is said of a Dictionary that was not read)
@@ -3786,6 +3811,53 @@ private function xtaDictionaryTermAnswer pTerm, pLibrary
    end if
    return tAnswer
 end xtaDictionaryTermAnswer
+
+-- xTalk Script's entries named pName, as the IDE gives them; throws where
+-- the IDE cannot. It files < and > in a name as &lt; and &gt;, so the
+-- entries of <, >, <=, >= and <> had "no entry" by their own names.
+private function xtaDictionaryScriptEntries pName
+   local tEntries
+   put ideDocsFetchLCSData(pName) into tEntries
+   if the number of elements of tEntries is 0 and (pName contains "<" or pName contains ">") then
+      replace "<" with "&lt;" in pName
+      replace ">" with "&gt;" in pName
+      put ideDocsFetchLCSData(pName) into tEntries
+   end if
+   return tEntries
+end xtaDictionaryScriptEntries
+
+-- What is said after xTalk Script's entry of pName when a library has an
+-- entry of the name too ("browser" is a word of the glossary, and the
+-- Browser widget): which library, and how to read its entry. Empty when
+-- none has, and where the IDE cannot tell. xTalk Builder is not named: it
+-- shares many names, and no script can use it.
+private function xtaDictionaryAlsoIn pName
+   local tEntries, tKey, tLibrary, tLibraries, tError
+   try
+      put ideDocsFetchScriptData(pName) into tEntries
+   catch tError
+      return empty
+   end try
+   repeat with tKey = 1 to the number of elements of tEntries
+      put tEntries[tKey]["library"] into tLibrary
+      if tLibrary is an array or tLibrary is empty or tLibrary is kDictionaryMainLibrary or tLibrary is kDictionaryBuilderLibrary \
+            or tLibrary is among the lines of tLibraries then
+         next repeat
+      end if
+      put tLibrary & return after tLibraries
+   end repeat
+   if tLibraries is empty then
+      return empty
+   end if
+   delete the last char of tLibraries
+   sort lines of tLibraries
+   if the number of lines of tLibraries is 1 then
+      return "The library" && quote & tLibraries & quote && "has an entry named" && quote & pName & quote && \
+            "too. To read it, give library" && quote & tLibraries & quote && "with the term."
+   end if
+   return "Other libraries have an entry named" && quote & pName & quote && "too:" && xtaDictionaryLibraryList(tLibraries) & \
+         ". To read one, give its library with the term."
+end xtaDictionaryAlsoIn
 
 -- False when the Dictionary gives nothing at all: no entry to list, and
 -- none for "put", which every Dictionary of the language has. The IDE's
@@ -3842,6 +3914,8 @@ end xtaDictionaryOtherEntries
 -- name holds it. pOthers true: not xTalk Script's own.
 private function xtaDictionaryEntriesNamed pName, pLibrary, pOthers
    local tIndex, tLine, tLibraries, tLibrary, tEntries, tFound, tKey, tCount, tError
+   -- (the index has a name as it is written in a script)
+   put xtaDictionarySigns(pName) into pName
    put xtaDictionaryIndex() into tIndex
    if tIndex is not an array then
       return empty
@@ -3866,7 +3940,7 @@ private function xtaDictionaryEntriesNamed pName, pLibrary, pOthers
       end if
       try
          if tLibrary is kDictionaryMainLibrary then
-            put ideDocsFetchLCSData(pName) into tEntries
+            put xtaDictionaryScriptEntries(pName) into tEntries
          else
             put ideDocsFetchLibraryEntries(tLibrary) into tEntries
          end if
@@ -3874,7 +3948,7 @@ private function xtaDictionaryEntriesNamed pName, pLibrary, pOthers
          put empty into tEntries
       end try
       repeat with tKey = 1 to the number of elements of tEntries
-         if tEntries[tKey]["display name"] is pName then
+         if xtaDictionarySigns(tEntries[tKey]["display name"]) is pName then
             add 1 to tCount
             put tEntries[tKey] into tFound[tCount]
             put tLibrary into tFound[tCount]["library"]
@@ -4056,16 +4130,21 @@ end xtaDictionaryNarrowed
 -- could. Empty when the Dictionary cannot be read at all. It is made the
 -- first time it is needed, which reads every entry (about a third of a
 -- second for the 4,000 of OXT-Beyond's Dictionary), then kept, and made
--- again only when the Dictionary has other libraries than it had (an
--- extension installed or removed).
+-- again when the Dictionary has other libraries than it had (an extension
+-- installed or removed), or when the file it is kept in has changed (one
+-- brought up to date, with entries it did not have: xtaDictionaryStamp).
 function xtaDictionaryIndex
-   local tIndex, tNames, tOrdered, tName, tEntries, tPart, tLines, tLibraries, tError
+   local tIndex, tNames, tOrdered, tName, tEntries, tPart, tLines, tLibraries, tError, tStamp
    try
       put ideDocsFetchLibraryNames() into tNames
    catch tError
       put empty into tNames
    end try
-   if sDictionaryIndex is an array and sDictionaryIndex["names"] is tNames then
+   -- (after the call above: an IDE's first look at its documentation may
+   -- bring the file up to date)
+   put xtaDictionaryStamp() into tStamp
+   if sDictionaryIndex is an array and sDictionaryIndex["names"] is tNames and sDictionaryIndex["stamp"] is tStamp \
+         and tStamp is not "changing" then
       return sDictionaryIndex
    end if
    -- xTalk Script first, and xTalk Builder, which no script can call, last
@@ -4112,9 +4191,37 @@ function xtaDictionaryIndex
    put tLines into tIndex["lines"]
    put tLibraries into tIndex["libraries"]
    put tNames into tIndex["names"]
+   put tStamp into tIndex["stamp"]
    put tIndex into sDictionaryIndex
    return tIndex
 end xtaDictionaryIndex
+
+-- The size of the file the IDE keeps its documentation in, and when it was
+-- last written, to tell when what the index was made from has changed.
+-- "changing" when it was written less than two seconds ago: its time is
+-- in whole seconds, so it may be written once more and look the same.
+-- Empty where the IDE does not say where the file is.
+private function xtaDictionaryStamp
+   local tFolder, tFiles, tFile, tError
+   try
+      put revIDESpecialFolderPath("documentation cache") into tFolder
+      if tFolder is empty then
+         return empty
+      end if
+      put files(tFolder, "detailed") into tFiles
+   catch tError
+      return empty
+   end try
+   repeat for each line tFile in tFiles
+      if item 1 of tFile is "api.sqlite" then
+         if abs(the seconds - item 5 of tFile) < 2 then
+            return "changing"
+         end if
+         return item 2 of tFile & comma & item 5 of tFile
+      end if
+   end repeat
+   return empty
+end xtaDictionaryStamp
 
 -- Forgets the index, so that the next lookup that needs it reads the
 -- Dictionary again
@@ -4139,8 +4246,8 @@ private function xtaDictionaryLinesOf pEntries, pLibrary
       if tLibrary is an array or tLibrary is empty then
          put pLibrary into tLibrary
       end if
-      put xtaDictionaryIndexLine(tEntry["display name"], tEntry["Type"], tLibrary, tEntry["Summary"], \
-            xtaDictionaryCommaList(tEntry["Synonyms"]), xtaDictionaryCommaList(tEntry["Tags"]), tEntry["Introduced"]) & return after tLines
+      put xtaDictionaryIndexLine(xtaDictionarySigns(tEntry["display name"]), tEntry["Type"], tLibrary, tEntry["Summary"], \
+            xtaDictionarySigns(xtaDictionaryCommaList(tEntry["Synonyms"])), xtaDictionaryCommaList(tEntry["Tags"]), tEntry["Introduced"]) & return after tLines
    end repeat
    return tLines
 end xtaDictionaryLinesOf
