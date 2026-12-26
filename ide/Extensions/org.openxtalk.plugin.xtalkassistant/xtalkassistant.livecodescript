@@ -4534,6 +4534,7 @@ private function xtaRunTool pCall, pDeclared, pProvider
       case "check_code"
          return xtaToolCheck(xtaJsonText(xtaJsonMember(tInput, "code")), pDeclared)
       case "read_stack"
+         if xtaStackFileRefused(pCall["name"], tInput, tResult) then return tResult
          return xtaToolReadStack(xtaJsonText(xtaJsonMember(tInput, "stack")), xtaJsonText(xtaJsonMember(tInput, "id")), pProvider)
       case "last_error"
          return xtaToolLastError()
@@ -4550,6 +4551,7 @@ private function xtaRunTool pCall, pDeclared, pProvider
             put "Did not use look_at_card: the Settings do not let it send pictures of your cards" into tResult["summary"]
             return tResult
          end if
+         if xtaStackFileRefused(pCall["name"], tInput, tResult) then return tResult
          return xtaToolLookAtCard(xtaJsonText(xtaJsonMember(tInput, "stack")), xtaJsonText(xtaJsonMember(tInput, "card")), pProvider)
       case "make_changes"
       case "run_code"
@@ -4562,6 +4564,7 @@ private function xtaRunTool pCall, pDeclared, pProvider
             put "Did not use" && pCall["name"] & ": changing stacks and running code are turned off in the Settings" into tResult["summary"]
             return tResult
          end if
+         if xtaStackFileRefused(pCall["name"], tInput, tResult) then return tResult
          if pCall["name"] is "make_changes" then
             put the mainStacks into tStacks
             put xtaToolMakeChanges(tInput) into tResult
@@ -4581,6 +4584,108 @@ private function xtaRunTool pCall, pDeclared, pProvider
    put "Asked for a tool there is not:" && pCall["name"] into tResult["summary"]
    return tResult
 end xtaRunTool
+
+-- A tool's stack may be the path of a stack file that is not in memory,
+-- and the engine loads such a file when it is named. The user is asked
+-- first, in the window's bar, by every tool that takes a stack, as the
+-- xTalk MCP Bridge asks (the build library's kStackFileRule, "ask"). Up
+-- to 0.2.9 the file was loaded without a word. Open holds for that file
+-- while the IDE runs (xtaBuildAllowStackFile), and the tool then loads
+-- the stack, with no window; Don't Open is for this call alone. One of
+-- the IDE's own files is not asked about: the tool says that it is the
+-- IDE's.
+-- True when the tool pTool (pInput is its call's input) must not go on,
+-- because the user did not let the file be opened; xResult is then the
+-- tool's result. Nothing of the file is read to find this out.
+private function xtaStackFileRefused pTool, pInput, @xResult
+   local tName, tChanges, tFirst, tWork, tTarget, tFile, tShort, tFolder, tAnswer
+   put xtaJsonText(xtaJsonMember(pInput, "stack")) into tName
+   if word 1 to -1 of tName is empty then
+      return false
+   end if
+   -- A run names a stack only when it runs on one, and a batch that
+   -- begins by making a new stack is in that one (as the build library
+   -- reads them: when this and that differ, it refuses the file itself)
+   if pTool is "run_code" and toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "where"))) is not "stack" then
+      return false
+   end if
+   if pTool is "make_changes" then
+      put xtaJsonMember(pInput, "changes") into tChanges
+      if xtaJsonType(tChanges) is not "array" or xtaJsonCount(tChanges) is 0 then
+         return false
+      end if
+      put xtaJsonItem(tChanges, 1) into tFirst
+      if toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(tFirst, "action"))) is "create" \
+            and toLower(word 1 to -1 of xtaJsonText(xtaJsonMember(tFirst, "kind"))) is "stack" then
+         return false
+      end if
+   end if
+   put xtaWorkStack() into tWork
+   put xtaTargetStack(tName, tWork["stack"]) into tTarget
+   put tTarget["file"] into tFile
+   if tFile is empty then
+      return false
+   end if
+   set the itemDelimiter to slash
+   put item -1 of tFile into tShort
+   put item 1 to -2 of tFile into tFolder
+   if tFolder is empty then
+      put slash into tFolder
+   end if
+   put xtaAskUser("open", "Open the stack file" && quote & tShort & quote & "?", \
+         "It is in the folder" && tFolder & return & return & \
+         "Open loads the stack, with no window. The assistant asks as usual before it reads or changes it. This is asked once for each file.", \
+         "Open", empty, "Don't Open") into tAnswer
+   if tAnswer is "yes" then
+      xtaBuildAllowStackFile tFile
+      return false
+   end if
+   if tAnswer is "stop" then
+      put "The stack file" && tFile && "was not opened: the user pressed Stop." into xResult["text"]
+      put "Did not open the stack file" && quote & tShort & quote & ": you pressed Stop" into xResult["summary"]
+   else
+      put "The stack file" && tFile && "was not opened: the user said no. Do not ask again unless they ask you to." into xResult["text"]
+      put "You chose not to open the stack file" && quote & tShort & quote into xResult["summary"]
+   end if
+   put true into xResult["error"]
+   return true
+end xtaStackFileRefused
+
+-- The stack that read_stack is to read when its stack parameter (pName)
+-- names another than the one the user works on (pMain, the long id of
+-- its main stack, or empty) and its substacks: a stack of the user's in
+-- memory, or the stack of a file that the user let the assistant open
+-- (xtaStackFileRefused), as the other tools reach one (xtaTargetStack).
+-- A long id; or empty for the stack worked on and its substacks, and for
+-- a name that is no stack in memory and no file, which read_stack answers
+-- as it did. xProblem is why a stack or a file that is there is not read
+-- (one of the IDE's, one with a password).
+private function xtaOtherStackToRead pName, pMain, @xProblem
+   local tName, tSub, tTarget
+   put empty into xProblem
+   put word 1 to -1 of pName into tName
+   if tName is empty then
+      return empty
+   end if
+   if pMain is not empty then
+      if tName is the short name of pMain then
+         return empty
+      end if
+      repeat for each line tSub in the substacks of pMain
+         if tSub is tName then
+            return empty
+         end if
+      end repeat
+   end if
+   put xtaTargetStack(tName, pMain) into tTarget
+   if tTarget["stack"] is not empty then
+      return tTarget["stack"]
+   end if
+   if xtaBuildStackInMemory(tName) is not empty or there is a file tName then
+      put tTarget["problem"] into xProblem
+   end if
+   return empty
+end xtaOtherStackToRead
 
 -- The Dictionary: the entry named pTerm, of xTalk Script or of any library
 -- the IDE's Dictionary holds, or with the "search" of the call's input
@@ -4636,9 +4741,22 @@ end xtaToolCheck
 -- and pId as the outline gives them). The first time for a stack, the user
 -- is asked to allow it.
 private function xtaToolReadStack pStackName, pId, pProvider
-   local tWork, tMain, tName, tPassword, tError, tStack, tObject, tSub, tResult
+   local tWork, tMain, tName, tPassword, tError, tStack, tObject, tSub, tResult, tOther, tProblem
    put xtaWorkStack() into tWork
    put tWork["stack"] into tMain
+   -- Another stack than the one the user works on, named as the other
+   -- tools take one: read_stack reached only that one and its substacks,
+   -- so it had nothing to show of a stack file the user let it open
+   put xtaOtherStackToRead(pStackName, tMain, tProblem) into tOther
+   if tProblem is not empty then
+      put tProblem into tResult["text"]
+      put true into tResult["error"]
+      put "Found no stack to read" into tResult["summary"]
+      return tResult
+   end if
+   if tOther is not empty then
+      put xtaMainStackOf(tOther) into tMain
+   end if
    if tMain is empty or there is not a tMain then
       put "The user has no stack of their own open." into tResult["text"]
       put true into tResult["error"]
@@ -4668,7 +4786,9 @@ private function xtaToolReadStack pStackName, pId, pProvider
 
    -- The stack asked for: the main stack, or one of its substacks
    put tMain into tStack
-   if word 1 to -1 of pStackName is not empty and word 1 to -1 of pStackName is not tName then
+   if tOther is not empty then
+      put tOther into tStack
+   else if word 1 to -1 of pStackName is not empty and word 1 to -1 of pStackName is not tName then
       put empty into tStack
       repeat for each line tSub in the substacks of tMain
          if tSub is word 1 to -1 of pStackName then

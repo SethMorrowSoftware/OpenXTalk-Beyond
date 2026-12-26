@@ -2037,8 +2037,9 @@ end TestAnIDEStackByItsFolderIsNotTheWorkStack
 
 -- A tool of the assistant's given the path of a stack file that is not in
 -- memory loaded the file there and then, before anyone was asked about
--- reading it. It is left unloaded now, and the model is told that the file
--- is the user's to open
+-- reading it. It is left unloaded now unless the user says that it may be
+-- opened (the bar asks: TestAStackFileIsAskedAboutBeforeItIsLoaded), and
+-- the model is told that it was not
 on TestAToolDoesNotLoadAStackFile
    local tPort, tCalls, tDoc, tResult, tFile
    put sPrefsFolder & "/xtaTestOnDisk.livecode" into tFile
@@ -2052,15 +2053,16 @@ on TestAToolDoesNotLoadAStackFile
    delete stack "xtaTestOnDisk"
    TestAssert "the file is there, and its stack is not in memory", there is a file tFile and "xtaTestOnDisk" is not among the lines of the mainStacks
    put "Look at my other stack" into field "Prompt" of stack kWindow
-   TestAnswerAsks "yes"
+   TestAnswerAsks "no"
    dispatch "xtaSendPrompt" to stack kMain
    put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
    put xtaJsonGet(tDoc, "messages/3/content/1") into tResult
    TestDiagnostic xtaJsonText(xtaJsonMember(tResult, "content"))
    TestAssert "the file is not loaded", "xtaTestOnDisk" is not among the lines of the mainStacks
-   TestAssert "the model is told that it is not open, and where it is", xtaJsonText(xtaJsonMember(tResult, "content")) contains "is not open" \
+   TestAssert "the model is told that it was not opened, and where it is", xtaJsonText(xtaJsonMember(tResult, "content")) contains "was not opened" \
          and xtaJsonText(xtaJsonMember(tResult, "content")) contains tFile
-   TestAssert "and the user is asked nothing", sAsked is empty
+   TestAssert "and the user is asked once, about the file alone", the number of lines of sAsked is 1 \
+         and line 1 of sAsked begins with "Open the stack file"
    put empty into sAnswers
    delete file tFile
 end TestAToolDoesNotLoadAStackFile
@@ -4308,3 +4310,231 @@ on TestStopInTheLastToolSaysWhy
    TestAssert "with Go on", tLine > 0 and line tLine + 1 of tConversation is "Go on"
    delete stack "xtaTestWork"
 end TestStopInTheLastToolSaysWhy
+
+--------------------------------------------------------------------------------
+-- A stack file that a tool names by its path: the user is asked in the
+-- window's bar before it is loaded, by every tool that takes a stack
+
+-- A stack named pName, with a button and a script, saved as pFile and
+-- removed from memory again. The result is the id of its card.
+private command TestMakeStackFile pName, pFile
+   local tOldDefault, tCard
+   put the defaultStack into tOldDefault
+   create stack pName
+   set the defaultStack to pName
+   create button "OnDisk"
+   set the script of stack pName to "on xtaTestOnDisk" & return & "end xtaTestOnDisk"
+   put the id of card 1 of stack pName into tCard
+   set the defaultStack to tOldDefault
+   save stack pName as pFile
+   delete stack pName
+   return tCard
+end TestMakeStackFile
+
+-- Don't Open leaves the file alone, tells the model that the user said
+-- no, and is not remembered. Open loads the stack into memory, with no
+-- window, and the tool goes on; from then on that file is not asked about
+-- again. Before, the file was loaded without a word, and then it was
+-- refused with no way to say yes.
+on TestAStackFileIsAskedAboutBeforeItIsLoaded
+   local tPort, tCalls, tSave, tFile, tText, tContent
+   put sPrefsFolder & "/xtaTestOnDisk.livecode" into tFile
+   put "look_at_card" into tCalls[1]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ(tFile) & "}" into tCalls[1]["input"]
+   put tCalls[1] into tCalls[2]
+   put "save_stack" into tSave[1]["name"]
+   put tCalls[1]["input"] into tSave[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("There it is.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tSave)
+   TestQueueAnswer "200 OK", TestAnswer("It is not saved.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestMakeStackFile "xtaTestOnDisk", tFile
+   TestAssert "the file is there, and its stack is not in memory", there is a file tFile and "xtaTestOnDisk" is not among the lines of the mainStacks
+   put "Look at my other stack" into field "Prompt" of stack kWindow
+   -- Don't Open for the first call; for the second Open, and then Allow
+   -- when it asks to read the stack
+   TestAnswerAsks "no,yes,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the bar asks about the file, by its name", item 1 of line 1 of sAsked is ("Open the stack file" && quote & "xtaTestOnDisk.livecode" & quote & "?")
+   TestAssert "with its folder, and what Open does", item 2 of line 1 of sAsked contains ("It is in the folder" && sPrefsFolder) \
+         and item 2 of line 1 of sAsked contains "Open loads the stack; with no window."
+   TestAssert "and with no button to allow it for the session", item 3 of line 1 of sAsked is false
+   put TestToolResult(1) into tText
+   TestDiagnostic tText
+   TestAssert "Don't Open: the model is told that the user said no", TestToolResultIsError(1) \
+         and tText is ("The stack file" && tFile && "was not opened: the user said no. Do not ask again unless they ask you to.")
+   TestAssert "a no is not remembered: the next call asks again", item 1 of line 2 of sAsked is item 1 of line 1 of sAsked
+   TestAssert "after Open, reading the stack is asked about as for any stack", the number of lines of sAsked is 3 \
+         and item 1 of line 3 of sAsked is ("Let the assistant read your stack" && quote & "xtaTestOnDisk" & quote & "?")
+   TestAssert "the stack is loaded", "xtaTestOnDisk" is among the lines of the mainStacks
+   if "xtaTestOnDisk" is among the lines of the mainStacks then
+      TestAssert "into memory, with no window", the mode of stack "xtaTestOnDisk" is 0 \
+            and "xtaTestOnDisk" is not among the lines of the openStacks
+   end if
+   put xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content/2/content") into tContent
+   TestDiagnostic xtaJsonText(xtaJsonGet(tContent, "1/text"))
+   TestAssert "and the tool goes on: a picture of its card", xtaJsonText(xtaJsonGet(tContent, "1/text")) begins with "A picture of card id" \
+         and xtaJsonText(xtaJsonGet(tContent, "2/type")) is "image"
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "the window says what the user chose", \
+         ("You chose not to open the stack file" && quote & "xtaTestOnDisk.livecode" & quote) is among the lines of field "Conversation" of stack kWindow
+
+   -- The user removes the stack from memory; the yes holds for the file
+   if "xtaTestOnDisk" is among the lines of the mainStacks then
+      delete stack "xtaTestOnDisk"
+   end if
+   put "Save it" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "a yes holds for the file: only the save is asked about", the number of lines of sAsked is 1 \
+         and item 1 of line 1 of sAsked is ("Save the stack" && quote & "xtaTestOnDisk" & quote & "?")
+   TestAssert "and the stack is loaded again", "xtaTestOnDisk" is among the lines of the mainStacks
+   put empty into sAnswers
+   if "xtaTestOnDisk" is among the lines of the mainStacks then
+      delete stack "xtaTestOnDisk"
+   end if
+   xtaBuildTestOnlyStackFileRule empty
+   delete file tFile
+end TestAStackFileIsAskedAboutBeforeItIsLoaded
+
+-- Every tool that takes a stack asks the same way: reading it, changing
+-- it, running code on it and saving it. A run in the sandbox reads no
+-- stack parameter, and a batch that begins by making a new stack is in
+-- that one, so neither asks about the file.
+on TestEveryToolAsksAboutAStackFile
+   local tPort, tCalls, tFile, tStack, tIndex, tAsk
+   put sPrefsFolder & "/xtaTestOnDisk.livecode" into tFile
+   put TestQ("stack") & ":" & TestQ(tFile) into tStack
+   put "read_stack" into tCalls[1]["name"]
+   put "{" & tStack & "}" into tCalls[1]["input"]
+   put "make_changes" into tCalls[2]["name"]
+   put "{" & tStack & "," & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "}]}" into tCalls[2]["input"]
+   put "run_code" into tCalls[3]["name"]
+   put "{" & tStack & "," & TestQ("where") & ":" & TestQ("stack") & "," & TestQ("code") & ":" & TestQ("put the number of buttons") & "}" into tCalls[3]["input"]
+   put "save_stack" into tCalls[4]["name"]
+   put "{" & tStack & "}" into tCalls[4]["input"]
+   put "run_code" into tCalls[5]["name"]
+   put "{" & tStack & "," & TestQ("code") & ":" & TestQ("put 6 * 7") & "}" into tCalls[5]["input"]
+   put "make_changes" into tCalls[6]["name"]
+   put "{" & tStack & "," & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("stack") & "," & \
+         TestQ("name") & ":" & TestQ("xtaTestNewOne") & "}]}" into tCalls[6]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Then I leave it.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestMakeStackFile "xtaTestOnDisk", tFile
+   put "Work on my other stack" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no,no,no,no,no,no"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   put "Open the stack file" && quote & "xtaTestOnDisk.livecode" & quote & "?" into tAsk
+   TestAssert "read_stack, make_changes, a run on the stack and save_stack each ask about the file", item 1 of line 1 of sAsked is tAsk \
+         and item 1 of line 2 of sAsked is tAsk and item 1 of line 3 of sAsked is tAsk and item 1 of line 4 of sAsked is tAsk
+   repeat with tIndex = 1 to 4
+      TestDiagnostic TestToolResult(tIndex)
+      TestAssert "and tell the model that the user said no:" && tCalls[tIndex]["name"], TestToolResultIsError(tIndex) \
+            and TestToolResult(tIndex) begins with ("The stack file" && tFile && "was not opened: the user said no.")
+   end repeat
+   TestAssert "a run in the sandbox asks about the run alone", item 1 of line 5 of sAsked is "Run this code in a sandbox?"
+   TestAssert "and so does a batch that makes a new stack", item 1 of line 6 of sAsked is ("Apply this change to a new stack" && quote & "xtaTestNewOne" & quote & "?") \
+         and the number of lines of sAsked is 6
+   TestAssert "the file was never loaded", "xtaTestOnDisk" is not among the lines of the mainStacks
+   put empty into sAnswers
+   if "xtaTestOnDisk" is among the lines of the mainStacks then
+      delete stack "xtaTestOnDisk"
+   end if
+   delete file tFile
+end TestEveryToolAsksAboutAStackFile
+
+-- One of the IDE's own files is refused as before, and nobody is asked
+on TestAnIDEFileIsRefusedWithoutAQuestion
+   local tPort, tCalls, tFolder, tFile
+   put sPrefsFolder & "/Toolset" into tFolder
+   put tFolder & "/xtaTestPaletteOnDisk.livecode" into tFile
+   put "look_at_card" into tCalls[1]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ(tFile) & "}" into tCalls[1]["input"]
+   put "read_stack" into tCalls[2]["name"]
+   put tCalls[1]["input"] into tCalls[2]["input"]
+   put "save_stack" into tCalls[3]["name"]
+   put tCalls[1]["input"] into tCalls[3]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("That one is the IDE's.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create folder tFolder
+   xtaBuildTestOnlyIDEFolders tFolder
+   TestMakeStackFile "xtaTestPaletteOnDisk", tFile
+   put "Look at the IDE's palette" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes,yes,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestDiagnostic TestToolResult(1) && "/" && TestToolResult(2) && "/" && TestToolResult(3)
+   TestAssert "nobody is asked", sAsked is empty
+   TestAssert "each tool says that the file is the IDE's", TestToolResultIsError(1) and TestToolResult(1) contains "is one of the IDE's" \
+         and TestToolResultIsError(2) and TestToolResult(2) contains "is one of the IDE's" \
+         and TestToolResultIsError(3) and TestToolResult(3) contains "is one of the IDE's"
+   TestAssert "and the file is not loaded", "xtaTestPaletteOnDisk" is not among the lines of the mainStacks
+   put empty into sAnswers
+   if "xtaTestPaletteOnDisk" is among the lines of the mainStacks then
+      delete stack "xtaTestPaletteOnDisk"
+   end if
+   xtaBuildTestOnlyIDEFolders empty
+   delete file tFile
+   delete folder tFolder
+end TestAnIDEFileIsRefusedWithoutAQuestion
+
+-- read_stack reads the stack of a file the user let it open, as the other
+-- tools reach it: by the file's path, then by the stack's name. It read
+-- only the stack the user works on and its substacks, so after Open it
+-- would have had nothing to show. A name that is no stack and no file is
+-- answered as it was.
+on TestReadStackReadsAStackFileTheUserOpens
+   local tPort, tCalls, tNext, tFile, tText, tCard
+   put sPrefsFolder & "/xtaTestOnDisk.livecode" into tFile
+   TestMakeStackFile "xtaTestOnDisk", tFile
+   put the result into tCard
+   put "read_stack" into tCalls[1]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ(tFile) & "}" into tCalls[1]["input"]
+   put "read_stack" into tCalls[2]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ("xtaTestNobody") & "}" into tCalls[2]["input"]
+   put "read_stack" into tNext[1]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ("xtaTestOnDisk") & "," & TestQ("id") & ":" & tCard & "}" into tNext[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestToolAnswer(tNext)
+   TestQueueAnswer "200 OK", TestAnswer("It has one button.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "Read my other stack" into field "Prompt" of stack kWindow
+   -- (Open, Allow for the file's stack, and Allow for the stack in front,
+   -- which the call that names nobody asks to read first, as it did)
+   TestAnswerAsks "yes,yes,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the file is asked about, then reading its stack", the number of lines of sAsked is 3 \
+         and item 1 of line 1 of sAsked is ("Open the stack file" && quote & "xtaTestOnDisk.livecode" & quote & "?") \
+         and item 1 of line 2 of sAsked is ("Let the assistant read your stack" && quote & "xtaTestOnDisk" & quote & "?")
+   put TestToolResult(1) into tText
+   TestDiagnostic tText
+   TestAssert "the stack of the file is read, with its script", not TestToolResultIsError(1) and tText contains (quote & "xtaTestOnDisk" & quote) \
+         and tText contains "on xtaTestOnDisk"
+   TestAssert "and not the stack in front", not (tText contains "xtaTestWork")
+   TestAssert "it is loaded with no window", "xtaTestOnDisk" is among the lines of the mainStacks and "xtaTestOnDisk" is not among the lines of the openStacks
+   put TestToolResult(2) into tText
+   TestDiagnostic tText
+   TestAssert "a name that is no stack and no file is answered as it was", TestToolResultIsError(2) \
+         and tText begins with ("The stack" && quote & "xtaTestWork" & quote && "has no substack" && quote & "xtaTestNobody" & quote & ".")
+   put TestLastResult(3, 1) into tText
+   TestDiagnostic tText
+   TestAssert "its card is then read by the stack's name and the card's id", sServed is 3 and tText contains (quote & "OnDisk" & quote) \
+         and not (tText contains "has no substack")
+   put empty into sAnswers
+   if "xtaTestOnDisk" is among the lines of the mainStacks then
+      delete stack "xtaTestOnDisk"
+   end if
+   delete stack "xtaTestWork"
+   xtaBuildTestOnlyStackFileRule empty
+   delete file tFile
+end TestReadStackReadsAStackFileTheUserOpens
