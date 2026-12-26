@@ -3405,3 +3405,41 @@ on TestALocalServersAnswerInParts
    revIDESetPreference "cXTalkAssistant,model,openai", empty
    put empty into $OPENAI_API_KEY
 end TestALocalServersAnswerInParts
+
+--------------------------------------------------------------------------------
+-- Pictures stay with their results for Anthropic (above), so a long
+-- conversation could come to send more of them than a request may hold:
+-- after thirty, a new one is not sent, and the model is told so. Those
+-- sent before stay as they were sent.
+
+on TestPicturesAreSentUpToAsManyAsARequestHolds
+   local tPort, tCalls, tIndex, tBody
+   set the caseSensitive to true
+   repeat with tIndex = 1 to 16
+      put "look_at_card" into tCalls[tIndex]["name"]
+      put "{}" into tCalls[tIndex]["input"]
+   end repeat
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Seen.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("Seen again.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   set the defaultStack to "xtaTestWork"
+   create button "Hello"
+   put "How does my card look?" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes,yes,yes,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked twice", sServed is 2
+   TestAssert "sixteen pictures go with their results", TestCount(TestBodyOf(sRequests[2]), "image/png") is 16
+   put "And now?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "asked four times", sServed is 4
+   put TestBodyOf(sRequests[4]) into tBody
+   TestDiagnostic TestCount(tBody, "image/png") && TestCount(tBody, "The picture is not sent")
+   TestAssert "thirty pictures at most", TestCount(tBody, "image/png") is 30
+   TestAssert "the model is told of the two that are not sent", TestCount(tBody, "The picture is not sent: this conversation has sent as many pictures as it can.") is 2
+   TestAssert "the first sixteen are sent as they were", TestMessageOf(4, 3) is TestMessageOf(2, 3)
+   delete stack "xtaTestWork"
+end TestPicturesAreSentUpToAsManyAsARequestHolds
