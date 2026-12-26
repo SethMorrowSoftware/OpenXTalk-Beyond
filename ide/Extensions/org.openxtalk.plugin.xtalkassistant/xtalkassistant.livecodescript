@@ -4825,6 +4825,10 @@ private function xtaToolLastError
    else
       put tError["text"] into tResult["text"]
       put "Read the last error, in" && tError["name"] into tResult["summary"]
+      -- (the user has not let the assistant read that stack: xtaLastError)
+      if tError["left"] is true then
+         put ", without the lines of its script" after tResult["summary"]
+      end if
    end if
    put false into tResult["error"]
    return tResult
@@ -5615,9 +5619,14 @@ end xtaUndone
 -- (not one of the IDE's): an array with "text" (for the model: the engine's
 -- messages, then the lines of the script around the error, when the script
 -- can be read) and "name" (the object, for the user), or empty when there
--- is none
-private function xtaLastError
-   local tErrors, tIndex, tFound, tWhere, tObject, tStack, tName, tScript, tExcerpt, tPassword, tError, tResult
+-- is none. The lines of a script go to the provider only when the user
+-- lets the assistant read that stack (read_stack asks them), or asked for
+-- the error to be explained themselves (pAsked true: More > Explain the
+-- Last Error): before, the tool last_error, which asks nothing, sent them
+-- also after the user chose Don't Allow. Left out, the text says so, and
+-- "left" is true.
+private function xtaLastError pAsked
+   local tErrors, tIndex, tFound, tWhere, tObject, tStack, tName, tScript, tExcerpt, tPassword, tError, tResult, tMain
    if there is not a stack kErrorHook then
       return empty
    end if
@@ -5672,7 +5681,15 @@ private function xtaLastError
       end try
       put xtaScriptExcerpt(tScript, tWhere["line"]) into tExcerpt
       if tExcerpt is not empty then
-         put return & "The script of" && tName & ", around line" && tWhere["line"] & ":" & return & tExcerpt after tResult["text"]
+         put xtaMainStackOf(tStack) into tMain
+         if pAsked is true or sReadAllowed[tMain] is true then
+            put return & "The script of" && tName & ", around line" && tWhere["line"] & ":" & return & tExcerpt after tResult["text"]
+         else
+            put return & "The lines of the script around line" && tWhere["line"] && "were left out: the user has not let the assistant read the stack" && \
+                  quote & the short name of tMain & quote & ". To see them, use read_stack, which asks the user first, or ask the user to show you the handler." \
+                  after tResult["text"]
+            put true into tResult["left"]
+         end if
       end if
    end if
    put tName into tResult["name"]
@@ -5714,7 +5731,7 @@ private command xtaExplainLastError
    if sBusy is true or there is not a stack kWindow then
       exit xtaExplainLastError
    end if
-   put xtaLastError() into tError
+   put xtaLastError(true) into tError
    if tError is empty then
       answer information "The IDE has shown no error in your scripts since the xTalk Assistant was turned on." titled kTitle
       exit xtaExplainLastError
