@@ -1512,8 +1512,9 @@ end xtbErrorMessage
 -- of it, so that a value that depends on the object (a menu's
 -- menuHistory, for one) is tried as it would be. They are made in a hidden
 -- stack with messages locked, and the stack goes when the batch is
--- checked. A stack's properties and a widget's are not tried: a stack
--- cannot be copied without its file, and a widget kind may not be.
+-- checked. A stack cannot be copied without its file, so a stack's values
+-- are tried on a new hidden stack (xtbTryOnStandInStack). A widget's are
+-- not tried: a widget kind may not be.
 
 -- The problem with pChange's values, or empty
 private function xtbTryOnStandIn pChange, pPlan, pRefs
@@ -1529,8 +1530,11 @@ private function xtbTryOnStandIn pChange, pPlan, pRefs
    else
       put pChange["objectType"] into tType
    end if
-   if tType is "stack" or tType is "widget" then
+   if tType is "widget" then
       return empty
+   end if
+   if tType is "stack" then
+      return xtbTryOnStandInStack(pChange)
    end if
    put xtbStandIn(pChange, tType) into tObject
    if tObject is empty then
@@ -1564,6 +1568,56 @@ private function xtbTryOnStandIn pChange, pPlan, pRefs
    unlock messages
    return tProblem
 end xtbTryOnStandIn
+
+-- What the stand-in of a stack is not given: what would show it, cover
+-- the screen or change the menus, and the card to be on, which only the
+-- real stack has
+constant kNotOnStandInStack = "visible,invisible,showing,iconic,fullscreen,currentCard,menubar"
+
+-- The problem with the values pChange gives a stack, or empty. They are
+-- set on a new hidden stack, which goes at once. If none can be made,
+-- nothing is tried, as before.
+private function xtbTryOnStandInStack pChange
+   local tOldDefault, tStandIn, tIndex, tName, tValue, tProblem, tError
+   if the number of elements of pChange["properties"] is 0 then
+      return empty
+   end if
+   put kStandInStack & "Stack" into tStandIn
+   put the defaultStack into tOldDefault
+   lock messages
+   try
+      if there is a stack tStandIn then
+         delete stack tStandIn
+      end if
+      create invisible stack tStandIn
+      set the _ideoverride of stack tStandIn to true
+   catch tError
+      put empty into tStandIn
+   end try
+   set the defaultStack to tOldDefault
+   if tStandIn is not empty then
+      repeat with tIndex = 1 to the number of elements of pChange["properties"]
+         put pChange["properties"][tIndex]["name"] into tName
+         if tName is among the items of kNotOnStandIn or tName is among the items of kNotOnStandInStack then
+            next repeat
+         end if
+         put pChange["properties"][tIndex]["value"] into tValue
+         try
+            set tName of stack tStandIn to tValue
+         catch tError
+            put "setting" && tName && "to" && quote & xtbShort(tValue) & quote && "failed:" && xtbErrorMessage(tError) into tProblem
+            exit repeat
+         end try
+      end repeat
+      try
+         delete stack tStandIn
+      catch tError
+      end try
+      set the defaultStack to tOldDefault
+   end if
+   unlock messages
+   return tProblem
+end xtbTryOnStandInStack
 
 -- A stand-in for pChange's object, of type pType, in the stand-in stack
 private function xtbStandIn pChange, pType

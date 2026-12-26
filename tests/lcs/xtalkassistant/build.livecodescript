@@ -2118,6 +2118,26 @@ on TestARealTableField
          and the cREVGeneral["table"] of field "Plain" of card 1 of tStack is empty
 end TestARealTableField
 
+-- A stack's values are tried on a hidden stack before the user is asked,
+-- as the values of a control are
+on TestAStacksValuesAreTriedFirst
+   local tStack, tPlan, tApplied, tDefault
+   put TestUserStack() into tStack
+   put the defaultStack into tDefault
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`title`:`Mine`,`width`:`wide`}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a width that no stack takes is found by the plan", tPlan["ok"] is false and tPlan["problems"] contains "change 1: setting width to " & quote & "wide" & quote & " failed"
+   TestAssert "on a stand-in that has gone", there is not a stack "revXTalkAssistantStandInStack" and the defaultStack is tDefault
+   TestAssert "and the stack is as it was", the title of tStack is not "Mine"
+
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:`stack`,`properties`:{`title`:`Mine`,`width`:321,`resizable`:false}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "values that a stack takes pass", tPlan["ok"] is true and there is not a stack "revXTalkAssistantStandInStack"
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "and are set on the stack itself", tApplied["ok"] is true and the title of tStack is "Mine" and the width of tStack is 321 \
+         and the resizable of tStack is false
+end TestAStacksValuesAreTriedFirst
+
 -- What xtaCodeScan finds in code written with ` for each double quote
 private function TestScan pCode
    replace "`" with quote in pCode
