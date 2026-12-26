@@ -3,7 +3,8 @@
 # of a breakpoint stayed white, and on Linux its words, the appearance's,
 # were white on it. There it has the pane's own dark colour under white
 # words now, as a row of the list of errors has
-# (revseerrortemplatebehavior). The light appearance is as it was.
+# (revseerrortemplatebehavior). In the light appearance the row that is
+# chosen had white words on a light grey; now they are black there.
 file: Toolset/palettes/script editor/revscripteditor.8.rev
 object: group "Breakpoint Template" of card "Templates" of stack "revSETemplate"
 replace:
@@ -59,7 +60,10 @@ replace:
 |end itemHilite|
 with:
 |   if seGetPlatform() is not "MacOS" then|
-|      set the textColor of field "Details" of me to "255,255,255"|
+|      -- OXT-Beyond: black or white, whichever is read better on that colour|
+|      -- (in the light appearance it is a light grey, and the words were|
+|      -- white on it)|
+|      set the textColor of field "Details" of me to revIDEHilitedTextColor(tHiliteColor, false, "Linux")|
 |   end if|
 |   -- (a row that was not chosen has no background in the dark appearance)|
 |   set the opaque of field "Details" of me to true|
@@ -119,7 +123,10 @@ replace:
 |end itemHilite|
 with:
 |   if seGetPlatform() is not "MacOS" then|
-|      set the textColor of field "Details" of me to "255,255,255"|
+|      -- OXT-Beyond: black or white, whichever is read better on that colour|
+|      -- (in the light appearance it is a light grey, and the words were|
+|      -- white on it)|
+|      set the textColor of field "Details" of me to revIDEHilitedTextColor(tHiliteColor, false, "Linux")|
 |   end if|
 |   -- (a row that was not chosen has no background in the dark appearance)|
 |   set the opaque of field "Details" of me to true|

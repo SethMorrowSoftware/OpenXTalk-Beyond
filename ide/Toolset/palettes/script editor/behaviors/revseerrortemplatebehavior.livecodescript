@@ -108,7 +108,10 @@ command itemHilite
    end if
    
    if seGetPlatform() is not "MacOS" then
-      set the textColor of field 1 of me to "255,255,255"
+      -- OXT-Beyond: black or white, whichever is read better on that colour
+      -- (in the light appearance it is a light grey, and the words were
+      -- white on it)
+      set the textColor of field 1 of me to revIDEHilitedTextColor(tHiliteColor, false, "Linux")
    end if
    set the opaque of field 1 of me to true
    set the backgroundColor of field 1 of me to tHiliteColor

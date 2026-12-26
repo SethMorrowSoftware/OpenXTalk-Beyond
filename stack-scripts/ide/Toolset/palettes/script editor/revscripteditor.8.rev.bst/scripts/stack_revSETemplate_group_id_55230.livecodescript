@@ -105,7 +105,10 @@ command itemHilite
    end if
    
    if seGetPlatform() is not "MacOS" then
-      set the textColor of field "Details" of me to "255,255,255"
+      -- OXT-Beyond: black or white, whichever is read better on that colour
+      -- (in the light appearance it is a light grey, and the words were
+      -- white on it)
+      set the textColor of field "Details" of me to revIDEHilitedTextColor(tHiliteColor, false, "Linux")
    end if
    -- (a row that was not chosen has no background in the dark appearance)
    set the opaque of field "Details" of me to true
