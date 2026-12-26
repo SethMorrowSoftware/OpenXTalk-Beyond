@@ -806,6 +806,39 @@ class ControlsThatOpenAMenu(unittest.TestCase):
         self.assertLess(part.index('tourCheckMenuButton'), part.index('\n   end if\n'))
 
 
+class AnEmptyFieldIsClicked(unittest.TestCase):
+    """The step controls, on every system: an empty field that has the focus
+    takes a key when it is clicked after a row of a list that takes no focus.
+    With the engine of 0.2.10 it takes none, and the step fails."""
+
+    def setUp(self):
+        with open(TOUR, encoding='utf-8-sig') as f:
+            self.tour = f.read()
+        self.check = handler(self.tour, 'command', 'tourCheckEmptyField')
+
+    def test_the_clicks_and_the_keys_in_their_order(self):
+        did = re.findall(r'^   (click at .*|type ".*"|put empty into field "Name"|tourCtlCheck [^,]*)', self.check, re.M)
+        self.assertEqual(did, [
+            'click at the loc of field "Name"', 'type "a"', 'tourCtlCheck tText is "a"', 'put empty into field "Name"',
+            'click at item 1 of tLine + 4, (item 2 of tLine + item 4 of tLine) div 2',
+            'tourCtlCheck the hilitedLine of field "Rows" is 2',
+            'tourCtlCheck the focusedObject is the long id of field "Name"',
+            'click at the loc of field "Name"', 'type "b"', 'tourCtlCheck tText is "b"'])
+
+    def test_the_list_takes_no_focus(self):
+        for line in ('set the lockText of field "Rows" to true', 'set the listBehavior of field "Rows" to true',
+                     'set the traversalOn of field "Rows" to false'):
+            self.assertIn(line, self.check)
+        # clicks are a user's with the browse tool only
+        self.assertLess(self.check.index('choose browse tool'), self.check.index('click at'))
+
+    def test_it_runs_on_every_system_and_gives_back_what_it_had(self):
+        step = handler(self.tour, 'on', 'tour_controls')
+        # (three spaces: in no block of the step, so not left out on the Mac)
+        self.assertIn('\n   end if\n   tourCheckEmptyField\n', step)
+        self.assertIn('choose tTool\n   set the defaultStack to tDefault\n   delete stack kEmptyField', self.check)
+
+
 class LongMenu(unittest.TestCase):
     """The step menu-long: a menu longer than the screen shows, at each end
     where it goes on, an arrow that stands out from the menu. Up to 0.2.10

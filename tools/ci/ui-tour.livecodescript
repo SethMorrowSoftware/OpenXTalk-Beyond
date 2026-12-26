@@ -91,6 +91,7 @@ constant kSteps = "appearance,screen,tools,tooltip-tools,hover-tools,tools-vecto
 constant kSample = "OXT Tour Sample"
 constant kControls = "OXT Tour Controls"
 constant kMenuButtons = "OXT Tour Menu Buttons"
+constant kEmptyField = "OXT Tour Empty Field"
 -- the card's own colour in the step controls (tourNearCardColour)
 constant kCardOwnColour = "60,170,90"
 -- The inspector's sections for a button, as the icons in its header name
@@ -3024,6 +3025,7 @@ on tour_controls
       tourCtlCheck tOn >= tOff * 0.75, "an option menu that has the focus can be read (" & tOn && "to" && tOff && "without it)"
       tourCheckMenuButton
    end if
+   tourCheckEmptyField
 
    -- The window colour: on the Mac in light mode the card turns the
    -- system's window colour and back; in dark mode it is that colour
@@ -3163,6 +3165,54 @@ command tourCheckMenuButton
    end try
    tourRecord "INFO controls: the menuButton was looked at after Escape and after a second click"
 end tourCheckMenuButton
+
+-- An empty field that has the keyboard focus takes keys again when it is
+-- clicked, after a click in a list that takes no focus (its traversalOn is
+-- false). The field keeps the focus and its caret through that click, but it
+-- is not the selectedField any more, and up to 0.2.10 a click in it changed
+-- that only if it had text: it stayed deaf (engine/src/field.cpp,
+-- MCField::mdown)
+command tourCheckEmptyField
+   local tDefault, tTool, tText, tLine
+   put the defaultStack into tDefault
+   put the tool into tTool
+   lock messages
+   create stack kEmptyField
+   set the rect of stack kEmptyField to "240,160,520,300"
+   set the defaultStack to kEmptyField
+   create field "Name"
+   set the rect of field "Name" to "10,10,130,36"
+   create field "Rows"
+   set the rect of field "Rows" to "150,10,270,120"
+   put "One" & return & "Two" & return & "Three" into field "Rows"
+   set the lockText of field "Rows" to true
+   set the listBehavior of field "Rows" to true
+   set the traversalOn of field "Rows" to false
+   unlock messages
+   go stack kEmptyField
+   choose browse tool
+   tourWait 500
+   set the defaultStack to kEmptyField
+
+   click at the loc of field "Name"
+   type "a"
+   put field "Name" into tText
+   tourCtlCheck tText is "a", "an empty field that is clicked takes a key (" & tText & ")"
+   put empty into field "Name"
+   put the formattedRect of line 2 of field "Rows" into tLine
+   click at item 1 of tLine + 4, (item 2 of tLine + item 4 of tLine) div 2
+   tourCtlCheck the hilitedLine of field "Rows" is 2, "a click in a list that takes no focus chooses its line (" & the hilitedLine of field "Rows" & ")"
+   tourCtlCheck the focusedObject is the long id of field "Name", "and leaves the field the focus (" & the focusedObject & ")"
+   click at the loc of field "Name"
+   type "b"
+   put field "Name" into tText
+   tourCtlCheck tText is "b", "the empty field takes a key when it is clicked after that (" & tText & ")"
+
+   choose tTool
+   set the defaultStack to tDefault
+   delete stack kEmptyField
+   tourRecord "INFO controls: an empty field was clicked before and after a list that takes no focus"
+end tourCheckEmptyField
 
 command tourCtlCheck pTrue, pWhat
    add 1 to sCtlChecks
