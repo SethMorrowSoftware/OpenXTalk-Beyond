@@ -20,10 +20,11 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- the Menu Builder's "Create a New Menu Bar" and in Plugin Settings, and in
 -- Ubuntu's font in Replicate and the icon chooser; buttons and menus were
 -- lower than a Mac's, which lost their upper edge; and the groups of three
--- windows had no frame on a Mac.
+-- windows had no frame on a Mac. The Tools palette's options cut "Vector
+-- Shapes" off.
 
 -- Each window's file in Toolset/palettes, and its stack
-constant kWindows = "revrotate.livecode:revRotate,revmenumanager.rev:revMenuManager,revmenumanager.rev:revNewMenu,revmenumanager.rev:revMenuDialog,revplugineditor.rev:revPlugInEditor,revaddlibrarystack.livecode:revAddLibraryStack,revmessagewatcher.rev:revSuppressMessages,replicate.oxtstack:revReplicate,reviconchooser.rev:revIconChooser"
+constant kWindows = "revrotate.livecode:revRotate,revmenumanager.rev:revMenuManager,revmenumanager.rev:revNewMenu,revmenumanager.rev:revMenuDialog,revplugineditor.rev:revPlugInEditor,revaddlibrarystack.livecode:revAddLibraryStack,revmessagewatcher.rev:revSuppressMessages,replicate.oxtstack:revReplicate,reviconchooser.rev:revIconChooser,tools/toolsPopupOptions.oxtstack:toolsPopupOptions"
 
 -- The windows whose groups have the system's frame, and how many
 constant kFramed = "revRotate:1,revSuppressMessages:2,revMenuManager:3"
@@ -49,7 +50,8 @@ on TestTeardown
    put empty into sMac
    lock messages
    repeat for each line tStack in the mainStacks
-      if tStack begins with "rev" and tStack is not among the lines of sLoaded then delete stack tStack
+      if tStack is among the lines of sLoaded then next repeat
+      if tStack begins with "rev" or tStack is "toolsPopupOptions" then delete stack tStack
    end repeat
    unlock messages
 end TestTeardown
