@@ -6152,6 +6152,14 @@ constant kScanStructure = "on,command,function,private,getprop,setprop,before,af
 -- Words that a bracket may follow without being a function called
 constant kScanWords = "the,of,in,into,to,from,at,with,without,and,or,not,is,a,an,among,contains,mod,div,bitand,bitor,bitxor,bitnot,by,for,each,while,until,times,step,as,onto,this,me,it,there,no,any,first,second,third,fourth,fifth,sixth,seventh,eighth,ninth,tenth,last,middle,mid,previous,prev,char,chars,character,characters,word,words,line,lines,item,items,token,tokens,byte,bytes,codepoint,codepoints,codeunit,codeunits,sentence,sentences,paragraph,paragraphs,segment,segments,trueword,truewords,element,elements,key,button,btn,buttons,field,fld,fields,image,img,images,graphic,grc,graphics,group,grp,groups,background,bg,bkgnd,backgrounds,card,cd,cards,stack,stacks,scrollbar,sb,scrollbars,player,players,widget,widgets,control,controls,window,audioclip,videoclip,eps,menu,menuitem,layer,part,url,file,folder,directory,process,socket,driver,printer,down,up,begins,ends,within,through,thru,empty,true,false"
 
+-- Words of the language that neither those lists nor the engine's own
+-- (the commandNames, functionNames, propertyNames, constantNames) have
+constant kScanKnown = "abgr,ac,acs,ae,aiff,alias,aligned,all,anchor,append,appending,appleevent,application,argb,array,ascending,ascii,audioclips,back,backward,barn,best,better,bgra,bgs,binary,bit,bkgnds,black,blinds,bmp,bookmark,boolean,box,browse,browser,btns,bucket,callback,caller,can,cds,center,cert,certificate,checkerboard,cipher,class,closed,color,colorpalette,connections,content,cookie,curl,current,cursors,curve,data,datagram,datagrams,dateitems,datetime,descending,dialog,dialogs,digest,display,dissolve,document,door,dropper,editing,effect,effects,elevated,epss,error,extension,eye,failure,fast,finding,finish,flc,flds,fli,font,forever,forth,forward,front,gif,globally,good,gray,grcs,grey,grps,header,hint,horizontal,host,httponly,hypercard,imgs,info,information,initially,int1,int1s,int2,int2s,int4,int4s,int8,int8s,integer,international,inverse,iris,iv,jpeg,keyword,lasso,layers,level,link,listener,logical,macseticon,magnifier,marked,markup,mask,matching,menuitems,message,messages,metacard,moves,moving,msg,neither,newest,normal,nothing,numeric,only,optimized,options,out,oval,page,paint,parts,passphrase,path,pause,pbm,pencil,pgm,picture,plain,playing,png,pnm,point,pointer,poly,polygon,port,ppm,preserving,printing,privatekey,program,proj,project,public,publickey,quality,question,raw,reading,real,real4,real4s,real8,real8s,really,recent,recursively,referringstack,reg,regex,regular,rel,relative,replacing,resource,resume,returnid,rgba,rounded,rsa,salt,sbs,sender,session,setup,shrink,slow,slowly,snapshot,sql,standard,standarderror,standardinput,standardoutput,stderr,stdin,stdout,stretch,strictly,string,styles,success,supercard,taskbar,tempo,titlebar,titled,types,uint1,uint1s,uint2,uint2s,uint4,uint4s,uint8,uint8s,ulaw,unicode,update,updating,urlheader,urlresult,using,var,vc,vcs,venetian,verification,vertical,very,video,videoclips,waiting,warning,wave,wd,where,white,whole,wildcard,wipe,wrap,writing,xbm,xwd"
+-- Words that a variable, or a name without its quotes, may come right
+-- after. After any other word, after a variable, a number, a literal or a
+-- closed bracket, such a name begins another statement (xtbScanSplitLine)
+constant kScanBeforeOperand = "the,of,in,into,to,from,at,with,without,and,or,not,is,a,an,among,contains,mod,div,bitand,bitor,bitxor,bitnot,wrap,by,for,each,while,until,step,as,onto,on,no,before,after,begins,ends,within,through,thru,using,where,char,chars,character,characters,word,words,line,lines,item,items,token,tokens,byte,bytes,codepoint,codepoints,codeunit,codeunits,sentence,sentences,paragraph,paragraphs,segment,segments,trueword,truewords,element,elements,key,button,btn,field,fld,image,img,graphic,grc,group,grp,background,bg,bkgnd,card,cd,stack,scrollbar,sb,player,widget,control,window,audioclip,videoclip,eps,menu,menuitem,layer,part,id,url,file,folder,directory,process,socket,driver,printer,alias,variable,local,global,filter,clear,type,titled,question,error,warning,info,information,password,passphrase,program,message,port,pattern,regex,wildcard,matching,whole,normal,string,salt,iv,digest,certificate,mask,format,tempo,size,array,script,document,urlresult,path,if,switch,case,catch"
+
 -- Reads pCode (statements, handlers or both) and returns an array:
 --    risks     what it seems to use that cannot be undone (see xtaRiskScan)
 --    unseen    what keeps the scan from vouching for it, one per line, each
@@ -6174,10 +6182,12 @@ function xtaCodeScan pCode
    local tScan, tParts, tRunParts, tCode, tAll, tRisks, tLiteral, tUnseen, tRest
    put xtbScanParts(pCode) into tParts
    put tParts["code"] into tCode
-   put tCode into tAll
+   -- (what is looked for is looked for in whole lines too: a line split
+   -- where it should not be hides nothing)
+   put tParts["lines"] & return & tCode into tAll
    if tParts["run"] is not empty then
       put xtbScanParts(tParts["run"]) into tRunParts
-      put return & tRunParts["code"] after tAll
+      put return & tRunParts["lines"] & return & tRunParts["code"] after tAll
    end if
    put tParts["literals"] into tScan["literals"]
 
@@ -6242,7 +6252,7 @@ function xtaCodeScan pCode
    if matchText(tAll, "\bprint\b") or matchText(tAll, "\bopen\s+printing\b") or matchText(tAll, "\brevprint") then
       put "printing" & return after tRisks
    end if
-   if matchText(tAll, "\bsend\b[^\n]*\bin\s+[0-9a-z(]") then
+   if matchText(tAll, "\bsend\b[^\n]*\bin\s+[-+.0-9a-z(\x22]") then
       put "messages sent for later" & return after tRisks
    end if
    if matchText(tAll, "(?m)^\s*(do|debugdo)\b") or xtbScanBuiltIn(tAll, "value|merge") or tParts["built"] is true then
@@ -6353,7 +6363,9 @@ end xtbScanBuiltIn
 -- pCode as the scan reads it. An array: "code" (lower case, one statement
 -- per line: comments taken out, the text of each literal blanked but for a
 -- url's scheme, continued lines joined, and what follows ";", "then" and
--- "else" on a line of its own), "literals" (the text of the literals, one
+-- "else", or another statement with nothing between them, on a line of its
+-- own), "lines" (the same, with such statements left together),
+-- "literals" (the text of the literals, one
 -- per line, in the order of the code's quotes), "run" (the literals that
 -- the code runs as code: those of do, the message of send, call and
 -- dispatch, those beside value and merge) and "built" (true when what a
@@ -6401,6 +6413,8 @@ private function xtbScanParts pCode
    put replaceText(tJoined, "\bthen\b", "then" & return) into tJoined
    put replaceText(tJoined, "\belse\b", return & "else" & return) into tJoined
    delete the last char of tJoined
+   put tJoined into tParts["lines"]
+   put xtbScanSplit(tJoined) into tJoined
    put tJoined into tParts["code"]
    put tLiterals into tParts["literals"]
    delete the last char of tParts["literals"]
@@ -6433,6 +6447,87 @@ private function xtbScanParts pCode
    end repeat
    return tParts
 end xtbScanParts
+
+-- What each word of the language is to the scan: "starts" when a statement
+-- can begin with it, "known" otherwise; and the words of
+-- kScanBeforeOperand. Worked out once.
+local sScanWords, sScanBefore
+
+-- pCode (as xtbScanParts has it, in lower case) with each statement on a
+-- line of its own: the engine takes a second one on a line with nothing
+-- between them (put 1 into x doThis), and looking at a line's first word
+-- alone did not see it
+private function xtbScanSplit pCode
+   local tWord, tLine, tOut
+   if sScanWords is not an array then
+      repeat for each line tWord in (the functionNames & return & the propertyNames & return & the constantNames)
+         put "known" into sScanWords[toLower(tWord)]
+      end repeat
+      repeat for each item tWord in (kScanStructure & comma & kScanWords & comma & kScanKnown)
+         put "known" into sScanWords[tWord]
+      end repeat
+      repeat for each line tWord in (the commandNames & return & "global")
+         if tWord is "global" or tWord is not among the items of kScanStructure then
+            put "starts" into sScanWords[toLower(tWord)]
+         end if
+      end repeat
+      repeat for each item tWord in kScanBeforeOperand
+         put true into sScanBefore[tWord]
+      end repeat
+   end if
+   repeat for each line tLine in pCode
+      put xtbScanSplitLine(tLine) & return after tOut
+   end repeat
+   delete the last char of tOut
+   return tOut
+end xtbScanSplit
+
+-- One line of xtbScanSplit's: a new line goes before each word that a
+-- statement can begin with (a command of the engine's, or a name that is
+-- no word of the language) where the word before it ends an operand
+private function xtbScanSplitLine pLine
+   local tRest, tOut, tFrom, tTo, tToken, tSpace, tIsFirst, tEnds, tPrevious
+   if word 1 of pLine is among the items of "on,command,function,private,getprop,setprop,before,after" \
+         or (word 1 of pLine is "end" and word 2 of pLine is not among the items of "if,repeat,switch,try") then
+      -- (the first or the last line of a handler)
+      return pLine
+   end if
+   put pLine into tRest
+   put true into tIsFirst
+   put false into tEnds
+   repeat while matchChunk(tRest, "(\x22[^\x22]*\x22|0x[0-9a-f]+|[0-9]+\.?[0-9]*(?:e[-+]?[0-9]+)?|[$a-z_\x{80}-\x{ffff}][a-z0-9_.\x{80}-\x{ffff}]*|[^\s])", tFrom, tTo)
+      put char tFrom to tTo of tRest into tToken
+      put char 1 to tFrom - 1 of tRest into tSpace
+      delete char 1 to tTo of tRest
+      if matchText(tToken, "^[$a-z_\x{80}-\x{ffff}]") then
+         if tEnds and sScanWords[tToken] is not "known" then
+            put return into tSpace
+            put true into tIsFirst
+            put empty into tPrevious
+         end if
+         if tIsFirst then
+            -- What comes after a command is its first operand, but after
+            -- one that has none
+            if sScanWords[tToken] is "known" then
+               put (sScanBefore[tToken] is not true and tToken is not among the items of "exit,pass,throw,return,repeat,local,constant,variable") into tEnds
+            else
+               put (tToken is among the items of "undo,redo,paste,breakpoint,break,quit,revert,compact") into tEnds
+            end if
+         else if tPrevious is "the" or (tPrevious is among the items of "end,exit,next" and tToken is among the items of "if,repeat,switch,try") \
+               or tPrevious is among the items of "this,next,prev,previous,first,second,third,fourth,fifth,sixth,seventh,eighth,ninth,tenth,last,middle,mid,any,recent,pop" then
+            put true into tEnds
+         else
+            put (sScanBefore[tToken] is not true) into tEnds
+         end if
+      else
+         put (char 1 of tToken is a number or char 1 of tToken is in (quote & ")]}")) into tEnds
+      end if
+      put false into tIsFirst
+      put tToken into tPrevious
+      put tSpace & tToken after tOut
+   end repeat
+   return tOut & tRest
+end xtbScanSplitLine
 
 -- One line as the scan reads it: its comments taken out, and each literal
 -- left as two quotes (with a url's scheme between them, which says
@@ -6603,7 +6698,7 @@ private function xtbScanCalls pCode, pSource, @xKinds
    end repeat
    repeat for each line tStatement in pCode
       put empty into tFound
-      if matchText(tStatement, "^\s*([a-z_][a-z0-9_.]*)", tWord) then
+      if matchText(tStatement, "^\s*([a-z_\x{80}-\x{ffff}][a-z0-9_.\x{80}-\x{ffff}]*)", tWord) then
          if tWord is among the items of "on,command,function,getprop,setprop,before,after,private,end" then
             -- (the first or the last line of a handler names it)
             next repeat
@@ -6615,9 +6710,9 @@ private function xtbScanCalls pCode, pSource, @xKinds
       put tStatement into tRest
       if tFound is not empty then
          -- (the bracket after a command holds its first parameter)
-         put replaceText(tRest, "^\s*[a-z_][a-z0-9_.]*", empty) into tRest
+         put replaceText(tRest, "^\s*[a-z_\x{80}-\x{ffff}][a-z0-9_.\x{80}-\x{ffff}]*", empty) into tRest
       end if
-      repeat while matchChunk(tRest, "([a-z_][a-z0-9_.]*)\s*\(", tStart, tEnd)
+      repeat while matchChunk(tRest, "([a-z_\x{80}-\x{ffff}][a-z0-9_.\x{80}-\x{ffff}]*)\s*\(", tStart, tEnd)
          put char tStart to tEnd of tRest into tWord
          delete char 1 to tEnd of tRest
          if tFunctions[tWord] is not true then

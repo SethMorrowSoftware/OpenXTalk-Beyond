@@ -4808,3 +4808,73 @@ on TestRunUnaskedDoesNotFallToALibrary
    TestAssert "and the library's does not once that is gone" & TestWhy(tRan["text"]), tRan["ok"] is false and the cReached of tLibrary is empty
    stop using stack "xtaTestLibrary"
 end TestRunUnaskedDoesNotFallToALibrary
+
+--------------------------------------------------------------------------------
+-- Several statements on one line
+
+-- The engine takes a second statement on a line with nothing between them
+-- (put 1 into x doThis), so each is looked at as if it had its own line
+on TestScanReadsEachStatementOfALine
+   local tLine, tScan
+   repeat for each line tLine in ("put 1 into x libOne" & return & "get 1 libOne" & return & "get (1)libOne" & return & "get `a`libOne" & return & \
+         "get 1libOne" & return & "get the seconds libOne" & return & "put empty into x libOne" & return & "lock screen libOne" & return & \
+         "lock messages libOne" & return & "wait 1 millisecond libOne" & return & "set the itemDelimiter to tab libOne" & return & \
+         "end if libOne" & return & "catch e libOne" & return & "finally libOne" & return & "default libOne" & return & \
+         "put x[1] into y[2] libOne" & return & "go next card libOne" & return & "get the cName of me libOne" & return & \
+         "get 1 get 2 libOne" & return & "put 1 into it libOne" & return & "get url `http://a.b/` libOne")
+      put TestScan(tLine) into tScan
+      TestAssert "a call after another statement:" && tLine & TestWhy(tScan["calls"]), tScan["calls"] is "libOne"
+   end repeat
+   TestAssert "a do after another statement", "code it builds as it runs" is among the lines of TestRisks("get 1 do tText")
+   TestAssert "a global after another statement", "global variables" is among the lines of TestRisks("get 1 global gSecret")
+   TestAssert "a kill after another statement", "other programs" is among the lines of TestRisks("get 1 kill process tName")
+   TestAssert "a tool chosen after another statement", "settings that stay changed" is among the lines of TestRisks("get 1 choose browse tool")
+   TestAssert "a click after another statement", "the mouse, the keyboard or the menus" is among the lines of TestRisks("get 1 click at 10,10")
+   TestAssert "a script inserted after another statement", "scripts that stay in use" is among the lines of TestRisks("get 1 insert the script of me into back")
+   put TestScan("put 1 into x send `libOne` to me") into tScan
+   TestAssert "a send after another statement", tScan["unseen"] is "sends messages"
+   put TestScan("put `a` into x dispatch `libOne` to me") into tScan
+   TestAssert "a dispatch after another statement, by its own literal", tScan["unseen"] is "sends messages" and tScan["sent"][1]["name"] is "libOne"
+   put TestScan("get 1 do `libOne`") into tScan
+   TestAssert "what such a do runs is read as code", tScan["risks"] contains "code it builds as it runs"
+   put TestScan("get 1 send `quit` to me") into tScan
+   TestAssert "and what such a send runs", tScan["risks"] contains "quitting"
+   TestAssert "a message for later in a time that is a literal", "messages sent for later" is among the lines of TestRisks("send `x` to me in `0` seconds")
+   TestAssert "a message for later in a time below zero", "messages sent for later" is among the lines of TestRisks("send `x` to me in -1 seconds")
+   put TestScan(numToCodepoint(233) & "conomiser 1") into tScan
+   TestAssert "a handler whose name begins with an accented letter", tScan["calls"] is (numToCodepoint(233) & "conomiser")
+   put TestScan("put f" & numToCodepoint(233) & "(1)") into tScan
+   TestAssert "or ends with one, before a bracket", tScan["calls"] is ("f" & numToCodepoint(233))
+end TestScanReadsEachStatementOfALine
+
+-- and ordinary code, one statement on each line, calls nothing it did
+-- not before
+on TestScanFindsNoCallInOrdinaryLines
+   local tLine, tScan
+   repeat for each line tLine in ("put tA into tB" & return & "put the cName of me & tA into field tName of card tCard" & return & \
+         "repeat with tI = tA down to tB step tC" & return & "repeat for each line tLine in tText" & return & "repeat for each key tKey in tArr" & return & \
+         "repeat for tCount times" & return & "repeat until tDone" & return & "end repeat" & return & "next repeat" & return & "exit mouseUp" & return & \
+         "if tA is not tB and tC contains tD then" & return & "else if tA is among the lines of tB then" & return & "switch tKind" & return & "case tKind" & return & \
+         "catch tError" & return & "throw tError" & return & "return tA & tB" & return & "local tA, tB" & return & \
+         "sort lines of tText ascending numeric by word tN of each" & return & "sort tText by tKey" & return & \
+         "filter tText with regex pattern tPattern into tOut" & return & "filter lines of tText without tPattern" & return & "filter tText matching wildcard tPattern" & return & \
+         "replace tA with tB in tC" & return & "split tArr by return and tab" & return & "combine tArr using comma and tKey" & return & \
+         "set the cSize of button tName to tSize" & return & "set the loc of last button to tX, tY" & return & "add tA to tB" & return & "multiply tA by tB" & return & \
+         "convert tDate from short date to dateItems" & return & "convert tDate to long date and long time" & return & \
+         "answer tText with tA or tB titled tTitle" & return & "answer error tText" & return & "answer information tText as sheet" & return & "ask question tText with tDefault" & return & \
+         "answer file tPrompt with type tTypes" & return & "move button tName to tX, tY in tTime milliseconds" & return & "go card tName" & return & "go to card tName of stack tStack" & return & \
+         "go next card" & return & "visual effect dissolve fast" & return & "lock screen for visual effect" & return & "unlock screen with visual effect dissolve" & return & \
+         "show group tName at tX, tY" & return & "wait tTime milliseconds with messages" & return & "wait until tDone with messages" & return & "wait for messages" & return & \
+         "create button tName in group tGroup" & return & "create invisible group tName" & return & "delete char tA to tB of tText" & return & "delete variable tArr[tKey]" & return & \
+         "select char tA to tB of field tName" & return & "select after text of field tName" & return & "find whole tText in field tName" & return & \
+         "put tA before char tN of tB" & return & "put byte tN to tM of tData into tOut" & return & "get tA mod tB" & return & "get not tA" & return & "get there is a button tName" & return & \
+         "get tA is within tB" & return & "get tA begins with tB" & return & "get tA is an integer" & return & "play audioClip tName" & return & "play tName looping" & return & \
+         "encrypt tData using tCipher with password tPass and salt tSalt at tBits bit" & return & "encrypt tData using tCipher with key tKey and iv tIV" & return & \
+         "union tA with tB" & return & "group button tA and button tB" & return & "mark cards where tA" & return & "push card tName" & return & "pop card into tCard" & return & \
+         "dispatch tName to button tB with tA, tC" & return & "request tText of program tName" & return & "undo" & return & "beep tCount" & return & "put the number of lines of tText" & return & \
+         "delete local tArr[tKey]" & return & "put field id tId of card id tCard into tText" & return & "copy tObject to group tGroup" & return & \
+         "export snapshot from tObject at size tSize to tData as PNG" & return & "launch document tPath")
+      put TestScan(tLine) into tScan
+      TestAssert "calls nothing:" && tLine & TestWhy(tScan["calls"]), tScan["calls"] is empty
+   end repeat
+end TestScanFindsNoCallInOrdinaryLines
