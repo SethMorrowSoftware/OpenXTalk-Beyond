@@ -3729,3 +3729,112 @@ on TestUndoWaitsWhileAQuestionIsAnswered
    TestAssert "after the answer, Undo takes the button away", there is not a button "Hello" of stack "xtaTestWork"
    delete stack "xtaTestWork"
 end TestUndoWaitsWhileAQuestionIsAnswered
+
+--------------------------------------------------------------------------------
+-- The stack a question is about
+
+-- As soon as the bar asks, the user goes to another of their stacks, and
+-- then the bar is answered (yes, each time it asks)
+on xtaTestGoElsewhereWhileAsked
+   if there is not a stack kWindow then
+      exit xtaTestGoElsewhereWhileAsked
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send "xtaTestGoElsewhereWhileAsked" to me in 20 milliseconds
+      exit xtaTestGoElsewhereWhileAsked
+   end if
+   go stack "xtaTestOther"
+   TestAnswerAsks "yes,yes,yes"
+end xtaTestGoElsewhereWhileAsked
+
+-- The tools of a question work on the stack that was in front when it was
+-- sent, also after the user went to another stack while it was answered;
+-- the next question is about the stack that is in front then
+on TestToolsStayWithTheQuestionsStack
+   local tPort, tCalls, tNext, tDoc, tText
+   put "read_stack" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put "read_stack" into tCalls[2]["name"]
+   put "{}" into tCalls[2]["input"]
+   put "make_changes" into tCalls[3]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "}]}" into tCalls[3]["input"]
+   put "make_changes" into tNext[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("There") & "}]}" into tNext[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("There is your button.")
+   TestQueueAnswer "200 OK", TestToolAnswer(tNext)
+   TestQueueAnswer "200 OK", TestAnswer("And one there.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestOther"
+   go stack "xtaTestOther"
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+
+   -- The first tool asks to read the stack; while it asks, the user goes
+   -- to the other stack
+   put "Add a button to my stack" into field "Prompt" of stack kWindow
+   send "xtaTestGoElsewhereWhileAsked" to me in 20 milliseconds
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the stack in front was asked about", item 1 of line 1 of sAsked is ("Let the assistant read your stack" && quote & "xtaTestWork" & quote & "?")
+   TestAssert "the user went to the other stack", the short name of the topStack is "xtaTestOther"
+   TestAssert "the tools after it stayed with the question's stack", the number of lines of sAsked is 2 \
+         and item 1 of line 2 of sAsked is ("Apply this change to the stack" && quote & "xtaTestWork" & quote & "?")
+   TestAssert "the button is in it", there is a button "Hello" of stack "xtaTestWork"
+   TestAssert "and not in the stack the user went to", there is not a button "Hello" of stack "xtaTestOther"
+   put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
+   put xtaJsonText(xtaJsonGet(tDoc, "messages/3/content/2/content")) into tText
+   TestDiagnostic tText
+   TestAssert "what was read after the user went there is the question's stack too", tText contains (quote & "xtaTestWork" & quote) \
+         and not (tText contains "xtaTestOther")
+
+   -- The question is answered: the next one is about the stack in front
+   put "And one here" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the next question is about the stack in front", item 1 of line 1 of sAsked is ("Apply this change to the stack" && quote & "xtaTestOther" & quote & "?") \
+         and there is a button "There" of stack "xtaTestOther"
+   delete stack "xtaTestWork"
+   delete stack "xtaTestOther"
+end TestToolsStayWithTheQuestionsStack
+
+-- A new stack that a question's changes make is the one its tools go on
+-- with, as the model is told: it opens in front of the user
+on TestANewStackIsTheQuestionsStackFromThenOn
+   local tPort, tFirst, tSecond, tDoc, tText
+   put "make_changes" into tFirst[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("stack") & "," & \
+         TestQ("name") & ":" & TestQ("xtaTestNew") & "},{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("First") & "}]}" into tFirst[1]["input"]
+   put "read_stack" into tSecond[1]["name"]
+   put "{}" into tSecond[1]["input"]
+   put "make_changes" into tSecond[2]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Second") & "}]}" into tSecond[2]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tFirst)) into tPort
+   TestQueueAnswer "200 OK", TestToolAnswer(tSecond)
+   TestQueueAnswer "200 OK", TestAnswer("There is your new stack.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "Make me a new stack with two buttons" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes,yes,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the new stack was made", there is a stack "xtaTestNew" and there is a button "First" of stack "xtaTestNew"
+   TestAssert "reading goes on with the new stack", item 1 of line 2 of sAsked is ("Let the assistant read your stack" && quote & "xtaTestNew" & quote & "?")
+   TestAssert "and so do the changes that name no stack", item 1 of line 3 of sAsked is ("Apply this change to the stack" && quote & "xtaTestNew" & quote & "?") \
+         and there is a button "Second" of stack "xtaTestNew"
+   TestAssert "the stack the question was sent about is left alone", the number of buttons of stack "xtaTestWork" is 0
+   put xtaJsonParse(TestBodyOf(sRequests[3])) into tDoc
+   put xtaJsonText(xtaJsonGet(tDoc, "messages/5/content/1/content")) into tText
+   TestDiagnostic tText
+   TestAssert "the model read the new stack", tText contains (quote & "xtaTestNew" & quote) and tText contains "First"
+   if there is a stack "xtaTestNew" then
+      delete stack "xtaTestNew"
+   end if
+   delete stack "xtaTestWork"
+end TestANewStackIsTheQuestionsStackFromThenOn

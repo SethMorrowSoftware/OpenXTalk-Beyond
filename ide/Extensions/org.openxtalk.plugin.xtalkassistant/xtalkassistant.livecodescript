@@ -267,6 +267,10 @@ local sUndone
 -- asked about would set, by object (xtaScriptKey), until it is applied or
 -- not (xtaNoteScriptsWritten)
 local sContextShown, sScriptsSet
+-- The main stack the question that is being answered was sent about (a
+-- long id; empty when the user had no stack of their own open), which its
+-- tools work on until it is answered (xtaWorkStack)
+local sQuestionStack
 -- While a question is being answered, what the activity row shows: when
 -- it began ("start", the milliseconds), what the assistant is doing
 -- ("phase", in words, and "kind": "wait" for the model, "tool", "check",
@@ -3761,13 +3765,44 @@ private function xtaSystem pWork
    return tSystem
 end xtaSystem
 
--- The stack the user is working on: that of the script open in the Script
--- Editor, or else the topmost stack that is not one of the IDE's. An array
--- with "stack" (the long id of its main stack), "path" (the main stack's
--- file) and "name" (the main stack's name), all empty when there is none,
--- and the last two when it was never saved.
+-- The stack the user is working on: while a question is being answered,
+-- the stack it was sent about (xtaQuestionStack), and otherwise the one in
+-- front (xtaStackInFront). An array with "stack" (the long id of its main
+-- stack), "path" (the main stack's file) and "name" (the main stack's
+-- name), all empty when there is none, and the last two when it was never
+-- saved.
 private function xtaWorkStack
-   local tEditor, tObject, tStack, tWork, tPath, tName
+   local tStack, tWork, tPath
+   put xtaQuestionStack() into tStack
+   if tStack is empty then
+      put xtaStackInFront() into tStack
+   end if
+   if tStack is empty or there is not a tStack then
+      return tWork
+   end if
+   if xtaIsIDEStack(tStack) then
+      return tWork
+   end if
+   -- A substack's owner is its main stack
+   if the owner of tStack is empty then
+      put the long id of tStack into tWork["stack"]
+   else
+      put the long id of the owner of tStack into tWork["stack"]
+   end if
+   put the effective filename of tStack into tPath
+   if tPath is empty then
+      return tWork
+   end if
+   put tPath into tWork["path"]
+   put the mainStack of tStack into tWork["name"]
+   return tWork
+end xtaWorkStack
+
+-- The stack in front of the user (a long id, or empty): that of the script
+-- open in the Script Editor, or else the topmost stack that is not one of
+-- the IDE's
+private function xtaStackInFront
+   local tEditor, tObject, tStack, tName, tError
    put xtaTopScriptEditor() into tEditor
    if tEditor is not empty then
       try
@@ -3797,41 +3832,65 @@ private function xtaWorkStack
          end repeat
       end if
    end if
-   if tStack is empty or there is not a tStack then
-      return tWork
+   return tStack
+end xtaStackInFront
+
+-- The main stack of the question that is being answered (a long id), or
+-- empty: when none is being answered, when it was sent with no stack of
+-- the user's open, or when its stack has been closed since. A question's
+-- tools work on the stack it was sent about, not on whichever stack is in
+-- front when they run: the user may go to another stack while they wait,
+-- and the changes are not for that one.
+private function xtaQuestionStack
+   if sBusy is not true or sQuestionStack is empty then
+      return empty
    end if
-   if xtaIsIDEStack(tStack) then
-      return tWork
+   if there is not a sQuestionStack then
+      return empty
    end if
-   -- A substack's owner is its main stack
-   if the owner of tStack is empty then
-      put the long id of tStack into tWork["stack"]
-   else
-      put the long id of the owner of tStack into tWork["stack"]
-   end if
-   put the effective filename of tStack into tPath
-   if tPath is empty then
-      return tWork
-   end if
-   put tPath into tWork["path"]
-   put the mainStack of tStack into tWork["name"]
-   return tWork
-end xtaWorkStack
+   return sQuestionStack
+end xtaQuestionStack
 
 -- A question is being sent (xtaSendPrompt, once its turn is the last of
--- the conversation), about the stack pWork, as xtaWorkStack gives it. What
+-- the conversation), about the stack pWork, as xtaWorkStack gives it: its
+-- tools work on that stack until it is answered (xtaQuestionStack). What
 -- the model is given of the open script that goes with the question is
 -- kept with the question's turn (its "contextShown"), for the
 -- conversation: a script that went cut is not to be replaced whole
 -- unnoticed (xtaCutScriptWarning).
 private command xtaQuestionBegins pWork
    local tCount
+   put pWork["stack"] into sQuestionStack
    put the number of elements of sTurns into tCount
    if sTurns[tCount]["context"] is not empty and sContextShown is an array then
       put sContextShown into sTurns[tCount]["contextShown"]
    end if
    put empty into sContextShown
 end xtaQuestionBegins
+
+-- After a batch of changes (pResult, as xtaToolMakeChanges gives it): a
+-- new stack it made, which was not among pBefore (the main stacks there
+-- were before it), opens in front of the user and is the one the model
+-- works on from then on, so it is the question's stack from here.
+private command xtaFollowNewStack pResult, pBefore
+   local tEntries, tIndex, tMain
+   if pResult["entry"] is empty or sBusy is not true then
+      exit xtaFollowNewStack
+   end if
+   put xtaBuildEntries() into tEntries
+   repeat with tIndex = the number of elements of tEntries down to 1
+      if tEntries[tIndex]["number"] is pResult["entry"] then
+         put tEntries[tIndex]["main"] into tMain
+         exit repeat
+      end if
+   end repeat
+   if tMain is empty or tMain is among the lines of pBefore then
+      exit xtaFollowNewStack
+   end if
+   if there is a stack tMain then
+      put the long id of stack tMain into sQuestionStack
+   end if
+end xtaFollowNewStack
 
 -- True for one of the IDE's stacks, as the build library has it (its
 -- xtaBuildIsIDEStack, the one rule, which also knows the IDE's stacks by
@@ -4375,7 +4434,7 @@ end xtaNoteNoTools
 -- compile check. Returns "text" (for the model), "error" (true when the
 -- tool could not do it) and "summary" (one line for the window).
 private function xtaRunTool pCall, pDeclared, pProvider
-   local tInput, tError, tResult
+   local tInput, tError, tResult, tStacks
    try
       put xtaJsonParse(pCall["input"]) into tInput
    catch tError
@@ -4416,9 +4475,12 @@ private function xtaRunTool pCall, pDeclared, pProvider
             return tResult
          end if
          if pCall["name"] is "make_changes" then
+            put the mainStacks into tStacks
             put xtaToolMakeChanges(tInput) into tResult
-            -- (a script it set is one the model now knows whole)
+            -- (a script it set is one the model now knows whole, and a new
+            -- stack it made is the one the question goes on with)
             xtaNoteScriptsWritten tResult
+            xtaFollowNewStack tResult, tStacks
             return tResult
          end if
          if pCall["name"] is "save_stack" then
