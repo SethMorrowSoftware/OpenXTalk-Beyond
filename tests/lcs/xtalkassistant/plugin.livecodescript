@@ -2753,3 +2753,170 @@ on TestToolsStopWhenTheWindowIsClosed
          and TestRequestBody() contains "toolu_1"
    TestAssert "and is answered", field "Conversation" of stack kWindow contains "Nothing went wrong."
 end TestToolsStopWhenTheWindowIsClosed
+
+-- How many tools the model may use for one question is a setting: 25
+-- unless the user says otherwise, from 10 to 100
+on TestTheToolBudgetIsASetting
+   local tBudget
+   revIDESetPreference "cXTalkAssistant,enabled", true
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "the usual 25", the result is 25
+   dispatch "xtaSetToolBudget" to stack kMain with 40
+   TestAssert "a number is kept", the result is empty and revIDEGetPreference("cXTalkAssistant,toolCalls") is 40
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "and counts", the result is 40
+   dispatch "xtaSetToolBudget" to stack kMain with 9
+   put the result into tBudget
+   TestDiagnostic tBudget
+   TestAssert "fewer than 10 are refused, in plain words", tBudget is "The tools for one question are a whole number from 10 to 100."
+   dispatch "xtaSetToolBudget" to stack kMain with 101
+   TestAssert "and more than 100", the result is "The tools for one question are a whole number from 10 to 100."
+   dispatch "xtaSetToolBudget" to stack kMain with "12.5"
+   TestAssert "and half a tool", the result is not empty
+   dispatch "xtaSetToolBudget" to stack kMain with "many"
+   TestAssert "and what is no number", the result is not empty
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "what was kept stays", the result is 40 and revIDEGetPreference("cXTalkAssistant,toolCalls") is 40
+   dispatch "xtaSetToolBudget" to stack kMain with " 10 "
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "the least is 10", the result is 10
+   dispatch "xtaSetToolBudget" to stack kMain with 100
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "the most is 100", the result is 100
+   dispatch "xtaSetToolBudget" to stack kMain with empty
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "nothing set is the usual 25 again", the result is 25 and revIDEGetPreference("cXTalkAssistant,toolCalls") is empty
+   revIDESetPreference "cXTalkAssistant,toolCalls", 500
+   dispatch function "xtaToolBudget" to stack kMain
+   TestAssert "as is a preference that is out of range", the result is 25
+   revIDESetPreference "cXTalkAssistant,toolCalls", empty
+end TestTheToolBudgetIsASetting
+
+-- The model is told how many tools it has for a question, in words that
+-- are the same for every request (the provider's cache keeps what comes
+-- before them), and not at all when it has no tools
+on TestTheModelIsToldItsTools
+   local tPort, tCalls, tDoc, tFirst, tSecond
+   put "last_error" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Nothing went wrong.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What went wrong?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestBodyOf(sRequests[1])) into tDoc
+   put xtaJsonRaw(TestBodyOf(sRequests[1]), xtaJsonMember(tDoc, "system")) into tFirst
+   TestDiagnostic xtaJsonText(xtaJsonGet(tDoc, "system/2/text"))
+   TestAssert "after the guide", xtaJsonText(xtaJsonGet(tDoc, "system/2/text")) contains "You may use up to 25 tools to answer one question"
+   TestAssert "with what to do when they run out", xtaJsonText(xtaJsonGet(tDoc, "system/2/text")) contains "say what you have done and what is left to do"
+   TestAssert "outside what the cache keeps", xtaJsonType(xtaJsonGet(tDoc, "system/2/cache_control")) is "missing" \
+         and xtaJsonText(xtaJsonGet(tDoc, "system/1/cache_control/type")) is "ephemeral"
+   put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
+   put xtaJsonRaw(TestBodyOf(sRequests[2]), xtaJsonMember(tDoc, "system")) into tSecond
+   TestAssert "the same in the next request, with no count of what was used", sServed is 2 and tSecond is tFirst
+   dispatch "xtaSetToolBudget" to stack kMain with 40
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the number is the user's", TestRequestBody() contains "You may use up to 40 tools"
+   revIDESetPreference "cXTalkAssistant,tools", false
+   put "Hi again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "a model without tools is told nothing of them", not (TestRequestBody() contains "You may use up to")
+   revIDESetPreference "cXTalkAssistant,tools", empty
+   revIDESetPreference "cXTalkAssistant,toolCalls", empty
+end TestTheModelIsToldItsTools
+
+-- When the tools for a question are used up, the window says so under
+-- what was done and offers Go on, which asks the model to go on with all
+-- its tools again. Before, the task ended there with a word in the status
+-- line.
+on TestGoOnWhenTheToolsAreUsedUp
+   local tPort, tCalls, tConversation, tNote, tDoc, tLine
+   put "last_error" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   dispatch "xtaSetToolBudget" to stack kMain with 10
+   put "What went wrong?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   -- 10 tools, then told they are used up, then asked once more
+   TestAssert "it stops after the user's number of tools", sServed is 12
+   TestDiagnostic TestBodyOf(sRequests[12])
+   TestAssert "the model was told, and what to do", TestBodyOf(sRequests[12]) contains "you have used the 10 tools you may use for one question" \
+         and TestBodyOf(sRequests[12]) contains "Say what you have done and what is left to do"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   put "Stopped here: the assistant has used the 10 tools it may use for one question. What they did is listed above." into tNote
+   TestAssert "the window says why it stopped", tNote is among the lines of tConversation
+   put lineOffset(tNote, tConversation) into tLine
+   TestAssert "and offers to go on, as a link", line tLine + 1 of tConversation is "Go on" \
+         and the textStyle of line tLine + 1 of field "Conversation" of stack kWindow contains "link" \
+         and the linkText of line tLine + 1 of field "Conversation" of stack kWindow is "goon"
+   TestAssert "the status line says it too", field "Status" of stack kWindow contains "used up its tools"
+   -- Go on: one more tool, and then the answer
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("All done.")
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   put "Something I was typing" into field "Prompt" of stack kWindow
+   dispatch "xtaConversationLink" to stack kMain with "goon"
+   TestAssert "the model is asked to go on, and has its tools again", sServed is 2
+   put xtaJsonParse(TestBodyOf(sRequests[1])) into tDoc
+   TestDiagnostic TestBodyOf(sRequests[1])
+   TestAssert "as the user's next words", xtaJsonText(xtaJsonGet(tDoc, "messages/" & xtaJsonCount(xtaJsonMember(tDoc, "messages")) & "/content")) is "Go on."
+   TestAssert "the note is not sent", not (TestBodyOf(sRequests[1]) contains "Stopped here")
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the answer is shown", tConversation contains "All done."
+   TestAssert "the note stays, and the link goes", tNote is among the lines of tConversation and "Go on" is not among the lines of tConversation
+   TestAssert "what was in the prompt stays there", field "Prompt" of stack kWindow is "Something I was typing"
+   revIDESetPreference "cXTalkAssistant,toolCalls", empty
+end TestGoOnWhenTheToolsAreUsedUp
+
+-- Escape, as the user presses it when the second request of a question
+-- has reached the server (the first is held for sDelay, so there is time
+-- to see it)
+on xtaTestEscapeAfterTheFirst
+   if sServed >= 1 then
+      put true into sPressEscape
+   else
+      send "xtaTestEscapeAfterTheFirst" to me in 20 milliseconds
+   end if
+end xtaTestEscapeAfterTheFirst
+
+-- A task that stops on an error, or that the user stops, says so under
+-- what was done, and can be gone on with
+on TestATaskThatStopsSaysWhy
+   local tPort, tCalls, tConversation, tNote, tLine
+   put "last_error" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueError 2, "400 Bad Request", "invalid_request_error"
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "What went wrong?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   put "Stopped here on an error: The provider answered with an error (400)." into tNote
+   put lineOffset(tNote, tConversation) into tLine
+   TestAssert "an error after the first tools is named under them", sServed is 2 and tLine > 0 and line tLine of tConversation is tNote
+   TestAssert "with Go on", line tLine + 1 of tConversation is "Go on"
+   TestAssert "the question stays in the conversation, not in the prompt", tConversation contains "What went wrong?" \
+         and field "Prompt" of stack kWindow is empty
+   -- Stop, while the answer after the next tools is on its way
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("Never shown.")
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   put 500 into sDelay
+   send "xtaTestEscapeAfterTheFirst" to me in 20 milliseconds
+   dispatch "xtaConversationLink" to stack kMain with "goon"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "Stop ends the request", sServed is 2 and not (tConversation contains "Never shown.")
+   put "Stopped here: you pressed Stop." into tNote
+   put lineOffset(tNote, tConversation) into tLine
+   TestAssert "and is named under what was done", tLine > 0 and line tLine of tConversation is tNote
+   TestAssert "with Go on, once", line tLine + 1 of tConversation is "Go on" and TestCount(tConversation, return & "Go on" & return) is 1
+   TestAssert "the status line says who stopped it", field "Status" of stack kWindow contains "you stopped it"
+end TestATaskThatStopsSaysWhy

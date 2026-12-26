@@ -111,8 +111,13 @@ constant kMaxScriptChars = 60000
 constant kDefaultFixRounds = 5
 constant kMaxFixRounds = 10
 -- How many tools the model may use for one question: building a stack,
--- trying it and correcting it takes more than reading did
+-- trying it and correcting it takes more than reading did. 25 unless the
+-- user sets another number, from kLeastToolCalls to kMostToolCalls
+-- (xtaToolBudget, xtaSetToolBudget)
 constant kMaxToolCalls = 25
+constant kLeastToolCalls = 10
+constant kMostToolCalls = 100
+constant kPrefToolCalls = "cXTalkAssistant,toolCalls"
 -- The most room an answer cut off at its length limit is asked for again
 -- with, in tokens (xtaMoreRoom). Answers are not streamed: one this long
 -- takes several minutes to arrive.
@@ -1674,7 +1679,7 @@ private command xtaShowConversation
             put the result into tNew
             xtaDocAnswer tDoc, tText, tIndex, xtaUi("Ink"), tNew
             xtaDocCheck tDoc, tTurn["check"]
-            xtaDocCut tDoc, tTurn["cut"]
+            xtaDocCut tDoc, tTurn["cut"], tIndex
             xtaDocNotes tDoc, tIndex
             next repeat
          end if
@@ -1898,9 +1903,11 @@ private command xtaDocCheck @xDoc, pCheck
 end xtaDocCheck
 
 -- Why an answer ends where it does, when it was cut off or stopped
--- (its "cut": xtaCutNote, xtaRefusalNote), in amber
-private command xtaDocCut @xDoc, pCut
-   local tRun, tPara
+-- (its "cut": xtaCutNote, xtaRefusalNote, xtaStopNote, xtaEndNote), in
+-- amber. Under the note of the conversation's last turn (pTurn), when the
+-- task can be gone on with (its "goOn"), "Go on" is a link (xtaGoOn).
+private command xtaDocCut @xDoc, pCut, pTurn
+   local tRun, tPara, tLink
    if pCut is empty then
       exit xtaDocCut
    end if
@@ -1908,6 +1915,11 @@ private command xtaDocCut @xDoc, pCut
    put xtaUi("Warn") into tRun["textColor"]
    put 4 into tPara["spaceAbove"]
    xtaDocLine xDoc, pCut, tRun, tPara
+   if pTurn is an integer and pTurn is the number of elements of sTurns and sTurns[pTurn]["goOn"] is true and sBusy is not true then
+      put "link" into tLink["textStyle"]
+      put "goon" into tLink["linkText"]
+      xtaDocLine xDoc, "Go on", tLink, empty
+   end if
 end xtaDocCut
 
 -- The notes an answer (turn pTurn) proposes to remember: those not kept
@@ -3452,6 +3464,47 @@ private function xtaFixRounds
    return kDefaultFixRounds
 end xtaFixRounds
 
+-- How many tools the model may use for one question: what the user set
+-- (xtaSetToolBudget), or kMaxToolCalls when nothing is set or what is
+-- kept is no whole number from kLeastToolCalls to kMostToolCalls
+function xtaToolBudget
+   local tCount
+   put revIDEGetPreference(kPrefToolCalls) into tCount
+   if tCount is an integer then
+      if tCount >= kLeastToolCalls and tCount <= kMostToolCalls then
+         return tCount + 0
+      end if
+   end if
+   return kMaxToolCalls
+end xtaToolBudget
+
+-- Sets how many tools the model may use for one question: a whole number
+-- from kLeastToolCalls to kMostToolCalls, or empty for the usual
+-- kMaxToolCalls. The result is empty, or says why nothing was set. It
+-- counts from the next question on.
+on xtaSetToolBudget pCount
+   put word 1 to -1 of pCount into pCount
+   if pCount is empty then
+      revIDESetPreference kPrefToolCalls, empty
+      return empty
+   end if
+   if pCount is not an integer or pCount < kLeastToolCalls or pCount > kMostToolCalls then
+      return "The tools for one question are a whole number from" && kLeastToolCalls && "to" && kMostToolCalls & "."
+   end if
+   revIDESetPreference kPrefToolCalls, pCount + 0
+   return empty
+end xtaSetToolBudget
+
+-- What the model is told of its tools for one question, pBudget of them,
+-- so that it plans for them and, when they run out, says where it is. The
+-- same for every request of a conversation (the provider's cache keeps the
+-- text before it): it does not say how many are used.
+private function xtaToolBudgetText pBudget
+   return "# Your tools for one question" & return & \
+         "You may use up to" && pBudget && "tools to answer one question of the user. Further calls are not carried out." && \
+         "When that happens, say what you have done and what is left to do: the user can then tell you to go on, and you have" && pBudget && "more."
+end xtaToolBudgetText
+
 -- The folder of the plugin's files
 private function xtaPluginFolder
    set the itemDelimiter to slash
@@ -3480,6 +3533,11 @@ private function xtaSystem pWork
    put true into tSystem[1]["cache"]
    put xtaMemoryPrompt(xtaCurrentMemory(), pWork["path"], pWork["name"]) into tSystem[2]["text"]
    put false into tSystem[2]["cache"]
+   -- How many tools it has for the question, when it has tools at all
+   if the number of elements of xtaToolsToSend(xtaProvider()) > 0 then
+      put xtaToolBudgetText(xtaToolBudget()) into tSystem[3]["text"]
+      put false into tSystem[3]["cache"]
+   end if
    return tSystem
 end xtaSystem
 
@@ -4894,6 +4952,9 @@ on xtaConversationLink pLink
       case "settings"
          xtaSettingsDialog "Key"
          break
+      case "goon"
+         xtaGoOn
+         break
    end switch
 end xtaConversationLink
 
@@ -5278,23 +5339,29 @@ end xtaEscape
 -- the answer. pAttach, when given, goes with the question (the last error,
 -- for Explain the Last Error), and the window says so with pAttachName.
 -- The model may ask for tools as it answers (xtaRunTool), up to
--- kMaxToolCalls for the question; their results go back to it and it goes
+-- xtaToolBudget() for the question; their results go back to it and it goes
 -- on. Every xTalk block of an answer is compiled; one that does not compile
 -- goes back to the model with the errors, as a turn of the conversation the
 -- user sees ("Compile check"), until the code compiles, the fix rounds are
 -- used up, the model sends the same code again or none, or the user presses
--- Stop.
-on xtaSendPrompt pAttach, pAttachName, pWithScript
+-- Stop. A task that ended before it was done says why under what was
+-- answered (xtaEndNote). pQuestion, when given, is asked in place of what
+-- is in the prompt, which stays as it is (xtaGoOn).
+on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
    local tPrompt, tProvider, tCount, tContext, tReply, tStatus, tShutDowns
    local tWork, tSystem, tDeclared, tRound, tRounds, tBlocks, tCheck, tLastCode
    local tIn, tOut, tCached, tAnswered, tError, tTools, tCalls, tCall, tResults
    local tToolCalls, tRefusals, tRefusedNow, tSpent, tKind, tQuestion, tStats, tStopped
    local tSettings, tRoom, tMore, tAgain, tCutNote, tCallName, tRefused, tCrash
-   local tTries
+   local tTries, tBudget, tSkipped, tClosed, tWhy
    if sBusy is true or there is not a stack kWindow then
       exit xtaSendPrompt
    end if
-   put field "Prompt" of stack kWindow into tPrompt
+   if pQuestion is not empty then
+      put pQuestion into tPrompt
+   else
+      put field "Prompt" of stack kWindow into tPrompt
+   end if
    if word 1 to -1 of tPrompt is empty then
       exit xtaSendPrompt
    end if
@@ -5341,8 +5408,10 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
    put tWork["path"] into sTurns[tCount]["stackPath"]
    put tWork["name"] into sTurns[tCount]["stackName"]
    put xtaSystem(tWork) into tSystem
-   put empty into field "Prompt" of stack kWindow
-   xtaPromptChanged
+   if pQuestion is empty then
+      put empty into field "Prompt" of stack kWindow
+      xtaPromptChanged
+   end if
    put true into sBusy
    put false into sStopAsked
    -- A stack the user would not let the model read is asked about again
@@ -5356,6 +5425,9 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
    put xtaToolsToSend(tProvider) into tTools
    put 0 into tRound
    put 0 into tToolCalls
+   put xtaToolBudget() into tBudget
+   put false into tSkipped
+   put false into tClosed
    put 0 into tTries
    put 0 into tRefusals
    put false into tSpent
@@ -5480,6 +5552,17 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       put sTurns[tCount - 1]["stackName"] into sTurns[tCount]["stackName"]
       if tCutNote is not empty then
          put tCutNote into sTurns[tCount]["cut"]
+         -- "Go on" under an answer the model can go on with: not one that
+         -- is not sent back, nor one that would be cut off the same way
+         -- (a full context, a limit too short for the call or the thinking)
+         if tRefused or tReply["stop"] is "model_context_window_exceeded" then
+            put false into sTurns[tCount]["goOn"]
+         else if (tReply["stop"] is "max_tokens" or tReply["stop"] is "length") \
+               and (tCallName is not empty or word 1 to -1 of tReply["text"] is empty) then
+            put false into sTurns[tCount]["goOn"]
+         else
+            put true into sTurns[tCount]["goOn"]
+         end if
       end if
       if tRefused then
          put true into sTurns[tCount]["refused"]
@@ -5502,10 +5585,12 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
                put "Not run: the user pressed Stop." into tResults[tCall]["text"]
                put true into tResults[tCall]["error"]
                put "Did not use" && tCalls[tCall]["name"] & ": you pressed Stop" into tResults[tCall]["summary"]
-            else if tToolCalls >= kMaxToolCalls then
-               put "Not run: you have used the" && kMaxToolCalls && "tools you may use for one question. Answer with what you have." into tResults[tCall]["text"]
+               put true into tSkipped
+            else if tToolCalls >= tBudget then
+               put "Not run: you have used the" && tBudget && "tools you may use for one question." && \
+                     "Say what you have done and what is left to do: the user can then tell you to go on." into tResults[tCall]["text"]
                put true into tResults[tCall]["error"]
-               put "Did not use" && tCalls[tCall]["name"] & ": the" && kMaxToolCalls && "tool uses of a question are used up" into tResults[tCall]["summary"]
+               put "Did not use" && tCalls[tCall]["name"] & ": the" && tBudget && "tool uses of a question are used up" into tResults[tCall]["summary"]
                put true into tRefusedNow
             else
                add 1 to tToolCalls
@@ -5527,6 +5612,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
          -- (a window the user closed is still in memory while the question
          -- runs, so "there is not a stack" did not see it: xtaWindowIsOpen)
          if sStopAsked is true or not xtaWindowIsOpen() then
+            put (sStopAsked is not true) into tClosed
             exit repeat
          end if
          -- Told its tools are used up, the model has one answer more to
@@ -5554,6 +5640,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       -- as it is for the window's next opening)
       if tCheck["ok"] is true or tRound >= tRounds or sStopAsked is true or tCheck["code"] is tLastCode \
             or not xtaWindowIsOpen() then
+         put (tCheck["ok"] is not true and tRound < tRounds and sStopAsked is not true and tCheck["code"] is not tLastCode) into tClosed
          exit repeat
       end if
       put tCheck["code"] into tLastCode
@@ -5605,9 +5692,33 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
          delete variable sTurns[tCount]
       end if
       -- (above what the user typed since; before, that was overwritten)
-      if not tAnswered then
+      if not tAnswered and pQuestion is empty then
          xtaPromptBack tPrompt
       end if
+   end if
+   -- A task that ended before it was done says why, under what was
+   -- answered, and offers to go on (xtaEndNote). Before, only the status
+   -- line said so, until the next thing it had to say.
+   put empty into tWhy
+   if tAnswered then
+      if tCrash is not empty then
+         put "Stopped here on an error in the xTalk Assistant:" && tCrash & "." into tWhy
+      else if tReply["ok"] is not true then
+         if tReply["stopped"] is true or tStopped then
+            put "Stopped here: you pressed Stop." into tWhy
+         else
+            put "Stopped here on an error:" && line 1 of tReply["error"] into tWhy
+         end if
+      else if tSkipped then
+         put "Stopped here: you pressed Stop." into tWhy
+      else if tRefusals > 0 then
+         put "Stopped here: the assistant has used the" && tBudget && "tools it may use for one question. What they did is listed above." into tWhy
+      else if tClosed then
+         put "Stopped here: the window was closed." into tWhy
+      end if
+   end if
+   if tWhy is not empty then
+      xtaEndNote tWhy
    end if
    if tAnswered and sTurns[tQuestion]["role"] is "user" and there is a stack kWindow then
       put tStats into sTurns[tQuestion]["stats"]
@@ -5652,6 +5763,9 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       else if tSpent then
          put xtaDot() & "stopped: the model used up its tools for this question" after tStatus
          put "warn" into tKind
+      else if tRefusals > 0 then
+         put xtaDot() & "the tools for this question are used up" after tStatus
+         put "warn" into tKind
       else if tStopped then
          put xtaDot() & "you stopped it" after tStatus
       end if
@@ -5672,6 +5786,46 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript
       answer warning tError titled kTitle
    end if
 end xtaSendPrompt
+
+-- Says under what was answered why a task ended before it was done
+-- (pWhy), and offers to go on with it: as the note of the last answer when
+-- that is the conversation's last turn, and otherwise (after the results
+-- of tools) as a turn of its own, which has nothing in it for the model
+-- and is not sent.
+private command xtaEndNote pWhy
+   local tCount
+   put the number of elements of sTurns into tCount
+   if tCount is 0 then
+      exit xtaEndNote
+   end if
+   if sTurns[tCount]["role"] is not "assistant" then
+      add 1 to tCount
+      put "assistant" into sTurns[tCount]["role"]
+      put empty into sTurns[tCount]["text"]
+      put sTurns[tCount - 1]["stackPath"] into sTurns[tCount]["stackPath"]
+      put sTurns[tCount - 1]["stackName"] into sTurns[tCount]["stackName"]
+   end if
+   if sTurns[tCount]["cut"] is empty then
+      put pWhy into sTurns[tCount]["cut"]
+   else if not (sTurns[tCount]["cut"] contains pWhy) then
+      put space & pWhy after sTurns[tCount]["cut"]
+   end if
+   if sTurns[tCount]["refused"] is not true then
+      put true into sTurns[tCount]["goOn"]
+   end if
+end xtaEndNote
+
+-- "Go on", the link under a task that ended before it was done (the tools
+-- for one question were used up, an error, Stop, an answer cut off): asks
+-- the model to go on from where it is. It is a question of its own, so the
+-- model has all the tools of a question again. What the user has typed in
+-- the prompt stays there.
+private command xtaGoOn
+   if sBusy is true or there is not a stack kWindow then
+      exit xtaGoOn
+   end if
+   xtaSendPrompt empty, empty, empty, "Go on."
+end xtaGoOn
 
 -- Puts a question that was not answered back into the prompt, to send
 -- again, above anything the user typed there since: the prompt can be
