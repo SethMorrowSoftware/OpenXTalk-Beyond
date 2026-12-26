@@ -156,7 +156,10 @@ Claude can do the same things the xTalk Assistant's tools do:
   A call that simply takes long (a test run, a sweep) is answered the
   same way after those 40 seconds, and goes on: `pending_result` waits
   for it, and a call sent meanwhile is told which call OXT-Beyond is
-  still busy with.
+  still busy with. While Claude's app does not take the server's
+  answers (more than 4 MB of them wait), the server reads no further
+  request until it has, or 30 seconds have passed
+  (`OXT_MCP_OUTPUT_WAIT_MS`).
 - **Long work while you are away:** set a script from a file on your
   computer (`set_script_from_file`, for a script too long to send in a
   call; OXT-Beyond shows you the file's path, size, SHA-256 and text
@@ -236,8 +239,8 @@ OXT-Beyond, and where it goes:
 - **The server talks to OXT-Beyond on this computer only**
   (`127.0.0.1`), on a free port taken when the bridge is turned
   on. For the web IDE the server listens, also on `127.0.0.1` only, on
-  port 47861 (and asks that port now and then whether another copy of
-  itself still holds it).
+  port 47861 (a second copy of the server looks at that port every few
+  seconds, to see whether the first still holds it).
 - **One small file holds the port and a token**:
   `~/.oxt-beyond/mcp-bridge.json`, which only you can read, written when
   the bridge is turned on and deleted when it is turned off. Beside it,
