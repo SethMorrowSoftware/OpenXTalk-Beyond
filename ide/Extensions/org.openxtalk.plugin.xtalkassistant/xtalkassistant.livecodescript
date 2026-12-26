@@ -4383,13 +4383,14 @@ private function xtaTools
    put "Reads the stack the user is working on (that of the script open in the Script Editor, or else the stack in front). With nothing given: " & \
          "an outline of it and its substacks, their cards and their controls with ids and rects, and how long each script is. With an id from " & \
          "the outline, and the stack it is in (ids repeat from stack to stack): that card's or control's properties and script, and a card's " & \
-         "controls. With only a stack: that stack's properties, cards and script. The user is asked to allow it the first time; when they do " & \
-         "not, go on without it." into tTools[3]["description"]
-   put "{`type`:`object`,`properties`:{`stack`:{`type`:`string`,`description`:`The name of the stack or substack, as the outline gives it`}," & \
+         "controls. With only a stack: that stack's properties, cards and script. A long script comes in part, and says so. The user is " & \
+         "asked to allow it the first time; when they do not, go on without it." into tTools[3]["description"]
+   put "{`type`:`object`,`properties`:{`stack`:{`type`:`string`,`description`:`The name of the stack or substack, as the outline gives it, or of another open stack`}," & \
          "`id`:{`type`:`integer`,`description`:`The id of a card or control, as the outline gives it`}}}" into tTools[3]["schema"]
    put "last_error" into tTools[4]["name"]
    put "Gives the last error the IDE showed the user while the assistant was on: the engine's messages, the object and handler it was in, " & \
-         "and the lines of the script around it. Use it when the user asks about an error they hit." into tTools[4]["description"]
+         "and, once the user has allowed reading that stack, the lines of the script around it. Use it when the user asks about an error " & \
+         "they hit." into tTools[4]["description"]
    put "{`type`:`object`,`properties`:{}}" into tTools[4]["schema"]
    put "debug_state" into tTools[5]["name"]
    put "Reads where a script of the user's is paused in the debugger (at a breakpoint, or at an error with Script Debug Mode on): the line " & \
@@ -4410,8 +4411,9 @@ private function xtaTools
          "properties, custom_properties, script, and ref, a word the later changes of the batch can use for it as object, card or group); " & \
          "set (object, and properties, custom_properties or script); or delete (object: a control or a card). A new stack is the first " & \
          "change of its batch, and the rest of the batch is in it; a new card goes after the current card. A script replaces the object's " & \
-         "whole script and is made of handlers. Properties are the engine's, by name; a list of numbers is one value ([10, 20] is 10,20)." \
-         into tTools[6]["description"]
+         "whole script and is made of handlers. Properties are the engine's, by name, or a widget's own; a field also takes " & \
+         "basicTableObject, cellEdit, cellFormat and maxColumnCount (the IDE's, for a table field); a list of numbers is one value " & \
+         "([10, 20] is 10,20)." into tTools[6]["description"]
    put "{`type`:`object`,`properties`:{" & \
          "`stack`:{`type`:`string`,`description`:`The stack or substack to change, by name; empty for the one the user is working on`}," & \
          "`changes`:{`type`:`array`,`description`:`The changes, made in order`,`items`:{`type`:`object`,`properties`:{" & \
@@ -4429,17 +4431,17 @@ private function xtaTools
          "`script`:{`type`:`string`,`description`:`The object's whole new script: handlers`}}," & \
          "`required`:[`action`]}}},`required`:[`changes`]}" into tTools[6]["schema"]
    put "run_code" into tTools[7]["name"]
-   put "Runs xTalk Script statements and gives back what they put into the Message Box (put with no container), what they returned, " & \
+   put "Runs xTalk Script statements and gives back what they put into the Message Box (put with no container: every put, in order), what they returned, " & \
          "and any error with its line. Use it to try code before you give it to the user or put it in their stack, and to see what a stack " & \
          "does, rather than asking the user to run it in the Message Box. Where: sandbox (the default), a hidden stack made for the run and " & \
          "deleted after it, where the code can call the handlers you give; or stack, the user's stack, as the Message Box runs code there " & \
-         "(with the stack's own handlers, me being the card or control given by target, the current card when none), after a checkpoint " & \
-         "the user can go back to (on the stack, return gives nothing back: put the value instead). The user is asked first, and always " & \
+         "(with the stack's own handlers, me being the card or control given by target, the current card when none; return gives " & \
+         "nothing back there: put the value instead). A run that changed a stack can be undone. The user is asked first, and always " & \
          "when the code reaches files, the network or other programs. Do not use answer or ask: the run would wait for the user. A run " & \
-         "that never ends is stopped only by the user (Control-period)." into tTools[7]["description"]
+         "that never ends is stopped only by the user (" & xtaInterruptKeys() & ")." into tTools[7]["description"]
    put "{`type`:`object`,`properties`:{" & \
          "`code`:{`type`:`string`,`description`:`Statements, as typed into the Message Box`}," & \
-         "`where`:{`type`:`string`,`enum`:[`sandbox`,`stack`]}," & \
+         "`where`:{`type`:`string`,`enum`:[`sandbox`,`stack`],`description`:`Left out: sandbox, also when stack or target is given`}," & \
          "`handlers`:{`type`:`string`,`description`:`sandbox: whole handlers the code can call`}," & \
          "`stack`:{`type`:`string`,`description`:`stack: the stack or substack, by name; empty for the one the user is working on`}," & \
          "`target`:{`type`:`integer`,`description`:`stack: the id of the card or control that is me`}}," & \

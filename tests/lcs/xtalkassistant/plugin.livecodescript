@@ -4880,3 +4880,53 @@ on TestAQuestionWaitsWhenTheWindowIsClosedBeforeItIsSent
    dispatch "xtalkAssistantMenuPick" to stack kMain
    TestAssert "it is put back once", field "Prompt" of stack kWindow is empty
 end TestAQuestionWaitsWhenTheWindowIsClosedBeforeItIsSent
+
+--------------------------------------------------------------------------------
+-- What the model is told of its tools, where it was told what is not so
+
+-- The descriptions and schemas of the tools as they go to the provider
+-- with a question: last_error gives the script's lines only once the user
+-- allowed reading the stack; read_stack gives a long script in part, and
+-- reads another open stack by its name; make_changes takes a widget's own
+-- properties and a field's four table properties; run_code gives back
+-- every put, runs in the sandbox when where is left out, says of any run
+-- that it can be undone when it changed a stack, and names the keys that
+-- stop a run on this platform
+on TestTheToolDescriptionsSayWhatTheToolsDo
+   local tPort, tDoc, tIndex, tName, tText, tAt, tKeys, tWhere
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Hi" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestRequestBody()) into tDoc
+   repeat with tIndex = 1 to xtaJsonCount(xtaJsonMember(tDoc, "tools"))
+      put xtaJsonText(xtaJsonGet(tDoc, "tools/" & tIndex & "/name")) into tName
+      put xtaJsonText(xtaJsonGet(tDoc, "tools/" & tIndex & "/description")) into tText[tName]
+      put tIndex into tAt[tName]
+   end repeat
+   TestAssert "the nine tools go with a question", the number of elements of tText is 9
+   TestDiagnostic tText["last_error"]
+   TestAssert "last_error: the lines of the script come once the user allowed reading the stack", \
+         tText["last_error"] contains "and, once the user has allowed reading that stack, the lines of the script around it."
+   TestDiagnostic tText["read_stack"]
+   TestAssert "read_stack: a long script comes in part", tText["read_stack"] contains "A long script comes in part, and says so."
+   TestAssert "read_stack: another open stack is read by its name", \
+         xtaJsonText(xtaJsonGet(tDoc, "tools/" & tAt["read_stack"] & "/input_schema/properties/stack/description")) \
+         is "The name of the stack or substack, as the outline gives it, or of another open stack"
+   TestAssert "make_changes: a widget's own properties, and the four that make a field a table", \
+         tText["make_changes"] contains "Properties are the engine's, by name, or a widget's own; a field also takes basicTableObject, cellEdit, cellFormat and maxColumnCount (the IDE's, for a table field);"
+   TestAssert "make_changes: a value that is refused comes back before anything is changed", \
+         tText["make_changes"] contains "a value it refuses" and tText["make_changes"] contains "comes back to you with nothing changed"
+   TestDiagnostic tText["run_code"]
+   TestAssert "run_code: every put comes back, in order", tText["run_code"] contains "(put with no container: every put, in order)"
+   TestAssert "run_code: any run that changed a stack can be undone", tText["run_code"] contains "A run that changed a stack can be undone." \
+         and not (tText["run_code"] contains "checkpoint")
+   put "Control-period" into tKeys
+   if the platform is "MacOS" then
+      put "Command-period" into tKeys
+   end if
+   TestAssert "run_code: the keys that stop a run are this platform's", tText["run_code"] contains ("stopped only by the user (" & tKeys & ").")
+   put xtaJsonText(xtaJsonGet(tDoc, "tools/" & tAt["run_code"] & "/input_schema/properties/where/description")) into tWhere
+   TestDiagnostic tWhere
+   TestAssert "run_code: where left out is the sandbox, whatever else is given", tWhere is "Left out: sandbox, also when stack or target is given"
+end TestTheToolDescriptionsSayWhatTheToolsDo
