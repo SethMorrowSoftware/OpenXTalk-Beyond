@@ -366,8 +366,9 @@ private function xtbBuildPlan pInput, pStack
             put "change" && tIndex & ":" && tProblem & return after tProblems
          end if
       end repeat
-      xtbStandInCleanup
    end if
+   -- (a widget's properties may have had a stand-in before this)
+   xtbStandInCleanup
    -- The members that nothing reads, for the plan's answer
    repeat for each line tProblem in xtbUnreadMembers(pInput, "batch")
       put tProblem & return after tPlan["notes"]
@@ -852,6 +853,8 @@ private command xtbPlanCreate pNode, pIndex, @xPlan, @xRefs, @xChange
       put tType into xRefs[tRef]["type"]
       put xChange["name"] into xRefs[tRef]["name"]
       put pIndex into xRefs[tRef]["change"]
+      -- (for a later change that sets the widget: xtbStandInWidget)
+      put xChange["widgetKind"] into xRefs[tRef]["widgetKind"]
    end if
    put xtbCreateLabel(xChange, xPlan, xRefs) into xChange["label"]
 end xtbPlanCreate
@@ -925,7 +928,7 @@ constant kTableProperties = "basicTableObject,cellEdit,cellFormat,maxColumnCount
 -- The properties, custom properties and script of a change, checked
 private command xtbPlanValues pNode, pType, @xChange
    local tNames, tNode, tIndex, tRawName, tName, tCount, tScript, tCounts, tCheck, tLine
-   local tTable
+   local tTable, tOwn, tProblem
    put the propertyNames into tNames
    put xtaJsonMember(pNode, "properties") into tNode
    put 0 into tCount
@@ -965,14 +968,26 @@ private command xtbPlanValues pNode, pType, @xChange
             next repeat
          end if
          if not (tName is among the lines of tNames) then
-            put "there is no property named" && quote & tName & quote && "(a misspelt property would quietly become a custom property);" && \
-                  "a custom property goes in custom_properties" into xChange["problem"]
-            put xtaNearest(tName, tNames, 3) into tLine
-            if tLine is not empty then
-               replace return with ", " in tLine
-               put "; the nearest properties are" && tLine after xChange["problem"]
+            -- A widget has properties of its own, which are taken here
+            -- where a stand-in of the widget has one by that name
+            put false into tOwn
+            if pType is "widget" then
+               put xtbWidgetTakes(xChange, tName, xtbValue(tNode["members"][tRawName]), tProblem) into tOwn
+               if tProblem is not empty then
+                  put tProblem into xChange["problem"]
+                  exit xtbPlanValues
+               end if
             end if
-            exit xtbPlanValues
+            if not tOwn then
+               put "there is no property named" && quote & tName & quote && "(a misspelt property would quietly become a custom property);" && \
+                     "a custom property goes in custom_properties" into xChange["problem"]
+               put xtaNearest(tName, tNames, 3) into tLine
+               if tLine is not empty then
+                  replace return with ", " in tLine
+                  put "; the nearest properties are" && tLine after xChange["problem"]
+               end if
+               exit xtbPlanValues
+            end if
          end if
          add 1 to tCount
          put tName into xChange["properties"][tCount]["name"]
@@ -1226,6 +1241,9 @@ private command xtbPlanObject pNode, @xPlan, @xRefs, @xChange
    if xRefs[tValue]["type"] is not empty then
       put "ref" && tValue into xChange["object"]
       put xRefs[tValue]["type"] into xChange["objectType"]
+      if xRefs[tValue]["widgetKind"] is not empty then
+         put xRefs[tValue]["widgetKind"] into xChange["widgetKind"]
+      end if
       exit xtbPlanObject
    end if
    if tValue is an integer and tStack is not empty then
@@ -1513,8 +1531,9 @@ end xtbErrorMessage
 -- menuHistory, for one) is tried as it would be. They are made in a hidden
 -- stack with messages locked, and the stack goes when the batch is
 -- checked. A stack cannot be copied without its file, so a stack's values
--- are tried on a new hidden stack (xtbTryOnStandInStack). A widget's are
--- not tried: a widget kind may not be.
+-- are tried on a new hidden stack (xtbTryOnStandInStack). A widget runs
+-- its kind's own code, so it has a stand-in only where that code keeps to
+-- the widget (xtbWidgetStandsIn).
 
 -- The problem with pChange's values, or empty
 private function xtbTryOnStandIn pChange, pPlan, pRefs
@@ -1530,13 +1549,14 @@ private function xtbTryOnStandIn pChange, pPlan, pRefs
    else
       put pChange["objectType"] into tType
    end if
-   if tType is "widget" then
-      return empty
-   end if
    if tType is "stack" then
       return xtbTryOnStandInStack(pChange)
    end if
-   put xtbStandIn(pChange, tType) into tObject
+   if tType is "widget" then
+      put xtbStandInWidget(pChange) into tObject
+   else
+      put xtbStandIn(pChange, tType) into tObject
+   end if
    if tObject is empty then
       return empty
    end if
@@ -1562,6 +1582,20 @@ private function xtbTryOnStandIn pChange, pPlan, pRefs
             exit repeat
          end try
       end repeat
+      -- A custom property of a widget may be a property of its own, which
+      -- takes only some values
+      if tType is "widget" and tProblem is empty then
+         repeat with tIndex = 1 to the number of elements of pChange["custom"]
+            put pChange["custom"][tIndex]["name"] into tName
+            put pChange["custom"][tIndex]["value"] into tValue
+            try
+               set tName of tObject to tValue
+            catch tError
+               put "setting" && tName && "to" && quote & xtbShort(tValue) & quote && "failed:" && xtbErrorMessage(tError) into tProblem
+               exit repeat
+            end try
+         end repeat
+      end if
    catch tError
       put "it could not be made:" && xtbErrorMessage(tError) into tProblem
    end try
@@ -1644,6 +1678,94 @@ private function xtbStandIn pChange, pType
    unlock messages
    return tObject
 end xtbStandIn
+
+-- Whether a widget of pKind may have a stand-in. A widget runs the code
+-- of its kind, and a stand-in runs it before the user has said yes, with
+-- the values the model gave. So only the kinds that come with the IDE have
+-- one, whose code keeps to the widget, and of those not the browser, which
+-- would fetch the page a value names, nor the native controls, which are
+-- the system's.
+private function xtbWidgetStandsIn pKind
+   if not (pKind begins with "com.livecode.widget." or pKind begins with "org.openxtalk.widget.") then
+      return false
+   end if
+   if pKind contains ".browser" or pKind contains ".native." then
+      return false
+   end if
+   return pKind is among the lines of the loadedExtensions
+end xtbWidgetStandsIn
+
+-- A stand-in for the widget of pChange in the stand-in stack: a copy of
+-- the widget it sets, or a new one of the kind it creates (or of the kind
+-- this batch makes above and sets here). Empty when there is none
+-- (xtbWidgetStandsIn), and nothing is tried then, as before.
+private function xtbStandInWidget pChange
+   local tKind, tSource, tStack, tObject, tError
+   put pChange["longId"] into tSource
+   try
+      if pChange["action"] is "create" or tSource is empty then
+         put empty into tSource
+         put pChange["widgetKind"] into tKind
+      else
+         put the kind of tSource into tKind
+      end if
+   catch tError
+      put empty into tKind
+   end try
+   if not xtbWidgetStandsIn(tKind) then
+      return empty
+   end if
+   put xtbStandInStack() into tStack
+   lock messages
+   try
+      if tSource is not empty then
+         copy tSource to card 1 of tStack
+         put it into tObject
+      else
+         put xtbCreate("widget", "StandIn", tKind, the long id of card 1 of tStack) into tObject
+      end if
+   catch tError
+      put empty into tObject
+   end try
+   unlock messages
+   return tObject
+end xtbStandInWidget
+
+-- Whether the widget of pChange has a property of its own named pName.
+-- Nothing lists a widget's properties to a script, so pValue is set on a
+-- stand-in: a property that the widget does not have becomes a custom
+-- property there. rProblem is why the widget, which has the property, did
+-- not take the value. The value is tried alone, on a widget that has none
+-- of the change's other values yet. False where no stand-in is made, as
+-- before.
+private function xtbWidgetTakes pChange, pName, pValue, @rProblem
+   local tObject, tOwn, tError
+   put empty into rProblem
+   if not matchText(pName, "^[A-Za-z_][A-Za-z0-9_]*$") then
+      return false
+   end if
+   put xtbStandInWidget(pChange) into tObject
+   if tObject is empty then
+      return false
+   end if
+   put false into tOwn
+   lock messages
+   try
+      if not (pName is among the lines of the customKeys of tObject) then
+         try
+            set pName of tObject to pValue
+            put not (pName is among the lines of the customKeys of tObject) into tOwn
+         catch tError
+            put true into tOwn
+            put "setting" && pName && "to" && quote & xtbShort(pValue) & quote && "failed:" && xtbErrorMessage(tError) into rProblem
+         end try
+      end if
+      delete tObject
+   catch tError
+   end try
+   unlock messages
+   return tOwn
+end xtbWidgetTakes
 
 private function xtbStandInStack
    local tOldDefault

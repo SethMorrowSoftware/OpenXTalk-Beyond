@@ -2138,6 +2138,66 @@ on TestAStacksValuesAreTriedFirst
          and the resizable of tStack is false
 end TestAStacksValuesAreTriedFirst
 
+-- A widget's own property is taken in properties where the widget has
+-- one by that name, and a widget's values are tried before the question
+on TestAWidgetsOwnProperties
+   local tStack, tPlan, tApplied, tWidget, tUndone
+   TestSkipIfNot "extension", "com.livecode.library.widgetutils,com.livecode.widget.clock,com.livecode.widget.browser"
+   TestLoadExtension "com.livecode.library.widgetutils"
+   TestLoadExtension "com.livecode.widget.clock"
+   TestLoadExtension "com.livecode.widget.browser"
+   put TestUserStack() into tStack
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.clock`,`name`:`Clock`," & \
+         "`properties`:{`timeZone`:3600,`visible`:true},`custom_properties`:{`cMine`:`1`}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"] & return & tPlan["lines"]
+   TestAssert "a property of the widget's own is taken in properties", tPlan["ok"] is true and tPlan["lines"] contains "with timeZone, visible; custom property cMine"
+   TestAssert "the stand-in has gone", there is not a stack "revXTalkAssistantStandIn"
+   put xtaBuildApply(tPlan) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "applied", tApplied["ok"] is true and there is a widget "Clock" of card 1 of tStack
+   put the long id of widget "Clock" of card 1 of tStack into tWidget
+   TestAssert "and set as the widget's, not as a custom property", the timeZone of tWidget is 3600 and the customKeys of tWidget is "cMine"
+
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tWidget & ",`properties`:{`timeZone`:7200}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a widget there already takes it too", tPlan["ok"] is true and the timeZone of tWidget is 3600
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "when the change is made", tApplied["ok"] is true and the timeZone of tWidget is 7200
+
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.clock`,`properties`:{`timeZoon`:3600}}]}", tStack) into tPlan
+   TestAssert "a name the widget does not have is refused, as before", tPlan["ok"] is false \
+         and tPlan["problems"] contains "change 1: there is no property named " & quote & "timeZoon" & quote & " (a misspelt property would quietly become a custom property); a custom property goes in custom_properties"
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.clock`,`properties`:{`timeZone`:`teatime`}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a value the widget does not take is told by the plan", tPlan["ok"] is false \
+         and tPlan["problems"] contains "change 1: setting timeZone to " & quote & "teatime" & quote & " failed"
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.clock`,`custom_properties`:{`timeZone`:`teatime`}}]}", tStack) into tPlan
+   TestAssert "also where it came as a custom property", tPlan["ok"] is false \
+         and tPlan["problems"] contains "change 1: setting timeZone to " & quote & "teatime" & quote & " failed"
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tWidget & ",`properties`:{`blendLevel`:`misty`}}]}", tStack) into tPlan
+   TestAssert "and a value no control takes", tPlan["ok"] is false \
+         and tPlan["problems"] contains "change 1: setting blendLevel to " & quote & "misty" & quote & " failed"
+   TestAssert "the widget is as it was, and no stand-in is left", the timeZone of tWidget is 7200 and the blendLevel of tWidget is 0 \
+         and there is not a stack "revXTalkAssistantStandIn" and the number of widgets of card 1 of tStack is 1
+
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.clock`,`name`:`Later`,`ref`:`w`}," & \
+         "{`action`:`set`,`object`:`w`,`properties`:{`timeZone`:-3600}}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a widget that the batch makes takes it in a later change", tPlan["ok"] is true
+   put xtaBuildApply(tPlan) into tApplied
+   TestAssert "and has it", tApplied["ok"] is true and the timeZone of widget "Later" of card 1 of tStack is -3600
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`properties`:{`timeZone`:3600}}]}", tStack) into tPlan
+   TestAssert "a button has no property of a clock's", tPlan["ok"] is false and tPlan["problems"] contains "there is no property named"
+
+   -- A stand-in runs the widget's own code before the user has said yes,
+   -- so a browser has none: it would fetch the page
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.browser`,`properties`:{`url`:`http://127.0.0.1:9/`}}]}", tStack) into tPlan
+   TestAssert "a browser is not made to see what it takes", tPlan["ok"] is false \
+         and tPlan["problems"] contains "change 1: there is no property named " & quote & "url" & quote
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`widget`,`widget_kind`:`com.livecode.widget.browser`,`custom_properties`:{`url`:`http://127.0.0.1:9/`}}]}", tStack) into tPlan
+   TestAssert "and its values wait for the user, as before", tPlan["ok"] is true
+end TestAWidgetsOwnProperties
+
 -- What xtaCodeScan finds in code written with ` for each double quote
 private function TestScan pCode
    replace "`" with quote in pCode
