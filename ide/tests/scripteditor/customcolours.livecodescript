@@ -31,6 +31,7 @@ constant kPicked = "1,2,3"
 constant kPickedLine = 5
 
 local sFolder, sPopup, sUtilities, sSwatchScript, sUpdateScript, sScheme, sBackground
+local sFont, sFontSize
 
 on TestSetup
    put the temporary folder & "/oxt-custom-colours-" & the milliseconds into sFolder
@@ -41,6 +42,9 @@ on TestSetup
 
    put revIDEGetPreference("cScriptEditor,colorization,scheme") into sScheme
    put revIDEGetPreference("cScriptEditor,editor,backgroundcolor") into sBackground
+   -- (as they are saved, not what stands for one that is not)
+   put __Saved("cScriptEditor,editor,font") into sFont
+   put __Saved("cScriptEditor,editor,fontsize") into sFontSize
 
    -- the popup is a substack of the preferences' stack file
    get the short name of stack "revPreferencesGUI"
@@ -62,8 +66,14 @@ on TestTeardown
    delete sUtilities
    revIDESetPreference "cScriptEditor,colorization,scheme", sScheme
    revIDESetPreference "cScriptEditor,editor,backgroundcolor", sBackground
+   revIDESetPreference "cScriptEditor,editor,font", sFont
+   revIDESetPreference "cScriptEditor,editor,fontsize", sFontSize
    revDeleteFolder sFolder
 end TestTeardown
+
+private function __Saved pName
+   return the pName of stack "revPreferences"
+end __Saved
 
 -- The script, with the answers that system would give it
 private function __On pPlatform, pScript
@@ -265,3 +275,31 @@ on TestTheNamesCanBeRead
    dispatch "getSEBkgndCol" to button "update" of sPopup
    TestAssert "half of them can be read: the editor's background", the backgroundColor of tField is "30,30,30"
 end TestTheNamesCanBeRead
+
+-- The sample is in the font and size of the script editor. With no font
+-- chosen it was in the font "16": the name of the size's setting begins as
+-- the font's does, and the window took the first that it found
+on TestTheSampleIsInTheEditorsFont
+   local tSample, tFont, tCase
+   put the long id of field "scriptPreview" of sPopup into tSample
+   set the script of button "update" of sPopup to __On("Linux", sUpdateScript)
+   lock messages
+   open stack "CustomScriptCol"
+   unlock messages
+
+   repeat for each line tCase in tab & "16" & return & "Courier" & tab & "18" & return & tab & "13"
+      revIDESetPreference "cScriptEditor,editor,font", item 1 of __Items(tCase)
+      revIDESetPreference "cScriptEditor,editor,fontsize", item 2 of __Items(tCase)
+      put item 1 of __Items(tCase) into tFont
+      if tFont is empty and "Source Code Pro" is among the lines of the fontNames then put "Source Code Pro" into tFont
+      send "mousedown" to button "update" of sPopup
+      TestDiagnostic "chosen:" && quote & tCase & quote & ", the sample is in" && quote & the textFont of tSample & quote && the textSize of tSample
+      TestAssert "the sample is in the editor's font", the textFont of tSample is tFont
+      TestAssert "and in its size", the textSize of tSample is item 2 of __Items(tCase)
+   end repeat
+end TestTheSampleIsInTheEditorsFont
+
+private function __Items pCase
+   replace tab with comma in pCase
+   return pCase
+end __Items

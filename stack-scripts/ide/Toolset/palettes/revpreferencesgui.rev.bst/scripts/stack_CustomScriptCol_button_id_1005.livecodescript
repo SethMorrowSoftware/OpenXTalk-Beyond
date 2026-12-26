@@ -11,28 +11,18 @@ on mousedown
    -- Many thanks to Paul McClernan for this script.
    -- (way back when)
    set cursor to busy
-   put the customProperties of stack "revpreferences" into tProps
-   put displayArrayData(tProps,".") into tDatRtrn
-   filter lines of tDatRtrn with"..*"
-   replace (".."&tab) with "" in tDatRtrn
-   sort lines of tDatRtrn ascending
-   -- okay, now we have something usable! TEXT!!!!
-   filter lines of tDatRtrn with "*cScriptEditor*"
-   -- now we can whittle it down further
+   -- OXT-Beyond: the settings of the script editor that the sample shows.
+   -- They were looked for in a text of all settings, by the beginning of
+   -- their names, which gave the size for the font when none was chosen
    put "" into field "importantBits"
    put "cScriptEditor,editor,font" & return &¬
    "cScriptEditor,editor,fontsize" & return &¬
    "cScriptEditor,editor,backgroundcolor" into myPropsToGather
-   repeat the number of lines in myPropsToGather
-      put line 1 of myPropsToGather into getThisProp
-      delete line 1 of myPropsToGather
-      put tDatRtrn into myImportantInfo
-      filter myImportantInfo with "*" & getThisProp & "*"
-      put line 1 of myImportantInfo into myImportantInfo
-      replace "=> " with return in myImportantInfo
-      put last line of myImportantInfo into myImportantInfo
-      put myImportantInfo into line (the number of lines of field "importantBits" of stack "CustomScriptCol" +1) of field "importantBits" of stack "CustomScriptCol"
+   repeat for each line getThisProp in myPropsToGather
+      put revIDEGetPreference(getThisProp) & return after myImportantInfo
    end repeat
+   delete the last char of myImportantInfo
+   put myImportantInfo into line 1 to 3 of field "importantBits" of stack "CustomScriptCol"
    local mySECols
    -- read custom colour scheme
    local sFilePath
