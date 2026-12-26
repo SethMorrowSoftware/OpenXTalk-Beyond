@@ -4765,8 +4765,8 @@ private function xtaStackFileRefused pTool, pInput, @xResult
       return false
    end if
    if tAnswer is "stop" then
-      put "The stack file" && tFile && "was not opened: the user pressed Stop." into xResult["text"]
-      put "Did not open the stack file" && quote & tShort & quote & ": you pressed Stop" into xResult["summary"]
+      put "The stack file" && tFile && "was not opened:" && xtaWhyNotAsked("the user") & "." into xResult["text"]
+      put "Did not open the stack file" && quote & tShort & quote & ":" && xtaWhyNotAsked("you") into xResult["summary"]
    else
       put "The stack file" && tFile && "was not opened: the user said no. Do not ask again unless they ask you to." into xResult["text"]
       put "You chose not to open the stack file" && quote & tShort & quote into xResult["summary"]
@@ -5260,9 +5260,9 @@ private function xtaToolSaveStack pStackName
    put return & return & "Saving cannot be undone from the assistant." after tDetail
    put xtaAskUser("save", tTitle, tDetail, "Save", empty, "Don't Save") into tAnswer
    if tAnswer is "stop" then
-      put "Nothing was saved: the user pressed Stop." into tResult["text"]
+      put "Nothing was saved:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
       put true into tResult["error"]
-      put "Did not save the stack: you pressed Stop" into tResult["summary"]
+      put "Did not save the stack:" && xtaWhyNotAsked("you") into tResult["summary"]
       return tResult
    end if
    if tAnswer is not "yes" then
@@ -5341,9 +5341,9 @@ private function xtaToolMakeChanges pInput
    put xtaAskUser("changes", tTitle, tDetail, "Apply", empty, "Don't Apply") \
          into tAnswer
    if tAnswer is "stop" then
-      put "Nothing was changed: the user pressed Stop." into tResult["text"]
+      put "Nothing was changed:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
       put true into tResult["error"]
-      put "Did not apply the changes: you pressed Stop" into tResult["summary"]
+      put "Did not apply the changes:" && xtaWhyNotAsked("you") into tResult["summary"]
       return tResult
    end if
    if tAnswer is not "yes" then
@@ -5486,9 +5486,9 @@ private function xtaToolRunCode pInput
       end if
       put xtaAskUser("run", tTitle, tDetail, "Run", tSession, "Don't Run") into tAnswer
       if tAnswer is "stop" then
-         put "Nothing ran: the user pressed Stop." into tResult["text"]
+         put "Nothing ran:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
          put true into tResult["error"]
-         put "Did not run the code: you pressed Stop" into tResult["summary"]
+         put "Did not run the code:" && xtaWhyNotAsked("you") into tResult["summary"]
          return tResult
       end if
       if tAnswer is not "yes" and tAnswer is not "session" then
@@ -5604,7 +5604,8 @@ end xtaReadAllowed
 -- Shows the bar and waits for the answer, which a click on one of its
 -- buttons gives (xtaAnswerAsk): "yes", "session" (yes, and do not ask
 -- again this session) or "no"; or "stop" when the user pressed Stop,
--- closed the window or turned the assistant off. pKind is what is asked
+-- closed the window or turned the assistant off (xtaWhyNotAsked says
+-- which of the first two). pKind is what is asked
 -- ("changes", "run", "read", "save" or "open"); pSession is the label of
 -- the button that allows it for the session, empty for none.
 -- A window the user closed while the model answered is not asked: nobody
@@ -5638,6 +5639,16 @@ private function xtaAskUser pKind, pTitle, pDetail, pYes, pSession, pNo
    end if
    return tAnswer
 end xtaAskUser
+
+-- Why the bar got no answer of the user's (xtaAskUser's "stop"), in words
+-- for the user or for the model (pWho is "you" or "the user"): Stop, or
+-- else the window was closed, which both used to be told of as Stop
+private function xtaWhyNotAsked pWho
+   if sStopAsked is not true and not xtaWindowIsOpen() then
+      return "the assistant's window was closed"
+   end if
+   return pWho && "pressed Stop"
+end xtaWhyNotAsked
 
 private command xtaShowAsk pTitle, pDetail, pYes, pSession, pNo
    lock screen

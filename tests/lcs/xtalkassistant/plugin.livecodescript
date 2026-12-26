@@ -4800,17 +4800,17 @@ on TestTheBarAsksNothingInAClosedWindow
    TestDiagnostic tConversation
    TestAssert "the conversation says of each tool that it was not used", \
          ("Not allowed to read the stack" && quote & "xtaTestWork" & quote) is among the lines of tConversation \
-         and "Did not apply the changes: you pressed Stop" is among the lines of tConversation \
-         and "Did not run the code: you pressed Stop" is among the lines of tConversation \
-         and "Did not save the stack: you pressed Stop" is among the lines of tConversation \
-         and ("Did not open the stack file" && quote & "xtaTestOnDisk.livecode" & quote & ": you pressed Stop") is among the lines of tConversation
+         and "Did not apply the changes: the assistant's window was closed" is among the lines of tConversation \
+         and "Did not run the code: the assistant's window was closed" is among the lines of tConversation \
+         and "Did not save the stack: the assistant's window was closed" is among the lines of tConversation \
+         and ("Did not open the stack file" && quote & "xtaTestOnDisk.livecode" & quote & ": the assistant's window was closed") is among the lines of tConversation
    TestAssert "and why the answer ends there", tConversation contains "Stopped here: the window was closed."
    put "Go on" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
    put TestRequestBody() into tBody
    TestAssert "the next question tells the model that nothing was done", sServed is 1 and tBody contains "tool_result" \
-         and tBody contains "Nothing was changed: the user pressed Stop." and tBody contains "Nothing ran: the user pressed Stop." \
-         and tBody contains "Nothing was saved: the user pressed Stop." and tBody contains "was not opened: the user pressed Stop."
+         and tBody contains "Nothing was changed: the assistant's window was closed." and tBody contains "Nothing ran: the assistant's window was closed." \
+         and tBody contains "Nothing was saved: the assistant's window was closed." and tBody contains "was not opened: the assistant's window was closed."
    if there is a stack "xtaTestNewOne" then
       delete stack "xtaTestNewOne"
    end if
@@ -4863,7 +4863,7 @@ on TestAClosedWindowsBarTakesNoAnswer
    dispatch "xtalkAssistantMenuPick" to stack kMain
    put field "Conversation" of stack kWindow into tConversation
    TestDiagnostic tConversation
-   TestAssert "the conversation says so", "Did not apply the changes: you pressed Stop" is among the lines of tConversation \
+   TestAssert "the conversation says so", "Did not apply the changes: the assistant's window was closed" is among the lines of tConversation \
          and tConversation contains "Stopped here: the window was closed."
    if there is a stack "xtaTestNewOne" then
       delete stack "xtaTestNewOne"
@@ -5677,3 +5677,60 @@ on TestTheSettingsSayWhereAnEnvironmentKeyGoes
    send "mouseUp 1" to button "Cancel" of stack kSettings
    dispatch function "xtaSettingsDone" to stack kMain
 end TestTheSettingsSayWhereAnEnvironmentKeyGoes
+
+-- What the user and the model are told when the bar got no answer: that
+-- the window was closed, when that is why (both were told that the user
+-- pressed Stop), and that Stop was pressed when it was, also when the
+-- window was closed after it
+on TestAClosedWindowIsNotCalledStop
+   local tPort, tCalls, tConversation, tCase, tSafety, tWhy, tSay
+   put "make_changes" into tCalls[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("stack") & "," & \
+         TestQ("name") & ":" & TestQ("xtaTestNewOne") & "}]}" into tCalls[1]["input"]
+   repeat for each item tCase in "closed,stopped,stopped and then closed"
+      put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+      TestQueueAnswer "200 OK", TestAnswer("Then I leave it.")
+      TestOpenTheWindow "http://127.0.0.1:" & tPort
+      dispatch "xtaNewConversation" to stack kMain
+      put "Make me a stack" into field "Prompt" of stack kWindow
+      if tCase begins with "stopped" then
+         send ("xtaTestStopOnceAsked" && (tCase contains "closed")) to me in 20 milliseconds
+         put "you pressed Stop" into tWhy
+         put "the user pressed Stop" into tSay
+      else
+         send "xtaTestCloseQuietlyAndSayYes" to me in 20 milliseconds
+         put "the assistant's window was closed" into tWhy
+         put tWhy into tSay
+      end if
+      send "xtaTestPressStop" to me in 5000 milliseconds
+      put the result into tSafety
+      dispatch "xtaSendPrompt" to stack kMain
+      cancel tSafety
+      TestTheEngineIsIdle
+      dispatch "xtalkAssistantMenuPick" to stack kMain
+      put field "Conversation" of stack kWindow into tConversation
+      TestDiagnostic tConversation
+      TestAssert tCase & ": the user is told which", ("Did not apply the changes:" && tWhy) is among the lines of tConversation
+      put "Go on" into field "Prompt" of stack kWindow
+      dispatch "xtaSendPrompt" to stack kMain
+      TestAssert tCase & ": and the model", sServed is 2 and TestBodyOf(sRequests[2]) contains ("Nothing was changed:" && tSay & ".")
+      TestAssert tCase & ": nothing was made", there is not a stack "xtaTestNewOne"
+   end repeat
+end TestAClosedWindowIsNotCalledStop
+
+-- Stop, as soon as the bar asks; then, with pClose, the window is closed
+on xtaTestStopOnceAsked pClose
+   if there is not a stack kWindow then
+      exit xtaTestStopOnceAsked
+   end if
+   if not the visible of graphic "AskPanel" of stack kWindow then
+      send ("xtaTestStopOnceAsked" && pClose) to me in 20 milliseconds
+      exit xtaTestStopOnceAsked
+   end if
+   dispatch "xtaSendOrStop" to stack kMain
+   if pClose is true then
+      lock messages
+      close stack kWindow
+      unlock messages
+   end if
+end xtaTestStopOnceAsked
