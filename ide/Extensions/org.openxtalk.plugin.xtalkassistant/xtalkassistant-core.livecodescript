@@ -2766,8 +2766,8 @@ function xtaSystemPrompt
          "above the first handler that uses it: an undeclared name is not an error, it" && \
          "evaluates to its own name (1.2, 2.1). A constant's value is a number or a" && \
          "quoted text; one bare word there is that word, not its value (1.3)." & return after tPrompt
-   put "- Use only straight ASCII quotes; curly quotes stop a script from compiling," && \
-         "even in a comment (1.4)." & return after tPrompt
+   put "- Use only straight ASCII quotes; curly quotes stop a script from compiling" && \
+         "on OpenXTalk, even in a comment (1.4)." & return after tPrompt
    put "- repeat with i = 1 to 6 step 2 runs with i as 1, 3, 5 and then 7: end the range" && \
          "on a value the counter reaches, or use repeat while (3.1)." & return after tPrompt
    put "- Write a call to a command with no parameters without brackets: myCommand," && \

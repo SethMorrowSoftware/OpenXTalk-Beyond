@@ -1079,3 +1079,20 @@ on TestGuideSaysOnceWhatOpenForWriteDoes
    TestAssert "part 2 says that open for write empties the file", guideFlat(guidePart("## 2.")) contains "(or `for write`, which empties the file, or `for append`)"
    TestAssert "and the guide says it once", guideCount("empties the file", guideFlat(guideText())) is 1
 end TestGuideSaysOnceWhatOpenForWriteDoes
+
+-- Curly quotes in a comment (1.4) stop no script from compiling on this
+-- engine: the note is OpenXTalk's, and both guides say so
+on TestShortGuideSaysWhereCurlyQuotesStopACompile
+   local tScript, tResult, tExplicit
+   put "on guideCurly" & return & "   get 1 -- " & numToCodepoint(8220) & "x" & numToCodepoint(8221) & return & "end guideCurly" into tScript
+   create invisible stack "xtaGuideProbe"
+   put the explicitVariables into tExplicit
+   set the explicitVariables to false
+   set the script of stack "xtaGuideProbe" to tScript
+   put the result into tResult
+   set the explicitVariables to tExplicit
+   TestDiagnostic tResult
+   TestAssert "a comment with curly quotes compiles on this engine", tResult is empty
+   TestAssert "the guide says it of OpenXTalk", guideFlat(guidePart("## 4.")) contains "Curly quotes stop a script from compiling on OpenXTalk, even in a comment (1.4)"
+   TestAssert "and so does the short guide", xtaSystemPrompt() contains "curly quotes stop a script from compiling on OpenXTalk, even in a comment (1.4)"
+end TestShortGuideSaysWhereCurlyQuotesStopACompile
