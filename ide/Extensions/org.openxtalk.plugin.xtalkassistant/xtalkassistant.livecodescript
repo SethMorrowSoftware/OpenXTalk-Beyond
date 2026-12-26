@@ -1516,6 +1516,7 @@ end xtaSettingsLine
 private command xtaWorkBegin
    xtaStopTicking
    put empty into sWork
+   put true into sWork["question"]
    put the milliseconds into sWork["start"]
    put 0 into sWork["requests"]
    put 0 into sWork["in"]
@@ -1529,6 +1530,7 @@ end xtaWorkBegin
 -- The question is answered (or stopped, or failed): the row goes, and
 -- the conversation has its room again
 private command xtaWorkEnd
+   put false into sWork["question"]
    xtaStopTicking
    xtaShowActivity false
 end xtaWorkEnd
@@ -1592,6 +1594,10 @@ on xtaActivityTick
    if sBusy is not true or sWork["start"] is empty or there is not a stack kWindow then
       exit xtaActivityTick
    end if
+   if sWork["question"] is true and not xtaQuestionGoesOn() then
+      xtaQuestionLeft
+      exit xtaActivityTick
+   end if
    if sWork["kind"] is not "ask" then
       put (sWork["angle"] + 30) mod 360 into sWork["angle"]
    end if
@@ -1604,6 +1610,62 @@ on xtaActivityTick
    xtaPaintActivity
    xtaStartTicking
 end xtaActivityTick
+
+-- True while the handler that answers the question (xtaSendPrompt) waits
+-- under this one, for the model, for a tool or for the user
+private function xtaQuestionGoesOn
+   local tContexts, tLine
+   put the executionContexts into tContexts
+   repeat for each line tLine in tContexts
+      -- (an object, which can have commas in its name; its handler; a line)
+      if item -2 of tLine is "xtaSendPrompt" then
+         return true
+      end if
+   end repeat
+   return false
+end xtaQuestionGoesOn
+
+-- Ends a question whose handler is gone: a script that a tool set off (one
+-- that hears of a new object, say) left every handler that was running with
+-- exit to top, xtaSendPrompt too. (The code of a run leaves its run alone:
+-- xtaRunCode.) Before, the window said it was working, and took no other
+-- question, until the assistant was turned off. What was answered stays,
+-- and the model is told what became of the tools it had asked for: with no
+-- result they would count as not run.
+private command xtaQuestionLeft
+   local tCount, tCall, tCalls
+   put false into sBusy
+   put false into sStopAsked
+   xtaWorkEnd
+   if sAsk["kind"] is not empty then
+      put empty into sAsk
+      xtaHideAsk
+   end if
+   put the number of elements of sTurns into tCount
+   put sTurns[tCount]["calls"] into tCalls
+   if the number of elements of tCalls > 0 then
+      add 1 to tCount
+      put "user" into sTurns[tCount]["role"]
+      put "tools" into sTurns[tCount]["kind"]
+      repeat with tCall = 1 to the number of elements of tCalls
+         put "There is no result: a script that ran meanwhile left every handler that was running (exit to top), the assistant's too. " & \
+               "This tool may have done some or all of its work, or not have begun. Read the stack again before you go on." \
+               into sTurns[tCount]["results"][tCall]["text"]
+         put true into sTurns[tCount]["results"][tCall]["error"]
+         put tCalls[tCall]["name"] & ": no result, as a script left with exit to top" into sTurns[tCount]["results"][tCall]["summary"]
+      end repeat
+      put sTurns[tCount - 1]["stackPath"] into sTurns[tCount]["stackPath"]
+      put sTurns[tCount - 1]["stackName"] into sTurns[tCount]["stackName"]
+   end if
+   xtaEndNote "Stopped here: a script that ran meanwhile ended everything that was running (exit to top), this question too."
+   if there is not a stack kWindow then
+      exit xtaQuestionLeft
+   end if
+   xtaRefreshMoreMenu
+   xtaShowConversation
+   xtaUpdateButtons
+   xtaStatus "Stopped: a script that ran meanwhile ended everything that was running (exit to top).", "warn"
+end xtaQuestionLeft
 
 private command xtaStartTicking
    if sWork["timer"] is not empty then
@@ -5595,8 +5657,8 @@ private function xtaToolMakeChanges pInput
       put "Careful: a script in these changes uses" && tRisks & ". Undo takes the script back, but not what it did when it ran." & \
             return & return before tDetail
    end if
-   -- First in what is asked: a script the model was shown only the first
-   -- part of, which the batch would replace whole (xtaCutScriptWarning)
+   -- First in what is asked: a script that the batch would replace whole,
+   -- and that is not what the model has seen of it (xtaCutScriptWarning)
    put xtaCutScriptWarning(tPlan) before tDetail
    if tPlan["newStack"] is not true then
       put xtaMainStackOf(tPlan["stack"]) into tMain

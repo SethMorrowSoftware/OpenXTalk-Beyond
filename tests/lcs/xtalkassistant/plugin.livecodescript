@@ -4339,6 +4339,82 @@ on TestStopInTheLastToolSaysWhy
 end TestStopInTheLastToolSaysWhy
 
 --------------------------------------------------------------------------------
+-- Scripts that leave every handler that is running (exit to top)
+
+-- Many stacks have it where the user cancels. Code of a run that comes to
+-- it leaves the run, and the question goes on: the model is told what the
+-- code did. The question ended with it, and the window said it was working,
+-- and took no other question, until the assistant was turned off. (Asked
+-- from a message, as Send does it: what is left there is not this test.)
+on TestARunThatExitsToTopGoesOn
+   local tPort, tCalls, tText, tStart
+   put "run_code" into tCalls[1]["name"]
+   put "{" & TestQ("code") & ":" & TestQ("put 6 * 7" & return & "exit to top" & return & "put 5") & "}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("It left.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   put "Run it" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   send "xtaSendPrompt" to stack kMain in 0 milliseconds
+   put the milliseconds into tStart
+   repeat until (sServed is 2 and the label of button "Send" of stack kWindow is "Send") or the milliseconds - tStart > 15000
+      wait 20 milliseconds with messages
+   end repeat
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "the model was asked again", sServed is 2
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content/1/content")) into tText
+   TestDiagnostic tText
+   TestAssert "with what the code put, and that it left", tText contains "42" and tText contains "exit to top"
+   TestAssert "the window has the answer, and what ran", field "Conversation" of stack kWindow contains "It left." \
+         and field "Conversation" of stack kWindow contains "Ran the code in a sandbox: it left with exit to top"
+   TestAssert "and is done", the label of button "Send" of stack kWindow is "Send" and the visible of field "Activity" of stack kWindow is false
+end TestARunThatExitsToTopGoesOn
+
+-- A script that hears of what a tool did can still leave the question's
+-- own handler. The window sees it within a moment, says so with Go on, and
+-- takes questions again; the model is not told that the tool did not run.
+on TestAQuestionThatAScriptLeftEnds
+   local tPort, tCalls, tText, tStart, tConversation, tLine, tNote
+   put "make_changes" into tCalls[1]["name"]
+   put "{" & TestQ("changes") & ":[{" & TestQ("action") & ":" & TestQ("create") & "," & TestQ("kind") & ":" & TestQ("button") & "," & \
+         TestQ("name") & ":" & TestQ("Hello") & "," & TestQ("rect") & ":[10,10,110,34]}]}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("It is there.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   create invisible stack "revXtaTestListener"
+   set the script of stack "revXtaTestListener" to "on ideMessageSend" & return & "exit to top" & return & "end ideMessageSend"
+   insert the script of stack "revXtaTestListener" into front
+   put "Add a button" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes"
+   send "xtaSendPrompt" to stack kMain in 0 milliseconds
+   put the milliseconds into tStart
+   repeat until (sServed > 0 and the label of button "Send" of stack kWindow is "Send") or the milliseconds - tStart > 15000
+      wait 20 milliseconds with messages
+   end repeat
+   remove the script of stack "revXtaTestListener" from front
+   delete stack "revXtaTestListener"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestAssert "the button was made", there is a button "Hello" of stack "xtaTestWork" and sServed is 1
+   TestAssert "the window is not working any more", the label of button "Send" of stack kWindow is "Send" and the visible of field "Activity" of stack kWindow is false
+   put "Stopped here: a script that ran meanwhile ended everything that was running (exit to top), this question too." into tNote
+   put lineOffset(tNote, tConversation) into tLine
+   TestAssert "it says why, with Go on", tLine > 0 and line tLine + 1 of tConversation is "Go on"
+   put "And now?" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content/1/content")) into tText
+   TestDiagnostic tText
+   TestAssert "the next question is answered", sServed is 2 and field "Conversation" of stack kWindow contains "It is there."
+   TestAssert "and the model is not told that the tool did not run", tText contains "There is no result" and tText contains "may have done some or all of its work"
+   dispatch function "xtaBuildEntries" to stack kMain
+   put the result into tCalls
+   TestAssert "the change can be undone", tCalls[1]["state"] is "applied"
+   delete stack "xtaTestWork"
+end TestAQuestionThatAScriptLeftEnds
+
+--------------------------------------------------------------------------------
 -- A stack file that a tool names by its path: the user is asked in the
 -- window's bar before it is loaded, by every tool that takes a stack
 
