@@ -4851,6 +4851,12 @@ end xtaRunPlan
 -- front while the code runs, each message is looked at again when it is
 -- sent (xtbGuardBegin).
 
+-- The stack whose script goes before every other while a run that was not
+-- asked about calls handlers of its stack by a name that others have too,
+-- or sends messages (xtbGuardBegin). Named here, above the first handler
+-- that looks for it: above its line, a constant is no more than a word.
+constant kGuardStack = "revXTalkAssistantGuard"
+
 -- Messages that the engine itself sends, which the IDE's own scripts
 -- before every other one take and pass on: that they do is no reason to
 -- ask about one that the code sends to an object of the stack
@@ -5942,14 +5948,10 @@ private function xtbPutsEnd pLast
    return tPuts
 end xtbPutsEnd
 
--- The stack whose script goes before every other while a run that was not
--- asked about calls handlers of its stack by a name that others have too,
--- or sends messages (xtbGuardBegin)
-constant kGuardStack = "revXTalkAssistantGuard"
--- What it looks at: "main" (the long id of the run's main stack),
--- "target", "depth" (how many handlers were running when the run began),
--- "names", xtaRunPlan's "guard", and "said" (what it stopped, in words);
--- empty when no run is looked at
+-- What the guard (kGuardStack) looks at: "main" (the long id of the run's
+-- main stack), "target", "depth" (how many handlers were running when the
+-- run began), "names", xtaRunPlan's "guard", and "said" (what it stopped,
+-- in words); empty when no run is looked at
 local sGuard
 
 -- Holds pRun, a run that the user was not asked about, to its own stack:

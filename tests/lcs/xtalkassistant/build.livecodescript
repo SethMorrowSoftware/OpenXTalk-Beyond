@@ -4768,6 +4768,25 @@ on TestAllowanceCoversNothingBeyondTheStack
    delete stack "xtaTestFront"
 end TestAllowanceCoversNothingBeyondTheStack
 
+-- The guard that holds a run to its stack (xtbGuardBegin) stays in front
+-- when the run's code ends everything (exit to top), until the next run. It
+-- is no script that answers first: the stack's own handlers are still
+-- covered, as they were before that run. (It was looked for by a constant
+-- declared further down, which is no constant there.)
+on TestAGuardLeftBehindIsNoScriptInFront
+   local tStack
+   put TestStackWithHandlers() into tStack
+   create invisible stack "revXTalkAssistantGuard"
+   set the _ideoverride of stack "revXTalkAssistantGuard" to true
+   TestSetScript the long id of stack "revXTalkAssistantGuard", "on updateList" & return & "pass updateList" & return & "end updateList"
+   insert the script of stack "revXTalkAssistantGuard" into front
+   go tStack
+   TestCovered "a handler of the stack that the guard has a line for", "updateList", tStack
+   TestCovered "sent, too", "send `updateList` to me", tStack
+   remove the script of stack "revXTalkAssistantGuard" from front
+   delete stack "revXTalkAssistantGuard"
+end TestAGuardLeftBehindIsNoScriptInFront
+
 -- The sandbox's allowance is what it was: for code that calls nothing it
 -- did not bring, whatever the stack in front has
 on TestAllowanceForTheSandboxIsAsItWas
