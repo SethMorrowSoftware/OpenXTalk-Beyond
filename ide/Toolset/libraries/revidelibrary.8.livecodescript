@@ -15002,10 +15002,26 @@ on revIDEEnsureDictionaryUrl pWhich
    put revIDEIsFilesetStale(revIDEGetDictionaryHTMLTemplate(pWhich), \
          revIDEGetDictionaryUrl(pWhich), false, tError) into tNeedUpdate
    
+   -- OXT-Beyond: the page is kept with the preferences and names its style
+   -- sheets and scripts by their full paths, in the folder of the IDE that
+   -- made it. After that folder was moved, or a newer version was put in
+   -- another one, the page found none of them and stayed white
+   if tNeedUpdate is false then
+      put not __dictionaryPageIsOurs(tOutput) into tNeedUpdate
+   end if
+   
    if tNeedUpdate is true then
       revIDEGenerateDictionaryHTML pWhich
    end if
 end revIDEEnsureDictionaryUrl
+
+-- OXT-Beyond: whether the page of the Dictionary in the file pPage takes its
+-- style sheets from this IDE's folder (revIDEGenerateDictionaryHTML)
+private function __dictionaryPageIsOurs pPage
+   set the caseSensitive to true
+   return (quote & revIDESpecialFolderPath("documentation") & "/html_viewer/css/") \
+         is in revIDEUTF8FileContents(pPage)
+end __dictionaryPageIsOurs
 
 function revIDEGetDictionaryUrl pWhich
    -- do not generate if this is turned off
