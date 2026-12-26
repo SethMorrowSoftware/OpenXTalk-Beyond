@@ -104,13 +104,33 @@ on msgChanged pHandler, pLine
       put empty into tTarget
    end try
    -- What the xTalk Academy's stage and a run in the sandbox put never
-   -- reaches the Message Box: each handles this message itself
+   -- reaches the Message Box: each handles this message itself. And what
+   -- the script that makes the runs puts there is no script's of the
+   -- user's: it empties the box before each run, and after one in the
+   -- sandbox puts back what it held
    if not (tTarget contains ("stack" && quote & "revAcademyStage" & quote)) \
-         and not (tTarget contains ("stack" && quote & "revXTalkAssistantSandbox" & quote)) then
+         and not (tTarget contains ("stack" && quote & "revXTalkAssistantSandbox" & quote)) \
+         and not mcbErrorHookIsBuilder(tTarget) then
       mcbErrorHookNoteOutput msg, tTarget, pHandler, pLine
    end if
    pass msgChanged
 end msgChanged
+
+-- True when pTarget is the script both plugins make their changes and
+-- their runs with (xtalkassistant-build), wherever its file is: its long
+-- id is the path of that file. (The text is looked at first: this is asked
+-- at every put into the Message Box)
+private function mcbErrorHookIsBuilder pTarget
+   local tIs, tError
+   put false into tIs
+   if pTarget contains "xtalkassistant-build" and word 1 of pTarget is "stack" then
+      try
+         put (the short name of pTarget is "org.openxtalk.plugin.xtalkassistant-build") into tIs
+      catch tError
+      end try
+   end if
+   return tIs
+end mcbErrorHookIsBuilder
 
 private command mcbErrorHookNoteOutput pText, pTarget, pHandler, pLine
    local tCount, tIndex, tCut, tError

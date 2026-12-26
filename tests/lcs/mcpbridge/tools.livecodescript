@@ -3989,6 +3989,17 @@ on TestIdeContextSaysWhatTheMessageBoxShowed
    TestAssert "a run in the sandbox gives its own output", not TestIsError(tReply) and TestText(tReply) contains "sandbox-out"
    put TestCall("ide_context") into tReply
    TestAssert "which the Message Box did not show, and ide_context does not give", not (TestText(tReply) contains "sandbox-out") and TestText(tReply) contains "row 30"
+   -- The run empties the Message Box first and puts back what it held:
+   -- that is no script's of the user's, and the texts of theirs that were
+   -- kept are kept
+   TestAssert "nor what the run itself put there", not (TestText(tReply) contains "xtalkassistant-build")
+   TestAssert "and what the user's scripts put is still there", TestText(tReply) contains "alpha-4" and TestText(tReply) contains "count 50"
+   -- What a run on the user's stack puts, the Message Box shows
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`" & the short name of tStack & "`,`code`:`put \`stack-out\``}") into tReply
+   TestAssert "a run on the stack", not TestIsError(tReply) and TestText(tReply) contains "stack-out"
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "ide_context gives what that put, and not how it was begun", TestText(tReply) contains "stack-out" and not (TestText(tReply) contains "xtalkassistant-build")
    -- Only while the bridge is on
    mcbServerStop
    send "mouseUp" to tGo
