@@ -41,6 +41,9 @@ command update pEnvironmentChanged
    
    if pEnvironmentChanged is not "false" then
       applyPreferences
+      -- OXT-Beyond: light or dark, as the window is (its lines are lighter
+      -- than a tree view's in the light one, as they were saved)
+      revIDEColorTreeView the long id of widget "tree" of me, "188,188,188"
    end if
    
    if pEnvironmentChanged is not "false" then
