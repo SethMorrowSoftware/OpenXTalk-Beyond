@@ -6270,3 +6270,76 @@ on TestTheDictionaryIsReadAgainWhenItsFileHasChanged
    delete folder tFolder
    TestRemoveDictionary
 end TestTheDictionaryIsReadAgainWhenItsFileHasChanged
+
+-- A stack that the stack worked on lists in its stackFiles is one of the
+-- user's program, named by its name alone. The bar asks about its file as
+-- about one given by its path, a no leaves it alone, and after a yes
+-- read_stack reads it. When the file is no stack, or is one of the IDE's,
+-- read_stack says that: it asked to read the stack worked on, and then
+-- said that it has no substack of that name.
+on TestAListedStackIsAskedAboutAndReadByItsName
+   local tPort, tCalls, tFile, tNotes, tFolder, tPalette, tText
+   put sPrefsFolder & "/xtaTestOnDisk.livecode" into tFile
+   put sPrefsFolder & "/xtaTestNotes.livecode" into tNotes
+   put sPrefsFolder & "/Toolset" into tFolder
+   put tFolder & "/xtaTestPaletteOnDisk.livecode" into tPalette
+   put "read_stack" into tCalls[1]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ("xtaTestOnDisk") & "}" into tCalls[1]["input"]
+   put tCalls[1] into tCalls[2]
+   put "read_stack" into tCalls[3]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ("xtaTestNotes") & "}" into tCalls[3]["input"]
+   put "read_stack" into tCalls[4]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ("xtaTestPaletteOnDisk") & "}" into tCalls[4]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("It has one button.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create folder tFolder
+   xtaBuildTestOnlyIDEFolders tFolder
+   TestMakeStackFile "xtaTestOnDisk", tFile
+   TestMakeStackFile "xtaTestPaletteOnDisk", tPalette
+   put "These are notes, and no stack." into url ("file:" & tNotes)
+   create stack "xtaTestWork"
+   set the stackFiles of stack "xtaTestWork" to "xtaTestOnDisk," & tFile & return & "xtaTestNotes," & tNotes & return & \
+         "xtaTestPaletteOnDisk," & tPalette
+   go stack "xtaTestWork"
+   put "Read the stacks my stack uses" into field "Prompt" of stack kWindow
+   -- (Don't Open, then Open and Allow for the first stack, Open for the
+   -- notes, and two that no question should be left to take)
+   TestAnswerAsks "no,yes,yes,yes,yes,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestAssert "the bar asks about the file of the listed stack", \
+         item 1 of line 1 of sAsked is ("Open the stack file" && quote & "xtaTestOnDisk.livecode" & quote & "?")
+   put TestToolResult(1) into tText
+   TestDiagnostic tText
+   TestAssert "Don't Open: the model is told that the user said no", TestToolResultIsError(1) \
+         and tText contains "xtaTestOnDisk.livecode was not opened: the user said no."
+   TestAssert "after Open, reading the stack is asked about as for any stack", item 1 of line 2 of sAsked is item 1 of line 1 of sAsked \
+         and item 1 of line 3 of sAsked is ("Let the assistant read your stack" && quote & "xtaTestOnDisk" & quote & "?")
+   put TestToolResult(2) into tText
+   TestDiagnostic tText
+   TestAssert "and the stack is read, with its script", not TestToolResultIsError(2) and tText contains (quote & "xtaTestOnDisk" & quote) \
+         and tText contains "on xtaTestOnDisk"
+   put TestToolResult(3) into tText
+   TestDiagnostic tText
+   TestAssert "a listed file that is no stack is asked about, and said to be none", TestToolResultIsError(3) \
+         and item 1 of line 4 of sAsked is ("Open the stack file" && quote & "xtaTestNotes.livecode" & quote & "?") \
+         and tText contains "xtaTestNotes.livecode is not a stack file."
+   put TestToolResult(4) into tText
+   TestDiagnostic tText
+   TestAssert "one of the IDE's is refused as such, and nobody is asked", TestToolResultIsError(4) and tText contains "is one of the IDE's" \
+         and the number of lines of sAsked is 4 and "xtaTestPaletteOnDisk" is not among the lines of the mainStacks
+   put empty into sAnswers
+   delete stack "xtaTestWork"
+   repeat for each item tText in "xtaTestOnDisk,xtaTestPaletteOnDisk"
+      if tText is among the lines of the mainStacks then
+         delete stack tText
+      end if
+   end repeat
+   xtaBuildTestOnlyStackFileRule empty
+   xtaBuildTestOnlyIDEFolders empty
+   delete file tFile
+   delete file tNotes
+   delete file tPalette
+   delete folder tFolder
+end TestAListedStackIsAskedAboutAndReadByItsName

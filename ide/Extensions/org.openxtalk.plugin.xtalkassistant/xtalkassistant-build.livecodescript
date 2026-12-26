@@ -71,6 +71,7 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaTargetStack(pName, pDefault)  the stack a tool names, checked
 --    xtaBuildAllowStackFile pFile     a stack file the user let a tool load
 --    xtaBuildStackInMemory(pName)     a stack by its name, if it is loaded
+--    xtaBuildIsListedStack(pName)     a stack in the stackFiles of another
 --    xtaBuildIsIDEStack(pStack), xtaBuildIsIDEFile(pFile)   the IDE's own
 --    xtaBuildTestOnlyIDEFolders, xtaBuildTestOnlyStackFileRule   for tests
 --    xtaKeepOnScreen pStack, pShrink  a window moved whole onto the screen
@@ -491,6 +492,13 @@ end xtaBuildTestOnlyStackFileRule
 function xtaBuildStackInMemory pName
    return xtbStackInMemory(word 1 to -1 of pName)
 end xtaBuildStackInMemory
+
+-- True when one of the user's stacks in memory lists pName in its
+-- stackFiles, with a file that is there: the name then stands for that
+-- file, as a path does. Nothing of the file is read.
+function xtaBuildIsListedStack pName
+   return xtbStackFileListed(xtbBareStackName(pName)) is not empty
+end xtaBuildIsListedStack
 
 private function xtbStackFileRule
    if sStackFileRuleSet is not empty then

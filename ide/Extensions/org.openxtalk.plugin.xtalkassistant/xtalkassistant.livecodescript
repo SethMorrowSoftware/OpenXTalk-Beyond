@@ -4782,9 +4782,10 @@ end xtaStackFileRefused
 -- memory, or the stack of a file that the user let the assistant open
 -- (xtaStackFileRefused), as the other tools reach one (xtaTargetStack).
 -- A long id; or empty for the stack worked on and its substacks, and for
--- a name that is no stack in memory and no file, which read_stack answers
--- as it did. xProblem is why a stack or a file that is there is not read
--- (one of the IDE's, one with a password).
+-- a name that is no stack in memory, no file and no stack that another
+-- lists in its stackFiles, which read_stack answers as it did. xProblem is
+-- why a stack or a file that is there is not read (one of the IDE's, one
+-- with a password, a file that is no stack).
 private function xtaOtherStackToRead pName, pMain, @xProblem
    local tName, tSub, tTarget
    put empty into xProblem
@@ -4806,7 +4807,7 @@ private function xtaOtherStackToRead pName, pMain, @xProblem
    if tTarget["stack"] is not empty then
       return tTarget["stack"]
    end if
-   if xtaBuildStackInMemory(tName) is not empty or there is a file tName then
+   if xtaBuildStackInMemory(tName) is not empty or there is a file tName or xtaBuildIsListedStack(tName) then
       put tTarget["problem"] into xProblem
    end if
    return empty
