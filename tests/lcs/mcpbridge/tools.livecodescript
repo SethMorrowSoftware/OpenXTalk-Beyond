@@ -2189,14 +2189,20 @@ on TestAStackFileIsOpenedOnlyWhenTheUserSaysSo
    put TestCall("read_stack", "{`stack`:`mcbTestOther`}") into tReply
    TestAssert "a name that no stack in memory has loads nothing", TestIsError(tReply) and TestText(tReply) contains "There is no stack named" \
          and mcbTestAsked() is tAsked and "mcbTestOther" is not among the lines of the mainStacks
+   put mcbTestAskedDetails() into tText
    put TestCall("read_stack", "{`stack`:`mcbTestOther.livecode`}") into tReply
+   -- (what this question showed, after what the ones before it did; the
+   -- current folder may read back spelt another way than it was set)
+   put char (the number of chars of tText + 1) to -1 of mcbTestAskedDetails() into tText
+   TestDiagnostic tText
    TestAssert "a file named from the current folder is asked about with its whole path", TestIsError(tReply) \
-         and mcbTestAsked() is not tAsked and mcbTestAskedDetails() contains tOther and "mcbTestOther" is not among the lines of the mainStacks
+         and mcbTestAsked() is not tAsked and tText contains "/Documents/mcbTestOther.livecode" and "mcbTestOther" is not among the lines of the mainStacks
    set the defaultFolder to tOldFolder
    -- A run in the sandbox takes no stack, so it asks nothing about one
    put mcbTestAsked() into tAsked
    put TestCall("run_code", "{`stack`:`" & tOther & "`,`code`:`put 1`}") into tReply
-   TestAssert "a run in the sandbox is asked about as a run only", not (mcbTestAsked() contains "open a stack file" & return & "Claude asks to run code") \
+   put char (the number of chars of tAsked + 1) to -1 of mcbTestAsked() into tText
+   TestAssert "a run in the sandbox is asked about as a run only", tText contains "run code" and not (tText contains "open a stack file") \
          and "mcbTestOther" is not among the lines of the mainStacks
    -- A file of the IDE's own is not opened, and nobody is asked
    put TestStackFileNotInMemory("mcbTestPalette", tFolder & "/Toolset/palettes") into tOther
