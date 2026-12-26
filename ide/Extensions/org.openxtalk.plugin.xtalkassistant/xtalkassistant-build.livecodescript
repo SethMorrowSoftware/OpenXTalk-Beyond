@@ -3172,22 +3172,268 @@ end xtbIsOpen
 -- True for one of the IDE's stacks (as the plugin's xtaIsIDEStack, and
 -- revIDEStackNameIsIDEStack), or a substack of one
 private function xtbIsIDEStack pStack
-   local tName
+   return xtaBuildIsIDEStack(pStack)
+end xtbIsIDEStack
+
+-- The IDE's own folders, one per line (xtbIDEFolders); the folders where
+-- the IDE keeps stacks of its own beside what may be the user's, so that
+-- only a stack named "rev..." there is the IDE's; true once both have been
+-- worked out; and true when they came from the IDE itself (or from the
+-- tests), so that a file outside them all is known not to be the IDE's
+local sIDEFolders, sIDERevFolders, sIDEFoldersSet, sIDEFoldersSure
+
+-- The one rule of which stacks are the IDE's own, and so not the user's to
+-- read, change, run, save or close: the assistant's (xtaIsIDEStack in its
+-- plugin), this library's and the bridge's (mcbIsIDEStack) all answer
+-- through it. True for pStack, a stack, when it or its main stack:
+--  - is named as the IDE names its own: Message Box, Answer Dialog, Ask
+--    Dialog, Home, or a name that begins with com.livecode. or
+--    org.openxtalk.;
+--  - has its file in one of the IDE's own folders (xtbIDEFolders): until
+--    this looked there, the IDE's stacks on no list of names (its
+--    autocomplete library, the Tools palette's pop-up, the Card
+--    Navigator...) passed for the user's;
+--  - has a name that begins with "rev", unless its file is outside every
+--    folder of the IDE's: that one is the user's own (a "Revenue Tracker"
+--    saved among their documents). The IDE marks every stack named so as
+--    its own when it opens (_ideoverride, in revfrontscriptlibrary's
+--    preOpenStack), so for these names the mark says nothing and the file
+--    decides. One with no file, or kept with the IDE's preferences, or
+--    that the IDE loaded as a library, or while the IDE's folders are not
+--    known, is the IDE's as before;
+--  - is marked as the IDE's (_ideoverride), is the IDE's by its own rule
+--    (revIDEStackNameIsIDEStack: the libraries it loaded, its windows
+--    whose names do not begin with "rev"), or is a launcher that a
+--    plugin's package wrote (xtbIsPluginLauncher).
+function xtaBuildIsIDEStack pStack
+   if xtbIsIDEStackItself(pStack) then
+      return true
+   end if
+   if the owner of pStack is not empty then
+      return xtbIsIDEStackItself(the long id of the owner of pStack)
+   end if
+   return false
+end xtaBuildIsIDEStack
+
+-- The rule for one stack, without its main stack's
+private function xtbIsIDEStackItself pStack
+   local tName, tFile, tAnswer, tError
    put the short name of pStack into tName
-   if tName begins with "rev" or tName begins with "com.livecode." or tName begins with "org.openxtalk." then
+   if tName begins with "com.livecode." or tName begins with "org.openxtalk." then
       return true
    end if
    if tName is among the items of "Message Box,Answer Dialog,Ask Dialog,Home" then
       return true
    end if
+   -- (a substack's is its main stack's file)
+   put the effective filename of pStack into tFile
+   if xtaBuildIsIDEFile(tFile) then
+      return true
+   end if
+   if tName begins with "rev" then
+      if tFile is empty or sIDEFoldersSure is not true or xtbIsInFolders(tFile, sIDERevFolders) then
+         return true
+      end if
+      return xtbIsIDELibrary(tName)
+   end if
    if the _ideoverride of pStack is true then
       return true
    end if
    if the owner of pStack is not empty then
-      return xtbIsIDEStack(the long id of the owner of pStack)
+      return false
    end if
+   if xtbIsPluginLauncher(pStack) then
+      return true
+   end if
+   -- The IDE's own rule, where there is an IDE to ask (not in LiveCode
+   -- Community's older IDEs, nor in the tests' engine)
+   put false into tAnswer
+   try
+      put revIDEStackNameIsIDEStack(tName) into tAnswer
+   catch tError
+      put false into tAnswer
+   end try
+   return tAnswer is true
+end xtbIsIDEStackItself
+
+-- True when pFile, a file's full path, is in one of the IDE's own folders.
+-- Names of files differ by case on Linux, and not on Windows or macOS.
+function xtaBuildIsIDEFile pFile
+   if pFile is empty then
+      return false
+   end if
+   return xtbIsInFolders(pFile, xtbIDEFolders())
+end xtaBuildIsIDEFile
+
+private function xtbIsInFolders pFile, pFolders
+   local tFolder
+   set the caseSensitive to (the platform is not "Win32" and the platform is not "MacOS")
+   repeat for each line tFolder in pFolders
+      if tFolder is not empty and pFile begins with (tFolder & slash) then
+         return true
+      end if
+   end repeat
    return false
-end xtbIsIDEStack
+end xtbIsInFolders
+
+-- The IDE's own folders, one per line, none with a slash at its end,
+-- worked out once and kept: its Toolset, Plugins, Extensions and
+-- Documentation, as the IDE gives them. Not the user's own Plugins and
+-- Extensions folders, nor the IDE's Resources, whose examples are for the
+-- user to open. Where the IDE cannot be asked for its Toolset (another
+-- xTalk's older IDE), the folder that holds the stack Home; in the web
+-- IDE, /boot, where its bundle is unpacked and no file of the user's ever
+-- is. And kept apart (sIDERevFolders), the folders where only a stack
+-- named "rev..." is the IDE's: that of its preferences (the stack
+-- revPreferences is kept there) and, run from a clone of its source, the
+-- clone's ide-support and extensions, where it loads libraries from.
+private function xtbIDEFolders
+   local tAsked, tFolder, tLine, tList, tRepository, tToolset, tPreferences
+   if sIDEFoldersSet is true then
+      return sIDEFolders
+   end if
+   put xtbFolderPath(xtbIDEFolderAsked("toolset")) into tToolset
+   put tToolset & return into tAsked
+   repeat for each item tFolder in "plugins,extensions,every extensions,documentation"
+      put xtbIDEFolderAsked(tFolder) & return after tAsked
+   end repeat
+   if tToolset is empty and "Home" is among the lines of the mainStacks then
+      put the effective filename of stack "Home" into tFolder
+      set the itemDelimiter to slash
+      put item 1 to -2 of tFolder & return after tAsked
+   end if
+   if the platform is "HTML5" then
+      put "/boot" & return after tAsked
+   end if
+   repeat for each line tLine in tAsked
+      put xtbFolderPath(tLine) into tFolder
+      if tFolder is not empty and tFolder is not among the lines of tList then
+         put tFolder & return after tList
+      end if
+   end repeat
+   put tList into sIDEFolders
+   put xtbFolderPath(xtbIDEFolderAsked("preferences")) into tPreferences
+   put tPreferences & return into sIDERevFolders
+   put xtbFolderPath(xtbIDEFolderAsked("repository")) into tRepository
+   if tRepository is not empty then
+      put tRepository & "/ide-support" & return & tRepository & "/extensions" & return after sIDERevFolders
+   end if
+   -- Sure only with both: a stack named "rev..." outside them all is then
+   -- the user's, and the IDE's own revPreferences must not pass for one
+   put (tToolset is not empty and tPreferences is not empty) into sIDEFoldersSure
+   put true into sIDEFoldersSet
+   return sIDEFolders
+end xtbIDEFolders
+
+-- One of the IDE's folders, asked of the IDE; empty where the IDE has no
+-- such function (another xTalk's IDE may lack one, the tests' engine has
+-- none), each asked on its own so that one missing leaves the others
+private function xtbIDEFolderAsked pWhich
+   local tFolder, tError
+   try
+      switch pWhich
+         case "toolset"
+            put revEnvironmentToolsetPath() into tFolder
+            break
+         case "plugins"
+            put revEnvironmentPluginsPath() into tFolder
+            break
+         case "extensions"
+            put revEnvironmentExtensionsPath() into tFolder
+            break
+         case "every extensions"
+            -- (OXT-Beyond's own, run from a clone: its second line)
+            put revEnvironmentExtensionsPaths() into tFolder
+            break
+         case "documentation"
+            put revEnvironmentDocumentationPath() into tFolder
+            break
+         case "preferences"
+            put revEnvironmentUserPreferencesPath() into tFolder
+            break
+         case "repository"
+            if revEnvironmentIsInstalled() is false then
+               put revEnvironmentRepositoryPath() into tFolder
+            end if
+            break
+      end switch
+   catch tError
+      put empty into tFolder
+   end try
+   return tFolder
+end xtbIDEFolderAsked
+
+-- A folder's path with no slash at its end; empty for one that is no
+-- folder's (nothing, or the root alone, which would make every file the
+-- IDE's)
+private function xtbFolderPath pPath
+   put word 1 to -1 of pPath into pPath
+   repeat while pPath ends with slash
+      delete the last char of pPath
+   end repeat
+   if the number of chars of pPath < 2 then
+      return empty
+   end if
+   return pPath
+end xtbFolderPath
+
+-- For the tests only, which have no IDE to ask: pFolders, one per line,
+-- are taken for the IDE's own folders, and pRevFolders for those where
+-- only a stack named "rev..." is the IDE's; with pFolders empty, both are
+-- worked out again. Nothing else may call it.
+command xtaBuildTestOnlyIDEFolders pFolders, pRevFolders
+   local tLine, tFolder
+   put empty into sIDEFolders
+   put empty into sIDERevFolders
+   put false into sIDEFoldersSet
+   put false into sIDEFoldersSure
+   if word 1 to -1 of pFolders is empty then
+      exit xtaBuildTestOnlyIDEFolders
+   end if
+   repeat for each line tLine in pFolders
+      put xtbFolderPath(tLine) into tFolder
+      if tFolder is not empty then
+         put tFolder & return after sIDEFolders
+      end if
+   end repeat
+   repeat for each line tLine in pRevFolders
+      put xtbFolderPath(tLine) into tFolder
+      if tFolder is not empty then
+         put tFolder & return after sIDERevFolders
+      end if
+   end repeat
+   put true into sIDEFoldersSet
+   put true into sIDEFoldersSure
+end xtaBuildTestOnlyIDEFolders
+
+-- True when the IDE loaded a stack named pName as one of its libraries
+private function xtbIsIDELibrary pName
+   local tLibraries, tError
+   try
+      put revInternal__ListLoadedLibraries() into tLibraries
+   catch tError
+      put empty into tLibraries
+   end try
+   return pName is among the lines of tLibraries
+end xtbIsIDELibrary
+
+-- True for a launcher: the small script-only stack that a plugin's
+-- package writes into the user's Plugins folder, in an IDE whose menu does
+-- not list the plugin itself (tools/plugins/plugin-compat.livecodescript.in,
+-- whose kLauncherMark its script begins with). It is in a folder of the
+-- user's and sets no mark, and is no stack of theirs.
+private function xtbIsPluginLauncher pStack
+   local tLine, tError
+   try
+      if the scriptOnly of pStack is not true then
+         return false
+      end if
+      put line 1 of the script of pStack into tLine
+   catch tError
+      return false
+   end try
+   return tLine begins with "-- xtalk-plugin-launcher: "
+end xtbIsPluginLauncher
 
 -- True for an object of one of the assistant's own stacks (its plugin,
 -- its libraries), but not the sandbox, whose script is the run's

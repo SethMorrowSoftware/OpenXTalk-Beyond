@@ -1984,3 +1984,42 @@ private function TestClipboardWorks
       return false
    end try
 end TestClipboardWorks
+
+--------------------------------------------------------------------------------
+-- Which stacks are the IDE's own (the build library's xtaBuildIsIDEStack,
+-- which the plugin's xtaIsIDEStack answers through)
+
+-- One of the IDE's own stacks that is on no list of names and has no
+-- mark, known only by the folder its file is in: in front of everything,
+-- it is not taken for the stack the user works on, and nobody is asked to
+-- let it be read
+on TestAnIDEStackByItsFolderIsNotTheWorkStack
+   local tPort, tCalls, tDoc, tResult, tFolder
+   put "read_stack" into tCalls[1]["name"]
+   put "{}" into tCalls[1]["input"]
+   put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
+   TestQueueAnswer "200 OK", TestAnswer("There is none.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   -- A stand-in for the IDE's Toolset folder (the tests have no IDE to
+   -- ask where its own is)
+   put sPrefsFolder & "/Toolset" into tFolder
+   create folder tFolder
+   xtaBuildTestOnlyIDEFolders tFolder
+   create stack "xtaTestPalette"
+   save stack "xtaTestPalette" as (tFolder & "/xtaTestPalette.livecode")
+   go stack "xtaTestPalette"
+   TestAssert "the IDE's stack is in front, with no mark", the short name of the topStack is "xtaTestPalette" \
+         and the _ideoverride of stack "xtaTestPalette" is not true
+   put "Describe my stack" into field "Prompt" of stack kWindow
+   TestAnswerAsks "no"
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
+   put xtaJsonGet(tDoc, "messages/3/content/1") into tResult
+   TestDiagnostic xtaJsonText(xtaJsonMember(tResult, "content"))
+   TestAssert "it is not read as the user's", xtaJsonText(xtaJsonMember(tResult, "content")) contains "no stack of their own open"
+   TestAssert "and the user is not asked to let it be read", sAsked is empty
+   put empty into sAnswers
+   delete stack "xtaTestPalette"
+   delete file (tFolder & "/xtaTestPalette.livecode")
+   delete folder tFolder
+end TestAnIDEStackByItsFolderIsNotTheWorkStack

@@ -1418,10 +1418,31 @@ private function mcbWorkStack
    return mcbMainStackOf(the long id of tStack)
 end mcbWorkStack
 
--- As the assistant's build library has it: the IDE's stacks, the plugins'
--- (and so this bridge's), the dialogs, and their substacks
+-- As the assistant's build library has it (its xtaBuildIsIDEStack, the one
+-- rule, which also knows the IDE's stacks by the folders their files are
+-- in): the IDE's stacks, the plugins' (and so this bridge's), the dialogs,
+-- and their substacks. The names below are what is left without that
+-- library (a status asked for before it is loaded).
 private function mcbIsIDEStack pStack
-   local tName
+   local tName, tAnswer, tError
+   put empty into tAnswer
+   try
+      put xtaBuildIsIDEStack(pStack) into tAnswer
+   catch tError
+      put empty into tAnswer
+   end try
+   if tAnswer is true then
+      return true
+   end if
+   -- In the web IDE, the IDE's files are under /boot (its bundle, which
+   -- the engine unpacks there) and the user's never are: a plugin there
+   -- that does not set _ideoverride is the IDE's too
+   if the platform is "HTML5" and the owner of pStack is empty and the effective filename of pStack begins with "/boot/" then
+      return true
+   end if
+   if tAnswer is false then
+      return false
+   end if
    put the short name of pStack into tName
    if tName begins with "rev" or tName begins with "com.livecode." or tName begins with "org.openxtalk." then
       return true
@@ -1430,12 +1451,6 @@ private function mcbIsIDEStack pStack
       return true
    end if
    if the _ideoverride of pStack is true then
-      return true
-   end if
-   -- In the web IDE, the IDE's files are under /boot (its bundle, which
-   -- the engine unpacks there) and the user's never are: a plugin there
-   -- that does not set _ideoverride is the IDE's too
-   if the platform is "HTML5" and the owner of pStack is empty and the effective filename of pStack begins with "/boot/" then
       return true
    end if
    if the owner of pStack is not empty then
@@ -1524,6 +1539,10 @@ private function mcbToolListStacks
       end if
       if tStack is tWork then
          put ", the one the user is working on" after tLine
+      end if
+      -- The user's own, by where its file is; the IDE goes by the name
+      if the short name of tStack begins with "rev" then
+         put ", left out of some of the IDE's own lists because its name begins with" && quote & "rev" & quote after tLine
       end if
       put empty into tSubs
       repeat for each line tSub in the substacks of tStack
@@ -1725,7 +1744,7 @@ end mcbLastError
 -- stack of the IDE's: by the names mcbIsIDEStack knows them by, or by a
 -- file in the IDE's folders
 private function mcbNamesIDEStack pObject
-   local tName
+   local tName, tAt, tRest, tFile, tInFolder, tError
    repeat for each item tName in "rev,com.livecode.,org.openxtalk.,Message Box,Answer Dialog,Ask Dialog,Home"
       if pObject contains ("stack" && quote & tName) then
          return true
@@ -1734,6 +1753,26 @@ private function mcbNamesIDEStack pObject
    -- A main stack of the IDE's is named by its file, in the IDE's folders
    repeat for each item tName in "/Toolset/,/Plugins/,/Extensions/org.openxtalk.,/Extensions/com.livecode."
       if pObject contains tName then
+         return true
+      end if
+   end repeat
+   -- and wherever this IDE keeps them: each file the reference names, by
+   -- the folders the build library knows the IDE's stacks by
+   put pObject into tRest
+   repeat
+      put offset("stack" && quote, tRest) into tAt
+      if tAt is 0 then
+         exit repeat
+      end if
+      delete char 1 to tAt + 6 of tRest
+      put char 1 to offset(quote, tRest) - 1 of tRest into tFile
+      put false into tInFolder
+      try
+         put xtaBuildIsIDEFile(tFile) into tInFolder
+      catch tError
+         put false into tInFolder
+      end try
+      if tInFolder is true then
          return true
       end if
    end repeat

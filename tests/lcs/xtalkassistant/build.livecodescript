@@ -732,3 +732,180 @@ on TestWindowsAreKeptOnScreen
          xtaOnScreenRect("1200,-50,1600,250", "1200,-50,1600,250", "1280,0,2560,1040", empty) is "1288,32,1688,332"
    TestAssert "no screen, no move", xtaOnScreenRect("0,0,400,300", "0,0,400,300", "0,0,0,0", empty) is empty
 end TestWindowsAreKeptOnScreen
+
+--------------------------------------------------------------------------------
+-- Which stacks are the IDE's own (xtaBuildIsIDEStack), and the stack a
+-- tool names (xtaTargetStack)
+
+-- A stand-in for an IDE that says where its own folders are, under
+-- pFolder, as the real one does (revEnvironmentToolsetPath and the rest),
+-- which libraries it loaded, and which names its own rule knows
+private command TestStartIDEStandIn pFolder
+   local tStub, tName
+   repeat for each item tName in "Toolset,Plugins,Extensions,Documentation,Preferences"
+      put "function revEnvironment" & tName & "Path" & return & "return `" & pFolder & "/ide/" & tName & "`" & return & \
+            "end revEnvironment" & tName & "Path" & return after tStub
+   end repeat
+   replace "revEnvironmentPreferencesPath" with "revEnvironmentUserPreferencesPath" in tStub
+   replace "/ide/Preferences" with "/prefs" in tStub
+   put "function revInternal__ListLoadedLibraries" & return & "return `revTestLoadedLibrary`" & return & \
+         "end revInternal__ListLoadedLibraries" & return & \
+         "function revIDEStackNameIsIDEStack pName" & return & "return pName is `Test Card Navigator` or pName begins with `rev`" & return & \
+         "end revIDEStackNameIsIDEStack" & return after tStub
+   replace "`" with quote in tStub
+   create invisible stack "xtaTestIDEFolders"
+   set the script of stack "xtaTestIDEFolders" to tStub
+   start using stack "xtaTestIDEFolders"
+   -- (worked out again, now that there is an IDE to ask)
+   xtaBuildTestOnlyIDEFolders empty
+end TestStartIDEStandIn
+
+-- A stack named pName, saved as a file in pFolder (made if need be) when
+-- one is given: its long id
+private function TestStackIn pName, pFolder
+   local tPart, tPath
+   create invisible stack pName
+   if pFolder is not empty then
+      set the itemDelimiter to slash
+      repeat with tPart = 2 to the number of items of pFolder
+         put item 1 to tPart of pFolder into tPath
+         if there is not a folder tPath then
+            create folder tPath
+         end if
+      end repeat
+      save stack pName as (pFolder & "/" & pName & ".livecode")
+   end if
+   return the long id of stack pName
+end TestStackIn
+
+private command TestDeleteFolder pFolder
+   local tFile, tSub
+   if pFolder is empty or there is not a folder pFolder then
+      exit TestDeleteFolder
+   end if
+   repeat for each line tSub in folders(pFolder)
+      if tSub is not "." and tSub is not ".." then
+         TestDeleteFolder pFolder & "/" & tSub
+      end if
+   end repeat
+   repeat for each line tFile in files(pFolder)
+      delete file (pFolder & "/" & tFile)
+   end repeat
+   delete folder pFolder
+end TestDeleteFolder
+
+-- Without an IDE to ask, the names and the mark decide, as they always
+-- did: nothing is known of the IDE's folders, so a stack named "rev..."
+-- is the IDE's wherever it is saved
+on TestIDEStacksByNameAndMark
+   local tFolder, tName, tStack
+   put specialFolderPath("temporary") & "/xtatest-ide-" & the milliseconds & "-" & random(100000) into tFolder
+   repeat for each item tName in "Message Box,Answer Dialog,Ask Dialog,Home,com.livecode.xtatest,org.openxtalk.xtatest,revXtaTestSaved"
+      put TestStackIn(tName, tFolder & "/Named") into tStack
+      TestAssert tName && "is the IDE's by its name", xtaBuildIsIDEStack(tStack) is true
+   end repeat
+   put TestStackIn("revXtaTestNew", empty) into tStack
+   TestAssert "a stack named rev... and never saved is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   put TestStackIn("xtaTestPlain", tFolder & "/Documents") into tStack
+   TestAssert "a stack of the user's is not", xtaBuildIsIDEStack(tStack) is false
+   put TestStackIn("xtaTestPlainSub", empty) into tStack
+   set the mainStack of stack "xtaTestPlainSub" to "xtaTestPlain"
+   put the long id of stack "xtaTestPlainSub" of stack "xtaTestPlain" into tStack
+   TestAssert "nor is its substack", xtaBuildIsIDEStack(tStack) is false
+   set the _ideoverride of tStack to true
+   TestAssert "a substack with the IDE's mark is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   set the _ideoverride of tStack to false
+   set the _ideoverride of stack "xtaTestPlain" to true
+   TestAssert "a stack with the IDE's mark is the IDE's", xtaBuildIsIDEStack(the long id of stack "xtaTestPlain") is true
+   TestAssert "and so is its substack", xtaBuildIsIDEStack(tStack) is true
+   put TestStackIn("xtaTestOfAnswer", empty) into tStack
+   set the mainStack of stack "xtaTestOfAnswer" to "Answer Dialog"
+   TestAssert "a substack of a stack of the IDE's is the IDE's", xtaBuildIsIDEStack(the long id of stack "xtaTestOfAnswer") is true
+   TestAssert "the user's folder is not taken for the IDE's", xtaBuildIsIDEFile(tFolder & "/Documents/x.livecode") is false and xtaBuildIsIDEFile(empty) is false
+   repeat for each item tName in "Message Box,Answer Dialog,Ask Dialog,Home,com.livecode.xtatest,org.openxtalk.xtatest,revXtaTestSaved,revXtaTestNew,xtaTestPlain"
+      delete stack tName
+   end repeat
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestIDEStacksByNameAndMark
+
+-- With an IDE that says where its folders are: a stack saved in one of
+-- them is the IDE's whatever its name; the user's own folders, and the
+-- IDE's examples, are not; and a stack named "rev..." is the user's when
+-- its file is outside them all
+on TestIDEStacksByTheIDEsFolders
+   local tFolder, tName, tStack
+   put specialFolderPath("temporary") & "/xtatest-ide-" & the milliseconds & "-" & random(100000) into tFolder
+   TestStartIDEStandIn tFolder
+   repeat for each item tName in "Toolset/palettes/tools,Toolset/libraries,Plugins,Extensions/some.kit,Documentation"
+      put TestStackIn("xtaTestIn" & the number of chars of tName, tFolder & "/ide/" & tName) into tStack
+      TestAssert "a stack saved in the IDE's" && tName && "is the IDE's", xtaBuildIsIDEStack(tStack) is true
+      delete stack ("xtaTestIn" & the number of chars of tName)
+   end repeat
+   repeat for each item tName in "Documents,user/Plugins,user/Extensions,ide/Resources/Examples,ide/ToolsetNot,prefs"
+      put TestStackIn("xtaTestOut" & the number of chars of tName, tFolder & "/" & tName) into tStack
+      TestAssert "a stack saved in" && tName && "is the user's", xtaBuildIsIDEStack(tStack) is false
+      delete stack ("xtaTestOut" & the number of chars of tName)
+   end repeat
+   -- The name "rev...": the file decides
+   put TestStackIn("Revenue Tracker", tFolder & "/Documents") into tStack
+   TestAssert "a Revenue Tracker among the user's documents is theirs", xtaBuildIsIDEStack(tStack) is false
+   set the _ideoverride of tStack to true
+   TestAssert "even with the mark the IDE gives it for its name when it opens", xtaBuildIsIDEStack(tStack) is false
+   put TestStackIn("revXtaTestSub", empty) into tStack
+   set the mainStack of stack "revXtaTestSub" to "Revenue Tracker"
+   TestAssert "and so is its substack named rev...", xtaBuildIsIDEStack(the long id of stack "revXtaTestSub" of stack "Revenue Tracker") is false
+   put TestStackIn("revXtaTestNew", empty) into tStack
+   TestAssert "one never saved is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   put TestStackIn("revXtaTestPalette", tFolder & "/ide/Toolset/palettes") into tStack
+   TestAssert "one in the IDE's Toolset is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   put TestStackIn("revXtaTestPreferences", tFolder & "/prefs") into tStack
+   TestAssert "one kept with the IDE's preferences is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   put TestStackIn("revTestLoadedLibrary", tFolder & "/Documents") into tStack
+   TestAssert "one the IDE loaded as a library is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   -- The IDE's own rule, for its windows on no list here
+   put TestStackIn("Test Card Navigator", tFolder & "/Documents") into tStack
+   TestAssert "a stack the IDE's own rule knows is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   -- Names of files differ by case on Linux only
+   put TestStackIn("xtaTestCase", tFolder & "/Documents") into tStack
+   xtaBuildTestOnlyIDEFolders toUpper(tFolder & "/Documents")
+   if the platform is "Win32" or the platform is "MacOS" then
+      TestAssert "a folder is the same whatever its case", xtaBuildIsIDEStack(tStack) is true
+   else
+      TestAssert "a folder of another case is another folder", xtaBuildIsIDEStack(tStack) is false
+   end if
+   xtaBuildTestOnlyIDEFolders tFolder & "/Documents/"
+   TestAssert "a folder given with a slash at its end is the same folder", xtaBuildIsIDEStack(tStack) is true
+   xtaBuildTestOnlyIDEFolders tFolder & "/Docu"
+   TestAssert "a folder whose name only begins the same is not", xtaBuildIsIDEStack(tStack) is false
+   repeat for each item tName in "Revenue Tracker,revXtaTestNew,revXtaTestPalette,revXtaTestPreferences,revTestLoadedLibrary,Test Card Navigator,xtaTestCase"
+      delete stack tName
+   end repeat
+   stop using stack "xtaTestIDEFolders"
+   delete stack "xtaTestIDEFolders"
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestIDEStacksByTheIDEsFolders
+
+-- An IDE that cannot say where its Toolset or its preferences are (an
+-- older one of another xTalk's): the folder that holds its stack Home is
+-- its own, and a stack named "rev..." stays the IDE's wherever it is
+on TestIDEStacksWhenTheIDECannotBeAsked
+   local tFolder, tStack
+   put specialFolderPath("temporary") & "/xtatest-ide-" & the milliseconds & "-" & random(100000) into tFolder
+   xtaBuildTestOnlyIDEFolders empty
+   put TestStackIn("Home", tFolder & "/ide/Toolset") into tStack
+   xtaBuildTestOnlyIDEFolders empty
+   put TestStackIn("xtaTestBesideHome", tFolder & "/ide/Toolset") into tStack
+   TestAssert "a stack saved beside Home is the IDE's", xtaBuildIsIDEStack(tStack) is true
+   put TestStackIn("xtaTestElsewhere", tFolder & "/Documents") into tStack
+   TestAssert "one saved elsewhere is the user's", xtaBuildIsIDEStack(tStack) is false
+   put TestStackIn("Revenue Tracker", tFolder & "/Documents") into tStack
+   TestAssert "one named rev... is the IDE's, as before", xtaBuildIsIDEStack(tStack) is true
+   delete stack "Home"
+   delete stack "xtaTestBesideHome"
+   delete stack "xtaTestElsewhere"
+   delete stack "Revenue Tracker"
+   xtaBuildTestOnlyIDEFolders empty
+   TestDeleteFolder tFolder
+end TestIDEStacksWhenTheIDECannotBeAsked

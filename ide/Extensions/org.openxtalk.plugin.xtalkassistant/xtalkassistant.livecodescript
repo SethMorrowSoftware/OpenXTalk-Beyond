@@ -3504,10 +3504,21 @@ private function xtaWorkStack
    return tWork
 end xtaWorkStack
 
--- True for one of the IDE's stacks, as revIDEStackNameIsIDEStack has it
--- (which this does not call, so that the tests need no IDE)
+-- True for one of the IDE's stacks, as the build library has it (its
+-- xtaBuildIsIDEStack, the one rule, which also knows the IDE's stacks by
+-- the folders their files are in, and a substack by its main stack). The
+-- names below are what is left while that library is not loaded.
 private function xtaIsIDEStack pStack
-   local tName
+   local tName, tAnswer, tError
+   put empty into tAnswer
+   try
+      put xtaBuildIsIDEStack(pStack) into tAnswer
+   catch tError
+      put empty into tAnswer
+   end try
+   if tAnswer is true or tAnswer is false then
+      return tAnswer
+   end if
    put the short name of pStack into tName
    if tName begins with "rev" or tName begins with "com.livecode." then
       return true

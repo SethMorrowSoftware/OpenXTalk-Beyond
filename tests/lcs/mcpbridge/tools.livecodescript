@@ -1823,3 +1823,216 @@ on TestTheIDESaysHowItIsStarted
    end if
    delete stack "org.openxtalk.plugin.mcpbridge"
 end TestTheIDESaysHowItIsStarted
+
+--------------------------------------------------------------------------------
+-- Which stacks are the IDE's own and which the user's (the build library's
+-- xtaBuildIsIDEStack, which the bridge answers through), which stack the
+-- user works on, and what "open" means
+
+-- A folder for a test's files, with a stand-in for the IDE's Toolset
+-- folder in it, which the build library is told to take for the IDE's (the
+-- tests have no IDE to ask where its own is), and a Documents folder that
+-- stands for the user's
+private function TestIDEFolders
+   local tFolder
+   put specialFolderPath("temporary") & "/mcbtest-ide-" & the milliseconds & "-" & random(100000) into tFolder
+   create folder tFolder
+   create folder (tFolder & "/Toolset")
+   create folder (tFolder & "/Toolset/palettes")
+   create folder (tFolder & "/Documents")
+   xtaBuildTestOnlyIDEFolders tFolder & "/Toolset"
+   return tFolder
+end TestIDEFolders
+
+-- A stack named pName saved as a file in pFolder, with a handler named
+-- pHandler in its script: the long id of the stack
+private function TestSavedStack pName, pFolder, pHandler
+   local tStack
+   create invisible stack pName
+   put the long id of stack pName into tStack
+   set the script of tStack to "on" && pHandler & return & "  beep" & return & "end" && pHandler
+   save tStack as (pFolder & "/" & pName & ".livecode")
+   return the long id of stack pName
+end TestSavedStack
+
+private command TestDeleteFolder pFolder
+   local tFile, tSub
+   if pFolder is empty or there is not a folder pFolder then
+      exit TestDeleteFolder
+   end if
+   repeat for each line tSub in folders(pFolder)
+      if tSub is not "." and tSub is not ".." then
+         TestDeleteFolder pFolder & "/" & tSub
+      end if
+   end repeat
+   repeat for each line tFile in files(pFolder)
+      delete file (pFolder & "/" & tFile)
+   end repeat
+   delete folder pFolder
+end TestDeleteFolder
+
+-- One of the IDE's own stacks that is on no list of names and carries no
+-- mark, as its autocomplete library and the Tools palette's pop-up are, is
+-- known by where its file is: it is not listed, searched, read, changed,
+-- run on, saved or closed
+on TestAStackInTheIDEsFoldersIsNotTheUsers
+   local tFolder, tStack, tReply, tAsked
+   TestStart
+   put TestIDEFolders() into tFolder
+   get TestUserStack()
+   put TestSavedStack("mcbTestPalette", tFolder & "/Toolset/palettes", "mcbTestPaletteThing") into tStack
+   TestAssert "the stand-in is in the stand-in Toolset, with no mark", \
+         the effective filename of tStack is (tFolder & "/Toolset/palettes/mcbTestPalette.livecode") and the _ideoverride of tStack is not true
+   put TestCall("list_stacks") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "list_stacks leaves it out", TestText(tReply) contains kUserStack and not (TestText(tReply) contains "mcbTestPalette")
+   put TestCall("search_scripts", "{`text`:`mcbTestPaletteThing`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "search_scripts does not look in it", TestText(tReply) contains "No script contains"
+   put TestCall("search_scripts", "{`stack`:`mcbTestPalette`,`text`:`mcbTestPaletteThing`}") into tReply
+   TestAssert "nor when it is named", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   put TestCall("read_stack", "{`stack`:`mcbTestPalette`}") into tReply
+   TestAssert "read_stack refuses it", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   put TestCall("read_script", "{`stack`:`mcbTestPalette`}") into tReply
+   TestAssert "read_script refuses it", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's" \
+         and not (TestText(tReply) contains "beep")
+   put TestCall("edit_script", "{`stack`:`mcbTestPalette`,`handler`:`mcbTestPaletteThing`," & \
+         "`code`:`on mcbTestPaletteThing\n  beep 2\nend mcbTestPaletteThing`}") into tReply
+   TestAssert "edit_script refuses it", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's" \
+         and not (the script of tStack contains "beep 2")
+   put TestCall("make_changes", "{`stack`:`mcbTestPalette`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Planted`}]}") into tReply
+   TestAssert "make_changes refuses it", TestIsError(tReply) and there is not a button "Planted" of tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put mcbTestAsked() into tAsked
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`mcbTestPalette`,`code`:`set the cRan of this stack to 1`}") into tReply
+   TestAssert "run_code does not run on it", TestIsError(tReply) and the cRan of tStack is empty
+   put TestCall("save_stack", "{`stack`:`mcbTestPalette`}") into tReply
+   TestAssert "save_stack refuses it", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   put TestCall("close_stack", "{`stack`:`mcbTestPalette`}") into tReply
+   TestAssert "close_stack refuses it", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's" \
+         and there is a stack "mcbTestPalette"
+   TestAssert "and the user was asked nothing about it", mcbTestAsked() is tAsked
+   -- A substack of it is the IDE's too
+   create invisible stack "mcbTestPaletteSub"
+   set the mainStack of stack "mcbTestPaletteSub" to "mcbTestPalette"
+   put TestCall("read_stack", "{`stack`:`mcbTestPaletteSub`}") into tReply
+   TestAssert "a substack of it is refused too", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   -- The same file's twin among the user's documents is the user's
+   put TestSavedStack("mcbTestMine", tFolder & "/Documents", "mcbTestMineThing") into tStack
+   put TestCall("list_stacks") into tReply
+   TestAssert "a stack saved among the user's documents is listed", TestText(tReply) contains "mcbTestMine"
+   put TestCall("read_stack", "{`stack`:`mcbTestMine`}") into tReply
+   TestAssert "and read", not TestIsError(tReply)
+   delete stack "mcbTestPalette"
+   delete stack "mcbTestMine"
+   TestDeleteFolder tFolder
+end TestAStackInTheIDEsFoldersIsNotTheUsers
+
+-- A stack of the user's whose name begins with "rev" (the IDE's own
+-- prefix) is theirs when its file is outside every folder of the IDE's,
+-- even with the mark the IDE gives every stack named so when it opens;
+-- one never saved, or in the IDE's folders, stays the IDE's
+on TestAUsersStackNamedRevIsTheirsByItsFile
+   local tFolder, tStack, tReply, tLine
+   TestStart
+   put TestIDEFolders() into tFolder
+   put TestSavedStack("Revenue Tracker", tFolder & "/Documents", "revenueThing") into tStack
+   -- (as the IDE's preOpenStack leaves it, for its name)
+   set the _ideoverride of tStack to true
+   put TestCall("list_stacks") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a saved Revenue Tracker is listed", not TestIsError(tReply) and TestText(tReply) contains ("stack" && quote & "Revenue Tracker" & quote)
+   put line lineOffset("Revenue Tracker", TestText(tReply)) of TestText(tReply) into tLine
+   TestAssert "with a word on why the IDE's own lists may leave it out", tLine contains "left out of some of the IDE's own lists"
+   put TestCall("read_stack", "{`stack`:`Revenue Tracker`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "and read", not TestIsError(tReply) and TestText(tReply) contains "Revenue Tracker"
+   put TestCall("search_scripts", "{`text`:`revenueThing`}") into tReply
+   TestAssert "and searched", not TestIsError(tReply) and TestText(tReply) contains "Found in"
+   -- Never saved: nothing says it is not the IDE's
+   create invisible stack "revThing"
+   put TestCall("list_stacks") into tReply
+   TestAssert "a stack named rev... and never saved is still the IDE's", not (TestText(tReply) contains "revThing")
+   put TestCall("read_stack", "{`stack`:`revThing`}") into tReply
+   TestAssert "and refused", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   -- In the IDE's folders
+   put TestSavedStack("revTestPalette", tFolder & "/Toolset/palettes", "revPaletteThing") into tStack
+   put TestCall("read_stack", "{`stack`:`revTestPalette`}") into tReply
+   TestAssert "one saved in the IDE's folders is the IDE's", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   -- A new stack still cannot take such a name: it has no file yet
+   get TestUserStack()
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("save_stack", "{`stack`:`" & kUserStack & "`,`name`:`revMine`,`file`:`" & tFolder & "/Documents/mine`}") into tReply
+   TestAssert "save_stack still names no stack rev...", TestIsError(tReply) and TestText(tReply) contains "a name of the IDE's own stacks" \
+         and there is a stack kUserStack
+   -- While the IDE's folders are not known, the name decides, as before
+   xtaBuildTestOnlyIDEFolders empty
+   put TestCall("list_stacks") into tReply
+   TestAssert "with the IDE's folders not known, a stack named rev... is the IDE's", not (TestText(tReply) contains "Revenue Tracker")
+   delete stack "Revenue Tracker"
+   delete stack "revThing"
+   delete stack "revTestPalette"
+   TestDeleteFolder tFolder
+end TestAUsersStackNamedRevIsTheirsByItsFile
+
+-- Every stack that is the IDE's by its name or its mark stays so, wherever
+-- its file is; a launcher that a plugin's package wrote into the user's
+-- Plugins folder is no stack of the user's; and an error in an object that
+-- is gone is the IDE's when its stack's file was in the IDE's folders
+on TestTheIDEsStacksByNameAndMarkStayTheIDEs
+   local tFolder, tStack, tReply, tName, tFile, tText
+   TestStart
+   put TestIDEFolders() into tFolder
+   get TestUserStack()
+   repeat for each item tName in "com.livecode.mcbtest,org.openxtalk.mcbtest,Answer Dialog,mcbTestMarked"
+      put TestSavedStack(tName, tFolder & "/Documents", "mcbNamedThing") into tStack
+      if tName is "mcbTestMarked" then
+         set the _ideoverride of tStack to true
+      end if
+      put TestCall("read_stack", "{`stack`:`" & tName & "`}") into tReply
+      TestAssert tName && "is the IDE's, wherever it is saved", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   end repeat
+   put TestCall("list_stacks") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "none of them is listed", TestText(tReply) contains kUserStack and not (TestText(tReply) contains ".mcbtest") \
+         and not (TestText(tReply) contains "Answer Dialog") and not (TestText(tReply) contains "mcbTestMarked")
+   -- The launcher, as tools/plugins/plugin-compat.livecodescript.in writes it
+   put tFolder & "/Documents/xTalk Test Launcher.livecodescript" into tFile
+   put "script" && quote & "xTalk Test Launcher" & quote & return & "-- xtalk-plugin-launcher: org.openxtalk.plugin.mcbtest" & return & \
+         "on openStack" & return & "end openStack" & return into tText
+   put textEncode(tText, "UTF-8") into url ("binfile:" & tFile)
+   lock messages
+   get the short name of stack tFile
+   unlock messages
+   TestAssert "the launcher is loaded, with no mark", it is "xTalk Test Launcher" and the _ideoverride of stack "xTalk Test Launcher" is not true
+   put TestCall("list_stacks") into tReply
+   TestAssert "a plugin's launcher in the user's Plugins folder is not listed", not (TestText(tReply) contains "xTalk Test Launcher")
+   put TestCall("read_stack", "{`stack`:`xTalk Test Launcher`}") into tReply
+   TestAssert "nor read", TestIsError(tReply) and TestText(tReply) contains "one of the IDE's"
+   -- A script-only stack of the user's with no such line is theirs
+   put tFolder & "/Documents/mcbTestLibrary.livecodescript" into tFile
+   put "script" && quote & "mcbTestLibrary" & quote & return & "on mcbLibraryThing" & return & "end mcbLibraryThing" & return into tText
+   put textEncode(tText, "UTF-8") into url ("binfile:" & tFile)
+   lock messages
+   get the short name of stack tFile
+   unlock messages
+   put TestCall("list_stacks") into tReply
+   TestAssert "a script-only stack of the user's is listed", TestText(tReply) contains "mcbTestLibrary"
+   -- An object that is gone, of a stack whose file was in a folder of the
+   -- IDE's (one that is known only because the IDE says it is its own)
+   create folder (tFolder & "/Documentation")
+   xtaBuildTestOnlyIDEFolders tFolder & "/Toolset" & return & tFolder & "/Documentation"
+   put TestSavedStack("mcbTestGone", tFolder & "/Documentation", "mcbGoneThing") into tStack
+   create button "Gone" in card 1 of tStack
+   put the long id of button "Gone" of card 1 of tStack into tName
+   delete stack "mcbTestGone"
+   delete file (tFolder & "/Documentation/mcbTestGone.livecode")
+   dispatch "traceError" to stack "mcbTestIDE" with "mouseUp", 4, 7, "219,4,7,frobnicate" & return & "353,0,0," & tName
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "an error in an object of the IDE's that is gone is not the user's", TestText(tReply) contains "no error since the bridge was turned on"
+   repeat for each item tName in "com.livecode.mcbtest,org.openxtalk.mcbtest,Answer Dialog,mcbTestMarked,xTalk Test Launcher,mcbTestLibrary"
+      delete stack tName
+   end repeat
+   TestDeleteFolder tFolder
+end TestTheIDEsStacksByNameAndMarkStayTheIDEs
