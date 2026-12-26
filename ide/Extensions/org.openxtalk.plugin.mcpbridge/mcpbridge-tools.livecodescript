@@ -279,7 +279,7 @@ local sLoadedCore, sLoadedBuild
 local sBusy, sBusyTool, sBusySince
 -- The id of the call that set sBusy, and the socket it came on, with that
 -- connection's number (both empty for one from the web IDE's link): a call
--- whose code left every handler with exit to top never comes back to clear
+-- that a script it set off left with exit to top never comes back to clear
 -- sBusy, and is answered for (mcbEndAbandonedCall)
 local sBusyId, sBusySocket, sBusySerial
 -- What the user is being asked now (the title of the question), and since
@@ -1101,21 +1101,16 @@ private function mcbAnswerLine pLine, pFromLink
    return tReply & "}"
 end mcbAnswerLine
 
--- True when pText is the token. "is" compares two numbers as numbers
--- ("2e999" is "2E999", and two long runs of digits can be equal as
--- numbers) and text without regard to case: a letter before each makes
--- both text, and the caseSensitive, which is this handler's own, makes the
--- case count.
--- A call that set sBusy and is no longer being carried out: code it ran
--- (a run's, or a handler the run called, such as the IDE's arrow keys
--- in the Edit tool) left every handler with exit to top, its own and
--- the bridge's that waited for it too, so it never came back to clear
--- sBusy, and every later call was refused as busy until the bridge was
--- turned off. While a call is carried out (or waits for the user, or
--- for a run), mcbCallTool is in the executionContexts, under the handler
--- that answers this request; where it is not, the call has ended. It is
--- answered for, on its socket, as having ended without a word back, and
--- the bridge goes on.
+-- A call that set sBusy and is no longer being carried out: a script that
+-- it set off (one that hears of a new object, say) left every handler that
+-- was running with exit to top, the bridge's too, so it never came back to
+-- clear sBusy, and every later call was refused as busy until the bridge
+-- was turned off. (The code of a run leaves its run alone: xtaRunCode.)
+-- While a call is carried out (or waits for the user, or for a run),
+-- mcbCallTool is in the executionContexts, under the handler that answers
+-- this request; where it is not, the call has ended. It is answered for,
+-- on its socket, as having ended without a word back, and the bridge goes
+-- on.
 private command mcbEndAbandonedCall
    local tContexts, tLine, tReply, tSocket, tSerial, tError
    if sBusy is not true then
@@ -1128,7 +1123,11 @@ private command mcbEndAbandonedCall
          exit mcbEndAbandonedCall
       end if
    end repeat
-   put "{" & mcbJsonString("id") & ":" & sBusyId & "," & mcbJsonString("ok") & ":true," &          mcbJsonString("isError") & ":true," &          mcbJsonString("text") & ":" & mcbJsonString(sBusyTool && "ended without a word back to the bridge: its code, or a handler it called, " &          "left every handler with exit to top. What it did before that is done; there is no result to give.") & "}" into tReply
+   put "{" & mcbJsonString("id") & ":" & sBusyId & "," & mcbJsonString("ok") & ":true," & \
+         mcbJsonString("isError") & ":true," & \
+         mcbJsonString("text") & ":" & mcbJsonString(sBusyTool && "ended without a word back to the bridge: a script that it set off " & \
+         "left every handler that was running with exit to top. What it did before that is done (list_changes says what can be undone); " & \
+         "there is no result to give.") & "}" into tReply
    put sBusySocket into tSocket
    put sBusySerial into tSerial
    put false into sBusy
@@ -1148,6 +1147,11 @@ private command mcbEndAbandonedCall
    end if
 end mcbEndAbandonedCall
 
+-- True when pText is the token. "is" compares two numbers as numbers
+-- ("2e999" is "2E999", and two long runs of digits can be equal as
+-- numbers) and text without regard to case: a letter before each makes
+-- both text, and the caseSensitive, which is this handler's own, makes the
+-- case count.
 private function mcbIsToken pText
    set the caseSensitive to true
    return ("t" & pText) is ("t" & sToken)

@@ -1300,39 +1300,92 @@ on TestNothingPausedAndNoDialog
    TestAssert "no dialog to answer", TestIsError(tReply) and TestText(tReply) contains "No dialog is open"
 end TestNothingPausedAndNoDialog
 
--- A run whose code leaves every handler with exit to top (as the IDE's
--- arrow keys do in the Edit tool, after a nudge) never comes back to the
--- bridge: before, every later call was refused as busy until the bridge
--- was turned off. Now the next request finds the call ended, answers it
--- on its socket, and is carried out itself.
-on TestACallThatExitsToTopIsAnsweredFor
+-- Sends the bridge the call pTool on pSocket, with the id pId, and reads on
+private command TestSendCall pSocket, pId, pTool, pArguments
+   replace "`" with quote in pArguments
+   write textEncode("{" & quote & "id" & quote & ":" & pId & "," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
+         quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & pTool & quote & "," & \
+         quote & "arguments" & quote & ":" & pArguments & "}" & numToChar(10), "UTF-8") to socket pSocket
+end TestSendCall
+
+-- A run whose code leaves every handler with exit to top (many stacks do
+-- where the user cancels) is answered as any other, at once, with what it
+-- had put. It never came back to the bridge: the call was answered for
+-- only when the next request came, with nothing of the run in it.
+on TestARunThatExitsToTopIsAnswered
    local tSocket, tStart, tReply
    TestStart
    mcbSetUnasked true
    put "127.0.0.1:" & mcbServerPort() into tSocket
    open socket to tSocket
-   write textEncode("{" & quote & "id" & quote & ":9," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," &          quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & "run_code" & quote & "," &          quote & "arguments" & quote & ":{" & quote & "code" & quote & ":" & quote & "exit to top" & quote & "}}" & numToChar(10), "UTF-8") to socket tSocket
    put empty into sReply
+   TestSendCall tSocket, 9, "run_code", "{`code`:`put 42\nexit to top\nput 43`}"
    read from socket tSocket until numToChar(10) with message "TestReplyRead"
-   -- (the run is carried out, and leaves its socket's handler with it)
-   put the milliseconds into tStart
-   repeat while the milliseconds - tStart < 1500
-      wait 20 milliseconds with messages
-   end repeat
-   TestAssert "the run gave no answer of its own", sReply is empty
-   put TestCall("list_stacks") into tReply
-   TestDiagnostic xtaJsonText(xtaJsonMember(tReply, "error"))
-   TestAssert "the next call is carried out, not refused as busy", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true"
    put the milliseconds into tStart
    repeat while sReply is empty and the milliseconds - tStart < 10000
       wait 20 milliseconds with messages
    end repeat
    TestDiagnostic sReply
    put xtaJsonParse(line 1 of textDecode(sReply, "UTF-8")) into tReply
-   TestAssert "the run that ended is answered for, on its socket", xtaJsonText(xtaJsonMember(tReply, "id")) is "9"          and xtaJsonText(xtaJsonMember(tReply, "isError")) is "true" and TestText(tReply) contains "exit to top"
+   TestAssert "the run is answered, with no other request", xtaJsonText(xtaJsonMember(tReply, "id")) is "9" and xtaJsonText(xtaJsonMember(tReply, "isError")) is "false"
+   TestAssert "it says that the code left, and what it put", TestText(tReply) contains "exit to top" and TestText(tReply) contains "42" and not (TestText(tReply) contains "43")
    put xtaJsonParse(mcbHandleLine(TestRequestLine("status"))) into tReply
    TestAssert "and the bridge is not busy", TestText(tReply) contains "not busy"
    mcbSetUnasked false
+   close socket tSocket
+end TestARunThatExitsToTopIsAnswered
+
+-- Puts a script in front that leaves every handler that is running when
+-- the IDE is told of a change (true), or takes it away (false)
+private command TestListenerThatLeaves pOn
+   if pOn then
+      create invisible stack "mcbTestListener"
+      set the _ideoverride of stack "mcbTestListener" to true
+      set the script of stack "mcbTestListener" to "on ideMessageSend" & return & "exit to top" & return & "end ideMessageSend"
+      insert the script of stack "mcbTestListener" into front
+   else if there is a stack "mcbTestListener" then
+      remove the script of stack "mcbTestListener" from front
+      delete stack "mcbTestListener"
+   end if
+end TestListenerThatLeaves
+
+-- A call can still be left: a script that hears of what a tool did leaves
+-- every handler with exit to top, the bridge's with it, and the call never
+-- comes back. Every later call was refused as busy then, until the bridge
+-- was turned off. The next request finds the call ended, answers it on its
+-- socket, and is carried out itself.
+on TestACallThatExitsToTopIsAnsweredFor
+   local tSocket, tStart, tReply
+   TestStart
+   put TestUserStack() into tReply
+   TestListenerThatLeaves true
+   put "127.0.0.1:" & mcbServerPort() into tSocket
+   open socket to tSocket
+   put empty into sReply
+   TestSendCall tSocket, 9, "make_changes", "{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`New`}]}"
+   read from socket tSocket until numToChar(10) with message "TestReplyRead"
+   -- (the change is made, and leaves its socket's handler with it)
+   put the milliseconds into tStart
+   repeat while the milliseconds - tStart < 1500
+      wait 20 milliseconds with messages
+   end repeat
+   TestListenerThatLeaves false
+   TestAssert "the change was made", there is a button "New" of card 1 of stack kUserStack
+   TestAssert "the call gave no answer of its own", sReply is empty
+   put TestCall("list_changes") into tReply
+   TestDiagnostic xtaJsonText(xtaJsonMember(tReply, "error")) & TestText(tReply)
+   TestAssert "the next call is carried out, not refused as busy", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true"
+   TestAssert "and has the change, to undo", TestText(tReply) contains "Applied 1 change"
+   put the milliseconds into tStart
+   repeat while sReply is empty and the milliseconds - tStart < 10000
+      wait 20 milliseconds with messages
+   end repeat
+   TestDiagnostic sReply
+   put xtaJsonParse(line 1 of textDecode(sReply, "UTF-8")) into tReply
+   TestAssert "the call that ended is answered for, on its socket", xtaJsonText(xtaJsonMember(tReply, "id")) is "9" \
+         and xtaJsonText(xtaJsonMember(tReply, "isError")) is "true" and TestText(tReply) contains "exit to top" and TestText(tReply) contains "list_changes"
+   put xtaJsonParse(mcbHandleLine(TestRequestLine("status"))) into tReply
+   TestAssert "and the bridge is not busy", TestText(tReply) contains "not busy"
    close socket tSocket
 end TestACallThatExitsToTopIsAnsweredFor
 
@@ -4874,13 +4927,14 @@ on TestTheToolsSayWhyAStackIsTakenForTheIDEs
    TestDeleteFolder tFolder
 end TestTheToolsSayWhyAStackIsTakenForTheIDEs
 
--- A call whose code ended every handler with exit to top is answered for
--- when the next request comes. Its client may have gone by then, and
--- another connection been given its name: that one was sent the answer.
+-- A call that a script left with exit to top is answered for when the next
+-- request comes. Its client may have gone by then, and another connection
+-- been given its name: that one was sent the answer.
 on TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly
    local tBefore, tReply, tFirstEnd, tSecondEnd, tStart
    TestStart
-   mcbSetUnasked true
+   put TestUserStack() into tReply
+   TestListenerThatLeaves true
    put empty into sClosed
    put empty into sTwinOpened
    put the openSockets into tBefore
@@ -4891,13 +4945,16 @@ on TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly
    put TestAskOnSocket(sTwinFirst, TestHelloLine(1, TestToken()), 10) into tReply
    TestAssert "connected", xtaJsonText(xtaJsonMember(tReply, "ok")) is "true"
    put TestBridgeEnd(tBefore, sTwinFirst) into tFirstEnd
-   write textEncode("{" & quote & "id" & quote & ":2," & quote & "token" & quote & ":" & quote & TestToken() & quote & "," & \
-         quote & "method" & quote & ":" & quote & "call" & quote & "," & quote & "tool" & quote & ":" & quote & "run_code" & quote & "," & \
-         quote & "arguments" & quote & ":{" & quote & "code" & quote & ":" & quote & "exit to top" & quote & "}}" & numToChar(10), "UTF-8") to socket sTwinFirst
-   -- The run is carried out, and leaves its socket's handler with it; then
-   -- the client goes, and another program connects from its port (which
-   -- Linux gives again only a second after it was closed)
-   wait 1000 milliseconds with messages
+   TestSendCall sTwinFirst, 2, "make_changes", "{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`New`}]}"
+   -- The change is made, and leaves its socket's handler with it; then the
+   -- client goes, and another program connects from its port (which Linux
+   -- gives again only a second after it was closed)
+   put the milliseconds into tStart
+   repeat while there is not a button "New" of card 1 of stack kUserStack and the milliseconds - tStart < 10000
+      wait 20 milliseconds with messages
+   end repeat
+   TestListenerThatLeaves false
+   TestAssert "the change was made", there is a button "New" of card 1 of stack kUserStack
    mcbTestTwinCloses
    wait 1200 milliseconds with messages
    put empty into sLines[sTwinSecond]
@@ -4915,7 +4972,6 @@ on TestAnEndedCallIsAnsweredForToItsOwnConnectionOnly
       wait 20 milliseconds with messages
    end repeat
    TestDiagnostic "the other connection has read:" && sLines[sTwinSecond]
-   mcbSetUnasked false
    try
       close socket sTwinSecond
    catch tReply

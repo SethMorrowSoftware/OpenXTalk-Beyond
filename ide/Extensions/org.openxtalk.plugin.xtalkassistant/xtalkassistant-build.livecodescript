@@ -38,10 +38,12 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 -- once nothing can be undone with it. Either way the run
 -- is a "send" inside try, so an error comes back here rather than to the
 -- debugger, with what the code put into the Message Box and what it
--- returned. A run that never ends is stopped only by the engine's
--- interrupt (Control-period, Command-period on a Mac). What a run does
--- outside the stack (files, the network, other programs) cannot be undone;
--- xtaRiskScan names it, so that the user is told before.
+-- returned. It goes in a message of its own, so that code that leaves
+-- every handler that is running (exit to top) leaves the run, not the
+-- question or the call that asked for it. A run that never ends is stopped
+-- only by the engine's interrupt (Control-period, Command-period on a Mac).
+-- What a run does outside the stack (files, the network, other programs)
+-- cannot be undone; xtaRiskScan names it, so that the user is told before.
 --
 -- The debugger. While a script of the user's is paused, at a breakpoint
 -- or an error with Script Debug Mode on, xtaDebugState reads where it is,
@@ -69,6 +71,7 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaBuildStackRenamed pOld, pNew  a stack has a new name: they follow
 --    xtaRunPlan(pInput, pStack), xtaRunCode(pRun), xtaRiskScan(pCode)
 --    xtaRunGuard pKey, pObject        for the scripts of xtbGuardBegin only
+--    xtaRunNow pKey                   for the message of xtaRunCode's only
 --    xtaCheckpointSave(pStack), xtaCheckpointRestore(pPath, pStack)
 --    xtaRunCheckpointLimit()          how many stacks a run saves
 --    xtaDebugState()                  a paused script, for the model
@@ -2108,16 +2111,19 @@ function xtaBuildApply pPlan
    unlock messages
    xtbRestoreDefaultStack tOldDefault
    unlock screen
-   xtbTellIDEOfSteps tEntry["steps"], false
-   xtbMarkEdited tStack
 
    if the number of elements of pPlan["changes"] is 1 then
       put "Applied 1 change to the stack" && quote & tEntry["main"] & quote into tEntry["summary"]
    else
       put "Applied" && the number of elements of pPlan["changes"] && "changes to the stack" && quote & tEntry["main"] & quote into tEntry["summary"]
    end if
+   -- In the journal first: a script that hears of the new objects can leave
+   -- every handler that is running (exit to top), this one too, and the
+   -- batch then had no Undo
    put tEntry into sJournal[tEntry["number"]]
    xtbWatchStacks
+   xtbTellIDEOfSteps tEntry["steps"], false
+   xtbMarkEdited tStack
    put tEntry["number"] into tResult["entry"]
    put tEntry["summary"] into tResult["summary"]
    put tEntry["summary"] & ":" into tResult["text"]
@@ -5104,7 +5110,7 @@ private function xtbFrontAnswers pName, pLetter, pMain
    local tScript, tStack
    repeat for each line tScript in the frontScripts
       if tScript contains kGuardStack then
-         -- (left by a run that ended everything: exit to top)
+         -- (one that a run could not take away)
          next repeat
       end if
       put xtbMainStackOf(tScript) into tStack
@@ -5216,6 +5222,146 @@ end xtbWithoutLine
 -- the last (xtbPutsBegin)
 constant kPutsStack = "revXTalkAssistantPuts"
 
+-- The runs under way, by number (the last one's is sRunCount), each an
+-- array: "run" (xtaRunPlan's); "state" ("asked", "begun" once its message
+-- has come, and "ended" once its code has come back); what was taken before
+-- the code ran, for what is done after it; and what came of the code
+-- (xtbRunBegin)
+local sRuns, sRunCount
+
+-- Has xtaRunNow carry out pRun in a message of its own, waits until it has,
+-- and gives what it kept (sRuns). Code that leaves every handler that is
+-- running (exit to top, which many stacks have where the user cancels, and
+-- what Stop in the debugger does) leaves that message, and what asked for
+-- the run goes on. Sent from here, such code took it along: Claude's call
+-- got no answer, the assistant's window said it was working until the
+-- assistant was turned off, and what the run had changed had no Undo.
+private function xtbRunInItsMessage pRun
+   local tKey, tMessage, tError, tDone
+   add 1 to sRunCount
+   put sRunCount into tKey
+   put pRun into sRuns[tKey]["run"]
+   put "asked" into sRuns[tKey]["state"]
+   send "xtaRunNow" && tKey to me in 0 milliseconds
+   put the result into tMessage
+   try
+      wait until sRuns[tKey]["state"] is not "asked" or not xtbIsPending(tMessage) with messages
+   catch tError
+   end try
+   if sRuns[tKey]["state"] is "asked" then
+      cancel tMessage
+      if tError is not empty then
+         -- (the wait ends with an error only when the user stops it)
+         xtbRunRefused tKey, "The user stopped it before it began, so nothing ran.", "Did not run: you stopped it"
+      else
+         -- A script that ran meanwhile cancelled the message (some cancel
+         -- all that are pending): it runs from here, as it used to
+         xtaRunNow tKey
+      end if
+   end if
+   put sRuns[tKey] into tDone
+   delete variable sRuns[tKey]
+   return tDone
+end xtbRunInItsMessage
+
+-- True while the message pMessage (its id) is still to be sent
+private function xtbIsPending pMessage
+   local tLine
+   repeat for each line tLine in the pendingMessages
+      if item 1 of tLine is pMessage then
+         return true
+      end if
+   end repeat
+   return false
+end xtbIsPending
+
+-- Nothing of the run pKey ran: why, for the model, and in a line for the user
+private command xtbRunRefused pKey, pWhy, pSummary
+   put false into sRuns[pKey]["refused"]["ok"]
+   put false into sRuns[pKey]["refused"]["ran"]
+   put pWhy into sRuns[pKey]["refused"]["error"]
+   put pWhy into sRuns[pKey]["refused"]["text"]
+   put pSummary into sRuns[pKey]["refused"]["summary"]
+end xtbRunRefused
+
+-- The message that carries out the run pKey (xtbRunInItsMessage). An error
+-- on the way to the code is kept, for xtaRunCode to throw.
+on xtaRunNow pKey
+   local tError
+   if sRuns[pKey]["state"] is not "asked" then
+      exit xtaRunNow
+   end if
+   put "begun" into sRuns[pKey]["state"]
+   try
+      xtbRunBegin pKey
+   catch tError
+      put true into sRuns[pKey]["failed"]
+      put tError into sRuns[pKey]["thrown"]
+   end try
+end xtaRunNow
+
+-- Readies the run pKey and runs its code. Everything from the look at the
+-- stack to the end of the code is one message, in which nothing else runs
+-- (but what the code itself waits for): a timer of the user's stack that
+-- moved something in between would count as changed by the run.
+private command xtbRunBegin pKey
+   local tRun, tWhere, tMain, tMainRef, tCheckpoint, tError
+   put sRuns[pKey]["run"] into tRun
+   put tRun["where"] into tWhere
+   if tWhere is "stack" then
+      -- The first is asked without evaluating the id the plan took: one of
+      -- a file the stack no longer has would make the engine read that file
+      if xtbIsStaleStack(tRun["stack"]) or there is not a tRun["stack"] or there is not a tRun["target"] then
+         xtbRunRefused pKey, "The stack or the object to run it as is no longer open.", "Did not run: the stack is no longer open"
+         exit xtbRunBegin
+      end if
+      -- What the stack is known by before the run, which may rename it
+      put xtbMainStackOf(tRun["stack"]) into tMainRef
+      put the short name of tMainRef into tMain
+      put tMainRef into sRuns[pKey]["mainRef"]
+      put tMain into sRuns[pKey]["main"]
+      put the mainStacks into sRuns[pKey]["mains"]
+      get xtbAnchorEntries(tMain)
+      put xtbBeforePrints(tMain) into sRuns[pKey]["entry"]["before"]
+      put xtbDumpPrint(tRun["stack"]) into sRuns[pKey]["print"]
+      put xtaCheckpointSave(tRun["stack"]) into tCheckpoint
+      if tCheckpoint is empty then
+         xtbRunRefused pKey, "The checkpoint could not be saved (" & the result & "), so nothing ran.", "Did not run: the checkpoint could not be saved"
+         exit xtbRunBegin
+      end if
+      put tCheckpoint into sRuns[pKey]["checkpoint"]
+   end if
+   -- A run in the sandbox can reach the user's stacks too, and a run on a
+   -- stack the others: those its code can change are looked after here, and
+   -- answered for before xtaRunCode returns
+   put xtbSandboxWatch(tRun) into sRuns[pKey]["watch"]
+
+   lock messages
+   put msg into sRuns[pKey]["msg"]
+   put empty into msg
+   xtbPutsBegin
+   if tWhere is "sandbox" then
+      xtbMakeSandbox tRun["handlers"], tRun["code"]
+      put the result into sRuns[pKey]["handlersLines"]
+   end if
+   unlock messages
+   put the milliseconds into sRuns[pKey]["start"]
+   try
+      if tWhere is "sandbox" then
+         set the defaultStack to kSandboxStack
+         send kRunHandler to stack kSandboxStack
+      else
+         set the defaultStack to xtbStackName(xtbStackOf(tRun["target"]))
+         xtbGuardBegin tRun
+         send script tRun["code"] to tRun["target"]
+      end if
+      put the result into sRuns[pKey]["value"]
+   catch tError
+      put tError into sRuns[pKey]["error"]
+   end try
+   put "ended" into sRuns[pKey]["state"]
+end xtbRunBegin
+
 -- Runs pRun (xtaRunPlan's, ok). Returns an array: "ok" (true when it ran
 -- without an error), "ran" (false when it could not start: then "error"
 -- says why), "ms", "value" (what it returned), "output" (what it put into
@@ -5224,16 +5370,18 @@ constant kPutsStack = "revXTalkAssistantPuts"
 -- lines around it), "stopped" (true when the user stopped it while it
 -- ran: Control-period), "held" (true when something it did would have gone
 -- beyond its stack, in a run that was not asked about, and was stopped:
--- xtbGuardBegin), "entry" (for a run on the user's stack, the journal
--- entry that reverts it; none when the run left the stack as it was, whose
--- checkpoint is then deleted), "summary" (for the user) and "text" (for
--- the model). A run that changed stacks of the user's other than the one
--- it runs on has an entry for each one that can be taken back: "entry" is
--- the first, and "entries", "changed", "cannotUndo" and "watched" say the
--- rest (xtbSandboxWatchEnd).
+-- xtbGuardBegin), "left" (true when the code did not come back: it, or a
+-- handler it called, left every handler that was running, as exit to top
+-- does, and Stop in the debugger), "entry" (for a run on the user's stack,
+-- the journal entry that reverts it; none when the run left the stack as it
+-- was, whose checkpoint is then deleted), "summary" (for the user) and
+-- "text" (for the model). A run that changed stacks of the user's other
+-- than the one it runs on has an entry for each one that can be taken back:
+-- "entry" is the first, and "entries", "changed", "cannotUndo" and
+-- "watched" say the rest (xtbSandboxWatchEnd).
 function xtaRunCode pRun
-   local tResult, tCheckpoint, tOldDefault, tOldMsg, tStart, tError, tValue, tOutput, tHandlersLines, tEntry, tWhere, tBeforeRun, tKept, tSame
-   local tPuts, tGuarded
+   local tResult, tDone, tCheckpoint, tOldDefault, tError, tValue, tOutput, tHandlersLines, tEntry, tWhere, tBeforeRun, tKept, tSame
+   local tPuts, tGuarded, tLeft, tWatch, tMainWas, tMainRefWas, tMainsWas, tMainNow, tMainRefNow
    put false into tResult["ok"]
    put false into tResult["ran"]
    if pRun["ok"] is not true then
@@ -5241,62 +5389,34 @@ function xtaRunCode pRun
       return tResult
    end if
    put pRun["where"] into tWhere
-   if tWhere is "stack" then
-      -- The first is asked without evaluating the id the plan took: one of
-      -- a file the stack no longer has would make the engine read that file
-      if xtbIsStaleStack(pRun["stack"]) or there is not a pRun["stack"] or there is not a pRun["target"] then
-         put "The stack or the object to run it as is no longer open." into tResult["error"]
-         put "Did not run: the stack is no longer open" into tResult["summary"]
-         put tResult["error"] into tResult["text"]
-         return tResult
-      end if
-      -- What the stack is known by before the run, which may rename it
-      local tMainWas, tMainRefWas, tMainsWas, tMainNow, tMainRefNow
-      put xtbMainStackOf(pRun["stack"]) into tMainRefWas
-      put the short name of tMainRefWas into tMainWas
-      put the mainStacks into tMainsWas
-      get xtbAnchorEntries(tMainWas)
-      put xtbBeforePrints(tMainWas) into tEntry["before"]
-      put xtbDumpPrint(pRun["stack"]) into tBeforeRun
-      put xtaCheckpointSave(pRun["stack"]) into tCheckpoint
-      if tCheckpoint is empty then
-         put "The checkpoint could not be saved (" & the result & "), so nothing ran." into tResult["error"]
-         put "Did not run: the checkpoint could not be saved" into tResult["summary"]
-         put tResult["error"] into tResult["text"]
-         return tResult
-      end if
-   end if
-   -- A run in the sandbox can reach the user's stacks too, and a run on a
-   -- stack the others: those its code can change are looked after here, and
-   -- answered for before the return
-   local tWatch
-   put xtbSandboxWatch(pRun) into tWatch
-
    put the defaultStack into tOldDefault
-   lock messages
-   put msg into tOldMsg
-   put empty into msg
-   xtbPutsBegin
-   if tWhere is "sandbox" then
-      xtbMakeSandbox pRun["handlers"], pRun["code"]
-      put the result into tHandlersLines
+   put xtbRunInItsMessage(pRun) into tDone
+   if tDone["refused"] is an array then
+      return tDone["refused"]
    end if
-   unlock messages
-   put true into tResult["ran"]
-   put the milliseconds into tStart
-   try
-      if tWhere is "sandbox" then
-         set the defaultStack to kSandboxStack
-         send kRunHandler to stack kSandboxStack
-      else
-         set the defaultStack to xtbStackName(xtbStackOf(pRun["target"]))
-         xtbGuardBegin pRun
-         send script pRun["code"] to pRun["target"]
+   if tDone["failed"] is true then
+      -- (nothing ran)
+      get xtbGuardEnd()
+      get xtbPutsEnd(empty)
+      if tDone["checkpoint"] is not empty and there is a file tDone["checkpoint"] then
+         delete file tDone["checkpoint"]
       end if
-      put the result into tValue
-   catch tError
-   end try
-   put the milliseconds - tStart into tResult["ms"]
+      throw tDone["thrown"]
+   end if
+   put tDone["main"] into tMainWas
+   put tDone["mainRef"] into tMainRefWas
+   put tDone["mains"] into tMainsWas
+   put tDone["entry"] into tEntry
+   put tDone["print"] into tBeforeRun
+   put tDone["checkpoint"] into tCheckpoint
+   put tDone["watch"] into tWatch
+   put tDone["handlersLines"] into tHandlersLines
+   put tDone["value"] into tValue
+   put tDone["error"] into tError
+   put (tDone["state"] is not "ended") into tLeft
+   put tLeft into tResult["left"]
+   put true into tResult["ran"]
+   put the milliseconds - tDone["start"] into tResult["ms"]
    put xtbGuardEnd() into tGuarded
    put (tGuarded is not empty) into tResult["held"]
    if tError is empty then
@@ -5309,7 +5429,7 @@ function xtaRunCode pRun
    put tPuts["count"] into tResult["puts"]
    if tWhere is "sandbox" then
       -- The Message Box shows what it showed before
-      put tOldMsg into msg
+      put tDone["msg"] into msg
       if there is a stack kSandboxStack then
          delete stack kSandboxStack
       end if
@@ -5399,7 +5519,10 @@ function xtaRunCode pRun
             ", and left it as it was (so there is nothing to undo)" into tResult["text"]
    end if
    put " in" && tResult["ms"] && "ms" after tResult["text"]
-   if tError is empty then
+   if tLeft and tError is empty then
+      put ": it left with exit to top, or was stopped in the debugger" after tResult["summary"]
+      put ". It did not come back: the code, or a handler it called, left every handler that was running (exit to top does that, and so does Stop in the debugger). What came after that point was not done, and nothing was returned." after tResult["text"]
+   else if tError is empty then
       put ": no error" after tResult["summary"]
       put ": no error." after tResult["text"]
    else if tResult["stopped"] then
@@ -5419,7 +5542,7 @@ function xtaRunCode pRun
          put return & "It put into the Message Box:" & return & tResult["output"] after tResult["text"]
       end if
    end if
-   if tValue is empty and tOutput is empty and tError is empty then
+   if tValue is empty and tOutput is empty and tError is empty and not tLeft then
       put return & "It returned nothing and put nothing into the Message Box (use return, or put without a container, to see a value)." after tResult["text"]
    end if
    if pRun["note"] is not empty then

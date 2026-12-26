@@ -546,6 +546,170 @@ on TestARunOnTheStackGivesWhatItReturned
    TestAssert "as in the sandbox", tRan["text"] contains "It returned nothing and put nothing into the Message Box (use return, or put without a container, to see a value)."
 end TestARunOnTheStackGivesWhatItReturned
 
+-- Code that leaves every handler that is running (exit to top, which many
+-- stacks have where the user cancels) leaves its run, and what asked for
+-- the run is told so. It took all of it along: this test would end at the
+-- first of its runs.
+on TestARunThatExitsToTopComesBack
+   local tStack, tRan, tDefault
+   put TestUserStack() into tStack
+   put the defaultStack into tDefault
+   put "before" into msg
+   put xtaRunCode(TestRunPlan("{`code`:`put 1\nput 2\nexit to top\nput 3`}", empty)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the run comes back", tRan["ran"] is true and tRan["left"] is true
+   TestAssert "it is no error", tRan["ok"] is true and tRan["errorText"] is empty and tRan["stopped"] is false
+   TestAssert "it says that the code did not come back", tRan["text"] contains "exit to top" and tRan["text"] contains "was not done" \
+         and tRan["summary"] contains "exit to top"
+   TestAssert "and not that it could have returned something", not (tRan["text"] contains "use return")
+   TestAssert "with what it had put", tRan["output"] is ("1" & return & "2")
+   TestAssert "the sandbox is gone", there is not a stack kSandboxStack
+   TestAssert "no script is left before the others", the frontScripts is empty and there is not a stack "revXTalkAssistantPuts"
+   TestAssert "the Message Box is as it was", msg is "before"
+   TestAssert "and so is the defaultStack", the defaultStack is tDefault
+
+   put xtaRunCode(TestRunPlan("{`code`:`leaves\nput 3`,`handlers`:`on leaves\n  try\n    exit to top\n  finally\n    put 2\n  end try\nend leaves`}", empty)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "from a handler it called, in a try", tRan["left"] is true and tRan["output"] is 2
+
+   put xtaRunCode(TestRunPlan("{`code`:`return 6 * 7`}", empty)) into tRan
+   TestAssert "the next run is as ever", tRan["ok"] is true and tRan["left"] is false and tRan["value"] is 42
+end TestARunThatExitsToTopComesBack
+
+-- What such a run changed on the user's stack can be undone: it had no
+-- entry, and its checkpoint was lost
+on TestARunThatExitsToTopCanBeUndone
+   local tStack, tDump, tRan, tUndone
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   TestSetScript tStack, "on giveUp" & return & "exit to top" & return & "end giveUp"
+   put xtaStackDump(tStack) into tDump
+   put xtaRunCode(TestRunPlan("{`code`:`put 3 into field \`Notes\`\ngiveUp\nput 4 into field \`Notes\``,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the stack is as the code left it", tRan["left"] is true and field "Notes" of card 1 of tStack is 3
+   TestAssert "it is in the journal", tRan["entry"] is 1 and tRan["text"] contains "a checkpoint"
+   put xtaBuildUndo(tRan["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(the long id of stack kUserStack)
+
+   put xtaRunCode(TestRunPlan("{`code`:`get field \`Notes\`\ngiveUp`,`where`:`stack`}", the long id of stack kUserStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "one that changed nothing has nothing to undo", tRan["left"] is true and tRan["entry"] is empty and tRan["text"] contains "left it as it was"
+
+   -- What it did to another stack of the user's is looked after as well
+   get TestNewStack("xtaTestSecond")
+   put xtaRunCode(TestRunPlan("{`code`:`put 5 into field \`Notes\`\nset the cMark of stack \`xtaTestSecond\` to 1\ngiveUp`,`where`:`stack`}", the long id of stack kUserStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the other stack has an entry of its own", tRan["left"] is true and tRan["entries"] is ("2" & return & "3") and tRan["changed"] is "xtaTestSecond"
+   put xtaBuildUndoAll(false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "both go back", tUndone["ok"] is true and tUndone["count"] is 2 and the cMark of stack "xtaTestSecond" is empty and field "Notes" of card 1 of stack kUserStack is not 5
+   put xtaRunCode(TestRunPlan("{`code`:`set the cMark of stack \`xtaTestSecond\` to 2\nexit to top`}", empty)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "in the sandbox too", tRan["left"] is true and tRan["entry"] is 4 and tRan["changed"] is "xtaTestSecond"
+   put xtaBuildUndo(4, false) into tUndone
+   TestAssert "and back" & TestWhy(tUndone["error"] & tUndone["changed"]), tUndone["ok"] is true and the cMark of stack "xtaTestSecond" is empty
+   delete stack "xtaTestSecond"
+end TestARunThatExitsToTopCanBeUndone
+
+-- The guard of a run that was not asked about goes with it as well
+on TestARunUnaskedThatExitsToTopLeavesNoGuard
+   local tStack, tRun, tRan
+   put TestStackWithHandlers() into tStack
+   TestSetScript tStack, "on giveUp" & return & "exit to top" & return & "end giveUp"
+   go tStack
+   put TestUnasked("giveUp", tStack, tRun) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the run is covered, held to its stack, and comes back", tRun["covered"] is true and tRan["left"] is true and tRan["held"] is false
+   TestAssert "nothing is left before the scripts", the frontScripts is empty and there is not a stack "revXTalkAssistantGuard"
+end TestARunUnaskedThatExitsToTopLeavesNoGuard
+
+-- A run is a message of its own. A stack's timer that is due when it is
+-- asked for comes before all of it, and is no change of the run's.
+on TestARunIsApartFromTheTimersOfAStack
+   local tStack, tRan
+   TestSkipIfNot "shell"
+   put TestUserStack() into tStack
+   TestSetScript tStack, "on moveOn" & return & "add 1 to field `Notes` of card `Main` of me" & return & "end moveOn"
+   put 0 into field "Notes" of card "Main" of tStack
+   send "moveOn" to tStack in 0 milliseconds
+   put xtaRunCode(TestRunPlan("{`code`:`put field \`Notes\``,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "the timer came first", tRan["output"] is 1
+   TestAssert "the run, which only read, has nothing to undo", tRan["entry"] is empty and tRan["text"] contains "left it as it was"
+end TestARunIsApartFromTheTimersOfAStack
+
+-- How many of the runs' messages xtaTestCancelRuns has cancelled
+local sCancelled
+
+-- (what TestARunWhoseMessageIsCancelledRuns has sent just before its run)
+on xtaTestCancelRuns
+   local tLine
+   repeat for each line tLine in the pendingMessages
+      if item 3 of tLine is "xtaRunNow" then
+         cancel item 1 of tLine
+         add 1 to sCancelled
+      end if
+   end repeat
+end xtaTestCancelRuns
+
+-- A script that cancels every message that is pending, as some do, cancels
+-- the run's too. The code runs all the same.
+on TestARunWhoseMessageIsCancelledRuns
+   local tRan
+   put 0 into sCancelled
+   send "xtaTestCancelRuns" to me in 0 milliseconds
+   put xtaRunCode(TestRunPlan("{`code`:`return 6 * 7`}", empty)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "its message was cancelled", sCancelled is 1
+   TestAssert "it ran", tRan["ok"] is true and tRan["value"] is 42
+end TestARunWhoseMessageIsCancelledRuns
+
+-- The batch that xtaTestAppliesIt makes, in a message of its own
+local sPlanToApply
+
+on xtaTestAppliesIt
+   get xtaBuildApply(sPlanToApply)
+end xtaTestAppliesIt
+
+-- A script that hears of the new objects, a plugin's or the IDE's own, can
+-- leave every handler that is running too, the batch's with it. The batch
+-- was made by then, and has its Undo all the same.
+on TestABatchCanBeUndoneWhenAListenerExitsToTop
+   local tStack, tDump, tStart, tEntries, tUndone
+   put TestUserStack() into tStack
+   put xtaStackDump(tStack) into tDump
+   put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`New`}]}", tStack) into sPlanToApply
+   TestAssert "the batch is checked", sPlanToApply["ok"] is true
+   create invisible stack "xtaTestListener"
+   TestSetScript the long id of stack "xtaTestListener", "on ideMessageSend" & return & "exit to top" & return & "end ideMessageSend"
+   insert the script of stack "xtaTestListener" into front
+   send "xtaTestAppliesIt" to me in 0 milliseconds
+   put the milliseconds into tStart
+   repeat until there is a button "New" of card "Main" of tStack or the milliseconds - tStart > 5000
+      wait 10 milliseconds with messages
+   end repeat
+   remove the script of stack "xtaTestListener" from front
+   delete stack "xtaTestListener"
+   TestAssert "the button was made", there is a button "New" of card "Main" of tStack
+   put xtaBuildEntries() into tEntries
+   TestAssert "the batch is in the journal", tEntries[1]["state"] is "applied"
+   put xtaBuildUndo(1, false) into tUndone
+   TestDiagnostic tUndone["error"] & tUndone["changed"]
+   TestAssert "undone", tUndone["ok"] is true
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+end TestABatchCanBeUndoneWhenAListenerExitsToTop
+
+-- A message for a run that is not waited for does nothing
+on TestTheMessageOfNoRunDoesNothing
+   local tBefore
+   put the mainStacks into tBefore
+   send "xtaRunNow 1" to stack kBuild
+   send "xtaRunNow" to stack kBuild
+   TestAssert "nothing ran and nothing was made", the mainStacks is tBefore
+end TestTheMessageOfNoRunDoesNothing
+
 on TestRiskScan
    TestAssert "nothing risky", TestRisks("put 1 + 1 into tX" & return & "set the label of button 1 to tX") is empty
    TestAssert "files", "files" is among the lines of TestRisks("put url (`file:/tmp/x`) into tX")
@@ -4768,11 +4932,11 @@ on TestAllowanceCoversNothingBeyondTheStack
    delete stack "xtaTestFront"
 end TestAllowanceCoversNothingBeyondTheStack
 
--- The guard that holds a run to its stack (xtbGuardBegin) stays in front
--- when the run's code ends everything (exit to top), until the next run. It
--- is no script that answers first: the stack's own handlers are still
--- covered, as they were before that run. (It was looked for by a constant
--- declared further down, which is no constant there.)
+-- The guard that holds a run to its stack (xtbGuardBegin) goes with the
+-- run. One that could not be taken away is no script that answers first:
+-- the stack's own handlers are still covered, as they were before that run.
+-- (It was looked for by a constant declared further down, which is no
+-- constant there.)
 on TestAGuardLeftBehindIsNoScriptInFront
    local tStack
    put TestStackWithHandlers() into tStack
