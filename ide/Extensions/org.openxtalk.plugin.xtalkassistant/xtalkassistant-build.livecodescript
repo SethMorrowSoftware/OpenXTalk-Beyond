@@ -971,8 +971,22 @@ private command xtbPlanDelete pNode, @xPlan, @xRefs, @xChange
             exit xtbPlanDelete
          end if
       end if
+      -- What the engine would refuse is refused here, before anything is
+      -- changed: a card or group the user set not to be deleted, and one
+      -- that holds a control whose script is running
+      if xChange["objectType"] is "card" or xChange["objectType"] is "group" then
+         if the cantDelete of tObject is true then
+            put "the" && xChange["objectType"] && "is set not to be deleted (its cantDelete is true);" && \
+                  "the assistant does not delete it: ask the user to" into xChange["problem"]
+            exit xtbPlanDelete
+         end if
+      end if
       if xtbIsRunning(tObject) then
          put "the script of" && xtbLabel(tObject) && "is running: ask the user to stop it first" into xChange["problem"]
+         exit xtbPlanDelete
+      end if
+      if xtbIsRunningIn(tObject) then
+         put "the script of a control in" && xtbLabel(tObject) && "is running: ask the user to stop it first" into xChange["problem"]
          exit xtbPlanDelete
       end if
       put "Delete" && xtbLabel(tObject) into xChange["label"]
@@ -1586,7 +1600,7 @@ end xtbMainRefOf
 -- xEntry the journal entry being made. The result is what was done, for
 -- the model; an error is thrown on.
 private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
-   local tObject, tIn, tStep, tCard, tOldDefault, tDone, tCount, tName
+   local tObject, tIn, tStep, tCard, tOldDefault, tDone, tCount, tName, tError
    switch pChange["action"]
       case "create"
          switch pChange["type"]
@@ -1665,9 +1679,21 @@ private command xtbApplyChange pChange, @xStack, @xRefs, @xEntry
             put "deleted" into tStep["op"]
             put xtbKeepForUndo(tObject) into tStep["record"]
             put tObject into tStep["object"]
+            -- The step is kept once the object is gone, not before: when
+            -- the engine refuses the delete the object is still there,
+            -- and taking the batch back copied it in a second time
+            try
+               delete tObject
+            catch tError
+               if there is a tStep["record"]["copy"] then
+                  delete tStep["record"]["copy"]
+               end if
+               throw tError
+            end try
             xtbAddStep xEntry, tStep
+         else
+            delete tObject
          end if
-         delete tObject
          return "deleted" && tName
    end switch
    throw "there is no action" && pChange["action"]
@@ -2419,12 +2445,25 @@ end xtbKeepForUndo
 -- Copies a deleted object back from the hold stack, with its ids, and its
 -- layer or its card's number
 private command xtbRestoreDeleted pRecord
-   local tStack, tCopy, tInto, tNew, tOldDefault, tCurrent
+   local tStack, tCopy, tInto, tNew, tOldDefault, tCurrent, tThere
    put pRecord["stack"] into tStack
    if there is not a tStack then
       throw "the stack it was in is no longer open"
    end if
    put pRecord["copy"] into tCopy
+   -- Still there, or there again (the user took the stack back to its
+   -- file): nothing is put back, and a copy would be a second one of it
+   if pRecord["type"] is "card" then
+      put there is a card id pRecord["id"] of tStack into tThere
+   else
+      put there is a control id pRecord["id"] of tStack into tThere
+   end if
+   if tThere then
+      if there is a tCopy then
+         delete tCopy
+      end if
+      exit xtbRestoreDeleted
+   end if
    if there is not a tCopy then
       throw "its copy is gone"
    end if
@@ -4078,6 +4117,26 @@ private function xtbIsRunning pObject
    end repeat
    return false
 end xtbIsRunning
+
+-- True while a handler runs in the script of something pObject holds (a
+-- control of a card or a group, anything in a stack): the long id of what
+-- an object holds ends with its own
+private function xtbIsRunningIn pObject
+   local tLine, tContext
+   put the long id of pObject into pObject
+   repeat for each line tLine in the executionContexts
+      put xtbParseContext(tLine) into tContext
+      if tContext["object"] is empty then
+         next repeat
+      end if
+      if there is a tContext["object"] then
+         if the long id of tContext["object"] ends with (" of" && pObject) then
+            return true
+         end if
+      end if
+   end repeat
+   return false
+end xtbIsRunningIn
 
 private command xtbRestoreDefaultStack pStack
    if pStack is not empty and there is a stack pStack then

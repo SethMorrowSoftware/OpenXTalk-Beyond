@@ -1356,3 +1356,127 @@ on TestABatchCheckedBeforeSaveAsIsRefused
    delete file tA
    delete file tB
 end TestABatchCheckedBeforeSaveAsIsRefused
+
+-- For the tests below that plan or undo while a handler of the stack waits
+local sLate
+
+-- A delete that the engine refuses is taken back without a second copy of
+-- the object: the step, with its copy, was recorded before the delete, so
+-- the rollback copied the object in again beside itself (2 cards became
+-- 3). Here the batch itself sets cantDelete, so the check lets it by.
+on TestARefusedDeleteLeavesNoSecondCopy
+   local tStack, tCard, tDump, tApplied
+   put TestUserStack() into tStack
+   put the id of card 2 of tStack into tCard
+   put xtaStackDump(tStack) into tDump
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tCard & ",`properties`:{`cantDelete`:true}}," & \
+         "{`action`:`delete`,`object`:" & tCard & "}]}", tStack)) into tApplied
+   TestDiagnostic tApplied["error"]
+   TestAssert "the batch fails as a whole", tApplied["ok"] is false and tApplied["error"] contains "Nothing was changed"
+   TestAssert "and is taken back cleanly", not (tApplied["error"] contains "did not all work")
+   TestAssert "the stack has its two cards", the number of cards of tStack is 2
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+   TestAssert "no entry is made", the number of elements of xtaBuildEntries() is 0
+end TestARefusedDeleteLeavesNoSecondCopy
+
+-- What the engine would refuse to delete is refused when the batch is
+-- checked: a card or a group set not to be deleted
+on TestADeleteOfWhatIsKeptIsRefusedWhenChecked
+   local tStack, tPlan
+   put TestUserStack() into tStack
+   set the cantDelete of card 2 of tStack to true
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of card 2 of tStack & "}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a card set not to be deleted", tPlan["ok"] is false and tPlan["problems"] contains "cantDelete"
+   set the cantDelete of group "Box" of card 1 of tStack to true
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of group "Box" of card 1 of tStack & "}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   TestAssert "a group set not to be deleted", tPlan["ok"] is false and tPlan["problems"] contains "cantDelete"
+   set the cantDelete of group "Box" of card 1 of tStack to false
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of group "Box" of card 1 of tStack & "}]}", tStack) into tPlan
+   TestAssert "a group that is not kept is deleted as before", tPlan["ok"] is true
+end TestADeleteOfWhatIsKeptIsRefusedWhenChecked
+
+-- and a group or a card that holds a control whose handler is running:
+-- the engine refuses to delete it then. Here the control's handler calls
+-- the one that checks the batch, as a script paused in the debugger does.
+on TestADeleteOfWhatHoldsARunningScriptIsRefused
+   local tStack, tButton
+   put TestUserStack() into tStack
+   put the long id of button "Inner" of group "Box" of card 1 of tStack into tButton
+   set the script of tButton to "on xtaTestCall pTo" & return & "dispatch " & quote & "xtaTestPlanDeletesNow" & quote & " to pTo" & return & "end xtaTestCall"
+   put empty into sLate
+   put tStack into sLate["stack"]
+   dispatch "xtaTestCall" to tButton with the long id of me
+   TestDiagnostic sLate["group"]["problems"]
+   TestAssert "the batches were checked while the handler ran", sLate["done"] is true
+   TestAssert "the group is refused", sLate["group"]["ok"] is false and sLate["group"]["problems"] contains "is running"
+   TestAssert "the card is refused", sLate["card"]["ok"] is false and sLate["card"]["problems"] contains "is running"
+   TestAssert "a control beside it is not", sLate["other"]["ok"] is true
+end TestADeleteOfWhatHoldsARunningScriptIsRefused
+
+on xtaTestPlanDeletesNow
+   local tStack
+   put sLate["stack"] into tStack
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of group "Box" of card 1 of tStack & "}]}", tStack) into sLate["group"]
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of card 1 of tStack & "}]}", tStack) into sLate["card"]
+   put TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of button "Go" of card 1 of tStack & "}]}", tStack) into sLate["other"]
+   put true into sLate["done"]
+end xtaTestPlanDeletesNow
+
+-- A handler that itself waits is not among the engine's executionContexts,
+-- so the check cannot see it: the engine then refuses the delete when the
+-- batch is applied, and the batch is taken back without a second group
+on TestADeleteRefusedWhileAHandlerWaitsIsTakenBack
+   local tStack, tButton, tDump
+   put TestUserStack() into tStack
+   put the long id of button "Inner" of group "Box" of card 1 of tStack into tButton
+   set the script of tButton to "on xtaTestWait" & return & "wait 600 milliseconds with messages" & return & "end xtaTestWait"
+   put xtaStackDump(tStack) into tDump
+   put empty into sLate
+   put tStack into sLate["stack"]
+   send "xtaTestDeleteWhileWaiting" to me in 100 milliseconds
+   send "xtaTestWait" to tButton
+   TestDiagnostic sLate["applied"]["error"]
+   TestAssert "the batch was applied while the handler waited", sLate["done"] is true
+   TestAssert "it fails as a whole", sLate["applied"]["ok"] is false and sLate["applied"]["error"] contains "Nothing was changed"
+   TestAssert "and is taken back cleanly", not (sLate["applied"]["error"] contains "did not all work")
+   TestAssert "there is one group, not two", the number of groups of card 1 of tStack is 1
+   TestAssertSameDump "the stack is as it was", tDump, xtaStackDump(tStack)
+end TestADeleteRefusedWhileAHandlerWaitsIsTakenBack
+
+on xtaTestDeleteWhileWaiting
+   local tStack
+   put sLate["stack"] into tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`New`}," & \
+         "{`action`:`delete`,`object`:" & the id of group "Box" of card 1 of tStack & "}]}", tStack)) into sLate["applied"]
+   put true into sLate["done"]
+end xtaTestDeleteWhileWaiting
+
+-- A batch deletes a control and the user then takes the stack back to its
+-- file, where the control still is: Undo once copied it in a second time
+-- (its id was taken, so the copy stayed under a new one)
+on TestUndoOfADeleteWhenTheObjectIsBack
+   local tStack, tFile, tCount, tButtons, tApplied, tUndone
+   put TestUserStack() into tStack
+   put the tempName & ".livecode" into tFile
+   save stack kUserStack as tFile
+   put the long id of stack kUserStack into tStack
+   put the number of controls of card 1 of tStack into tCount
+   put the number of buttons of card 1 of tStack into tButtons
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of button "Go" of card 1 of tStack & "}]}", tStack)) into tApplied
+   TestAssert "the button is deleted", tApplied["ok"] is true and there is not a button "Go" of card 1 of tStack
+   -- (reverting the defaultStack crashes this engine at the next "there is a stack")
+   set the defaultStack to the short name of me
+   lock messages
+   revert stack kUserStack
+   unlock messages
+   TestAssert "the user's revert brought it back", there is a button "Go" of card 1 of stack kUserStack
+   put xtaBuildUndo(tApplied["entry"], true) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "undo has nothing to put back, and says so by being done", tUndone["ok"] is true
+   TestAssert "there is one button Go, not two", the number of controls of card 1 of stack kUserStack is tCount \
+         and the number of buttons of card 1 of stack kUserStack is tButtons
+   delete stack kUserStack
+   delete file tFile
+end TestUndoOfADeleteWhenTheObjectIsBack
