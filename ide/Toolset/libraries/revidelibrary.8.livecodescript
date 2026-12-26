@@ -10320,10 +10320,11 @@ end revIDEImageIsDrawing
 -- (richmond62, openxtalk.org p=25843): a group of polygon graphics, one for
 -- each shape of the image's drawing, over the image and the same size, with
 -- the shapes' colours, gradients, line widths, line styles and opacity.
--- Curves, arcs and circles become polygons with a point every pixel or so
--- (the drawing library's drawingFlatten), which can then be reshaped like
--- any polygon. A shape whose fill and line have different opacities becomes
--- two graphics, its fill under its line, since a graphic has one blendLevel.
+-- Curves, arcs and circles become polygons of short lines (the drawing
+-- library's drawingFlatten, and __revIDEDrawingWholePixels), which can then
+-- be reshaped like any polygon. A shape whose fill and line have different
+-- opacities becomes two graphics, its fill under its line, since a graphic
+-- has one blendLevel.
 -- The image is left as it was, under the group. Returns the long id of the
 -- group, or empty with the result set to what went wrong
 function revIDEConvertDrawingToGraphics pImage
@@ -10333,18 +10334,19 @@ function revIDEConvertDrawingToGraphics pImage
    end if
    put the long id of pImage into pImage
    put the rect of pImage into tRect
-   put drawingFlatten(the text of pImage, 0.5) into tFlat
+   put drawingDecode(the text of pImage) into tFlat
    if the result is not empty then return the result for error
    if tFlat["width"] <= 0 or tFlat["height"] <= 0 then return "the drawing has no size" for error
    put (item 3 of tRect - item 1 of tRect) / tFlat["width"] into tScaleX
    put (item 4 of tRect - item 2 of tRect) / tFlat["height"] into tScaleY
    put sqrt(abs(tScaleX * tScaleY)) into tScale
-   -- a point every half drawing unit at the image's size is too fine for a
-   -- large image and too coarse for a small one: flatten again for about
-   -- half a pixel
-   if tScale > 0 and abs(tScale - 1) > 0.01 then
-      put drawingFlatten(the text of pImage, 0.5 / tScale) into tFlat
+   if tScale is 0 then
+      put 1 into tScale
    end if
+   -- to a twentieth of a pixel at the image's size, from which
+   -- __revIDEDrawingWholePixels takes the points
+   put drawingFlatten(the text of pImage, 0.05 / tScale) into tFlat
+   if the result is not empty then return the result for error
 
    put the short name of pImage into tName
    local tDefault, tOwner
@@ -10403,15 +10405,8 @@ end revIDEConvertDrawingToGraphics
 -- group pGroup, its points mapped from the drawing to the image's rect by
 -- pLeft, pTop, pScaleX and pScaleY. xCount counts the graphics made
 private command __revIDEDrawingShapeToGraphics pShape, pGroup, pLeft, pTop, pScaleX, pScaleY, pImage, @xCount
-   local tPoints, tLine, tFillOpacity, tStrokeOpacity, tHasFill, tHasStroke, tGraphic
-   repeat for each line tLine in pShape["points"]
-      if tLine is empty then
-         put return after tPoints
-      else
-         put round(pLeft + item 1 of tLine * pScaleX, 2) & comma & round(pTop + item 2 of tLine * pScaleY, 2) & return after tPoints
-      end if
-   end repeat
-   delete the last char of tPoints
+   local tPoints, tFillOpacity, tStrokeOpacity, tHasFill, tHasStroke
+   put __revIDEDrawingWholePixels(pShape["points"], pLeft, pTop, pScaleX, pScaleY) into tPoints
    if tPoints is empty then exit __revIDEDrawingShapeToGraphics
 
    put pShape["fill"]["type"] is not "none" into tHasFill
@@ -10432,6 +10427,174 @@ private command __revIDEDrawingShapeToGraphics pShape, pGroup, pLeft, pTop, pSca
       __revIDEDrawingGraphic pShape, tPoints, pGroup, pScaleX, pScaleY, pImage, false, true, tStrokeOpacity, xCount
    end if
 end __revIDEDrawingShapeToGraphics
+
+-- The points pPoints of a shape (drawingFlatten's, with an empty line between
+-- its runs) on the card, mapped as above, as whole pixels, the only points
+-- that a graphic can have. A corner of the shape is the pixel nearest to it.
+-- A curve has no points that must be there, so it gets those where it passes
+-- closest to a pixel. (Points taken at even distances along it and rounded
+-- strayed up to 0.7 of a pixel to either side of it: a circle looked like
+-- the polygon that it is.)
+private function __revIDEDrawingWholePixels pPoints, pLeft, pTop, pScaleX, pScaleY
+   local tLine, tX, tY, tCount, tNextX, tNextY, tResult
+   put 0 into tCount
+   repeat for each line tLine in pPoints
+      if tLine is empty then
+         put __revIDEDrawingRunPixels(tX, tY, tCount) & return & return after tResult
+         put 0 into tCount
+         next repeat
+      end if
+      put pLeft + item 1 of tLine * pScaleX into tNextX
+      put pTop + item 2 of tLine * pScaleY into tNextY
+      if tCount is 0 or tNextX is not tX[tCount] or tNextY is not tY[tCount] then
+         add 1 to tCount
+         put tNextX into tX[tCount]
+         put tNextY into tY[tCount]
+      end if
+   end repeat
+   if tCount > 0 then
+      put __revIDEDrawingRunPixels(tX, tY, tCount) after tResult
+   end if
+   return tResult
+end __revIDEDrawingWholePixels
+
+-- The whole pixels for one run of pCount points pX[n],pY[n], a line each. A
+-- run whose last point is its first is closed.
+--
+-- A straight line between two places on a curve strays from it by an eighth
+-- of the way between them along the curve, times the angle in radians by
+-- which the curve turns there (exactly so for an arc). So the curve is
+-- followed from each point as far as a line stays within a fifth of a pixel
+-- of it, and the next point is the best place in the farther half of that way
+private function __revIDEDrawingRunPixels pX, pY, pCount
+   constant kStray = 0.2
+   -- a run that turns by more than this (radians) at one point has a corner
+   -- there: a curve in short lines turns by less at each
+   constant kCorner = 0.6
+
+   local tClosed, tSides, tSide, tPoint, tLength, tAngle, tTurn
+   if pCount is 1 then
+      return round(pX[1]) & comma & round(pY[1])
+   end if
+   put pCount > 2 and pX[1] is pX[pCount] and pY[1] is pY[pCount] into tClosed
+   put pCount - 1 into tSides
+   repeat with tSide = 1 to tSides
+      put sqrt((pX[tSide + 1] - pX[tSide]) ^ 2 + (pY[tSide + 1] - pY[tSide]) ^ 2) into tLength[tSide]
+      put atan2(pY[tSide + 1] - pY[tSide], pX[tSide + 1] - pX[tSide]) into tAngle[tSide]
+   end repeat
+   if tClosed then
+      -- the last side comes before the first
+      put tAngle[tSides] into tAngle[0]
+      put tAngle[1] into tAngle[pCount]
+   end if
+   repeat with tPoint = 1 to pCount
+      if tAngle[tPoint - 1] is empty or tAngle[tPoint] is empty then
+         -- an end of an open run
+         put pi into tTurn[tPoint]
+      else
+         put abs((tAngle[tPoint] - tAngle[tPoint - 1] + 3 * pi) mod (2 * pi) - pi) into tTurn[tPoint]
+      end if
+   end repeat
+
+   -- places along the run, a pixel apart or, on a long side, a sixteenth of
+   -- it: the whole pixel at each, how far that is from the run, the way to
+   -- the place, by how much the run turns before it, and if it is a corner
+   local tPlaces, tPlace, tPixel, tOff, tWay, tTurned, tCorner, tSteps, tStep, tFar, tAll
+   local tRunX, tRunY, tPlaceX, tPlaceY, tPixelX, tPixelY
+   put 0 into tPlaces
+   put 0 into tFar
+   put 0 into tAll
+   repeat with tSide = 1 to tSides
+      if tTurn[tSide] > kCorner and tTurn[tSide + 1] > kCorner then
+         -- from corner to corner nothing is in question
+         put 1 into tSteps
+      else
+         put min(16, trunc(tLength[tSide]) + 1) into tSteps
+      end if
+      put pX[tSide + 1] - pX[tSide] into tRunX
+      put pY[tSide + 1] - pY[tSide] into tRunY
+      repeat with tStep = 0 to tSteps - 1
+         add 1 to tPlaces
+         put pX[tSide] + tRunX * tStep / tSteps into tPlaceX
+         put pY[tSide] + tRunY * tStep / tSteps into tPlaceY
+         put round(tPlaceX) into tPixelX
+         put round(tPlaceY) into tPixelY
+         put tPixelX & comma & tPixelY into tPixel[tPlaces]
+         put abs((tPixelX - tPlaceX) * tRunY - (tPixelY - tPlaceY) * tRunX) / tLength[tSide] into tOff[tPlaces]
+         put tFar + tLength[tSide] * tStep / tSteps into tWay[tPlaces]
+         put tAll into tTurned[tPlaces]
+         put tStep is 0 and tTurn[tSide] > kCorner into tCorner[tPlaces]
+         if tStep is 0 then
+            add tTurn[tSide] to tAll
+         end if
+      end repeat
+      add tLength[tSide] to tFar
+   end repeat
+   add 1 to tPlaces
+   put round(pX[pCount]) & comma & round(pY[pCount]) into tPixel[tPlaces]
+   put tFar into tWay[tPlaces]
+   put tAll into tTurned[tPlaces]
+   put true into tCorner[tPlaces]
+
+   -- a closed run without a corner at its first point need not begin there:
+   -- it begins, and ends, at the best place near it
+   local tFrom
+   put 1 into tFrom
+   if tClosed and not tCorner[1] then
+      repeat with tPlace = 2 to min(8, tPlaces - 1)
+         if tCorner[tPlace] then
+            put tPlace into tFrom
+            exit repeat
+         end if
+         if tOff[tPlace] < tOff[tFrom] then
+            put tPlace into tFrom
+         end if
+      end repeat
+      put tOff[1] into tOff[tPlaces]
+      put tFrom is 1 into tCorner[tPlaces]
+      repeat with tPlace = 2 to tFrom
+         add 1 to tPlaces
+         put tPixel[tPlace] into tPixel[tPlaces]
+         put tOff[tPlace] into tOff[tPlaces]
+         put tFar + tWay[tPlace] into tWay[tPlaces]
+         put tAll + tTurned[tPlace] into tTurned[tPlaces]
+         put tPlace is tFrom into tCorner[tPlaces]
+      end repeat
+   end if
+
+   local tResult, tLast, tNext, tHalf, tWorth, tLeast
+   put tPixel[tFrom] into tLast
+   put tLast into tResult
+   repeat while tFrom < tPlaces
+      put tFrom + 1 into tNext
+      repeat while not tCorner[tNext] and \
+            (tWay[tNext + 1] - tWay[tFrom]) * (tTurned[tNext + 1] - tTurned[tFrom + 1]) / 8 <= kStray
+         add 1 to tNext
+      end repeat
+      if not tCorner[tNext] then
+         -- (a place nearer to here is one point more in the end, so it must
+         -- be the better one by up to a twentieth of a pixel)
+         put tNext into tPlace
+         put (tWay[tNext] - tWay[tFrom]) / 2 into tHalf
+         put 1 into tLeast
+         repeat while tPlace > tFrom and tWay[tPlace] - tWay[tFrom] >= tHalf
+            put tOff[tPlace] + 0.1 * (tWay[tNext] - tWay[tPlace]) / (2 * tHalf) into tWorth
+            if tWorth < tLeast then
+               put tWorth into tLeast
+               put tPlace into tStep
+            end if
+            subtract 1 from tPlace
+         end repeat
+         put tStep into tNext
+      end if
+      put tNext into tFrom
+      if tPixel[tFrom] is not tLast or tFrom is tPlaces then
+         put tPixel[tFrom] into tLast
+         put return & tLast after tResult
+      end if
+   end repeat
+   return tResult
+end __revIDEDrawingRunPixels
 
 -- A group in pGroup with lockLoc set and the rect of the clip paths pClips
 -- (drawingFlatten's clip numbers, a comma list, each inside the one before)
