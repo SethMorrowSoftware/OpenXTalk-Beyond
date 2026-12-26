@@ -1550,7 +1550,7 @@ private function mcbToolGuide
 end mcbToolGuide
 
 private function mcbToolListStacks
-   local tWork, tName, tStack, tText, tCount, tFile, tSub, tSubs, tLine, tPassword, tError
+   local tWork, tName, tStack, tText, tCount, tFile, tSub, tSubs, tLine, tPassword, tError, tSeenSubs, tSameName
    put mcbWorkStack() into tWork
    put 0 into tCount
    repeat for each line tName in the mainStacks
@@ -1600,6 +1600,10 @@ private function mcbToolListStacks
       put empty into tSubs
       repeat for each line tSub in the substacks of tStack
          put quote & tSub & quote & ", " after tSubs
+         if tSub is among the lines of tSeenSubs then
+            put true into tSameName
+         end if
+         put tSub & return after tSeenSubs
       end repeat
       if tSubs is not empty then
          delete char -2 to -1 of tSubs
@@ -1612,6 +1616,11 @@ private function mcbToolListStacks
    end if
    put "The user's stacks in memory in " & mcbHostName() & " (open in a window, or only loaded):" & return before tText
    delete the last char of tText
+   -- A name alone reaches only one of two substacks that share it
+   if tSameName is true then
+      put return & "Two of these stacks have a substack of the same name: name such a substack with its main stack, as" && \
+            quote & "Sub of Main" & quote & "." after tText
+   end if
    return mcbResult(tText, false)
 end mcbToolListStacks
 
@@ -3034,30 +3043,133 @@ end mcbNewNameProblem
 --------------------------------------------------------------------------------
 -- The stacks Claude made, and closing a stack
 
+-- A stack that Claude's calls made is remembered by its name, and a name
+-- does not tell it from another stack: the user may delete it and make
+-- one of their own under that name, which close_stack then closed without
+-- a question. So with the name goes a mark of what the stack held when
+-- the call that made or changed it was over (mcbMadeMark); and the names
+-- of the made stacks that held nothing else before the call going on
+local sMadeMarks, sMadeMatched
+
+-- The most cards and controls of a stack that its mark tells of
+constant kMaxMarkCards = 50
+constant kMaxMarkControls = 200
+
 -- The names of the main stacks in memory, one per line
 private function mcbMainStackNames
+   local tName
+   -- Asked before a tool that may make stacks or change them: which of
+   -- the stacks Claude's calls made still hold only what its calls left
+   -- in them. Only those are marked again after this call
+   -- (mcbNoteMadeStacks)
+   put empty into sMadeMatched
+   repeat for each key tName in sMadeStacks
+      if mcbIsMade(tName) then
+         put tName & return after sMadeMatched
+      end if
+   end repeat
    return the mainStacks
 end mcbMainStackNames
 
 -- Notes the user's main stacks in memory now that were not before (one
--- name per line in pBefore) as Claude's (close_stack)
+-- name per line in pBefore) as Claude's (close_stack), each with its mark;
+-- and marks again the ones made before that this call may have changed
 private command mcbNoteMadeStacks pBefore
    local tName
    repeat for each line tName in the mainStacks
-      if tName is not among the lines of pBefore and there is a stack tName then
+      if there is not a stack tName then
+         next repeat
+      end if
+      if tName is not among the lines of pBefore then
          if not mcbIsIDEStack(the long id of stack tName) then
             put true into sMadeStacks[tName]
+            put mcbMadeMark(the long id of stack tName) into sMadeMarks[tName]
          end if
+      else if sMadeStacks[tName] is true and tName is among the lines of sMadeMatched then
+         put mcbMadeMark(the long id of stack tName) into sMadeMarks[tName]
       end if
    end repeat
+   put empty into sMadeMatched
 end mcbNoteMadeStacks
 
 private command mcbRenameMade pOld, pNew
    if sMadeStacks[pOld] is true then
       delete variable sMadeStacks[pOld]
+      delete variable sMadeMarks[pOld]
       put true into sMadeStacks[pNew]
+      if there is a stack pNew then
+         put mcbMadeMark(the long id of stack pNew) into sMadeMarks[pNew]
+      end if
    end if
 end mcbRenameMade
+
+-- True when the main stack named pName is one that Claude's calls made and
+-- holds nothing that they did not leave in it: every card and control it
+-- has now is in its mark, by id and name (it may have fewer: an undo takes
+-- some away). One that is gone, or that holds something else (another
+-- stack of that name, or this one with the user's work in it), is
+-- forgotten: it is the user's, and close_stack asks about it.
+private function mcbIsMade pName
+   local tLine, tMark
+   if sMadeStacks[pName] is not true then
+      return false
+   end if
+   put sMadeMarks[pName] into tMark
+   if tMark is not empty and pName is among the lines of the mainStacks then
+      repeat for each line tLine in mcbMadeMark(the long id of stack pName)
+         if tLine is not among the lines of tMark then
+            put empty into tMark
+            exit repeat
+         end if
+      end repeat
+      if tMark is not empty then
+         return true
+      end if
+   end if
+   delete variable sMadeStacks[pName]
+   delete variable sMadeMarks[pName]
+   return false
+end mcbIsMade
+
+-- What a main stack holds, one thing per line: itself and each of its
+-- substacks, their cards by id, and their controls by id and name (of the
+-- first kMaxMarkCards cards and kMaxMarkControls controls: a stack of
+-- thousands of cards is not walked whole). Scripts and other properties
+-- are no part of it, so that what Claude's other tools do to a stack it
+-- made (a script edited, a picture taken) leaves the mark as it is.
+private function mcbMadeMark pStack
+   local tMark, tStacks, tStack, tSub, tName, tCardId, tCardCount, tControlCount, tIndex, tControl, tError
+   put the long id of pStack into tStacks
+   repeat for each line tSub in the substacks of pStack
+      put return & the long id of stack tSub of pStack after tStacks
+   end repeat
+   put 0 into tCardCount
+   put 0 into tControlCount
+   repeat for each line tStack in tStacks
+      try
+         put the short name of tStack into tName
+         put "stack" && tName & return after tMark
+         repeat for each line tCardId in the cardIds of tStack
+            add 1 to tCardCount
+            if tCardCount > kMaxMarkCards or tControlCount >= kMaxMarkControls then
+               exit repeat
+            end if
+            put tName & ": card" && tCardId & return after tMark
+            repeat with tIndex = 1 to the number of controls of card id tCardId of tStack
+               add 1 to tControlCount
+               if tControlCount > kMaxMarkControls then
+                  exit repeat
+               end if
+               put the long id of control tIndex of card id tCardId of tStack into tControl
+               put tName & ":" && the id of tControl && the short name of tControl & return after tMark
+            end repeat
+         end repeat
+      catch tError
+         put "?" && the milliseconds & return after tMark
+      end try
+   end repeat
+   return tMark
+end mcbMadeMark
 
 -- True when the IDE has the stack as changed since it was last saved; a
 -- stack never saved counts as changed
@@ -3111,7 +3223,7 @@ private function mcbToolCloseStack pStackName
    put mcbMainStackOf(tTarget["stack"]) into tMain
    put the short name of tMain into tName
    put the effective filename of tMain into tFile
-   put (sMadeStacks[tName] is true and tFile is empty) into tMade
+   put (mcbIsMade(tName) and tFile is empty) into tMade
    if not tMade then
       put mcbHasUnsavedChanges(tMain) into tLoses
       if tFile is empty then

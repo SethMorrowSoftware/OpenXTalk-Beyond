@@ -974,3 +974,46 @@ on TestAToolsStackIsFoundInMemoryAndNoFileIsLoadedUnasked
    TestAssert "and what was allowed is forgotten with the tests' rule", tTarget["stack"] is empty and tTarget["file"] is tFile
    TestDeleteFolder tFolder
 end TestAToolsStackIsFoundInMemoryAndNoFileIsLoadedUnasked
+
+-- Two main stacks may each have a substack of one name, and the name alone
+-- reached only one of them: "Sub of Main" names the other
+on TestASubstackIsNamedWithItsMainStack
+   local tOne, tTwo, tSubOne, tSubTwo, tTarget, tTale
+   put TestNewStack("xtaTestOne") into tOne
+   put TestNewStack("xtaTestTwo") into tTwo
+   create invisible stack "xtaTestPrefs"
+   set the mainStack of stack "xtaTestPrefs" to "xtaTestOne"
+   create invisible stack "xtaTestPrefsToo"
+   set the mainStack of stack "xtaTestPrefsToo" to "xtaTestTwo"
+   set the name of stack "xtaTestPrefsToo" of stack "xtaTestTwo" to "xtaTestPrefs"
+   put the long id of stack "xtaTestPrefs" of stack "xtaTestOne" into tSubOne
+   put the long id of stack "xtaTestPrefs" of stack "xtaTestTwo" into tSubTwo
+   TestAssert "two substacks of one name", tSubOne is not tSubTwo and the substacks of tOne is "xtaTestPrefs" and the substacks of tTwo is "xtaTestPrefs"
+
+   put xtaTargetStack("xtaTestPrefs of xtaTestTwo", tOne) into tTarget
+   TestAssert "Sub of Main names the substack of the other main stack", tTarget["stack"] is tSubTwo and tTarget["problem"] is empty
+   put xtaTargetStack("xtaTestPrefs of xtaTestOne", tTwo) into tTarget
+   TestAssert "and of the first", tTarget["stack"] is tSubOne
+   put xtaTargetStack(quote & "xtaTestPrefs" & quote && "of" && quote & "xtaTestTwo" & quote, tOne) into tTarget
+   TestAssert "with the names in quotes", tTarget["stack"] is tSubTwo
+   put xtaTargetStack("stack" && quote & "xtaTestPrefs" & quote && "of stack" && quote & "xtaTestTwo" & quote, tOne) into tTarget
+   TestAssert "as a reference is written", tTarget["stack"] is tSubTwo
+   put xtaTargetStack("xtaTestPrefs of xtaTestTwo", empty) into tTarget
+   TestAssert "with no stack worked on", tTarget["stack"] is tSubTwo
+   -- A name alone, as before
+   put xtaTargetStack("xtaTestPrefs", tOne) into tTarget
+   TestAssert "a name alone is the substack of the stack worked on", tTarget["stack"] is tSubOne
+   put xtaTargetStack("xtaTestPrefs", tTwo) into tTarget
+   TestAssert "whichever that is", tTarget["stack"] is tSubTwo
+   put xtaTargetStack("xtaTestTwo", tOne) into tTarget
+   TestAssert "a main stack by its name", tTarget["stack"] is tTwo
+   -- What is not there
+   put xtaTargetStack("xtaTestNobody of xtaTestTwo", tOne) into tTarget
+   TestAssert "a substack the main stack does not have", tTarget["stack"] is empty and tTarget["problem"] contains "There is no stack named"
+   put xtaTargetStack("xtaTestPrefs of xtaTestNobody", tOne) into tTarget
+   TestAssert "a main stack that is not there", tTarget["stack"] is empty and tTarget["problem"] contains "There is no stack named"
+   -- A stack whose own name has " of " in it
+   put TestNewStack("xtaTest Tale of xtaTestTwo") into tTale
+   put xtaTargetStack("xtaTest Tale of xtaTestTwo", tOne) into tTarget
+   TestAssert "a stack whose name holds of is found by its name", tTarget["stack"] is tTale
+end TestASubstackIsNamedWithItsMainStack

@@ -382,7 +382,8 @@ constant kStackFileRule = "ask"
 local sStackFilesAllowed, sStackFileRuleSet
 
 -- The stack a batch or a run is in: pName (the main stack's name, a
--- substack's of it, or another stack's open in the IDE), else pDefault
+-- substack's of it, another stack's in the IDE, or a substack named with
+-- its main stack as "Sub of Main"), else pDefault
 -- (the long id of the main stack the user works on). An array with
 -- "stack" (its long id), or "problem"; and with "file", beside the
 -- problem, when pName is a stack file that is not in memory and that the
@@ -423,18 +424,34 @@ private function xtbStackFileRule
 end xtbStackFileRule
 
 -- The stack that pName names among the stacks in memory, a long id, or
--- empty. As the engine reads a stack's name: its name, in any case, with
--- or without stack "..." about it, or a main stack's file. Unlike "there
--- is a stack", it never goes on to look for a file of that name.
+-- empty. As the engine reads a stack's name: its name, in any case, or a
+-- main stack's file; then "Sub of Main", the substack of that name of
+-- that main stack (two main stacks may each have a substack of one name,
+-- and a name alone reaches only the first); then, as the engine has it,
+-- the name inside stack "...", whatever follows it. Unlike "there is a
+-- stack", it never goes on to look for a file of that name.
 private function xtbStackInMemory pName
-   local tWanted, tAt, tMain, tSub, tName, tFile, tError
-   put pName into tWanted
-   if pName begins with "stack" and quote is in pName then
-      put offset(quote, pName) into tAt
-      put char tAt + 1 to -1 of pName into tName
+   local tStack, tName
+   put xtbStackNamedInMemory(pName, false) into tStack
+   if tStack is empty and " of " is in pName then
+      put xtbSubstackOfMain(pName) into tStack
+   end if
+   if tStack is empty and pName begins with "stack" and quote is in pName then
+      put char offset(quote, pName) + 1 to -1 of pName into tName
       if quote is in tName then
-         put return & char 1 to offset(quote, tName) - 1 of tName after tWanted
+         put xtbStackNamedInMemory(char 1 to offset(quote, tName) - 1 of tName, false) into tStack
       end if
+   end if
+   return tStack
+end xtbStackInMemory
+
+-- The stack whose name, or whose file when it is a main stack, is pName,
+-- among the stacks in memory (the main stacks alone when pMainOnly is
+-- true): a long id, or empty
+private function xtbStackNamedInMemory pName, pMainOnly
+   local tMain, tSub, tFile, tError
+   if pName is empty then
+      return empty
    end if
    repeat for each line tMain in the mainStacks
       put empty into tFile
@@ -443,22 +460,57 @@ private function xtbStackInMemory pName
       catch tError
          next repeat
       end try
-      repeat for each line tName in tWanted
-         -- (as text: "1.0" is no name for a stack named "1")
-         if tName is not empty and (("x" & tName) is ("x" & tMain) or ("x" & tName) is ("x" & tFile)) then
-            return the long id of stack tMain
-         end if
-      end repeat
-      repeat for each line tSub in the substacks of stack tMain
-         repeat for each line tName in tWanted
-            if tName is not empty and ("x" & tName) is ("x" & tSub) then
+      -- (as text: "1.0" is no name for a stack named "1")
+      if ("x" & pName) is ("x" & tMain) or ("x" & pName) is ("x" & tFile) then
+         return the long id of stack tMain
+      end if
+      if pMainOnly is not true then
+         repeat for each line tSub in the substacks of stack tMain
+            if ("x" & pName) is ("x" & tSub) then
                return the long id of stack tSub of stack tMain
             end if
          end repeat
-      end repeat
+      end if
    end repeat
    return empty
-end xtbStackInMemory
+end xtbStackNamedInMemory
+
+-- The substack that pName names as "Sub of Main", each of the two names
+-- bare, in quotes, or as stack "...": a long id, or empty. A name may
+-- itself hold " of ", so each one in pName is tried as the join.
+private function xtbSubstackOfMain pName
+   local tFrom, tAt, tSub, tMain, tName
+   put 0 into tFrom
+   repeat
+      put offset(" of ", pName, tFrom) into tAt
+      if tAt is 0 then
+         exit repeat
+      end if
+      add tAt to tFrom
+      put xtbBareStackName(char 1 to tFrom - 1 of pName) into tSub
+      put xtbStackNamedInMemory(xtbBareStackName(char tFrom + 4 to -1 of pName), true) into tMain
+      if tSub is not empty and tMain is not empty then
+         repeat for each line tName in the substacks of tMain
+            if ("x" & tName) is ("x" & tSub) then
+               return the long id of stack tName of tMain
+            end if
+         end repeat
+      end if
+   end repeat
+   return empty
+end xtbSubstackOfMain
+
+-- A stack's name out of "Name", stack "Name" or Name
+private function xtbBareStackName pText
+   put word 1 to -1 of pText into pText
+   if pText begins with "stack" and word 1 to -1 of (char 6 to -1 of pText) begins with quote then
+      put word 1 to -1 of (char 6 to -1 of pText) into pText
+   end if
+   if pText begins with quote and pText ends with quote and the number of chars of pText > 1 then
+      put char 2 to -2 of pText into pText
+   end if
+   return pText
+end xtbBareStackName
 
 -- The full path of the file pName names, when there is such a file; else
 -- empty. It only asks whether the file is there: nothing of it is read.
@@ -510,6 +562,9 @@ private function xtbTargetStack pName, pDefault
          end repeat
       end if
       put xtbStackFileRule() into tRule
+      if tStack is empty then
+         put xtbStackInMemory(pName) into tStack
+      end if
       if tStack is empty and tRule is "load" then
          -- As it was: the engine looks among the stacks in memory, then
          -- for a file of that name, and loads the one it finds
@@ -517,10 +572,7 @@ private function xtbTargetStack pName, pDefault
             put the long id of stack pName into tStack
          end if
       else if tStack is empty then
-         put xtbStackInMemory(pName) into tStack
-         if tStack is empty then
-            put xtbStackFileNamed(pName) into tFile
-         end if
+         put xtbStackFileNamed(pName) into tFile
          if tFile is not empty then
             -- A stack file that is not in memory. One of the IDE's own is
             -- not looked at at all.

@@ -2304,3 +2304,91 @@ on TestTheStackListMarksChangesNotSaved
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestTheStackListMarksChangesNotSaved
+
+-- A substack that two main stacks have by one name is reached with its
+-- main stack's name, and list_stacks says how
+on TestASubstackOfOneNameInTwoStacks
+   local tReply, tStack, tText
+   TestStart
+   put TestUserStack() into tStack
+   create invisible stack "mcbTestPrefs"
+   set the mainStack of stack "mcbTestPrefs" to kUserStack
+   put TestCall("list_stacks") into tReply
+   TestAssert "with one substack of a name, the list says no more than before", not (TestText(tReply) contains "Sub of Main")
+   create stack "mcbTestSecond"
+   create invisible stack "mcbTestPrefsToo"
+   set the mainStack of stack "mcbTestPrefsToo" to "mcbTestSecond"
+   set the name of stack "mcbTestPrefsToo" of stack "mcbTestSecond" to "mcbTestPrefs"
+   set the script of stack "mcbTestPrefs" of stack "mcbTestSecond" to "on inTheSecond" & return & "end inTheSecond"
+   go stack kUserStack
+   put TestCall("list_stacks") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "with two, it says how to name one", TestText(tReply) contains "Sub of Main"
+   put TestCall("read_stack", "{`stack`:`mcbTestPrefs of mcbTestSecond`,`details`:true}") into tReply
+   put TestText(tReply) into tText
+   TestDiagnostic tText
+   TestAssert "the substack of the other main stack is read", not TestIsError(tReply) and tText contains "inTheSecond"
+   put TestCall("read_stack", "{`stack`:`mcbTestPrefs`,`details`:true}") into tReply
+   TestAssert "the name alone reads the one of the stack worked on, as before", not TestIsError(tReply) and not (TestText(tReply) contains "inTheSecond")
+end TestASubstackOfOneNameInTwoStacks
+
+-- A stack that Claude's calls made and nobody saved is closed without a
+-- question. It was known by its name alone: the user deleted it, made a
+-- stack of their own under that name, and close_stack closed theirs unasked
+on TestAStackOfAMadeStacksNameIsNotTakenForIt
+   local tReply, tAsked, tDefault
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`mcbTestMade`},{`action`:`create`,`kind`:`button`,`name`:`Claudes`}]}") into tReply
+   TestAssert "a call made a stack", not TestIsError(tReply) and there is a stack "mcbTestMade"
+   -- The user deletes it and makes their own, with their own work in it
+   delete stack "mcbTestMade"
+   create stack "mcbTestMade"
+   put the defaultStack into tDefault
+   set the defaultStack to "mcbTestMade"
+   create field "TheUsersOwn"
+   set the defaultStack to tDefault
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put mcbTestAsked() into tAsked
+   put TestCall("close_stack", "{`stack`:`mcbTestMade`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "the user's stack of that name is asked about, and a no keeps it", TestIsError(tReply) and there is a stack "mcbTestMade" \
+         and mcbTestAsked() is not tAsked
+   delete stack "mcbTestMade"
+
+   -- One that Claude's calls made, and went on changing, is still closed
+   -- without a question
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`mcbTestMadeToo`},{`action`:`create`,`kind`:`button`,`name`:`One`}]}") into tReply
+   put TestCall("make_changes", "{`stack`:`mcbTestMadeToo`,`changes`:[{`action`:`create`,`kind`:`field`,`name`:`Two`}]}") into tReply
+   TestAssert "a later call changed the stack it made", not TestIsError(tReply) and there is a field "Two" of stack "mcbTestMadeToo"
+   put TestCall("run_code", "{`where`:`stack`,`stack`:`mcbTestMadeToo`,`code`:`create button \`Three\``}") into tReply
+   TestAssert "and a run changed it", not TestIsError(tReply) and there is a button "Three" of stack "mcbTestMadeToo"
+   put TestCall("edit_script", "{`stack`:`mcbTestMadeToo`,`id`:`stack`,`handler`:`mouseUp`,`code`:`on mouseUp\n  beep\nend mouseUp`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "and its script was edited", not TestIsError(tReply) and the script of stack "mcbTestMadeToo" contains "beep"
+   -- An undo takes away what the last change made, which the mark has
+   put TestCall("make_changes", "{`stack`:`mcbTestMadeToo`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Four`}]}") into tReply
+   put TestCall("undo_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "and its last change was undone", not TestIsError(tReply) and there is not a button "Four" of stack "mcbTestMadeToo"
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put mcbTestAsked() into tAsked
+   put TestCall("close_stack", "{`stack`:`mcbTestMadeToo`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "it is closed without a question, as before", not TestIsError(tReply) and there is not a stack "mcbTestMadeToo" \
+         and mcbTestAsked() is tAsked
+
+   -- One that Claude's calls made and the user then worked in is theirs
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`stack`,`name`:`mcbTestMadeThen`}]}") into tReply
+   set the defaultStack to "mcbTestMadeThen"
+   create field "TheUsersWork"
+   set the defaultStack to tDefault
+   put TestCall("make_changes", "{`stack`:`mcbTestMadeThen`,`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Later`}]}") into tReply
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put mcbTestAsked() into tAsked
+   put TestCall("close_stack", "{`stack`:`mcbTestMadeThen`}") into tReply
+   TestAssert "a made stack the user worked in is asked about", TestIsError(tReply) and there is a stack "mcbTestMadeThen" \
+         and mcbTestAsked() is not tAsked
+end TestAStackOfAMadeStacksNameIsNotTakenForIt
