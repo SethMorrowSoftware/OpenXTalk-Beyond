@@ -157,6 +157,8 @@ on openStack
    
   tToolsFixup
   send "tfixwindowsToolsDrag" to me in 1 second
+  -- OXT-Beyond: below the menu bar, once its title bar's height is known
+  send "revIDEKeepToolsBelowMenubar" to me in 500 milliseconds
   pass openstack
 end openStack
 

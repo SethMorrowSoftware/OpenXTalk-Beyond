@@ -10997,6 +10997,120 @@ command revIDEShowToolsAfterStartup pStackName
    end if
 end revIDEShowToolsAfterStartup
 
+-- Where the menu bar was before it moved, while no Tools palette is shown;
+-- where the palette was before the bar moved over it, and where it was moved
+-- to
+local sMenubarBefore, sToolsMovedFrom, sToolsMovedTo
+
+/**
+Summary: Moves the Tools palette down when its title bar is over the menu bar
+
+Parameters:
+pBarBefore: The menu bar's rect before it was moved, or empty when it was
+not. While the palette is not shown it is remembered for the call that is
+made when it is
+
+Description:
+The Tools palette stands below the menu bar, with room for a title bar 25
+points high (revIDEPositionPaletteDefault). A window manager's can be
+higher: GNOME's has 37, and it lay over the lower edge of the menu bar when
+the IDE had started. And when the menu bar becomes a window with a title bar
+of its own (Preferences: Show the menu bar in a window), its contents come
+down over the palette. The palette is moved just below the bar then, and its
+place is kept. A palette that would go off the lower end of the screen is
+made as much lower when it can be sized, as the modern one can; else it
+stays where it is, as does one that the user put on the bar, beside it or
+above it. When it was the bar that moved, <revIDEGiveToolsTheirPlaceBack>
+can undo it.
+**/
+command revIDEKeepToolsBelowMenubar pBarBefore
+   local tTools, tBar, tTop, tRect, tFrame, tBottom, tBarMoved
+   -- (the web IDE keeps its windows below its menu bar itself)
+   if revEnvironmentIsWeb() then exit revIDEKeepToolsBelowMenubar
+   put revIDEPaletteToStackName("tools") into tTools
+   put revIDEPaletteToStackName("menubar") into tBar
+   if there is not a stack tTools or there is not a stack tBar then exit revIDEKeepToolsBelowMenubar
+   if pBarBefore is not empty then put pBarBefore into sMenubarBefore
+   if the mode of stack tTools is 0 or not the visible of stack tTools then exit revIDEKeepToolsBelowMenubar
+   if the mode of stack tBar is 0 or not the visible of stack tBar then exit revIDEKeepToolsBelowMenubar
+   put sMenubarBefore is not empty into tBarMoved
+   if tBarMoved then put sMenubarBefore into pBarBefore
+   else put the rect of stack tBar into pBarBefore
+   put empty into sMenubarBefore
+   put the rect of stack tTools into tRect
+   put the effective rect of stack tTools into tFrame
+   if item 2 of tRect < item 4 of pBarBefore then exit revIDEKeepToolsBelowMenubar
+
+   put revIDEToolsTopBelowMenubar(item 2 of tRect, tFrame, the effective rect of stack tBar) into tTop
+   if tTop is item 2 of tRect then exit revIDEKeepToolsBelowMenubar
+   add tTop - item 2 of tRect to item 4 of tRect
+   put tTop into item 2 of tRect
+   -- the lower end of the screen, less the window's lower border
+   put item 4 of line (the screen of stack tTools) of the working screenRects into tBottom
+   if tBottom is a number then
+      subtract max(0, item 4 of tFrame - the bottom of stack tTools) from tBottom
+      if item 4 of tRect > tBottom then
+         if not the resizable of stack tTools or tBottom - tTop < the minHeight of stack tTools then
+            exit revIDEKeepToolsBelowMenubar
+         end if
+         put tBottom into item 4 of tRect
+      end if
+   end if
+   -- (the place it had before the bar moved, though it is moved twice)
+   if tBarMoved then
+      if the rect of stack tTools is not sToolsMovedTo then put the rect of stack tTools into sToolsMovedFrom
+      put tRect into sToolsMovedTo
+   end if
+   set the rect of stack tTools to tRect
+   revIDESetPaletteRectPreference tTools
+end revIDEKeepToolsBelowMenubar
+
+/**
+Summary: Moves the Tools palette back to where it was before the menu bar
+became a window
+
+Description:
+The menu bar calls this when it is no window any more. The palette goes back
+to the rect it had before <revIDEKeepToolsBelowMenubar> moved it, unless the
+user has moved or sized it since.
+**/
+command revIDEGiveToolsTheirPlaceBack
+   local tTools
+   put revIDEPaletteToStackName("tools") into tTools
+   if sToolsMovedFrom is a rect and there is a stack tTools and the rect of stack tTools is sToolsMovedTo then
+      set the rect of stack tTools to sToolsMovedFrom
+      revIDESetPaletteRectPreference tTools
+   end if
+   put empty into sToolsMovedFrom
+   put empty into sToolsMovedTo
+   put empty into sMenubarBefore
+end revIDEGiveToolsTheirPlaceBack
+
+/**
+Summary: The top of the Tools palette at which its title bar is below the
+menu bar
+
+Parameters:
+pTop: The top of the palette's contents
+pFrame: The effective rect of its window, with its title bar
+pBar: The effective rect of the menu bar's window
+
+Returns:
+The top at which the palette's window begins where pBar ends, when the two
+lie over each other, else pTop. A window that begins 100 points or more
+above its contents, or below them, is not the palette's: no title bar is
+that high.
+**/
+function revIDEToolsTopBelowMenubar pTop, pFrame, pBar
+   local tTitleBar
+   if pTop is not an integer or pFrame is not a rect or pBar is not a rect then return pTop
+   put pTop - item 2 of pFrame into tTitleBar
+   if tTitleBar < 0 or tTitleBar >= 100 then return pTop
+   if item 3 of pFrame <= item 1 of pBar or item 1 of pFrame >= item 3 of pBar then return pTop
+   if item 4 of pFrame <= item 2 of pBar or item 2 of pFrame >= item 4 of pBar then return pTop
+   return item 4 of pBar + tTitleBar
+end revIDEToolsTopBelowMenubar
+
 function revIDESnapshotScreenImageData
    # Take a snapshot of the screen
    # Return the image data
