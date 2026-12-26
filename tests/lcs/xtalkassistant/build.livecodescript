@@ -2027,6 +2027,30 @@ on TestARunThatNamesTheUsersStacks
    delete stack "xtaTestOtherStack"
 end TestARunThatNamesTheUsersStacks
 
+-- A run gives back every put, in order, where it gave the last; one put
+-- reads as it did
+on TestARunReturnsEveryPut
+   local tRan, tStack
+   put xtaRunCode(TestRunPlan("{`code`:`put \`one\`\nput \`two\`\nput \`three\``}", empty)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "every put, in order", tRan["output"] is ("one" & return & "two" & return & "three") and tRan["puts"] is 3
+   TestAssert "the answer says how many", tRan["text"] contains \
+         ("It put into the Message Box 3 times, in order:" & return & "one" & return & "two" & return & "three")
+   put xtaRunCode(TestRunPlan("{`code`:`put 6 * 7`}", empty)) into tRan
+   TestAssert "one put is as it was", tRan["output"] is 42 and tRan["text"] contains ("It put into the Message Box:" & return & "42")
+   put xtaRunCode(TestRunPlan("{`code`:`put \`a\`\nlock messages\nput \`b\`\nunlock messages`}", empty)) into tRan
+   TestAssert "a put made with messages locked is not lost", tRan["output"] is ("a" & return & "b")
+   put xtaRunCode(TestRunPlan("{`code`:`local tI\nrepeat with tI = 1 to 3000\nput \`line \` & tI\nend repeat\nput \`the end\``}", empty)) into tRan
+   TestDiagnostic the number of chars of tRan["output"] && tRan["puts"]
+   TestAssert "many puts are cut, and the last is kept", the number of chars of tRan["output"] <= 4200 \
+         and line 1 of tRan["output"] is "line 1" and the last line of tRan["output"] is "the end" and tRan["puts"] is 3001
+   put TestUserStack() into tStack
+   put xtaRunCode(TestRunPlan("{`code`:`put the short name of this card\nput the number of cards of this stack`,`where`:`stack`}", tStack)) into tRan
+   TestDiagnostic tRan["text"]
+   TestAssert "on the stack too", tRan["output"] is ("Main" & return & "2")
+   TestAssert "nothing is left behind", there is not a stack "revXTalkAssistantPuts" and not (the frontScripts contains "revXTalkAssistantPuts")
+end TestARunReturnsEveryPut
+
 -- What xtaCodeScan finds in code written with ` for each double quote
 private function TestScan pCode
    replace "`" with quote in pCode

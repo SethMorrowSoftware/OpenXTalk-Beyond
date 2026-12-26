@@ -3616,10 +3616,16 @@ private function xtbWithoutLine pLines, pLine
    return tOut
 end xtbWithoutLine
 
+-- The stack whose script goes before every other while code runs, to keep
+-- each thing that the code puts into the Message Box, which holds only
+-- the last (xtbPutsBegin)
+constant kPutsStack = "revXTalkAssistantPuts"
+
 -- Runs pRun (xtaRunPlan's, ok). Returns an array: "ok" (true when it ran
 -- without an error), "ran" (false when it could not start: then "error"
 -- says why), "ms", "value" (what it returned), "output" (what it put into
--- the Message Box), "trace" and "errorText" (an error, in words, with the
+-- the Message Box: every put, in order, one after the other, with "puts",
+-- how many there were), "trace" and "errorText" (an error, in words, with the
 -- lines around it), "stopped" (true when the user stopped it while it
 -- ran: Control-period), "entry" (for a run on the user's stack, the journal
 -- entry that reverts it; none when the run left the stack as it was, whose
@@ -3627,6 +3633,7 @@ end xtbWithoutLine
 -- the model).
 function xtaRunCode pRun
    local tResult, tCheckpoint, tOldDefault, tOldMsg, tStart, tError, tValue, tOutput, tHandlersLines, tEntry, tWhere, tBeforeRun, tKept, tSame
+   local tPuts
    put false into tResult["ok"]
    put false into tResult["ran"]
    if pRun["ok"] is not true then
@@ -3664,6 +3671,7 @@ function xtaRunCode pRun
    lock messages
    put msg into tOldMsg
    put empty into msg
+   xtbPutsBegin
    if tWhere is "sandbox" then
       xtbMakeSandbox pRun["handlers"], pRun["code"]
       put the result into tHandlersLines
@@ -3685,6 +3693,9 @@ function xtaRunCode pRun
    put the milliseconds - tStart into tResult["ms"]
    put msg into tOutput
    lock messages
+   put xtbPutsEnd(tOutput) into tPuts
+   put tPuts["text"] into tOutput
+   put tPuts["count"] into tResult["puts"]
    if tWhere is "sandbox" then
       -- The Message Box shows what it showed before
       put tOldMsg into msg
@@ -3791,7 +3802,11 @@ function xtaRunCode pRun
       put return & "It returned:" && tResult["value"] after tResult["text"]
    end if
    if tOutput is not empty then
-      put return & "It put into the Message Box:" & return & tResult["output"] after tResult["text"]
+      if tPuts["count"] > 1 then
+         put return & "It put into the Message Box" && tPuts["count"] && "times, in order:" & return & tResult["output"] after tResult["text"]
+      else
+         put return & "It put into the Message Box:" & return & tResult["output"] after tResult["text"]
+      end if
    end if
    if tValue is empty and tOutput is empty and tError is empty then
       if tWhere is "sandbox" then
@@ -3831,6 +3846,88 @@ private command xtbMakeSandbox pHandlers, pCode
    set the script of stack kSandboxStack to tScript
    return tLines
 end xtbMakeSandbox
+
+-- Begins keeping what code puts into the Message Box: each put changes
+-- the box and sends msgChanged, which a script before every other one
+-- takes first, keeps, and passes on. When this cannot be set up, the run
+-- gives what the box holds at its end, the last put, as it did before.
+private command xtbPutsBegin
+   local tOldDefault, tError
+   try
+      if there is a stack kPutsStack then
+         delete stack kPutsStack
+      end if
+      put the defaultStack into tOldDefault
+      create invisible stack kPutsStack
+      set the _ideoverride of stack kPutsStack to true
+      set the defaultStack to tOldDefault
+      set the script of stack kPutsStack to "local sPuts, sCount, sChars" & return & \
+            "on msgChanged" & return & \
+            "add 1 to sCount" & return & \
+            "if sChars < " & (kMaxOutputChars * 4) & " then" & return & \
+            "put msg into sPuts[sCount]" & return & \
+            "add the number of chars of msg to sChars" & return & \
+            "end if" & return & \
+            "pass msgChanged" & return & \
+            "end msgChanged" & return & \
+            "function xtaPutsTaken" & return & \
+            "put sCount into sPuts[" & quote & "count" & quote & "]" & return & \
+            "return sPuts" & return & \
+            "end xtaPutsTaken"
+      insert the script of stack kPutsStack into front
+   catch tError
+   end try
+end xtbPutsBegin
+
+-- Ends what xtbPutsBegin began. Returns an array: "count" (how many times
+-- the code put into the Message Box) and "text" (what it put, in order,
+-- one put after the other). pLast is what the box holds at the end, the
+-- last put: it is the text when there was one put or none was seen, as
+-- before, and it is kept when the puts are too many to give whole.
+private function xtbPutsEnd pLast
+   local tPuts, tTaken, tError, tCount, tKept, tIndex, tText, tRoom
+   put pLast into tPuts["text"]
+   if pLast is empty then
+      put 0 into tPuts["count"]
+   else
+      put 1 into tPuts["count"]
+   end if
+   try
+      if there is a stack kPutsStack then
+         remove the script of stack kPutsStack from front
+         dispatch function "xtaPutsTaken" to stack kPutsStack
+         put the result into tTaken
+         delete stack kPutsStack
+      end if
+   catch tError
+   end try
+   if tTaken is not an array then
+      return tPuts
+   end if
+   put tTaken["count"] into tCount
+   if tCount is not an integer or tCount < 2 then
+      return tPuts
+   end if
+   put the number of elements of tTaken - 1 into tKept
+   repeat with tIndex = 1 to tKept
+      put tTaken[tIndex] & return after tText
+   end repeat
+   if tKept < tCount then
+      put "... (" & tCount - tKept && "more puts left out, but for the last)" & return & pLast & return after tText
+   else if tTaken[tKept] is not pLast then
+      -- (a put made while messages were locked is not seen: the box has it)
+      put pLast & return after tText
+      add 1 to tCount
+   end if
+   delete the last char of tText
+   put the number of chars of pLast into tRoom
+   if the number of chars of tText > kMaxOutputChars and tRoom < kMaxOutputChars div 2 then
+      put char 1 to kMaxOutputChars - tRoom - 60 of tText & return & "... (the puts between are left out)" & return & pLast into tText
+   end if
+   put tText into tPuts["text"]
+   put tCount into tPuts["count"]
+   return tPuts
+end xtbPutsEnd
 
 -- True when the run stopped because the user stopped it: its innermost
 -- error is one of the engine's "aborted"
