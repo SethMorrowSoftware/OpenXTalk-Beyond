@@ -7202,7 +7202,7 @@ end xtaTestStreamStop
 -- Whole, it looks as it did while it was written, and as one that came in
 -- one piece looks
 on TestAnAnswerShowsAsItIsWritten
-   local tPort, tFirst, tSecond, tThird, tText, tStreamed, tStatus, tAsked
+   local tPort, tFirst, tSecond, tThird, tText, tStreamed, tStatus
    put "Use **a field** and its `lockText`:" & return & return & "- one *thing*" & return into tFirst
    put "- another" & return & return & "```livecodescript" & return & "on mouseUp" & return & "   beep -- once" & return into tSecond
    -- (a line of code that is one before it but for its capitals)
@@ -7238,7 +7238,6 @@ on TestAnAnswerShowsAsItIsWritten
 
    -- The same answer in one piece
    put tFirst & tSecond & tThird into tText
-   put TestBodyOf(sStreamAsked[1]) into tAsked
    put TestStartServer("200 OK", TestAnswer(tText)) into tPort
    dispatch "xtaNewConversation" to stack kMain
    revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
@@ -7678,3 +7677,60 @@ on TestCodeThatIsBeingWrittenIsCopiedOnceItIsWhole
    TestAssert "half of it is not copied, and the window says why", sStep["copied"][1] is "nothing" and sStep["said"][1] is "This code is still being written."
    TestAssert "whole, it is copied", sStep["copied"][2] is ("on mouseUp" & return & "   beep" & return & "end mouseUp")
 end TestCodeThatIsBeingWrittenIsCopiedOnceItIsWhole
+
+-- The box in the Settings, under the others: on unless the user turns it
+-- off, which is kept. Turned off, answers are asked for, and shown, in one
+-- piece, as before; the request is the same but for that.
+on TestTheSettingsTurnItOff
+   local tPort, tPrefs, tOn, tOff
+   put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "there is a box for it", there is a button "Stream" of stack kSettings
+   if there is not a button "Stream" of stack kSettings then
+      send "mouseUp 1" to button "Cancel" of stack kSettings
+      dispatch function "xtaSettingsDone" to stack kMain
+      exit TestTheSettingsTurnItOff
+   end if
+   TestDiagnostic the label of button "Stream" of stack kSettings && "/" && the rect of button "Stream" of stack kSettings && "/" && the height of stack kSettings
+   TestAssert "on, for who never touched it", the hilite of button "Stream" of stack kSettings and the enabled of button "Stream" of stack kSettings
+   TestAssert "under the other boxes", item 2 of the rect of button "Stream" of stack kSettings >= item 4 of the rect of button "Short Guide" of stack kSettings \
+         and item 4 of the rect of button "Stream" of stack kSettings <= item 2 of the rect of button "Save" of stack kSettings
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   put xtaTestPrefs() into tPrefs
+   TestAssert "saved as it was, nothing is kept", "cXTalkAssistant,stream" is not among the keys of tPrefs
+   TestAskIt "Hi"
+   put TestRequestBody() into tOn
+   TestAssert "an answer is asked for as it is written", tOn contains (TestQ("stream") & ":true")
+
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   set the hilite of button "Stream" of stack kSettings to false
+   send "mouseUp 1" to button "Cancel" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   put xtaTestPrefs() into tPrefs
+   TestAssert "Cancel keeps nothing", "cXTalkAssistant,stream" is not among the keys of tPrefs
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   set the hilite of button "Stream" of stack kSettings to false
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   put xtaTestPrefs() into tPrefs
+   TestAssert "turned off, it is kept", tPrefs["cXTalkAssistant,stream"] is false
+   dispatch "xtaNewConversation" to stack kMain
+   TestAskIt "Hi"
+   put TestRequestBody() into tOff
+   TestDiagnostic sDuring[2]["asked"]["activity"]
+   TestAssert "an answer is asked for in one piece", sServed is 2 and not (tOff contains TestQ("stream"))
+   TestAssert "the row waits for it", sDuring[2]["asked"]["activity"] is "Waiting for test-model"
+   TestAssert "and it is shown", field "Conversation" of stack kWindow contains "Hello."
+   replace (TestQ("stream") & ":true,") with empty in tOn
+   TestAssert "nothing else of the request is different", tOff is tOn
+
+   dispatch "xtaSettingsPrepare" to stack kMain with empty
+   TestAssert "the box is off when the Settings open again", not the hilite of button "Stream" of stack kSettings
+   set the hilite of button "Stream" of stack kSettings to true
+   send "mouseUp 1" to button "Save" of stack kSettings
+   dispatch function "xtaSettingsDone" to stack kMain
+   TestAskIt "Hi again"
+   TestAssert "turned on again, it is asked for so again", TestRequestBody() contains (TestQ("stream") & ":true")
+end TestTheSettingsTurnItOff

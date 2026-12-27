@@ -109,6 +109,8 @@ constant kPrefTimeout = "cXTalkAssistant,timeout"
 -- the server loads it; xtaEnsureContext in the core)
 constant kPrefContextLength = "cXTalkAssistant,contextLength"
 constant kPrefBuild = "cXTalkAssistant,build"
+-- Whether an answer shows as it is written (xtaStreamOn); empty, as it is
+-- until the user turns it off, means that it does
 constant kPrefStream = "cXTalkAssistant,stream"
 constant kPrefPictures = "cXTalkAssistant,pictures"
 -- How hard Claude's models work at an answer (one of xtaEffortNames);
@@ -3414,10 +3416,11 @@ private command xtaBuildSettings
    -- (under the header and the line that says what Save found, which
    -- ends at kUiBand + 34: 4 higher, the section's header lay on it)
    put kUiBand + 34 into tTop
-   -- The rows are 28 apart and the boxes 20, and a section's first row
+   -- The rows are 27 apart and the boxes 18, and a section's first row
    -- is 5 under its hairline: closer than they were, by a pixel or two
-   -- each, which is what gives the tool limit a row of its own in a
-   -- dialog that stays 640 high (the suite's limit, a 720p screen)
+   -- each, which is what gives the tool limit a row of its own, and the
+   -- answers that show as they are written a box, in a dialog that stays
+   -- 640 high (the suite's limit, a 720p screen)
    xtaSettingsSection "Section1", "1  Provider and key", tTop
    xtaSettingsLabel "Provider", tTop
    create button "Provider"
@@ -3435,7 +3438,7 @@ private command xtaBuildSettings
    set the rect of button "Services" to tRight - 100, tTop, tRight, tTop + 24
    set the tooltip of button "Services" to "Use an online service with OpenAI's API (OpenRouter, Groq, Gemini, DeepSeek, Mistral and more), with its own key"
 
-   add 28 to tTop
+   add 27 to tTop
    xtaSettingsLabel "API key", tTop
    xtaSettingsField "Key", tLeft, tTop, tRight - 108
    set the tooltip of field "Key" to "Type or paste the API key"
@@ -3477,14 +3480,14 @@ private command xtaBuildSettings
    -- (xtaEnsureContext). The row is where a note under the model was
    -- (what Get Models does, now its tooltip): the dialog was 639 high,
    -- and a row more would not fit a 720p screen.
-   add 28 to tTop
+   add 27 to tTop
    xtaSettingsLabel "Context length", tTop
    xtaSettingsField "Context Length", tLeft, tTop, tLeft + 80
    set the tooltip of field "Context Length" to "LM Studio 0.4 or later loads the model with at least this many tokens of context before each question"
    xtaSettingsNote "Context Length Note", tLeft + 88, tTop, tRight, 20
    put "tokens of context, for a model in LM Studio (empty: as LM Studio loads it)" into field "Context Length Note"
 
-   add 28 to tTop
+   add 27 to tTop
    xtaSettingsSection "Section3", "3  Answers", tTop
    xtaSettingsLabel "Longest answer", tTop
    xtaSettingsField "Max Tokens", tLeft, tTop, tLeft + 80
@@ -3493,7 +3496,7 @@ private command xtaBuildSettings
    xtaSettingsNote "Max Tokens Note", tLeft + 88, tTop, tRight, 20
    put "tokens (empty:" && xtaMaxTokens("anthropic", empty) && "for Anthropic; OpenAI's model decides)" into field "Max Tokens Note"
 
-   add 28 to tTop
+   add 27 to tTop
    xtaSettingsLabel "Fix rounds", tTop
    xtaSettingsField "Fix Rounds", tLeft, tTop, tLeft + 80
    xtaSettingsNote "Fix Rounds Note", tLeft + 88, tTop, tRight, 20
@@ -3501,37 +3504,40 @@ private command xtaBuildSettings
 
    -- How many tools the model may use for one question (xtaToolBudget):
    -- empty unless the user sets a number, as the fields around it are
-   add 28 to tTop
+   add 27 to tTop
    xtaSettingsLabel "Tool limit", tTop
    xtaSettingsField "Tool Calls", tLeft, tTop, tLeft + 80
    set the tooltip of field "Tool Calls" to "The assistant stops when the model has used this many tools for one question. Tell it to go on, and it has as many again."
    xtaSettingsNote "Tool Calls Note", tLeft + 88, tTop, tRight, 20
    put kLeastToolCalls && "to" && kMostToolCalls && "(empty:" && kMaxToolCalls & "): tools the model may use for one question" into field "Tool Calls Note"
 
-   add 28 to tTop
+   add 27 to tTop
    xtaSettingsLabel "Wait for an answer", tTop
    xtaSettingsField "Timeout", tLeft, tTop, tLeft + 80
    xtaSettingsNote "Timeout Note", tLeft + 88, tTop, tRight, 20
    put "seconds (" & kMinTimeout && "to" && kMaxTimeout & "; empty:" && kDefaultTimeout & ", more for a long answer)" into field "Timeout Note"
 
-   add 28 to tTop
+   add 27 to tTop
    xtaSettingsSection "Section4", "4  What the model may do", tTop
    xtaSettingsCheckbox "Include", "Send the open script with each question", tLeft, tTop, tRight
    set the tooltip of button "Include" to "Send the script open in the Script Editor with each question"
-   add 20 to tTop
+   add 18 to tTop
    xtaSettingsCheckbox "Tools", "Let the model look things up, check its code and read your stack", tLeft, tTop, tRight
    set the tooltip of button "Tools" to "The Dictionary, a compile check, your stack and a paused script (when you allow it), and the last error"
-   add 20 to tTop
+   add 18 to tTop
    xtaSettingsCheckbox "Pictures", "Let the model see pictures of your cards", tLeft, tTop, tRight
    set the tooltip of button "Pictures" to "To see what it built: not with a server of your own on OpenAI's API, whose model may take no pictures"
-   add 20 to tTop
+   add 18 to tTop
    xtaSettingsCheckbox "Build", "Let the model change your stacks and run code (it asks you first)", tLeft, tTop, tRight
    set the tooltip of button "Build" to "Changes you apply or not, and code you let run; Undo takes them back"
-   add 20 to tTop
+   add 18 to tTop
    xtaSettingsCheckbox "Short Guide", "Short guide, no tools (for small local models)", tLeft, tTop, tRight
+   add 18 to tTop
+   xtaSettingsCheckbox "Stream", "Show answers as they are written", tLeft, tTop, tRight
+   set the tooltip of button "Stream" to "Stop then keeps what there is so far. If a server has trouble with it, turn this off: an answer then shows once it is whole"
 
    -- The dialog is no taller than 640, the suite's limit (a 720p screen)
-   add 24 to tTop
+   add 21 to tTop
    -- How hard Claude's models work at an answer: beside the buttons, as
    -- the dialog has no room for a row more
    xtaSettingsLabel "Effort", tTop
@@ -3597,7 +3603,7 @@ private command xtaSettingsCheckbox pName, pLabel, pLeft, pTop, pRight
    set the hiliteBorder of button pName to false
    set the label of button pName to pLabel
    set the foregroundColor of button pName to xtaUi("Ink")
-   set the rect of button pName to pLeft, pTop, pRight, pTop + 20
+   set the rect of button pName to pLeft, pTop, pRight, pTop + 18
 end xtaSettingsCheckbox
 
 -- Shows pProvider's settings: what was typed for it before the dialog was
@@ -3650,6 +3656,7 @@ private command xtaFillSettings pProvider, pAll
       set the hilite of button "Pictures" of stack kSettingsWindow to (revIDEGetPreference(kPrefPictures) is not false)
       set the hilite of button "Build" of stack kSettingsWindow to (revIDEGetPreference(kPrefBuild) is not false)
       set the hilite of button "Short Guide" of stack kSettingsWindow to (revIDEGetPreference(kPrefShortGuide) is true)
+      set the hilite of button "Stream" of stack kSettingsWindow to xtaStreamOn()
       set the label of button "Effort" of stack kSettingsWindow to xtaEffortLabel(xtaEffort())
    end if
    unlock messages
@@ -4170,6 +4177,11 @@ on xtaSettingsSave
    revIDESetPreference kPrefPictures, the hilite of button "Pictures" of stack kSettingsWindow
    revIDESetPreference kPrefBuild, the hilite of button "Build" of stack kSettingsWindow
    revIDESetPreference kPrefShortGuide, the hilite of button "Short Guide" of stack kSettingsWindow
+   -- (kept only once the user has changed it, so that it stays unset for
+   -- who never does)
+   if the hilite of button "Stream" of stack kSettingsWindow is not xtaStreamOn() then
+      revIDESetPreference kPrefStream, the hilite of button "Stream" of stack kSettingsWindow
+   end if
    -- (kept only once the user has chosen one, so that it stays unset for
    -- who never opens the menu)
    if xtaEffortOfLabel(the label of button "Effort" of stack kSettingsWindow) is not xtaEffort() then
