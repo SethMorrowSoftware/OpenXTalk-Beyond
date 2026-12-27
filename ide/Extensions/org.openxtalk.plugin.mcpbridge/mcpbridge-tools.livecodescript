@@ -4084,8 +4084,10 @@ end mcbUnsavedState
 -- opened (its scripts, texts and properties: the IDE does not mark every
 -- change, one typed into a field for one), the Script Editor holds no
 -- change to a script of it, and nothing uses it as a library. One that the
--- user closed and opened again since is theirs (it has another window).
--- Where one of these cannot be told, it is the user's.
+-- user closed and opened again since is theirs (it has another window), and
+-- so is one with a script that the Script Editor showed: the editor keeps
+-- its place in a property of that object, which cannot be told from what
+-- the user changed. Where one of these cannot be told, it is the user's.
 private function mcbIsAsOpened pStack
    local tPrint, tError
    put sOpenedPrints[pStack]["print"] into tPrint

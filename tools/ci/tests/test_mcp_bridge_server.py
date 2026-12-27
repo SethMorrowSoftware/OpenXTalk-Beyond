@@ -4394,7 +4394,8 @@ class McpBridgeServerReadmeTest(unittest.TestCase):
         self.assertIn('mcbAsk("Undo Claude\'s change "', tools)
         self.assertIn('\n- before closing a stack', asked)
         self.assertIn('Two questions stay: before undoing something that you have changed, and before closing a stack with '
-                      'changes not saved. The web IDE always asks.', ' '.join(asked.split()))
+                      'changes not saved, or with a script not applied in the Script Editor. The web IDE always asks.',
+                      ' '.join(asked.split()))
         self.assertIn('until the bridge is turned off or the stack is closed', ' '.join(asked.split()))
         self.assertNotIn('!', asked)
 
@@ -4450,7 +4451,9 @@ class McpBridgeServerOpenAndShowTest(McpBridgeServerBase):
         for words in ('with messages locked', 'the user is not asked', 'not applied in the Script Editor stays', 'nothing is shown',
                       'opens no stack file (open_stack does)'):
             self.assertIn(words, said['show_in_ide'])
-        self.assertIn('So does one that open_stack opened without run_handlers, while nothing in it was changed since.', said['close_stack'])
+        for words in ('So does one that open_stack opened without run_handlers, while nothing in it was changed and no script of it was shown in '
+                      'the Script Editor since.', 'changes not saved, or a script not applied, is asked about always'):
+            self.assertIn(words, said['close_stack'])
         for name in ('open_stack', 'show_in_ide'):
             self.assertNotIn('!', said[name])
             self.assertNotIn('\u2014', said[name])

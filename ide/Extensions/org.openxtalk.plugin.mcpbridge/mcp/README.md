@@ -151,9 +151,10 @@ Claude can do the same things the xTalk Assistant's tools do:
   is saved. Close a stack when Claude is done with it: one Claude made
   and never saved closes at once, with a copy kept in the temporary
   folder, unless you have added a card or a control to it since; one
-  that Claude opened from its file closes at once too, while nothing in
-  it was changed since and none of its opening handlers ran; any other
-  is closed only after you say yes.
+  that Claude opened from its file closes at once too, unless something
+  in it was changed since, a script of it was shown in the Script
+  Editor, or its opening handlers ran; any other is closed only after
+  you say yes.
 - **When OXT-Beyond is held up:** say what a call waits for (a question
   of OXT-Beyond's behind other windows, a script paused in the debugger,
   a dialog open in front of you), stop a paused script as Stop in the
@@ -212,8 +213,8 @@ you choose **Ask Me Again** there or turn the bridge off. Claude can ask
 you for that (`set_asking`), and only your yes does it. What then goes
 ahead unasked is written down, a run with its code, in a log on this
 computer. Two questions stay: before undoing something that you have
-changed, and before closing a stack with changes not saved. The web IDE
-always asks.
+changed, and before closing a stack with changes not saved, or with a
+script not applied in the Script Editor. The web IDE always asks.
 
 Anything else Claude changes or runs on a stack can be undone, either by
 Claude with `undo_changes` or by you with **Undo Last Change** under

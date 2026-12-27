@@ -634,9 +634,9 @@ const TOOLS = [
       'undone. A stack your calls brought in (made with ' +
       'make_changes or by a run, or imported), never saved, and with no card or control that the user added, closes at once, ' +
       'a copy kept in the temporary folder (text they typed in it, or a script they changed, is not noticed). So does one that ' +
-      'open_stack opened without run_handlers, while nothing in it was changed since. Any other is closed only after the user says yes in ' +
-      'OXT-Beyond (unless they turned that asking off), and one with changes not saved is asked about always, since ' +
-      'they are lost.',
+      'open_stack opened without run_handlers, while nothing in it was changed and no script of it was shown in the Script ' +
+      'Editor since. Any other is closed only after the user says yes in OXT-Beyond (unless they turned that asking off), ' +
+      'and one with changes not saved, or a script not applied, is asked about always, since they are lost.',
     inputSchema: {
       type: 'object',
       properties: { stack: { type: 'string', description: 'The stack to close, by name, as list_stacks gives it' } },
@@ -739,14 +739,13 @@ const TOOLS = [
   {
     name: 'open_stack',
     title: 'Open a stack',
-    description: 'Opens a stack file of the user\'s in a window in OXT-Beyond, to start from a project they have; one open ' +
-      'already comes to the front. Messages are locked as it opens, so none of its own handlers runs, and it opens to be ' +
-      'edited, whatever its style. The user is asked once for each file first (unless they turned that asking off). From then ' +
-      'on the other tools work on it when no stack is named, until the user turns to another. The result gives its file, ' +
-      'size, cards and substacks, or says why it cannot be opened (a HyperCard stack: import_hypercard; one of the IDE\'s own; ' +
-      'one whose name another stack in memory has). With run_handlers true its own preOpenStack, openStack and openCard run, ' +
-      'as when the user opens it: that is code from the file, so the user is asked every time, as before a run, and it is ' +
-      'refused where run_code is.',
+    description: 'Opens a stack file of the user\'s in a window, to start from a project they have; one open already comes to ' +
+      'the front. Messages are locked as it opens, so none of its own handlers runs, and it opens to be edited, whatever its ' +
+      'style. The user is asked once for each file first (unless they turned that asking off). From then on the other tools ' +
+      'work on it when no stack is named, until the user turns to another. The result gives its file, size, cards and ' +
+      'substacks, or says why it cannot be opened (a HyperCard stack: import_hypercard; one of the IDE\'s own; one whose name ' +
+      'another stack in memory has). With run_handlers true its own preOpenStack, openStack and openCard run: that is code ' +
+      'from the file, so the user is asked every time, as before a run, and it is refused where run_code is.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -762,10 +761,10 @@ const TOOLS = [
     name: 'show_in_ide',
     title: 'Show the user something',
     description: 'Shows the user what you mean, in OXT-Beyond: brings a stack\'s window to the front, goes to a card of it, ' +
-      'selects controls as a click with the pointer tool does, or opens a script in the Script Editor, at a line or a handler. ' +
-      'It goes to the card with messages locked, so no openCard or closeCard handler runs. Nothing in the stack is changed, so ' +
-      'the user is not asked, and what they have not applied in the Script Editor stays. All ids are checked first: when one ' +
-      'is wrong, nothing is shown. It opens no stack file (open_stack does).',
+      'selects controls as the pointer tool does, or opens a script in the Script Editor, at a line or a handler. It goes ' +
+      'to the card with messages locked, so no openCard or closeCard runs. Nothing in the stack is changed, so the user is ' +
+      'not asked, and what they have not applied in the Script Editor stays. All ids are checked first: when one is wrong, ' +
+      'nothing is shown. It opens no stack file (open_stack does).',
     inputSchema: {
       type: 'object',
       properties: {
