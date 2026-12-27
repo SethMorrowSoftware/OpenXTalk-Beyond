@@ -59,6 +59,9 @@ on TestEachToolHasItsName
    repeat for each line tType in tOrder
       put __Title(tType) into tTitle
       TestDiagnostic tType & ":" && tTitle
+      -- (a Linux with no program to play with has no player in the palette,
+      -- so there is nothing to name)
+      if tType is "com.livecode.interface.classic.Player" and tTitle is empty and the platform is "linux" then next repeat
       TestAssert tType && "has a name", tTitle is not empty
    end repeat
    TestAssert "the line's name", __Title("com.livecode.interface.classic.LineGraphic") is "Line Graphic"

@@ -520,7 +520,7 @@ private command rnStretch pObj, pRight, pBottom
 end rnStretch
 
 private command rnBuildSide
-   local tObj
+   local tObj, tSize, tColumns
    put lkBox("sideBg", lkR(0, 0, kSide, kHeight), lkColor("side"), 0, empty) into tObj
    lkGradient tObj, lkSideRamp(), "0,0", "0," & kHeight
    -- The mark
@@ -552,11 +552,20 @@ private command rnBuildSide
    -- (its selected line white on the hilite, in the dark appearance too)
    lkSelectedInk tObj, "255,255,255"
    set the dontWrap of tObj to true
-   -- (lines whose last one scrolls wholly into view, as Community Stacks'
-   -- do; the fill sets their text in the middle of them)
-   lkListLines tObj, kIndexLine, 8
+   repeat with tSize = 13 down to 10
+      -- (in a wide font, such as DejaVu Sans, the text is as much smaller as
+      -- the dates need: without their room they were on a line of their own)
+      set the textSize of tObj to tSize
+      -- (lines whose last one scrolls wholly into view, as Community Stacks'
+      -- do; the fill sets their text in the middle of them. A new text size
+      -- takes their height away: they follow it)
+      lkListLines tObj, kIndexLine, 8
+      put rnColumns(tObj) into tColumns
+      if tColumns is not empty then exit repeat
+   end repeat
+   if tColumns is empty then put kSignTab & comma & kDateTab into tColumns
+   set the tabStops of tObj to tColumns
    set the threeDHilite of tObj to false
-   set the tabStops of tObj to rnColumns(tObj)
    set the hiliteColor of tObj to lkMix(lkColor("side2"), lkColor("violet"), 0.45)
 
    get lkLabel("navCount", lkR(0, kHeight - 42, kSide, kHeight - 26), empty, 12, lkColor("sideMuted"), empty, "center")
@@ -564,8 +573,8 @@ end rnBuildSide
 
 -- The tab stops of the index pField: behind its signs, and behind the
 -- longest version, so that the dates stand clear of it. (On a Mac
--- "0.2.10-experimental.1" reached into its date.) In a font so wide that a
--- date has no room beside the scrollbar the stop stays where it was.
+-- "0.2.10-experimental.1" reached into its date.) Empty if the text is so
+-- wide that a date has no room beside the scrollbar.
 private function rnColumns pField
    local tVersions, tDates, tRoom, tIndex
    put 0 into tVersions
@@ -575,9 +584,7 @@ private function rnColumns pField
       put max(tDates, item 1 of measureText(rnDate(sRel[tIndex]["date"], true), pField)) into tDates
    end repeat
    put the width of pField - the leftMargin of pField - 12 - tDates into tRoom
-   if kSignTab + tVersions + 6 > tRoom then
-      return kSignTab & comma & kDateTab
-   end if
+   if kSignTab + tVersions + 6 > tRoom then return empty
    return kSignTab & comma & max(kDateTab, min(tRoom, kSignTab + tVersions + 12))
 end rnColumns
 

@@ -98,6 +98,10 @@ on TestTheDatesStandClear
          TestAssert "the date stands clear of" && item i of tVersions, item 1 of tGaps >= 6
          TestAssert "and it is whole", item 2 of tGaps >= 0
       end repeat
+      -- (where a wide font needs smaller letters, the lines stay as high)
+      TestDiagnostic "letters of" && the textSize of field "idx" of stack kWindow && "points in lines of" && the textHeight of field "idx" of stack kWindow
+      TestAssert "its lines are as high as ever", the textHeight of field "idx" of stack kWindow is 28
+      TestAssert "its letters can be read", the textSize of field "idx" of stack kWindow >= 11
       close stack kWindow
    end repeat
 end TestTheDatesStandClear

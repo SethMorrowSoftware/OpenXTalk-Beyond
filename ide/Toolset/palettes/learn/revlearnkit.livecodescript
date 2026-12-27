@@ -1726,7 +1726,7 @@ function lkButton pName, pLeft, pTop, pHeight, pLabel, pIcon, pStyle, pAccent, p
    end if
    put max(pMinWidth, tLabelWidth + tIconSize + tGap + 2 * tPad) into tWidth
    if pMaxWidth is a number then
-      put min(tWidth, max(pMaxWidth, tLabelWidth + tIconSize + tGap + 16)) into tWidth
+      put min(tWidth, max(pMaxWidth, tLabelWidth + tIconSize + tGap + 14)) into tWidth
    end if
    set the rect of group pName to pLeft, pTop, pLeft + tWidth, pTop + pHeight
    set the rect of graphic (pName & "_bg") to pLeft, pTop, pLeft + tWidth, pTop + pHeight

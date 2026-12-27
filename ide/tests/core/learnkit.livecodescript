@@ -164,7 +164,7 @@ on TestAButtonOfHalfTheSideBar
       put __Button(tLabel, "puzzle", 114, 114) into tHalf
       TestDiagnostic tLabel & ":" && tFree && "and as half the side bar" && tHalf
       TestAssert "it is half the side bar wide:" && tLabel, item 1 of tHalf is 114
-      TestAssert "its picture and its words have their room:" && tLabel, item 2 of tHalf >= 8 and item 3 of tHalf >= 8
+      TestAssert "its picture and its words have their room:" && tLabel, item 2 of tHalf >= 7 and item 3 of tHalf >= 7
       TestAssert "in its middle:" && tLabel, abs(item 2 of tHalf - item 3 of tHalf) <= 2
    end repeat
    -- (a longer word is whole, wider than its half)

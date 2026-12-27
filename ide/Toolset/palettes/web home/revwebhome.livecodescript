@@ -1911,8 +1911,7 @@ private command hmBuildSide
    put hmBox("startup_bg", "14,470,190,500", hmColor("side2"), 14, "startup") into tObj
    put hmBox("startTrack", "20,477,52,493", hmColor("emerald"), 16, "startup") into tObj
    put hmOval("startKnob", "36,479,48,491", "255,255,255", "startup") into tObj
-   put hmLabel("startup_label", "60,477,188,495", "Show Home at startup", 12, hmColor("sideInk"), "startup") into tObj
-   hmOnLine tObj, 485
+   hmStartupLabel 188
    put "startup_bg" into tLook["bg"]
    put 100 into tLook["blend0"]
    put 40 into tLook["blend1"]
@@ -1927,6 +1926,19 @@ private command hmBuildSide
    get hmLabel("navCount", "0,556,200,572", "Page 1 of 6", 12, hmColor("sideMuted"), empty, "center")
    get hmLabel("navKeys", "0,573,200,589", empty, 11, hmColor("sideMuted"), empty, "center")
 end hmBuildSide
+
+-- The words beside the switch, as far as pRight. They have one line in the
+-- narrow bar as well: in a wide font, such as DejaVu Sans, they are smaller.
+private command hmStartupLabel pRight
+   local tObj, tSize
+   put hmLabel("startup_label", hmR(60, 477, pRight, 495), "Show Home at startup", 12, hmColor("sideInk"), "startup") into tObj
+   set the dontWrap of tObj to true
+   repeat with tSize = 11 down to 9
+      if the formattedWidth of tObj <= pRight - 60 then exit repeat
+      set the textSize of tObj to tSize
+   end repeat
+   hmOnLine tObj, 485
+end hmStartupLabel
 
 private command hmNavItem pName, pTop, pHeight, pLabel, pIcon, pAction, pSize, pRight
    local tObj, tLook, tMid
@@ -1991,8 +2003,7 @@ private command hmBuildHostedSide
    put hmBox("startup_bg", hmR(14, 470, tSide - 14, 500), hmColor("side2"), 14, "startup") into tObj
    put hmBox("startTrack", "20,477,52,493", hmColor("emerald"), 16, "startup") into tObj
    put hmOval("startKnob", "36,479,48,491", "255,255,255", "startup") into tObj
-   put hmLabel("startup_label", hmR(60, 477, tSide - 16, 495), "Show Home at startup", 12, hmColor("sideInk"), "startup") into tObj
-   hmOnLine tObj, 485
+   hmStartupLabel tSide - 16
    put "startup_bg" into tLook["bg"]
    put 100 into tLook["blend0"]
    put 40 into tLook["blend1"]
