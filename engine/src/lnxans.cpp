@@ -348,6 +348,8 @@ GtkWidget * create_open_dialog (MCStringRef p_title , GtkFileChooserAction actio
 static gboolean gtk_idle_callback (gpointer data)
 {
 	MCscreen -> expose();
+	// (the dialog's loop runs in place of the engine's own)
+	MCS_answerendsignal();
 	return (true); 
 }
 
@@ -435,8 +437,11 @@ void add_dialog_filters(GtkWidget *dialog, MCStringRef *p_types, uint4 p_type_co
 	{
 		for (uint4 a=0; a < p_type_count; a++)
 		{
+            // OXT-Beyond: a type with a character that the system's encoding
+            // does not have is left out of the list. The engine ended.
             MCAutoStringRefAsSysString t_type_str;
-            t_type_str.Lock(p_types[a]);
+            if (!t_type_str.Lock(p_types[a]))
+                continue;
 
 			char *t_filter_name;
             t_filter_name = get_filter_name(*t_type_str);

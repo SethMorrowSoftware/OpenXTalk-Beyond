@@ -46,8 +46,13 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "mode.h"
 #include "player.h"
 #include "lnxgstplayer.h"
+#if defined(_LINUX_DESKTOP)
+#include "lnxdc.h"
+#endif
 #include "text.h"
 #include "variable.h"
+
+#include <atomic>
 
 #include <sys/utsname.h>
 #include <sys/ioctl.h>
@@ -56,6 +61,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include <sys/wait.h>
 #include <sys/time.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <dlfcn.h>
 #include <termios.h>
 //#include <langinfo.h>
@@ -247,8 +253,11 @@ static bool configureSerialPort(int sRefNum)
     cfsetispeed(&theTermios,  B9600);
     cfsetospeed(&theTermios,  B9600);
 
+    // OXT-Beyond: no setting has a character that the system's encoding does
+    // not have. The engine ended.
     MCAutoStringRefAsSysString t_serial_settings;
-    /* UNCHECKED */ t_serial_settings.Lock(MCserialcontrolsettings);
+    if (!t_serial_settings.Lock(MCserialcontrolsettings))
+        return false;
     char *controlptr = strclone(*t_serial_settings);
     char *str = controlptr;
     char *each = NULL;
@@ -553,9 +562,316 @@ static void kill_processes_after_crash(void)
     }
 }
 
-static void handle_signal(int sig)
+// OXT-Beyond: the signals that tell the engine to end: TERM and, for an engine
+// without windows, HUP, INT and QUIT. A TERM asks the stacks first, with
+// shutDownRequest, and the end is exit(), which runs what the engine and its
+// libraries do last. Neither can be done in the signal's handler. That
+// interrupts the engine wherever it is, often in a call that holds a lock: the
+// memory's, the display's, that of a font. The script or exit() then waited for
+// a lock that the interrupted call could no longer give back, and only a KILL
+// ended the engine. It happened with one in ten of the signals that came while
+// a script worked, more or less.
+//
+// So the handler only makes a note of the signal. The engine answers it itself,
+// where a script may run: in the loops that wait for events (MCUIDC::siguser),
+// those of the GTK dialogs too, and between two statements of a script
+// (MCActionsRunAfterStatement, globals.h).
+//
+// Getting there can take long. A statement can, the display can have stopped
+// answering, a library can wait for something else. After a time the signal is
+// answered in a handler after all.
+
+// The signal that waits for its answer, or 0, and when it can wait no longer
+static std::atomic<int> s_end_signal(0);
+static real64_t s_end_deadline = 0;
+
+// A script is answering a TERM; the engine is in exit()
+static volatile sig_atomic_t s_term_answering = 0;
+static volatile sig_atomic_t s_ending = 0;
+
+// It is a handler that answers
+static volatile sig_atomic_t s_answering_in_handler = 0;
+
+// In the loop of a browser (MCLinuxTermHold)
+static bool s_term_held = false;
+
+// The seconds between two ALRM signals (Alarm), 0 for none
+static real64_t s_alarm = 0;
+
+// How long, in seconds, a signal waits at most: a TERM, and one that ends the
+// engine without asking
+#define TERM_LIMIT 3.0
+#define END_LIMIT 0.5
+
+// How often, in seconds, an ALRM signal reminds the engine of it. That ends the
+// wait for an event, too, when the signal came just before it began
+#define END_REMINDER 0.1
+
+static real64_t clock_seconds(clockid_t p_clock)
 {
-    MCHandler handler(HT_MESSAGE);
+    struct timespec t_now;
+    clock_gettime(p_clock, &t_now);
+    return t_now.tv_sec + t_now.tv_nsec / 1000000000.0;
+}
+
+static void set_timer(real64_t p_seconds)
+{
+    struct itimerval t_timer;
+    t_timer.it_interval.tv_sec = (long)p_seconds;
+    t_timer.it_interval.tv_usec = (long)((p_seconds - (long)p_seconds) * 1000000.0);
+    t_timer.it_value = t_timer.it_interval;
+    setitimer(ITIMER_REAL, &t_timer, NULL);
+}
+
+// The timer is the engine's own (Alarm), unless a signal waits for its answer.
+// One can come in the middle of this, so it looks again
+static void update_timer(void)
+{
+    if (s_end_signal == 0)
+        set_timer(s_alarm);
+    if (s_end_signal != 0)
+        set_timer(END_REMINDER);
+}
+
+// Whether the engine has no windows, by its kind or because of -ui
+static bool has_no_windows(void)
+{
+#if defined(_LINUX_SERVER)
+    return true;
+#else
+    return MCnoui;
+#endif
+}
+
+// What a TERM asks for: shutDownRequest, and the engine's end unless a script
+// takes it. True when none has
+static bool ask_to_end(void)
+{
+    // Before there is a default stack (the engine is starting) there is
+    // nothing to ask
+    if (!MCdefaultstackptr)
+        return true;
+
+    switch (MCdefaultstackptr->getcard()->message(MCM_shut_down_request))
+    {
+    case ES_NORMAL:
+        return false;
+    case ES_NOT_HANDLED:
+        // (whether a handler passed it: the same for every MCHandler)
+        if (MCHandler(HT_MESSAGE).getpass())
+        {
+            MCdefaultstackptr->getcard()->message(MCM_shut_down);
+            MCquit = True; //set MC quit flag, to invoke quitting
+            return false;
+        }
+    default:
+        return true;
+    }
+}
+
+static void end_on_signal(int p_signal)
+{
+    // From here on another signal changes nothing: of two TERMs that come
+    // together, as timeout(1) sends them, the second must not run exit() again
+    s_ending = 1;
+
+    int t_status = 1;
+    if (p_signal == SIGTERM)
+    {
+        t_status = -1;
+        print_crash_message(SIGTERM);
+        MCS_killall();
+    }
+
+    if (s_answering_in_handler)
+        exit_after_crash(t_status);
+    exit(t_status);
+}
+
+static void answer_end_signal(void)
+{
+    // Without windows a second TERM waits for the answer to the first, as it
+    // always has. (Before anything else: one that came right after the first had
+    // been taken was a second one that does not wait.)
+    sigset_t t_term, t_before;
+    sigemptyset(&t_term);
+    if (has_no_windows())
+        sigaddset(&t_term, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &t_term, &t_before);
+
+    int t_signal = s_end_signal.exchange(0);
+    update_timer();
+    if (t_signal == 0)
+    {
+        // (a handler has just answered it: check_end_signal)
+        pthread_sigmask(SIG_SETMASK, &t_before, NULL);
+        return;
+    }
+
+    // (with windows it does not wait while a script still answers the first)
+    if (t_signal != SIGTERM || s_term_answering)
+        end_on_signal(t_signal);
+
+    // The script that goes on when the engine does may look at the result next,
+    // which the engine's own messages clear
+    MCAutoValueRef t_result;
+    MCExecResultMode t_result_mode = MCresultmode;
+    if (MCresult != nullptr)
+        /* UNCHECKED */ MCresult->copyasvalueref(&t_result);
+
+    s_term_answering = 1;
+    if (ask_to_end())
+        end_on_signal(SIGTERM);
+    s_term_answering = 0;
+
+    if (*t_result != nullptr)
+    {
+        /* UNCHECKED */ MCresult->setvalueref(*t_result);
+        MCresultmode = t_result_mode;
+    }
+
+    pthread_sigmask(SIG_SETMASK, &t_before, NULL);
+}
+
+// Called where a script may run. True when one has answered a TERM: it may have
+// sent a message that is due now
+bool MCS_answerendsignal(void)
+{
+    // A TERM that comes while the engine is ending (X_close has started, or it
+    // is about to) changes nothing: the engine goes on ending. The stacks are
+    // gone by then, or about to be: the browser check found it, which ends its
+    // standalone with a TERM when it is done. The standalone was sometimes still
+    // deleting the browser's files as it quit, and crashed. A desktop logging
+    // out sends a TERM to a program that is quitting in the same way.
+    if (s_end_signal == 0 || MCengineclosing || MCquit)
+        return false;
+    answer_end_signal();
+    return true;
+}
+
+// Called between two statements of a script (MCActionsDoRunSome, globals.cpp)
+void MCS_answerendsignalafterstatement(void)
+{
+    // Not in the loop of a browser: the event loop does it as soon as that has
+    // ended. And not while an error is on its way to what handles it: another
+    // script, run now, would lose it
+    if (s_end_signal != 0 && (s_term_held || !MCeerror->isempty()))
+    {
+        MCActionsSchedule(kMCActionsAnswerEndSignal);
+        return;
+    }
+    MCS_answerendsignal();
+}
+
+// (in a handler)
+static void note_end_signal(int p_signal)
+{
+    if (s_ending || MCengineclosing)
+        return;
+
+    // One that ends the engine without asking goes before a TERM that waits
+    int t_waiting = s_end_signal;
+    if (t_waiting == 0 || (t_waiting == SIGTERM && p_signal != SIGTERM))
+    {
+        s_end_deadline = clock_seconds(CLOCK_MONOTONIC) + (p_signal == SIGTERM ? TERM_LIMIT : END_LIMIT);
+        s_end_signal = p_signal;
+    }
+    MCActionsSchedule(kMCActionsAnswerEndSignal);
+    set_timer(END_REMINDER);
+}
+
+// Whether a signal has interrupted code of the engine's own, not a library's,
+// which may hold a lock then
+static bool was_in_own_code(void *p_context)
+{
+    const mcontext_t& t_registers = static_cast<ucontext_t *>(p_context)->uc_mcontext;
+#if defined(__x86_64__)
+    uintptr_t t_address = t_registers.gregs[REG_RIP];
+#elif defined(__i386__)
+    uintptr_t t_address = t_registers.gregs[REG_EIP];
+#elif defined(__aarch64__)
+    uintptr_t t_address = t_registers.pc;
+#elif defined(__arm__)
+    uintptr_t t_address = t_registers.arm_pc;
+#else
+#error The register that has the address of the instruction is not known here
+#endif
+
+    // (the linker's names for where the code of the program starts and ends)
+    extern char __executable_start, etext;
+    return t_address >= uintptr_t(&__executable_start) && t_address < uintptr_t(&etext);
+}
+
+// Called in the handler of an ALRM signal
+static void check_end_signal(void *p_context)
+{
+    if (s_end_signal == 0 || s_ending || MCengineclosing)
+        return;
+
+    // (again: the signal may have come in the middle of a change to the
+    // engine's list of actions)
+    MCActionsSchedule(kMCActionsAnswerEndSignal);
+
+    static real64_t s_used = 0;
+    real64_t t_used = clock_seconds(CLOCK_THREAD_CPUTIME_ID);
+    bool t_is_waiting = t_used - s_used < END_REMINDER / 50;
+    s_used = t_used;
+
+    real64_t t_now = clock_seconds(CLOCK_MONOTONIC);
+    if (t_now < s_end_deadline)
+        return;
+
+    // An engine that is busy is likely to be in its own code at one of the next
+    // ALRM signals. One that waits for something is not, nor is it taking or
+    // giving back memory
+    if (!was_in_own_code(p_context) && !t_is_waiting && t_now < s_end_deadline + TERM_LIMIT)
+        return;
+
+    s_answering_in_handler = 1;
+    answer_end_signal();
+    s_answering_in_handler = 0;
+}
+
+static bool on_main_thread(void)
+{
+    return syscall(SYS_gettid) == getpid();
+}
+
+// A signal that the system has given to another thread than the engine's
+// first one, where scripts run. The engine's background jobs take none
+// (async-core.cpp), but its other threads do, and those that GTK 3, a browser
+// or a player starts. A server engine has some too: Pango's.
+static void hand_to_main_thread(int sig)
+{
+    int t_saved_errno = errno;
+    syscall(SYS_tgkill, getpid(), getpid(), sig);
+    errno = t_saved_errno;
+}
+
+#if defined(_LINUX_DESKTOP)
+
+MCLinuxTermHold::MCLinuxTermHold(void)
+{
+    m_was_held = s_term_held;
+    s_term_held = true;
+}
+
+MCLinuxTermHold::~MCLinuxTermHold(void)
+{
+    s_term_held = m_was_held;
+}
+
+#endif
+
+static void handle_signal(int sig, siginfo_t *, void *p_context)
+{
+    // (the others only set a flag, or are a fault of the thread's own)
+    if ((sig == SIGTERM || sig == SIGCHLD || sig == SIGALRM) && !on_main_thread())
+    {
+        hand_to_main_thread(sig);
+        return;
+    }
+
     switch (sig)
     {
     case SIGUSR1:
@@ -565,45 +881,8 @@ static void handle_signal(int sig)
         MCsiguser2++;
         break;
     case SIGTERM:
-        // OXT-Beyond: a TERM that comes while the engine is already ending
-        // (X_close has started) changes nothing: the engine goes on ending.
-        // The handler used to send shutDownRequest to the default stack
-        // here whatever state the engine was in, and once the stacks were
-        // gone that was a crash inside the handler. The browser check found
-        // it: it ends its standalone with a TERM when it is done, and the
-        // standalone was sometimes still deleting the browser's files as
-        // it quit. A desktop logging out sends a TERM to a program that is
-        // quitting in the same way.
-        if (MCengineclosing)
-            return;
-        // Before there is a default stack (the engine is starting) there
-        // is nothing to ask: the TERM ends the engine, below
-        if (MCdefaultstackptr)
-        {
-            switch (MCdefaultstackptr->getcard()->message(MCM_shut_down_request))
-            {
-            case ES_NORMAL:
-                return;
-            case ES_NOT_HANDLED:
-                if (handler.getpass())
-                {
-                    MCdefaultstackptr->getcard()->message(MCM_shut_down);
-                    MCquit = True; //set MC quit flag, to invoke quitting
-                    return;
-                }
-            default:
-                break;
-            }
-        }
-        {
-            // A TERM that shutDownRequest does not take ends the engine as
-            // it always has: the heap is whole, so exit() may run
-            MCAutoStringRefAsSysString t_cmd;
-            /* UNCHECKED */ t_cmd.Lock(MCcmd);
-            fprintf(stderr, "%s exiting on signal %d\n", *t_cmd, sig);
-            MCS_killall();
-            exit(-1);
-        }
+        note_end_signal(sig);
+        break;
     case SIGILL:
     case SIGBUS:
     case SIGSEGV:
@@ -619,10 +898,11 @@ static void handle_signal(int sig)
         if (MCnoui)
         {
             // An abort is a crash (exit_after_crash); a HUP, INT or QUIT
-            // is a request to end, and ends as it always has
+            // is a request to end
             if (sig == SIGIOT)
                 exit_after_crash(1);
-            exit(1);
+            note_end_signal(sig);
+            break;
         }
         MCabortscript = True;
         break;
@@ -659,6 +939,7 @@ static void handle_signal(int sig)
         break;
     case SIGALRM:
         MCalarm = True;
+        check_end_signal(p_context);
 #ifdef NOITIMERS
 
         alarm(1);
@@ -1263,8 +1544,8 @@ public:
 
         struct sigaction action;
         memset((char *)&action, 0, sizeof(action));
-        action.sa_handler = handle_signal;
-        action.sa_flags = SA_RESTART;
+        action.sa_sigaction = handle_signal;
+        action.sa_flags = SA_RESTART | SA_SIGINFO;
         action.sa_flags |= SA_NOCLDSTOP;
 
         sigaction(SIGCHLD, &action, NULL);
@@ -1365,16 +1646,10 @@ public:
              alarm(0);
 #else
 
-            static real8 oldsecs;
-            if (p_when != oldsecs)
+            if (p_when != s_alarm)
             {
-                itimerval val;
-                val.it_interval.tv_sec = (long)p_when;
-                val.it_interval.tv_usec
-                    = (long)((p_when - (double)(long)p_when) * 1000000.0);
-                val.it_value = val.it_interval;
-                setitimer(ITIMER_REAL, &val, NULL);
-                oldsecs = p_when;
+                s_alarm = p_when;
+                update_timer();
             }
 #endif
             if (p_when == 0.0)
@@ -1406,28 +1681,32 @@ public:
         sprintf(dptr, "%s=%s", p_name, p_value);
         putenv(dptr);
 #else
+        // OXT-Beyond: with a character that the system's encoding does not
+        // have (a Chinese one, where that is ISO-8859-1) nothing is set, and
+        // GetEnv below has no such variable. The engine ended.
         MCAutoStringRefAsSysString t_name, t_value;
-        /* UNCHECKED */ t_name.Lock(p_name);
+        if (!t_name.Lock(p_name))
+            return;
         if (p_value == nil)
             unsetenv(*t_name);
-        else
-        {
-            /* UNCHECKED */ t_value.Lock(p_value);
+        else if (t_value.Lock(p_value))
             setenv(*t_name, *t_value, True);
-        }
 #endif
     }
 
     virtual bool GetEnv(MCStringRef p_name, MCStringRef& r_value)
     {
         MCAutoStringRefAsSysString t_name;
-        /* UNCHECKED */ t_name.Lock(p_name);
+        if (!t_name.Lock(p_name))
+            return false;
 
         char *t_env_value = getenv(*t_name);
         // We need to know whethere we actually got an environment variable
         // or if it defaulted to an empty stringref because the env variable
         // was unset
-        return t_env_value != nil && MCStringCreateWithSysString(t_env_value, r_value);
+        // OXT-Beyond: a value that is no text in the system's encoding was as
+        // none, and $_GET empty for a page whose address had such bytes
+        return t_env_value != nil && MCStringCreateWithSysStringLossy(t_env_value, r_value);
     }
 
     virtual Boolean CreateFolder(MCStringRef p_path)
@@ -1910,11 +2189,11 @@ public:
 
     virtual bool ListFolderEntries(MCStringRef p_folder, MCSystemListFolderEntriesCallback p_callback, void *x_context)
     {
+		// OXT-Beyond: a folder whose name the system's encoding does not have
+		// is not there, as for "there is a folder". The engine ended.
 		MCAutoStringRefAsSysString t_path;
-		if (p_folder == nil)
-			/* UNCHECKED */ t_path . Lock(MCSTR("."));
-		else
-			/* UNCHECKED */ t_path . Lock(p_folder);
+		if (!t_path . Lock(p_folder != nil ? p_folder : MCSTR(".")))
+			return false;
 
         DIR *dirptr;
 
@@ -1956,7 +2235,7 @@ public:
             struct stat buf;
             stat(t_entry_path, &buf);
 
-            t_success = MCStringCreateWithSysString(direntp -> d_name, &t_unicode_name);
+            t_success = MCStringCreateWithSysStringLossy(direntp -> d_name, &t_unicode_name);
             
             if (t_success)
             {
@@ -2026,10 +2305,11 @@ public:
                 if (!MCStringCopySubstring(p_path, MCRangeMakeMinMax(1, t_user_end), &t_username))
                     return false;
 
+                // OXT-Beyond: no user has a name with a character that the
+                // system's encoding does not have. The engine ended.
                 MCAutoStringRefAsSysString t_username_sys;
-                /* UNCHECKED */ t_username_sys.Lock(*t_username);
-
-                t_password = getpwnam(*t_username_sys);
+                if (t_username_sys.Lock(*t_username))
+                    t_password = getpwnam(*t_username_sys);
             }
 
             if (*t_pw_dir == nil && t_password != NULL)
@@ -2102,6 +2382,13 @@ public:
 
     virtual bool Shell(MCStringRef p_filename, MCDataRef& r_data, int& r_retcode)
     {
+        // OXT-Beyond: a command with a character that the system's encoding
+        // does not have (a Chinese one, where that is ISO-8859-1) is an error.
+        // The engine ended.
+        MCAutoStringRefAsSysString t_filename_sys;
+        if (!t_filename_sys.Lock(p_filename))
+            return false;
+
         IO_cleanprocesses();
         int tochild[2];
         int toparent[2];
@@ -2154,9 +2441,6 @@ public:
                 }
                 CheckProcesses();
                 close(tochild[0]);
-
-                MCAutoStringRefAsSysString t_filename_sys;
-                /* UNCHECKED */ t_filename_sys.Lock(p_filename);
 
                 write(tochild[1], *t_filename_sys, strlen(*t_filename_sys));
                 write(tochild[1], "\n", 1);
@@ -2350,6 +2634,11 @@ public:
 
         if (p_input_encoding >= kMCTextEncodingWindowsNative)
         {
+            // OXT-Beyond: a page that is not here, as RTF can name any
+            // (\ansicpg0), is read as 1252: its ASCII letters are the same.
+            // Without a converter the engine ended.
+            t_encoding = "WINDOWS-1252";
+
             struct { uint4 codepage; const char *encoding; } s_codepage_map[] =
             {
                 {437, "CP437" },
@@ -2369,7 +2658,8 @@ public:
                 {874, "CP874" },
                 {1250, "WINDOWS-1250" },
                 {1252, "WINDOWS-1252" },
-                {10000, "MACINTOSH" }
+                {10000, "MACINTOSH" },
+                {65001, "UTF-8" }
             };
 
             for(uint4 i = 0; i < sizeof(s_codepage_map) / sizeof(s_codepage_map[0]); ++i)
@@ -2383,10 +2673,19 @@ public:
         else if (p_input_encoding >= kMCTextEncodingMacNative)
             t_encoding = "MACINTOSH";
 
+        // OXT-Beyond: iconv_open gives -1, not NULL, when it has no converter.
+        // Text that is in no code page (that of a symbol font) has none
+        // either, and nothing comes out for it, as on Windows.
         iconv_t t_converter;
-        t_converter = fetch_converter(t_encoding);
+        t_converter = (iconv_t)-1;
+        if (t_encoding != NULL)
+        {
+            t_converter = fetch_converter(t_encoding);
+            if (t_converter == (iconv_t)-1)
+                t_converter = fetch_converter("WINDOWS-1252");
+        }
 
-        if (t_converter == NULL)
+        if (t_converter == (iconv_t)-1)
         {
             r_used = 0;
             return true;
@@ -2402,12 +2701,37 @@ public:
         t_out_bytes = (char *)p_output;
         t_out_bytes_left = p_output_length;
 
-        iconv(t_converter, NULL, NULL, &t_out_bytes, &t_out_bytes_left);
+        iconv(t_converter, NULL, NULL, NULL, NULL);
 
-        if (iconv(t_converter, &t_in_bytes, &t_in_bytes_left, &t_out_bytes, &t_out_bytes_left) == (size_t)-1)
+        while (true)
         {
-            r_used = 4 * p_input_length;
-            return false;
+            bool t_all_read;
+            t_all_read = iconv(t_converter, &t_in_bytes, &t_in_bytes_left, &t_out_bytes, &t_out_bytes_left) != (size_t)-1;
+
+            // OXT-Beyond: a converter can hold the last letter back, for an
+            // accent that may follow (Vietnamese), and is asked for it here.
+            // It came out before the next text to be converted, or not at all.
+            if ((!t_all_read && errno == E2BIG) ||
+                iconv(t_converter, NULL, NULL, &t_out_bytes, &t_out_bytes_left) == (size_t)-1 ||
+                (!t_all_read && t_out_bytes_left < 2))
+            {
+                r_used = 4 * p_input_length;
+                return false;
+            }
+
+            if (t_all_read)
+                break;
+
+            // OXT-Beyond: a byte that the code page has no character for, or
+            // a character that is cut off: U+FFFD for it, and on with the
+            // next, as in the web engine. The text ended there, and what was
+            // in memory came after it.
+            t_out_bytes[0] = (char)0xFD;
+            t_out_bytes[1] = (char)0xFF;
+            t_out_bytes += 2;
+            t_out_bytes_left -= 2;
+            t_in_bytes += 1;
+            t_in_bytes_left -= 1;
         }
 
         r_used = p_output_length - t_out_bytes_left;
@@ -2482,7 +2806,12 @@ public:
                     // SN-2014-08-22: [[ Bug 12903 ]] t_doc_sys was only defined in the
                     //  bock it locks the document string.
                     MCAutoStringRefAsSysString t_doc_sys;
-                    /* UNCHECKED */ t_name_sys.Lock(MCNameGetString(p_name));
+                    // OXT-Beyond: with a character that the system's encoding
+                    // does not have, this is a program that is not there (see
+                    // execvp below). The child crashed, and as an engine that
+                    // crashes does, it ended the other open processes.
+                    if (!t_name_sys.Lock(MCNameGetString(p_name)))
+                        _exit(-1);
 
                     char **argv = NULL;
                     char *t_name_copy = strclone(*t_name_sys);

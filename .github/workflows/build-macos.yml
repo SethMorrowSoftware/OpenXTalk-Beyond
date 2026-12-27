@@ -213,6 +213,8 @@ on:
       - 'tools/ci/i386-container.sh'
       - 'tools/ci/ide-compile-baseline-linux.txt'
       - 'tools/ci/linux_ide_start.sh'
+      - 'tools/ci/term-check.livecodescript'
+      - 'tools/ci/term_check.py'
       - 'tools/ci/test_linux_package.py'
       - 'tools/ci/web-tests-baseline.txt'
       - 'tools/ci/web-tests.livecodescript'
@@ -1432,6 +1434,10 @@ jobs:
             fail "no link is left at Documents/OXT-Beyond extensions"
           [ -f "$docs/OXT-Beyond extensions/Extensions/oxtb-ci-marker.txt" ] ||
             fail "the old path does not reach the file through the link"
+          for folder in Plugins Externals; do
+            [ -d "$docs/OXT-Beyond/$folder" ] ||
+              fail "the IDE made no $folder folder in Documents/OXT-Beyond"
+          done
           echo "Moved, with a link at the old place:"
           ls -la "$docs"
           rm "$docs/OXT-Beyond/Extensions/oxtb-ci-marker.txt"

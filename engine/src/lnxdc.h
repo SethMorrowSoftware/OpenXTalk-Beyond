@@ -119,6 +119,23 @@ extern Boolean tripleclick;
 // usePixelScaling is true, else 1. It is exactly 1 on a desktop that does not
 // scale, and every conversion then leaves its input as it is.
 void MCLinuxReadDesktopScale(GdkDisplay *p_display);
+
+// While one of these is in scope, a TERM signal (a desktop that logs out,
+// kill) is not answered between two statements of a script (dsklnx.cpp). It goes
+// around the browsers' loop, which can have a script run in the middle of a
+// call of its own: the engine is not to end there, but as soon as that loop has
+// done, in the engine's own.
+class MCLinuxTermHold
+{
+public:
+	MCLinuxTermHold(void);
+	~MCLinuxTermHold(void);
+
+private:
+	// (these can be inside one another)
+	bool m_was_held;
+};
+
 MCGFloat MCLinuxGetLogicalToScreenScale(void);
 
 class MCScreenDC : public MCUIDC

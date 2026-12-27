@@ -102,14 +102,19 @@ int platform_main(int argc, char *argv[], char *envp[])
 	initialise_required_weak_link_glib();
 	
 	// Convert the argv array to StringRefs
+	// OXT-Beyond: an argument can be the name of a file from an old disk or
+	// archive, with bytes that are no text in the system's encoding. The engine
+	// ended at once with such a one.
     MCAutoStringRefArray t_argv;
     /* UNCHECKED */ t_argv.New(argc);
 	for (int i = 0; i < argc; i++)
 	{
-        /* UNCHECKED */ MCStringCreateWithSysString(argv[i], t_argv[i]);
+        /* UNCHECKED */ MCStringCreateWithSysStringLossy(argv[i], t_argv[i]);
 	}
 	
 	// Convert the envp array to StringRefs
+	// OXT-Beyond: with one value that is no text in the system's encoding, a
+	// script had none of the variables that come after it
     int envc = 0;
     while (envp[envc] != nullptr)
         ++envc;
@@ -117,7 +122,7 @@ int platform_main(int argc, char *argv[], char *envp[])
     /* UNCHECKED */ t_envp.New(envc + 1);
     for (int i = 0; envp[i] != nullptr; ++i)
     {
-        /* UNCHECKED */ MCStringCreateWithSysString(envp[i], t_envp[i]);
+        /* UNCHECKED */ MCStringCreateWithSysStringLossy(envp[i], t_envp[i]);
     }
 
 	// Terminate the envp array

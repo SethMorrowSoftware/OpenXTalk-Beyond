@@ -42,6 +42,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "globals.h"
 
 #include "mctheme.h"
+#include "osspec.h"
 
 #include "lnxdc.h"
 #include "lnximagecache.h"
@@ -597,7 +598,7 @@ Boolean MCScreenDC::close(Boolean force)
 	// the user has open goes with it.
 	if (backdrop != DNULL)
 	{
-		extern void MCLinuxWaitForWindowManager(GdkWindow *p_window);
+		extern bool MCLinuxWaitForWindowManager(GdkWindow *p_window);
 		MCLinuxWaitForWindowManager(NULLWindow);
 	}
 	
@@ -734,6 +735,12 @@ uint2 MCScreenDC::getvclass()
 void MCScreenDC::openwindow(Window window, Boolean override)
 {
 	MCStack *target = MCdispatcher->findstackd(window);
+
+	// OXT-Beyond: (see there. The window manager has no part in a menu)
+	extern void MCLinuxWindowOpensAgain(GdkWindow *p_window);
+	if (!override && !gdk_window_is_visible(window))
+		MCLinuxWindowOpensAgain(window);
+
     gdk_window_show(window);
 	MCstacks -> enableformodal(window, False);
 }
@@ -742,7 +749,8 @@ void MCScreenDC::closewindow(Window window)
 {
 	MCStack *target = MCdispatcher->findstackd(window);
 	MCstacks -> enableformodal(window, True);
-    gdk_window_hide(window);
+	extern void MCLinuxWindowClose(GdkWindow *p_window);
+	MCLinuxWindowClose(window);
 }
 
 void MCScreenDC::destroywindow(Window &window)
@@ -1190,6 +1198,7 @@ MCImageBitmap *MCScreenDC::snapshot(MCRectangle &r, uint4 window, MCStringRef di
             // If there are no events, actively wait for one
             if (t_event == NULL)
             {
+                MCS_answerendsignal();
                 g_main_context_iteration(NULL, TRUE);
                 continue;
             }

@@ -951,6 +951,14 @@ Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, B
                 break;
             }
                 
+            case GDK_MAP:
+                if (MCdispatcher->findstackd(t_event->any.window) != NULL)
+                {
+                    extern void MCLinuxWindowHasCome(GdkWindow *p_window);
+                    MCLinuxWindowHasCome(t_event->any.window);
+                }
+                break;
+
             case GDK_PROPERTY_NOTIFY:
                 // No longer required - only monitored for window state changes
                 // which GDK provides more explicit events for.
@@ -1272,6 +1280,8 @@ GdkAtom MCdndselectionatom;
 
 void MCScreenDC::EnqueueGdkEvents(bool p_block)
 {
+    MCLinuxTermHold t_hold;
+
     while (true)
     {
         // Run the GLib main loop. We only block for the first iteration.

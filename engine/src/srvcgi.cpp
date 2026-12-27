@@ -954,18 +954,24 @@ static void cgi_fix_path_variables()
 	free(t_path);
 }
 
+// OXT-Beyond: the bytes of a query or of cookies, which are then taken apart.
+// A character that is not native and was not escaped (a Polish or Chinese one,
+// from a program that does not do that) is its bytes in UTF-8, as the escaped
+// one is. The whole text was in UTF-16 then, which garbled every name and
+// value: a page lost its session to such a cookie.
+static bool cgi_copy_bytes(MCStringRef p_text, MCDataRef& r_bytes)
+{
+    return MCStringEncode(p_text, MCStringIsNative(p_text) ? kMCStringEncodingNative : kMCStringEncodingUTF8, false, r_bytes);
+}
+
 static bool cgi_compute_get_var(void *p_context, MCVariable *p_var)
 {
 	MCAutoStringRef t_query_string;
 
 	if (MCS_getenv(MCSTR("QUERY_STRING"), &t_query_string))
     {
-        // Need to get the appropriate character pointer from the stringref
         MCAutoDataRef t_query_data;
-        if (MCStringIsNative(*t_query_string))
-            /* UNCHECKED */ MCDataCreateWithBytes((byte_t*)MCStringGetNativeCharPtr(*t_query_string), MCStringGetLength(*t_query_string), &t_query_data);
-        else
-            /* UNCHECKED */ MCDataCreateWithBytes((byte_t*)MCStringGetCharPtr(*t_query_string), 2 * MCStringGetLength(*t_query_string), &t_query_data);
+        /* UNCHECKED */ cgi_copy_bytes(*t_query_string, &t_query_data);
 
         cgi_store_form_urlencoded(s_cgi_get, *t_query_data, true);
 	}
@@ -999,12 +1005,8 @@ static bool cgi_compute_get_binary_var(void *p_context, MCVariable *p_var)
 	
 	if (MCS_getenv(MCSTR("QUERY_STRING"), &t_query_string))
     {
-        // Need to get the appropriate character pointer from the stringref
         MCAutoDataRef t_query_data;
-        if (MCStringIsNative(*t_query_string))
-            /* UNCHECKED */ MCDataCreateWithBytes((byte_t*)MCStringGetNativeCharPtr(*t_query_string), MCStringGetLength(*t_query_string), &t_query_data);
-        else
-            /* UNCHECKED */ MCDataCreateWithBytes((byte_t*)MCStringGetCharPtr(*t_query_string), 2 * MCStringGetLength(*t_query_string), &t_query_data);
+        /* UNCHECKED */ cgi_copy_bytes(*t_query_string, &t_query_data);
 
         cgi_store_form_urlencoded(s_cgi_get_binary, *t_query_data, true);
 	}
@@ -1513,12 +1515,8 @@ static bool cgi_compute_cookie_var(void *p_context, MCVariable *p_var)
 	
     if (MCS_getenv(MCSTR("HTTP_COOKIE"), &t_cookie) && !MCStringIsEmpty(*t_cookie))
     {
-        // Need to get the appropriate character pointer from the stringref
         MCAutoDataRef t_query_data;
-        if (MCStringIsNative(*t_cookie))
-            t_success = MCDataCreateWithBytes((byte_t*)MCStringGetNativeCharPtr(*t_cookie), MCStringGetLength(*t_cookie), &t_query_data);
-        else
-            t_success = MCDataCreateWithBytes((byte_t*)MCStringGetCharPtr(*t_cookie), 2 * MCStringGetLength(*t_cookie), &t_query_data);
+        t_success = cgi_copy_bytes(*t_cookie, &t_query_data);
 
         if (t_success)
             cgi_store_cookie_urlencoded(s_cgi_cookie, *t_query_data, true);
@@ -1650,7 +1648,10 @@ bool cgi_initialize()
 	{
         MCAutoStringRef t_environ;
 #ifdef _LINUX_SERVER
-        t_success = MCStringCreateWithSysString(environ_var[i], &t_environ);
+        // OXT-Beyond: a visitor can write any bytes in the address of a page.
+        // Where they were no text in the system's encoding, the engine ended
+        // before the page began.
+        t_success = MCStringCreateWithSysStringLossy(environ_var[i], &t_environ);
 #elif defined (_DARWIN_SERVER) || defined(_MAC_SERVER)
         t_success = MCStringCreateWithBytes((byte_t*)environ_var[i], strlen(environ_var[i]), kMCStringEncodingUTF8, false, &t_environ);
 #elif defined (_WINDOWS_SERVER)

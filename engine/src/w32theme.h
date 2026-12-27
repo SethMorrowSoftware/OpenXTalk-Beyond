@@ -14,12 +14,31 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Seth Morrow (2026); its Git history and CHANGELOG.md say what changed. */
+
 #ifndef __MC_WINDOWS_THEME__
 #define __MC_WINDOWS_THEME__
 
 #ifndef __MC_THEME__
 #include "mctheme.h"
 #endif
+
+// OXT-Beyond: whether a part of the theme is a picture that has the same size
+// in every place, which MCThemeDraw fits into one that is larger than on the
+// screen, as on a printed page
+enum
+{
+	// It is not: a frame or a filling, which Windows draws in any size
+	kMCThemePictureNone = -1,
+	// The whole part is one: a check box, a slider's knob. Windows enlarges it
+	// by itself on some screens
+	kMCThemePictureWhole = 0,
+	// Any other number: it has one inside a frame of so many pixels (at 100
+	// percent), as the button of a combo box has its arrow. Windows never
+	// enlarges that
+};
 
 struct MCThemeDrawInfo
 {
@@ -30,6 +49,7 @@ struct MCThemeDrawInfo
 	MCRectangle clip;
 	bool clip_interior;
 	MCRectangle interior;
+	int32_t picture;
 };
 
 class MCNativeTheme: public MCTheme
