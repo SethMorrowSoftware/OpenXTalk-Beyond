@@ -125,7 +125,7 @@ Code its authors knew to be wrong or incomplete. 64 notes, by part of the reposi
 
 ### FIXME: ide (1)
 
-- [ide/Toolset/libraries/revidelibrary.8.livecodescript:14916](ide/Toolset/libraries/revidelibrary.8.livecodescript#L14916) `FIXME There is some inconsistency in the guide's files that we`
+- [ide/Toolset/libraries/revidelibrary.8.livecodescript:15259](ide/Toolset/libraries/revidelibrary.8.livecodescript#L15259) `FIXME There is some inconsistency in the guide's files that we`
 
 <a id="fixme-ide-support"></a>
 
@@ -160,7 +160,7 @@ Workarounds their authors were not happy with. 30 notes, by part of the reposito
 - [ide/Toolset/libraries/revdebuggerlibrary.livecodescript:2316](ide/Toolset/libraries/revdebuggerlibrary.livecodescript#L2316) `calls IDE code, e.g get url. For now we hack around this.`
 - [ide/Toolset/palettes/behaviors/revinspectorbehavior.livecodescript:47](ide/Toolset/palettes/behaviors/revinspectorbehavior.livecodescript#L47) `HACK for stopping the gradient and effects palette getting stuck behind the inspector!!`
 - [ide/Toolset/palettes/extension manager/revideextensionmanagerstorebehavior.livecodescript:29](ide/Toolset/palettes/extension%20manager/revideextensionmanagerstorebehavior.livecodescript#L29) `Hack to get round bug 18946`
-- [ide/Toolset/palettes/reverrordisplay.livecodescript:577](ide/Toolset/palettes/reverrordisplay.livecodescript#L577) `attempting to highlight the appropriate line number. This is a total hack, but there doensn't seem`
+- [ide/Toolset/palettes/reverrordisplay.livecodescript:582](ide/Toolset/palettes/reverrordisplay.livecodescript#L582) `attempting to highlight the appropriate line number. This is a total hack, but there doensn't seem`
 - [ide/Toolset/palettes/script editor/behaviors/revsecommoneditorbehavior.livecodescript:3940](ide/Toolset/palettes/script%20editor/behaviors/revsecommoneditorbehavior.livecodescript#L3940) `First wrap the script to the required width, this is a total hack as doing it properly would take quite a while.`
 - [ide/Toolset/palettes/script editor/behaviors/revseeditorbehavior.livecodescript:2282](ide/Toolset/palettes/script%20editor/behaviors/revseeditorbehavior.livecodescript#L2282) `this is clearly a bit of a hack, but hopefully doing is this way will minimize the risk.`
 - [ide/Toolset/palettes/script editor/behaviors/revsevariablespanebehavior.livecodescript:122](ide/Toolset/palettes/script%20editor/behaviors/revsevariablespanebehavior.livecodescript#L122) `If the user chooses a large font, we need to increase the size of the template, for now we just hack this as`
@@ -281,7 +281,7 @@ Work left for later. 423 notes, by part of the repository:
 - [engine/src/externalv1.h:363](engine/src/externalv1.h#L363) `V6-TODO: These methods are not valid for V6, the array interface needs rethinking at a later`
 - [engine/src/fieldh.cpp:448](engine/src/fieldh.cpp#L448) `TODO: TextIsExplicitLineBreak`
 - [engine/src/fieldh.cpp:515](engine/src/fieldh.cpp#L515) `TODO: the kMCFieldExportEvent{Unicode,Native}Run constants should be merged`
-- [engine/src/fieldrtf.cpp:566](engine/src/fieldrtf.cpp#L566) `TODO: paragraph metadata roundtrip - this clause breaks things at the moment :(`
+- [engine/src/fieldrtf.cpp:570](engine/src/fieldrtf.cpp#L570) `TODO: paragraph metadata roundtrip - this clause breaks things at the moment :(`
 - [engine/src/fields.cpp:289](engine/src/fields.cpp#L289) `TODO: this will become useful again for surrogate pairs`
 - [engine/src/graphicscontext.cpp:561](engine/src/graphicscontext.cpp#L561) `TODO`
 - [engine/src/ibmp.cpp:2276](engine/src/ibmp.cpp#L2276) `TODO - color parsing code is incomplete - ignores the key type`
@@ -306,15 +306,15 @@ Work left for later. 423 notes, by part of the repository:
 - [engine/src/java/com/sec/android/iap/sample/helper/SamsungIapHelper.java:1150](engine/src/java/com/sec/android/iap/sample/helper/SamsungIapHelper.java#L1150) `TODO 삭제 대상`
 - [engine/src/java/com/sec/android/iap/sample/helper/SamsungIapHelper.java:1439](engine/src/java/com/sec/android/iap/sample/helper/SamsungIapHelper.java#L1439) `TODO  삭제 대상`
 - [engine/src/line.cpp:402](engine/src/line.cpp#L402) `TODO: when cx > line width, return the last block in visual order`
-- [engine/src/lnxans.cpp:370](engine/src/lnxans.cpp#L370) `TODO : This needs to be changed to a proper callback function : gdk_event_handler_set()`
+- [engine/src/lnxans.cpp:372](engine/src/lnxans.cpp#L372) `TODO : This needs to be changed to a proper callback function : gdk_event_handler_set()`
 - [engine/src/lnxcursor.cpp:130](engine/src/lnxcursor.cpp#L130) `TODO: do we need to do this?`
-- [engine/src/lnxdcs.cpp:297](engine/src/lnxdcs.cpp#L297) `TODO: equivalent in GDK?`
-- [engine/src/lnxdcs.cpp:591](engine/src/lnxdcs.cpp#L591) `TODO - We may need to do clipboard persistance here`
+- [engine/src/lnxdcs.cpp:298](engine/src/lnxdcs.cpp#L298) `TODO: equivalent in GDK?`
+- [engine/src/lnxdcs.cpp:592](engine/src/lnxdcs.cpp#L592) `TODO - We may need to do clipboard persistance here`
 - [engine/src/lnxflst.cpp:51](engine/src/lnxflst.cpp#L51) `TODO: We need to revise the situation periodically and implement`
-- [engine/src/lnxstack.cpp:308](engine/src/lnxstack.cpp#L308) `TODO: initial input focus`
-- [engine/src/lnxstack.cpp:368](engine/src/lnxstack.cpp#L368) `TODO: is this just another way of ensuring on-top-ness?`
-- [engine/src/lnxstack.cpp:390](engine/src/lnxstack.cpp#L390) `TODO: input modality hints`
-- [engine/src/lnxstack.cpp:478](engine/src/lnxstack.cpp#L478) `TODO: test if this comment is still true`
+- [engine/src/lnxstack.cpp:309](engine/src/lnxstack.cpp#L309) `TODO: initial input focus`
+- [engine/src/lnxstack.cpp:369](engine/src/lnxstack.cpp#L369) `TODO: is this just another way of ensuring on-top-ness?`
+- [engine/src/lnxstack.cpp:391](engine/src/lnxstack.cpp#L391) `TODO: input modality hints`
+- [engine/src/lnxstack.cpp:479](engine/src/lnxstack.cpp#L479) `TODO: test if this comment is still true`
 - [engine/src/mac-av-player.mm:1556](engine/src/mac-av-player.mm#L1556) `TODO: Add more types??`
 - [engine/src/mac-av-player.mm:1605](engine/src/mac-av-player.mm#L1605) `TODO`
 - [engine/src/mac-core.mm:1770](engine/src/mac-core.mm#L1770) `0x47 */ kMCPlatformKeyCodeNumLock, // COCO-TODO: This should be keypad-clear - double-check!`
@@ -424,9 +424,9 @@ Work left for later. 423 notes, by part of the repository:
 - [engine/src/sha1.cpp:24](engine/src/sha1.cpp#L24) `TODO: can we do this in an endian-proof way?`
 - [engine/src/srvcgi.cpp:1090](engine/src/srvcgi.cpp#L1090) `TODO: currently we assume that urlencoded form data is small enough to fit into memory,`
 - [engine/src/srvscript.cpp:130](engine/src/srvscript.cpp#L130) `TODO[2017-02-06] This is fragile; FindFile() should be`
-- [engine/src/stack.cpp:669](engine/src/stack.cpp#L669) `COCOA-TODO: Remove dependence on ifdef`
-- [engine/src/stack.cpp:1569](engine/src/stack.cpp#L1569) `COCOA-TODO: Remove dependence on ifdef`
-- [engine/src/stack.cpp:1707](engine/src/stack.cpp#L1707) `TODO[19681]: This can be removed when all engine messages are sent with`
+- [engine/src/stack.cpp:675](engine/src/stack.cpp#L675) `COCOA-TODO: Remove dependence on ifdef`
+- [engine/src/stack.cpp:1575](engine/src/stack.cpp#L1575) `COCOA-TODO: Remove dependence on ifdef`
+- [engine/src/stack.cpp:1713](engine/src/stack.cpp#L1713) `TODO[19681]: This can be removed when all engine messages are sent with`
 - [engine/src/stackcache.cpp:210](engine/src/stackcache.cpp#L210) `if defined(__ARM__) && 0 // TODO`
 - [engine/src/stackcache.cpp:272](engine/src/stackcache.cpp#L272) `if defined(__ARM__) && 0 // TODO`
 - [engine/src/stackfileformat.cpp:25](engine/src/stackfileformat.cpp#L25) `TODO: change this, and comparisons for version >= 7000 / 5500, etc`
@@ -459,7 +459,7 @@ Work left for later. 423 notes, by part of the repository:
 - [engine/src/w32dcw32.cpp:1518](engine/src/w32dcw32.cpp#L1518) `TODO - look in to this further:`
 - [engine/src/w32printer.cpp:543](engine/src/w32printer.cpp#L543) `TODO - fix half pixels lost when insetting by odd integers`
 - [engine/src/w32stack.cpp:560](engine/src/w32stack.cpp#L560) `TODO - Windows 8 implementation will require getting the appropriate per-window value`
-- [engine/src/w32stack.cpp:1241](engine/src/w32stack.cpp#L1241) `TODO - Windows 8.1 per-monitor DPI-awareness may require the update region be in logical coords`
+- [engine/src/w32stack.cpp:1247](engine/src/w32stack.cpp#L1247) `TODO - Windows 8.1 per-monitor DPI-awareness may require the update region be in logical coords`
 - [engine/src/widget-events.cpp:190](engine/src/widget-events.cpp#L190) `WIDGET-TODO: Reinstate FocusEnter`
 - [engine/src/widget-events.cpp:202](engine/src/widget-events.cpp#L202) `WIDGET-TODO: Reinstate FocusLeave`
 - [engine/src/widget-events.cpp:206](engine/src/widget-events.cpp#L206) `TODO: does the unfocus *always* happen before the next focus?`
@@ -539,25 +539,25 @@ Work left for later. 423 notes, by part of the repository:
 
 ### TODO: revbrowser (19)
 
-- [revbrowser/src/cefbrowser.cpp:1023](revbrowser/src/cefbrowser.cpp#L1023) `TODO - Load error handling`
-- [revbrowser/src/cefbrowser.cpp:1350](revbrowser/src/cefbrowser.cpp#L1350) `TODO - implement advanced event messages`
-- [revbrowser/src/cefbrowser.cpp:1386](revbrowser/src/cefbrowser.cpp#L1386) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1391](revbrowser/src/cefbrowser.cpp#L1391) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1397](revbrowser/src/cefbrowser.cpp#L1397) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1488](revbrowser/src/cefbrowser.cpp#L1488) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1494](revbrowser/src/cefbrowser.cpp#L1494) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1499](revbrowser/src/cefbrowser.cpp#L1499) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1505](revbrowser/src/cefbrowser.cpp#L1505) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1661](revbrowser/src/cefbrowser.cpp#L1661) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1720](revbrowser/src/cefbrowser.cpp#L1720) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1856](revbrowser/src/cefbrowser.cpp#L1856) `TODO - get result of search`
-- [revbrowser/src/cefbrowser.cpp:1900](revbrowser/src/cefbrowser.cpp#L1900) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1905](revbrowser/src/cefbrowser.cpp#L1905) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1925](revbrowser/src/cefbrowser.cpp#L1925) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1930](revbrowser/src/cefbrowser.cpp#L1930) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser.cpp:1935](revbrowser/src/cefbrowser.cpp#L1935) `TODO - IMPLEMENT`
-- [revbrowser/src/cefbrowser_lnx.cpp:190](revbrowser/src/cefbrowser_lnx.cpp#L190) `TODO - implement`
-- [revbrowser/src/cefprocess.cpp:166](revbrowser/src/cefprocess.cpp#L166) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1086](revbrowser/src/cefbrowser.cpp#L1086) `TODO - Load error handling`
+- [revbrowser/src/cefbrowser.cpp:1427](revbrowser/src/cefbrowser.cpp#L1427) `TODO - implement advanced event messages`
+- [revbrowser/src/cefbrowser.cpp:1463](revbrowser/src/cefbrowser.cpp#L1463) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1468](revbrowser/src/cefbrowser.cpp#L1468) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1474](revbrowser/src/cefbrowser.cpp#L1474) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1565](revbrowser/src/cefbrowser.cpp#L1565) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1571](revbrowser/src/cefbrowser.cpp#L1571) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1576](revbrowser/src/cefbrowser.cpp#L1576) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1582](revbrowser/src/cefbrowser.cpp#L1582) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1738](revbrowser/src/cefbrowser.cpp#L1738) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1797](revbrowser/src/cefbrowser.cpp#L1797) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1933](revbrowser/src/cefbrowser.cpp#L1933) `TODO - get result of search`
+- [revbrowser/src/cefbrowser.cpp:1977](revbrowser/src/cefbrowser.cpp#L1977) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:1982](revbrowser/src/cefbrowser.cpp#L1982) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:2002](revbrowser/src/cefbrowser.cpp#L2002) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:2007](revbrowser/src/cefbrowser.cpp#L2007) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser.cpp:2012](revbrowser/src/cefbrowser.cpp#L2012) `TODO - IMPLEMENT`
+- [revbrowser/src/cefbrowser_lnx.cpp:264](revbrowser/src/cefbrowser_lnx.cpp#L264) `TODO - implement`
+- [revbrowser/src/cefprocess.cpp:170](revbrowser/src/cefprocess.cpp#L170) `TODO - IMPLEMENT`
 
 <a id="todo-toolchain"></a>
 
@@ -588,7 +588,7 @@ Work left for later. 423 notes, by part of the repository:
 - [ide/Toolset/libraries/revinitialisationlibrary.livecodescript:65](ide/Toolset/libraries/revinitialisationlibrary.livecodescript#L65) `TODO: Remove legacy message name`
 - [ide/Toolset/libraries/revinitialisationlibrary.livecodescript:93](ide/Toolset/libraries/revinitialisationlibrary.livecodescript#L93) `TODO: Remove legacy message name`
 - [ide/Toolset/palettes/dictionary/behaviors/revdictionarybehavior.livecodescript:8](ide/Toolset/palettes/dictionary/behaviors/revdictionarybehavior.livecodescript#L8) `*TODO* Tweak the CSS to rearrange things appropriately`
-- [ide/Toolset/palettes/inspector/editors/com.livecode.pi.editorlist.behavior.livecodescript:121](ide/Toolset/palettes/inspector/editors/com.livecode.pi.editorlist.behavior.livecodescript#L121) `TODO: Use 'combine tValueArray with tDelimiter' once we add sorting option to combine`
+- [ide/Toolset/palettes/inspector/editors/com.livecode.pi.editorlist.behavior.livecodescript:129](ide/Toolset/palettes/inspector/editors/com.livecode.pi.editorlist.behavior.livecodescript#L129) `TODO: Use 'combine tValueArray with tDelimiter' once we add sorting option to combine`
 - [ide/Toolset/palettes/inspector/revstandalonesettingsnew.livecodescript:167](ide/Toolset/palettes/inspector/revstandalonesettingsnew.livecodescript#L167) `TODO : Property profiles`
 - [ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript:67](ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript#L67) `local sLockDrawing -- todo: add set/get. When locked we don't redraw when data is created, deleted, reordered or updated.`
 - [ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript:2569](ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript#L2569) `todo: can we only perform actions if visible of scrollbar is different than pBoolean?`
@@ -619,13 +619,13 @@ Work left for later. 423 notes, by part of the repository:
 
 - [libbrowser/src/libbrowser_android.cpp:601](libbrowser/src/libbrowser_android.cpp#L601) `TODO - implement (not needed when used with native layers)`
 - [libbrowser/src/libbrowser_android.cpp:607](libbrowser/src/libbrowser_android.cpp#L607) `TODO - implement (not needed when used with native layers)`
-- [libbrowser/src/libbrowser_cef.cpp:494](libbrowser/src/libbrowser_cef.cpp#L494) `TODO[Bug 19381] On Linux and Windows, the in-git-checkout`
-- [libbrowser/src/libbrowser_cef.cpp:1375](libbrowser/src/libbrowser_cef.cpp#L1375) `TODO - Implement OnDownload callback`
-- [libbrowser/src/libbrowser_cef.cpp:2189](libbrowser/src/libbrowser_cef.cpp#L2189) `TODO - IMPLEMENT`
-- [libbrowser/src/libbrowser_cef_lnx.cpp:219](libbrowser/src/libbrowser_cef_lnx.cpp#L219) `TODO - implement`
-- [libbrowser/src/libbrowser_cef_lnx.cpp:229](libbrowser/src/libbrowser_cef_lnx.cpp#L229) `TODO - implement`
-- [libbrowser/src/libbrowser_cef_lnx.cpp:236](libbrowser/src/libbrowser_cef_lnx.cpp#L236) `TODO - implement`
-- [libbrowser/src/libbrowser_cefprocess.cpp:166](libbrowser/src/libbrowser_cefprocess.cpp#L166) `TODO - IMPLEMENT`
+- [libbrowser/src/libbrowser_cef.cpp:515](libbrowser/src/libbrowser_cef.cpp#L515) `TODO[Bug 19381] On Linux and Windows, the in-git-checkout`
+- [libbrowser/src/libbrowser_cef.cpp:1404](libbrowser/src/libbrowser_cef.cpp#L1404) `TODO - Implement OnDownload callback`
+- [libbrowser/src/libbrowser_cef.cpp:2232](libbrowser/src/libbrowser_cef.cpp#L2232) `TODO - IMPLEMENT`
+- [libbrowser/src/libbrowser_cef_lnx.cpp:189](libbrowser/src/libbrowser_cef_lnx.cpp#L189) `TODO - implement`
+- [libbrowser/src/libbrowser_cef_lnx.cpp:199](libbrowser/src/libbrowser_cef_lnx.cpp#L199) `TODO - implement`
+- [libbrowser/src/libbrowser_cef_lnx.cpp:206](libbrowser/src/libbrowser_cef_lnx.cpp#L206) `TODO - implement`
+- [libbrowser/src/libbrowser_cefprocess.cpp:170](libbrowser/src/libbrowser_cefprocess.cpp#L170) `TODO - IMPLEMENT`
 - [libbrowser/src/libbrowser_osx_webview.mm:485](libbrowser/src/libbrowser_osx_webview.mm#L485) `TODO - obtain directly from mainFrame dataSource data`
 
 <a id="todo-tests"></a>

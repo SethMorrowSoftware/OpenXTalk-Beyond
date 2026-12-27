@@ -519,6 +519,8 @@ on revInternal__ShowStartupPalettes
          set the blendLevel of stack tStack to 0
       end if
    end repeat
+   -- OXT-Beyond: the height of the palette's title bar is known now
+   revIDEKeepToolsBelowMenubar
    revInternal__OpenProjectBrowserAtStart
 end revInternal__ShowStartupPalettes
 

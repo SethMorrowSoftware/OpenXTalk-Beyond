@@ -42,6 +42,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "globals.h"
 
 #include "mctheme.h"
+#include "osspec.h"
 
 #include "lnxdc.h"
 #include "lnximagecache.h"
@@ -743,6 +744,11 @@ void MCScreenDC::destroywindow(Window &window)
 void MCScreenDC::raisewindow(Window window)
 {
 	gdk_window_raise(window);
+
+	// OXT-Beyond: (see there)
+	MCStack *t_stack = MCdispatcher->findstackd(window);
+	if (t_stack != nullptr)
+		t_stack->view_device_raised();
 }
 
 void MCScreenDC::iconifywindow(Window window)
@@ -1174,6 +1180,7 @@ MCImageBitmap *MCScreenDC::snapshot(MCRectangle &r, uint4 window, MCStringRef di
             // If there are no events, actively wait for one
             if (t_event == NULL)
             {
+                MCS_answerendsignal();
                 g_main_context_iteration(NULL, TRUE);
                 continue;
             }

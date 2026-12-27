@@ -423,11 +423,16 @@ Boolean MCScreenDC::wait(real8 duration, Boolean dispatch, Boolean anyevent)
 	do
 	{
 		// IM-2014-03-06: [[ revBrowserCEF ]] Call additional runloop callbacks
-		DoRunloopActions();
+		// (OXT-Beyond: a statement that one of them runs answers no TERM: it would
+		// end the browser in the middle of the browser's own work)
+		{
+			MCLinuxTermHold t_hold;
+			DoRunloopActions();
+		}
 
 		real8 eventtime = exittime;
 		donepending = handlepending(curtime, eventtime, dispatch);
-		siguser();
+		bool t_signalled = siguser();
 		
 		// MM-2012-09-04: Make sure MCModeQueueEvents is called.  This is used by the property listener feature.
 		MCModeQueueEvents();
@@ -462,7 +467,9 @@ Boolean MCScreenDC::wait(real8 duration, Boolean dispatch, Boolean anyevent)
                 t_sleep = MCMin(t_sleep, 0.01);
             
             gdk_display_sync(dpy);
-            done = MCS_poll(donepending ? 0 : t_sleep, x11::XConnectionNumber(x11::gdk_x11_display_get_xdisplay(dpy)));
+            // (the script that a signal had run can have sent a message, which
+            // is not in eventtime yet: the next pass sends it)
+            done = MCS_poll(donepending || t_signalled ? 0 : t_sleep, x11::XConnectionNumber(x11::gdk_x11_display_get_xdisplay(dpy)));
         }
 		curtime = MCS_time();
 	}
