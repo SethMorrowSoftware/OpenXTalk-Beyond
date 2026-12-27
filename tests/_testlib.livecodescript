@@ -310,6 +310,35 @@ on TestAssert pDescription, pExpectTrue
    _TestOutput pExpectTrue, pDescription, empty, empty
 end TestAssert
 
+-- OXT-Beyond: pActual is pExpected to the letter: "a" is not "A", "1" is
+-- not "1.0", and an accented letter written as one character is not the
+-- same letter written as two. When they differ, both are written out, any
+-- character outside ASCII as its code point.
+on TestAssertIs pDescription, pActual, pExpected
+   local tSame
+   set the caseSensitive to true
+   set the formSensitive to true
+   put ("x" & pActual) is ("x" & pExpected) into tSame
+   _TestOutput tSame, pDescription, empty, empty
+   if not tSame then
+      TestDiagnostic "expected:" && quote & _TestShowText(pExpected) & quote
+      TestDiagnostic "     got:" && quote & _TestShowText(pActual) & quote
+   end if
+end TestAssertIs
+
+function _TestShowText pText
+   local tShown, tCode
+   repeat for each codepoint tChar in pText
+      put codepointToNum(tChar) into tCode
+      if tCode < 32 or tCode > 126 then
+         put "<" & toLower(baseConvert(tCode, 10, 16)) & ">" after tShown
+      else
+         put tChar after tShown
+      end if
+   end repeat
+   return tShown
+end _TestShowText
+
 on TestAssertBroken pDescription, pExpectTrue, pReasonBroken
    _TestOutput pExpectTrue, pDescription, "TODO", pReasonBroken
 end TestAssertBroken

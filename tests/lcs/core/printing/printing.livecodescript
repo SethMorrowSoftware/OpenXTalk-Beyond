@@ -422,3 +422,89 @@ on TestThePrinterSettingsCanBeSetAgain
    set the printRanges to tRanges
    TestAssert "the printerOutput as it was", the printerOutput is tOutput
 end TestThePrinterSettingsCanBeSetAgain
+
+private function _PrintRanges pRanges
+   set the printRanges to pRanges
+   return the printRanges
+end _PrintRanges
+
+-- OXT-Beyond: a list that ends in a page of its own, after a comma. The
+-- engine read that page again for ever ("1,2"), or ended when the list was
+-- that page alone ("5").
+on TestThePrintRangesWithSinglePages
+   TestSkipIfNot "desktop"
+
+   local tRanges
+   put the printRanges into tRanges
+   TestAssert "one page", _PrintRanges("5") is "5"
+   TestAssert "two pages", _PrintRanges("1,5") is "1,5"
+   TestAssert "two pages that follow each other", _PrintRanges("1,2") is "1-2"
+   TestAssert "three pages", _PrintRanges("2,4,6") is "2,4,6"
+   TestAssert "a range and a page", _PrintRanges("3-4,9") is "3-4,9"
+   TestAssert "a page and a range", _PrintRanges("1,3-4") is "1,3-4"
+   TestAssert "the dictionary's example", _PrintRanges("1-5,10,12-20") is "1-5,10,12-20"
+   TestAssert "spaces", _PrintRanges(" 1 - 3 , 5") is "1-3,5"
+   set the printRanges to "1-2"
+   TestAssert "all of them", _PrintRanges("all") is "all"
+   set the printRanges to tRanges
+end TestThePrintRangesWithSinglePages
+
+command _TestPrintRangesThatAreNone pRanges
+   set the printRanges to pRanges
+end _TestPrintRangesThatAreNone
+
+-- OXT-Beyond: what is no list of pages is an error and changes nothing, but
+-- for a range with a number after the dash only. That one was always taken,
+-- from whatever number was in memory; it counts from 0 now, as "-3" does.
+on TestThePrintRangesThatAreNone
+   TestSkipIfNot "desktop"
+
+   local tRanges, tBad
+   put the printRanges into tRanges
+   set the printRanges to "3-4"
+   set the itemDelimiter to "|"
+   repeat for each item tBad in "x|1-x|1,x|1,x,3|1-2-3|1-2,x"
+      TestAssertThrow "an error for" && quote & tBad & quote, \
+            "_TestPrintRangesThatAreNone", the long id of me, "EE_PROPERTY_BADPRINTPROP", tBad
+   end repeat
+   TestAssert "the printRanges are as they were", the printRanges is "3-4"
+   TestAssert "nothing before the dash", _PrintRanges("-3") is "0-3"
+   TestAssert "no number before the dash", _PrintRanges("x-3") is "0-3"
+   TestAssert "a page and no number before the dash", _PrintRanges("7,x-3") is "0-3,7"
+   set the printRanges to tRanges
+end TestThePrintRangesThatAreNone
+
+-- OXT-Beyond: the pages of such a list are printed, and no others. Each page
+-- has a link with its number in it, which the PDF keeps as plain text.
+on TestPDFPrinterSinglePages
+   TestSkipIfNot "external", "revpdfprinter"
+
+   local tFile, tStack, tData, tPrinted
+   put TestGetTestBuildFolder() & slash & "test-single-pages.pdf" into tFile
+   if there is a file tFile then
+      delete file tFile
+   end if
+   create stack
+   put it into tStack
+   set the defaultStack to the short name of tStack
+
+   open printing to pdf tFile
+   set the printRanges to "1,4"
+   repeat with i = 1 to 5
+      if i > 1 then print break
+      print link to url ("https://openxtalk.org/page-" & i) with rect 10, 10, 200, 40
+      print card 1 of tStack
+   end repeat
+   close printing
+
+   TestAssert "two single pages make a pdf", there is a file tFile
+   put URL ("binfile:" & tFile) into tData
+   repeat with i = 1 to 5
+      if tData contains ("https://openxtalk.org/page-" & i) then
+         put i & comma after tPrinted
+      end if
+   end repeat
+   TestDiagnostic "pages printed:" && tPrinted
+   TestAssert "the pdf has the two pages of the list", tPrinted is "1,4,"
+   TestAssert "the pdf has no other page", _TestCountOf("/Type /Page" & lf, tData) is 2
+end TestPDFPrinterSinglePages
