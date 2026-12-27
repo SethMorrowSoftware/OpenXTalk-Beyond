@@ -34,7 +34,9 @@ script "org.openxtalk.plugin.xtalkassistant"
 -- always asked about). Undo, next to what was applied in the
 -- conversation, takes it back exactly, and a run on the stack goes back
 -- to the checkpoint saved before it. The Settings switch "Let the model
--- change stacks and run code" takes those two tools away.
+-- change stacks and run code" takes those two tools away. An answer shows
+-- in the window as it is written (xtalkassistant-stream.livecodescript),
+-- and Stop keeps what there is of it.
 --
 -- The key: what the user types or pastes in the Settings dialog is kept in
 -- memory until the IDE quits or the user forgets it, and is never written
@@ -47,8 +49,9 @@ script "org.openxtalk.plugin.xtalkassistant"
 -- Files: this stack (the plugin's lifecycle, its settings, its windows
 -- and the IDE glue), xtalkassistant-core.livecodescript (JSON, the
 -- providers, HTTP, the compile checks, the memory and what the tools
--- read), xtalkassistant-build.livecodescript (what the tools that build
--- and run do, and Undo; both tested by tests/lcs/xtalkassistant),
+-- read), xtalkassistant-stream.livecodescript (answers as they are
+-- written), xtalkassistant-build.livecodescript (what the tools that build
+-- and run do, and Undo; all three tested by tests/lcs/xtalkassistant),
 -- xtalkassistant-window.livecodescript (the window's behavior),
 -- xtalkassistant-settings.livecodescript (the Settings dialog's),
 -- xtalkassistant-errors.livecodescript (the error hook) and
@@ -71,6 +74,8 @@ script "org.openxtalk.plugin.xtalkassistant"
 --    xtaChooseModels, xtaSetIncludeScript, xtaSetProviderByName, xtaSetModel,
 --    xtaMoreMenuPick, xtaNoteClicked, xtaConversationLink, xtaAnswerAsk,
 --    xtaWindowClosed,
+--    xtaAnswerSoFar               (from the library that reads an answer as
+--                                 it is written: what there is of it)
 --    xtaSettingsSave, xtaSettingsGetModels, xtaSettingsForgetKey,
 --    xtaSettingsProvider, xtaSettingsLocal, xtaSettingsService,
 --    xtaSettingsAddressChanged    (the Settings dialog)
@@ -81,6 +86,7 @@ constant kWindow = "revXTalkAssistant"
 constant kTitle = "xTalk Assistant"
 constant kCore = "org.openxtalk.plugin.xtalkassistant-core"
 constant kBuild = "org.openxtalk.plugin.xtalkassistant-build"
+constant kStream = "org.openxtalk.plugin.xtalkassistant-stream"
 constant kWindowBehavior = "org.openxtalk.plugin.xtalkassistant-window"
 constant kErrorHook = "org.openxtalk.plugin.xtalkassistant-errors"
 constant kSettingsWindow = "revXTalkAssistantSettings"
@@ -103,6 +109,7 @@ constant kPrefTimeout = "cXTalkAssistant,timeout"
 -- the server loads it; xtaEnsureContext in the core)
 constant kPrefContextLength = "cXTalkAssistant,contextLength"
 constant kPrefBuild = "cXTalkAssistant,build"
+constant kPrefStream = "cXTalkAssistant,stream"
 constant kPrefPictures = "cXTalkAssistant,pictures"
 -- How hard Claude's models work at an answer (one of xtaEffortNames);
 -- empty, as it is until the user chooses, leaves it to the model
@@ -128,8 +135,8 @@ constant kLeastToolCalls = 10
 constant kMostToolCalls = 100
 constant kPrefToolCalls = "cXTalkAssistant,toolCalls"
 -- The most room an answer cut off at its length limit is asked for again
--- with, in tokens (xtaMoreRoom). Answers are not streamed: one this long
--- takes several minutes to arrive.
+-- with, in tokens (xtaMoreRoom): one this long takes several minutes to
+-- write.
 constant kMostRoom = 32000
 -- The limits of the Settings dialog's numbers: the longest answer, in
 -- tokens (the provider refuses more than its model takes, and says so),
@@ -282,6 +289,15 @@ local sShown
 -- short name; empty when the user had no stack of their own open), which
 -- its tools work on until it is answered (xtaWorkStack)
 local sQuestionStack
+-- The answer that is being written, while a request that shows it so waits
+-- (empty otherwise): its "text" and "thinking" so far, and "round" (which
+-- of the corrections of its code it is, in words, or empty). Once it is
+-- shown (xtaShowConversation, xtaShowLive): "doc", its paragraphs as the
+-- conversation has them, after the "last" one before it; "speaker", who
+-- spoke last before it; "line", the line of that last paragraph; "lines",
+-- how many the conversation has with it; and "code", the runs of its lines
+-- of code (xtaCodeRunsOnce).
+local sLive
 -- While a question is being answered, what the activity row shows: when
 -- it began ("start", the milliseconds), what the assistant is doing
 -- ("phase", in words, and "kind": "wait" for the model, "tool", "check",
@@ -432,6 +448,7 @@ private command xtaShutDown
    put empty into sRunAllowed
    put empty into sRunHeld
    put empty into sUndone
+   put empty into sLive
    xtaStopTicking
    put empty into sWork
    xtaStopErrorHook
@@ -449,6 +466,11 @@ private command xtaShutDown
    end if
    if there is a stack kWindow then
       delete stack kWindow
+   end if
+   -- (a request that waits for its answer ends)
+   if there is a stack kStream and the long id of stack kStream is among the lines of xtaStacksInUse() then
+      xtaStreamForget
+      stop using stack kStream
    end if
    -- The journal goes, with the hidden stacks and the checkpoints: what
    -- was applied stays. While the xTalk MCP Bridge is on they stay too, as
@@ -492,8 +514,9 @@ private function xtaStacksInUse
    return tList
 end xtaStacksInUse
 
--- Loads the core, the library that builds and runs, and the windows'
--- behaviors from this stack's folder.
+-- Loads the core, the libraries that build and run and that read an
+-- answer as it is written, and the windows' behaviors from this stack's
+-- folder.
 private command xtaLoadParts
    local tFolder
    put xtaPluginFolder() into tFolder
@@ -510,6 +533,13 @@ private command xtaLoadParts
       start using stack kBuild
    end if
    set the _ideoverride of stack kBuild to true
+   if there is not a stack kStream then
+      get the short name of stack (tFolder & "/xtalkassistant-stream.livecodescript")
+   end if
+   if the long id of stack kStream is not among the lines of xtaStacksInUse() then
+      start using stack kStream
+   end if
+   set the _ideoverride of stack kStream to true
    if there is not a stack kWindowBehavior then
       get the short name of stack (tFolder & "/xtalkassistant-window.livecodescript")
    end if
@@ -1374,7 +1404,8 @@ end xtaUpdateButtons
 
 -- The pill at the right of the band says what the assistant is doing:
 -- waiting for the user's answer in the bar, waiting for the model
--- (thinking), working with its tools, without a key, or ready
+-- (thinking), showing its answer as it is written, working with its
+-- tools, without a key, or ready
 private command xtaPaintPill
    local tProvider
    if there is not a stack kWindow then
@@ -1385,6 +1416,8 @@ private command xtaPaintPill
       xtaSetPill "Needs you", "wait"
    else if sBusy is true and sWork["kind"] is "wait" then
       xtaSetPill "Thinking", "busy"
+   else if sBusy is true and sWork["kind"] is "write" then
+      xtaSetPill "Writing", "busy"
    else if sBusy is true then
       xtaSetPill "Working", "busy"
    else if xtaKey(tProvider) is empty and xtaBaseUrl(tProvider) is empty then
@@ -1504,9 +1537,10 @@ end xtaSettingsLine
 --
 -- From Send until the question is answered, a row at the foot of the
 -- conversation says what the assistant is doing (waiting for the model,
--- using a tool, checking the code, waiting for the user's answer in the
--- bar), with a spinner, and how long the question has taken so far; the
--- pill says Thinking, Working or Needs you; and the status line says which
+-- writing the answer, using a tool, checking the code, waiting for the
+-- user's answer in the bar), with a spinner, and how long the question has
+-- taken so far; the pill says Thinking, Writing, Working or Needs you; and
+-- the status line says which
 -- model is asked, how many requests the question took and their tokens so
 -- far. The row is redrawn every kTickMilliseconds by a message sent to
 -- this stack, which the engine delivers while it waits for the model and
@@ -1553,9 +1587,10 @@ private command xtaShowActivity pShow
    unlock screen
 end xtaShowActivity
 
--- What the assistant is doing now: pKind "wait" (for the model), "tool",
--- "check" (compiling an answer's code), "ask" (waiting for the user in
--- the bar) or "stop"; pText says it in words
+-- What the assistant is doing now: pKind "wait" (for the model), "write"
+-- (the model writes its answer, or a call to a tool), "tool", "check"
+-- (compiling an answer's code), "ask" (waiting for the user in the bar) or
+-- "stop"; pText says it in words
 private command xtaPhase pKind, pText
    if sBusy is not true then
       exit xtaPhase
@@ -1657,6 +1692,12 @@ private command xtaQuestionLeft
       put sTurns[tCount - 1]["stackPath"] into sTurns[tCount]["stackPath"]
       put sTurns[tCount - 1]["stackName"] into sTurns[tCount]["stackName"]
    end if
+   -- (what was written of an answer on its way stays too; its request is
+   -- ended by the library that waited for it: xtaStreamBeat)
+   if word 1 to -1 of sLive["text"] is not empty then
+      xtaKeepCutOff sLive["text"], sLive["thinking"]
+   end if
+   put empty into sLive
    xtaEndNote "Stopped here: a script that ran meanwhile ended everything that was running (exit to top), this question too."
    if there is not a stack kWindow then
       exit xtaQuestionLeft
@@ -1753,7 +1794,7 @@ end xtaCounted
 
 private command xtaShowConversation
    local tDoc, tEntries, tStates, tIndex, tTurn, tSpeaker, tQuestion, tText, tNew
-   local tWelcome, tScroll, tFollow, tEnd
+   local tWelcome, tScroll, tFollow, tEnd, tLast, tSelected
    if there is not a stack kWindow then
       exit xtaShowConversation
    end if
@@ -1808,6 +1849,18 @@ private command xtaShowConversation
          xtaDocQuestion tDoc, tTurn
          put tIndex into tQuestion
       end repeat
+      -- The answer that is being written, as far as it has come: from here
+      -- on only what changes of it is set again (xtaShowLive)
+      if sLive is an array then
+         put the number of elements of tDoc into tLast
+         put tDoc[tLast] into sLive["last"]
+         put tSpeaker into sLive["speaker"]
+         delete variable sLive["code"]
+         put xtaLiveDoc() into sLive["doc"]
+         repeat with tIndex = 2 to the number of elements of sLive["doc"]
+            put sLive["doc"][tIndex] into tDoc[tLast + tIndex - 1]
+         end repeat
+      end if
       xtaDocMeta tDoc, tQuestion
       xtaDocAdd tDoc, empty, empty
    end if
@@ -1831,10 +1884,18 @@ private command xtaShowConversation
    if not tFollow then
       put (tScroll >= xtaConversationEnd() - kEndSlack) into tFollow
    end if
+   put xtaConversationSelection() into tSelected
    set the styledText of field "Conversation" of stack kWindow to tDoc
+   if sLive is an array and tLast is not empty then
+      -- (the line is counted from the end: what comes after it, all but the
+      -- last, empty paragraph, is a line for each paragraph)
+      put the number of lines of field "Conversation" of stack kWindow into sLive["lines"]
+      put sLive["lines"] - (the number of elements of tDoc - 1 - tLast) into sLive["line"]
+   end if
    unlock messages
    xtaFitScrollbar
    lock messages
+   xtaSelectInConversation tSelected
    put xtaConversationEnd() into tEnd
    if not tFollow then
       -- (what there is now may end before where the user was)
@@ -1860,6 +1921,35 @@ private function xtaConversationEnd
    return the vScroll of field "Conversation" of stack kWindow
 end xtaConversationEnd
 
+-- What the user has selected in the conversation: "from" and "to", its
+-- first and last char, and its "text"; empty when nothing is. Setting the
+-- field's text, or a part of it, takes the selection away, and every step
+-- of an answer sets it: xtaSelectInConversation puts it back.
+private function xtaConversationSelection
+   local tChunk, tSelected
+   put the selectedChunk of field "Conversation" of stack kWindow into tChunk
+   if tChunk is empty or word 4 of tChunk < word 2 of tChunk then
+      return empty
+   end if
+   put word 2 of tChunk into tSelected["from"]
+   put word 4 of tChunk into tSelected["to"]
+   put the selectedText of field "Conversation" of stack kWindow into tSelected["text"]
+   return tSelected
+end xtaConversationSelection
+
+-- Selects again what was selected (pSelected, from xtaConversationSelection),
+-- when it is still there. This scrolls to it: the caller sets the scroll
+-- after it, and locks the messages.
+private command xtaSelectInConversation pSelected
+   if pSelected is not an array then
+      exit xtaSelectInConversation
+   end if
+   set the caseSensitive to true
+   if char pSelected["from"] to pSelected["to"] of field "Conversation" of stack kWindow is pSelected["text"] then
+      select char pSelected["from"] to pSelected["to"] of field "Conversation" of stack kWindow
+   end if
+end xtaSelectInConversation
+
 -- The conversation's scrollbar, only while it has more than it shows
 -- (measured with the scrollbar, so that taking it away cannot make the
 -- text longer than the field)
@@ -1871,6 +1961,216 @@ private command xtaFitScrollbar
    end if
    unlock messages
 end xtaFitScrollbar
+
+-- What there is so far of the answer that is being written (pSoFar: "text",
+-- "thinking", "doing" and "tool", from xtaStreamPost, a few times a second
+-- at most): the conversation shows it, and the activity row says what the
+-- model is doing.
+on xtaAnswerSoFar pSoFar
+   local tKind, tPhase
+   if sLive is not an array or sBusy is not true or sStopAsked is true or pSoFar is not an array then
+      exit xtaAnswerSoFar
+   end if
+   put pSoFar["text"] into sLive["text"]
+   put pSoFar["thinking"] into sLive["thinking"]
+   -- (a window that is closed meanwhile shows it when it opens again)
+   if not xtaWindowIsOpen() then
+      exit xtaAnswerSoFar
+   end if
+   put "write" into tKind
+   switch pSoFar["doing"]
+      case "writing"
+         put "Writing" & sLive["round"] into tPhase
+         break
+      case "tool"
+         put "Writing a call to" && pSoFar["tool"] into tPhase
+         break
+      case "thinking"
+         put "wait" into tKind
+         put "Thinking" into tPhase
+         break
+   end switch
+   if tPhase is not empty and tPhase is not sWork["phase"] then
+      xtaPhase tKind, tPhase
+   end if
+   xtaShowLive
+end xtaAnswerSoFar
+
+-- Shows the answer that is being written as it is now. Only the lines that
+-- are not as they were are set again, and words that only go on at the end
+-- of the last line are put after it: laying out a whole conversation of 60
+-- turns took a sixth of a second and more, which the IDE stood still for,
+-- several times a second. The conversation goes on to its end when it was
+-- there, and stays where the user is reading otherwise.
+private command xtaShowLive
+   local tDoc, tCount, tShown, tFrom, tTo, tIndex, tPart, tMore, tScroll, tFollow, tSelected
+   -- (what the user is selecting, or scrolling, with the mouse would be
+   -- taken out of their hand: it is shown a moment later)
+   if the mouse is down then
+      exit xtaShowLive
+   end if
+   if sLive["doc"] is not an array or the number of lines of field "Conversation" of stack kWindow is not sLive["lines"] then
+      xtaShowConversation
+      exit xtaShowLive
+   end if
+   put xtaLiveDoc() into tDoc
+   put the number of elements of tDoc into tCount
+   put the number of elements of sLive["doc"] into tShown
+   set the caseSensitive to true
+   put 1 into tFrom
+   repeat while tFrom <= tCount and tFrom <= tShown and tDoc[tFrom] is sLive["doc"][tFrom]
+      add 1 to tFrom
+   end repeat
+   if tFrom > tCount and tFrom > tShown then
+      exit xtaShowLive
+   end if
+   -- (one that is there is always set again: those that are new go with it)
+   put min(tFrom, tCount, tShown) into tFrom
+   if tFrom is tCount and tFrom is tShown then
+      put xtaWordsAdded(sLive["doc"][tFrom], tDoc[tFrom]) into tMore
+   end if
+   lock screen
+   lock messages
+   put the vScroll of field "Conversation" of stack kWindow into tScroll
+   put (sShown["end"] is true and tScroll is sShown["scroll"]) into tFollow
+   if not tFollow then
+      put (tScroll >= xtaConversationEnd() - kEndSlack) into tFollow
+   end if
+   put xtaConversationSelection() into tSelected
+   put sLive["line"] + tShown - 1 into tTo
+   if tMore is not empty then
+      put tMore after line tTo of field "Conversation" of stack kWindow
+   else
+      repeat with tIndex = tFrom to tCount
+         put tDoc[tIndex] into tPart[tIndex - tFrom + 1]
+      end repeat
+      set the styledText of line (sLive["line"] + tFrom - 1) to tTo of field "Conversation" of stack kWindow to tPart
+   end if
+   put tDoc into sLive["doc"]
+   add tCount - tShown to sLive["lines"]
+   if not the vScrollbar of field "Conversation" of stack kWindow then
+      xtaFitScrollbar
+      lock messages
+   end if
+   xtaSelectInConversation tSelected
+   if tFollow then
+      get xtaConversationEnd()
+   else
+      set the vScroll of field "Conversation" of stack kWindow to tScroll
+   end if
+   unlock messages
+   put tFollow into sShown["end"]
+   put the vScroll of field "Conversation" of stack kWindow into sShown["scroll"]
+   unlock screen
+end xtaShowLive
+
+-- What the paragraph pNow has more than pBefore at the end of its last
+-- run, when that is all that is different; empty otherwise
+private function xtaWordsAdded pBefore, pNow
+   local tRun, tMore
+   set the caseSensitive to true
+   put the number of elements of pBefore["runs"] into tRun
+   if pBefore["runs"][tRun]["text"] is empty then
+      return empty
+   end if
+   put codeunit (the number of codeunits of pBefore["runs"][tRun]["text"] + 1) to -1 of pNow["runs"][tRun]["text"] into tMore
+   put tMore after pBefore["runs"][tRun]["text"]
+   if pBefore is not pNow then
+      return empty
+   end if
+   return tMore
+end xtaWordsAdded
+
+-- The paragraphs of the answer that is being written, as xtaShowConversation
+-- would make them of the whole one, after the last paragraph before it
+-- (the first here, so that there is always one that is as it was)
+private function xtaLiveDoc
+   local tDoc, tSpeaker, tTurn, tText, tNew
+   put sLive["last"] into tDoc[1]
+   put sLive["speaker"] into tSpeaker
+   put sLive["thinking"] into tTurn["thinking"]
+   xtaDocThinking tDoc, tSpeaker, tTurn
+   put xtaLiveText(sLive["text"]) into tText
+   if tText is not empty then
+      xtaDocSpeaker tDoc, tSpeaker, "xTalk Assistant"
+      put the result into tNew
+      xtaDocAnswer tDoc, tText, the number of elements of sTurns + 1, xtaUi("Ink"), tNew
+   end if
+   return tDoc
+end xtaLiveDoc
+
+-- What is shown of pText, an answer that is being written: as it will be
+-- shown when it is whole, as far as can be told. `code` and **bold** are
+-- closed at the end of its last line (xtaClosedMarks), and a last line that
+-- so far is only the marks that begin one (of a code block, a list, a
+-- heading, a rule) waits for what follows them: both would show their marks
+-- for a moment, and then change.
+private function xtaLiveText pText
+   local tLine, tLast, tInCode
+   if pText is empty then
+      return empty
+   end if
+   put false into tInCode
+   repeat for each line tLine in pText
+      put word 1 to -1 of tLine into tLast
+      if tLast begins with "```" then
+         put not tInCode into tInCode
+      end if
+   end repeat
+   if the last char of pText is not return then
+      if tLast begins with "```" or "```" begins with tLast then
+         delete the last line of pText
+      else if not tInCode then
+         put xtaClosedMarks(the last line of pText) into tLine
+         if matchText(tLine, "^\s*([#>*+_-]+|[0-9]+[.)]?)?\s*$") then
+            delete the last line of pText
+         else
+            put tLine into the last line of pText
+         end if
+      end if
+   end if
+   return xtaWithoutMemoryBlocks(pText)
+end xtaLiveText
+
+-- pLine, the last line of an answer that is being written, with the `code`
+-- or **bold** that it has begun and not closed closed at its end; a mark
+-- with nothing after it yet is left out
+private function xtaClosedMarks pLine
+   local tFrom, tCode, tBold, tMark, tAt, tEnd
+   put 1 into tFrom
+   repeat forever
+      put xtaFindAfter("`", pLine, tFrom) into tCode
+      put xtaFindAfter("**", pLine, tFrom) into tBold
+      if tCode is 0 and tBold is 0 then
+         exit repeat
+      end if
+      if tBold is 0 or (tCode > 0 and tCode < tBold) then
+         put "`" into tMark
+         put tCode into tAt
+      else
+         put "**" into tMark
+         put tBold into tAt
+      end if
+      put tAt + the number of chars of tMark into tFrom
+      put xtaFindAfter(tMark, pLine, tFrom) into tEnd
+      if tEnd is 0 then
+         if tFrom > the number of chars of pLine then
+            return char 1 to tAt - 1 of pLine
+         end if
+         if tMark is "**" and the last char of pLine is "*" then
+            -- (the first half of the mark that closes it)
+            delete the last char of pLine
+         end if
+         return pLine & tMark
+      end if
+      put tEnd + the number of chars of tMark into tFrom
+   end repeat
+   if pLine ends with " *" then
+      -- (the first half of a mark)
+      delete the last char of pLine
+   end if
+   return pLine
+end xtaClosedMarks
 
 -- Begins a block of pName's (a label) unless xSpeaker, who spoke last,
 -- is pName already. The result is true when a block was begun.
@@ -2662,7 +2962,7 @@ private command xtaDocAnswer @xDoc, pText, pTurn, pInk, pNew
       if tInCode then
          -- xTalk in Learn's colours, anything else in the code's ink
          if xtaIsXTalkLang(tLang) then
-            xtaDocAdd xDoc, xtaCodeRuns(tLine, tCode), tCodePara
+            xtaDocAdd xDoc, xtaCodeRunsOnce(tLine, tCode, pTurn), tCodePara
          else
             xtaDocLine xDoc, tLine, tCode, tCodePara
          end if
@@ -2794,6 +3094,26 @@ private function xtaCodeRuns pLine, pBase
    return tRuns
 end xtaCodeRuns
 
+-- The runs of a line of xTalk in the answer of turn pTurn (xtaCodeRuns).
+-- Those of the answer that is being written are kept until the whole
+-- conversation is drawn again: it is laid out at every step, and most of
+-- that time went into colouring the same lines of code each time.
+private function xtaCodeRunsOnce pLine, pBase, pTurn
+   local tRuns, tKey
+   if sLive is not an array or pTurn is not the number of elements of sTurns + 1 then
+      return xtaCodeRuns(pLine, pBase)
+   end if
+   -- (keys are told apart by their capitals only then)
+   set the caseSensitive to true
+   put "=" & pLine into tKey
+   put sLive["code"][tKey] into tRuns
+   if tRuns is not an array then
+      put xtaCodeRuns(pLine, pBase) into tRuns
+      put tRuns into sLive["code"][tKey]
+   end if
+   return tRuns
+end xtaCodeRunsOnce
+
 -- A character of a word of xTalk, as Learn reads one ("is in" ignores
 -- case, so this takes capitals too)
 private function xtaIsCodeWordChar pChar
@@ -2884,6 +3204,12 @@ private function xtaSettings
    put sModelMenus[tProvider & ",info"][tSettings["model"]] into tSettings["modelInfo"]
    return tSettings
 end xtaSettings
+
+-- Whether an answer is asked for, and shown, as it is written: it is
+-- unless the user turned that off in the Settings
+private function xtaStreamOn
+   return revIDEGetPreference(kPrefStream) is not false
+end xtaStreamOn
 
 -- The effort the user chose for Claude's models in the Settings (one of
 -- xtaEffortNames), or empty: the model then works as hard as it does by
@@ -6190,13 +6516,25 @@ on xtaConversationLink pLink
 end xtaConversationLink
 
 -- Copy or Insert (pAction) over block pBlock of the answer of turn pTurn,
--- numbered as the conversation numbers them (xtaDocAnswer)
+-- numbered as the conversation numbers them (xtaDocAnswer). A block of the
+-- answer that is being written can be taken once it is whole.
 private command xtaCodeLink pAction, pTurn, pBlock
-   local tBlocks, tCode
-   if pTurn is not an integer or pBlock is not an integer or sTurns[pTurn]["role"] is not "assistant" then
+   local tBlocks, tCode, tText
+   if pTurn is not an integer or pBlock is not an integer then
       exit xtaCodeLink
    end if
-   put xtaCodeBlocks(xtaWithoutMemoryBlocks(sTurns[pTurn]["text"])) into tBlocks
+   if sLive is an array and pTurn is the number of elements of sTurns + 1 then
+      put xtaWithoutMemoryBlocks(sLive["text"]) into tText
+      if xtaFenceCount(tText) < 2 * pBlock then
+         xtaStatus "This code is still being written.", "warn"
+         exit xtaCodeLink
+      end if
+   else if sTurns[pTurn]["role"] is "assistant" then
+      put xtaWithoutMemoryBlocks(sTurns[pTurn]["text"]) into tText
+   else
+      exit xtaCodeLink
+   end if
+   put xtaCodeBlocks(tText) into tBlocks
    if pBlock < 1 or pBlock > the number of elements of tBlocks then
       exit xtaCodeLink
    end if
@@ -6212,6 +6550,18 @@ private command xtaCodeLink pAction, pTurn, pBlock
    end if
    xtaInsertText tCode
 end xtaCodeLink
+
+-- How many lines of pText begin or end a code block
+private function xtaFenceCount pText
+   local tLine, tCount
+   put 0 into tCount
+   repeat for each line tLine in pText
+      if word 1 to -1 of tLine begins with "```" then
+         add 1 to tCount
+      end if
+   end repeat
+   return tCount
+end xtaFenceCount
 
 -- True while the library that changes and runs is loaded (from when the
 -- window is first opened until the assistant is turned off)
@@ -6678,7 +7028,9 @@ end xtaEscape
 -- goes back to the model with the errors, as a turn of the conversation the
 -- user sees ("Compile check"), until the code compiles, the fix rounds are
 -- used up, the model sends the same code again or none, or the user presses
--- Stop. A task that ended before it was done says why under what was
+-- Stop. An answer shows as it is written (xtaAnswerSoFar), and one that
+-- ended before it was whole stays as far as it came (xtaKeepCutOff). A task
+-- that ended before it was done says why under what was
 -- answered (xtaEndNote). pQuestion, when given, is asked in place of what
 -- is in the prompt, which stays as it is (xtaGoOn).
 on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
@@ -6687,7 +7039,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
    local tIn, tOut, tCached, tAnswered, tError, tTools, tCalls, tCall, tResults
    local tToolCalls, tRefusals, tRefusedNow, tSpent, tKind, tQuestion, tStats, tStopped
    local tSettings, tRoom, tMore, tAgain, tCutNote, tCallName, tRefused, tCrash
-   local tTries, tBudget, tSkipped, tClosed, tWhy
+   local tTries, tBudget, tSkipped, tClosed, tWhy, tShownLive, tKept
    if sBusy is true or there is not a stack kWindow then
       exit xtaSendPrompt
    end if
@@ -6771,6 +7123,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
    put 0 into tOut
    put 0 into tCached
    put false into tAnswered
+   put false into tKept
    put sShutDowns into tShutDowns
    -- An error thrown on the way (by a tool, the conversation's display, a
    -- check) ends the question as one the server refused would: before, it
@@ -6794,12 +7147,38 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
       if tRoom is not empty then
          put tRoom into tSettings["maxTokens"]
       end if
+      -- The window shows the answer as it is written (xtaAnswerSoFar)
+      put empty into sLive
+      if xtaStreamOn() then
+         put true into tSettings["stream"]
+         put "xtaAnswerSoFar" into tSettings["tell"]["message"]
+         put the long id of me into tSettings["tell"]["object"]
+         put empty into sLive["text"]
+         if tRound > 0 then
+            put " (round" && tRound && "of" && tRounds & ")" into sLive["round"]
+         end if
+      end if
       put xtaAsk(tSettings, tSystem, xtaTurnsToSend(), tTools) into tReply
       if sShutDowns is not tShutDowns then
          exit xtaSendPrompt
       end if
+      put (the number of elements of sLive["doc"] > 1) into tShownLive
+      put empty into sLive
       add 1 to sWork["requests"]
       if tReply["ok"] is not true then
+         -- What was written before it ended (Stop, a lost connection, an
+         -- error on the way) stays, as an answer cut off there
+         if word 1 to -1 of tReply["written"] is not empty then
+            xtaKeepCutOff tReply["written"], tReply["thinking"]
+            put true into tAnswered
+            put true into tKept
+            exit repeat
+         end if
+         if tShownLive then
+            -- (what the model thought before it failed goes: it may be
+            -- asked again)
+            xtaShowConversation
+         end if
          -- A server of the user's own whose model cannot take tools: asked
          -- again without them, and so until the assistant is turned off
          if tTools is not empty and xtaToolsRefused(tProvider, tReply) then
@@ -6852,6 +7231,9 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
                -- Short enough for the activity row beside its clock
                put "Cut off at" && xtaRoom(tProvider, tRoom) && "tokens: asking again with room for" && tMore into tAgain
                put tMore into tRoom
+               if tShownLive then
+                  xtaShowConversation
+               end if
                next repeat
             end if
          end if
@@ -7018,13 +7400,22 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
    put false into sBusy
    put false into sStopAsked
    xtaWorkEnd
+   -- (an error of its own while an answer was being written: what there was
+   -- of it stays)
+   if tCrash is not empty and word 1 to -1 of sLive["text"] is not empty then
+      xtaKeepCutOff sLive["text"], sLive["thinking"]
+      put true into tAnswered
+   end if
+   put empty into sLive
    if tCrash is not empty then
       put "The question stopped on an error in the xTalk Assistant:" && tCrash & "." & return & return & \
             "What was answered before it stays in the conversation; you can ask again." into tError
    else if tReply["ok"] is not true then
       -- A request the user stopped is no error: nothing is to be said
       -- about it but that it stopped
-      if tReply["stopped"] is not true and not (tStopped and tReply["retry"] is true) then
+      -- (and a connection that was lost while the answer was being written
+      -- is said under what there is of it)
+      if tReply["stopped"] is not true and not (tStopped and tReply["retry"] is true) and tReply["lost"] is not true then
          put tReply["error"] into tError
       end if
       -- The turn that was not answered is taken back: the question stays in
@@ -7032,7 +7423,7 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
       -- answer before it stays. The results of tools stay, as their calls
       -- did: the next question sends them.
       put the number of elements of sTurns into tCount
-      if sTurns[tCount]["kind"] is not "tools" then
+      if not tKept and sTurns[tCount]["kind"] is not "tools" then
          -- What the user undid goes with the next question instead
          if sTurns[tCount]["undone"] is not empty then
             put sTurns[tCount]["undone"] before sUndone
@@ -7054,6 +7445,8 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
       else if tReply["ok"] is not true then
          if tReply["stopped"] is true or tStopped then
             put "Stopped here: you pressed Stop." into tWhy
+         else if tReply["lost"] is true then
+            put "Stopped here: the connection to the server was lost." into tWhy
          else
             put "Stopped here on an error:" && line 1 of tReply["error"] into tWhy
          end if
@@ -7105,7 +7498,10 @@ on xtaSendPrompt pAttach, pAttachName, pWithScript, pQuestion
          put xtaDot() & "the provider paused the answer" after tStatus
          put "warn" into tKind
       end if
-      if tCrash is not empty then
+      if tKept and tReply["lost"] is true and not tStopped then
+         put xtaDot() & "the connection was lost" after tStatus
+         put "warn" into tKind
+      else if tCrash is not empty or (tKept and tError is not empty) then
          put xtaDot() & "stopped on an error" after tStatus
          put "warn" into tKind
       else if tSpent then
@@ -7552,6 +7948,36 @@ private command xtaKeepReply pTurn, pReply
    put pReply["blocks"] into sTurns[pTurn]["blocks"]
    put xtaLastPrefixKey() into sTurns[pTurn]["blocksKey"]
 end xtaKeepReply
+
+-- Keeps what was written of an answer that ended before it was whole
+-- (Stop, an error on the way, a lost connection) as an answer of the
+-- conversation: pText, its text, which is all of it that goes back to the
+-- model (it takes no half thinking block and no half call back), and
+-- pThinking, the summary of what the model thought before it, for the
+-- window. Why it ends there goes under it with "Go on" (xtaEndNote).
+private command xtaKeepCutOff pText, pThinking
+   local tCount, tQuestion, tWhole
+   -- (its tokens are not known, so what the question cost is not either)
+   put xtaNewestQuestion() into tQuestion
+   if tQuestion > 0 then
+      put true into sTurns[tQuestion]["spent"]["noPrice"]
+   end if
+   put the number of elements of sTurns + 1 into tCount
+   put "assistant" into sTurns[tCount]["role"]
+   put pText into sTurns[tCount]["text"]
+   if pThinking is not empty then
+      put pThinking into sTurns[tCount]["thinking"]
+   end if
+   put sTurns[tCount - 1]["stackPath"] into sTurns[tCount]["stackPath"]
+   put sTurns[tCount - 1]["stackName"] into sTurns[tCount]["stackName"]
+   -- (its last line may be half of one: no note is offered from it)
+   put pText into tWhole
+   if the last char of tWhole is not return then
+      delete the last line of tWhole
+   end if
+   put xtaMemoryProposals(tWhole) into sTurns[tCount]["notes"]
+   put xtaXTalkBlocks(xtaCodeBlocks(pText)) into sLastCode
+end xtaKeepCutOff
 
 -- True when Anthropic refused the request because of the thinking sent
 -- back with it (a thinking block it takes for another conversation's),

@@ -2681,7 +2681,9 @@ end TestStopEndsTheWaitToAskAgain
 
 -- Where libURL has no way to end a request (an older one, or another
 -- engine's), Stop works as it did: the answer on its way is waited for,
--- and the tools it asks for are not used
+-- and the tools it asks for are not used. (So it is for an answer that
+-- comes in one piece: a request for one that shows as it is written does
+-- not go through libURL, and Stop ends it everywhere.)
 on TestStopWaitsWhereARequestCannotBeEnded
    local tPort, tCalls
    create invisible stack "xtaTestNoCancel"
@@ -2692,6 +2694,7 @@ on TestStopWaitsWhereARequestCannotBeEnded
    put TestStartServer("200 OK", TestToolAnswer(tCalls)) into tPort
    TestQueueAnswer "200 OK", TestAnswer("Done.")
    TestOpenTheWindow "http://127.0.0.1:" & tPort
+   revIDESetPreference "cXTalkAssistant,stream", false
    put true into sPressEscape
    put "What went wrong?" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
@@ -6945,3 +6948,733 @@ on TestARunThatWasStoppedIsAskedAboutNextTime
    TestAssert "and runs when the user says so", TestToldOfRun(3) contains "no error" and the cReached of stack "xtaTestOther" is true
    TestDeleteStacks "xtaTestWork,xtaTestOther"
 end TestARunThatWasStoppedIsAskedAboutNextTime
+
+--------------------------------------------------------------------------------
+-- Answers that show as they are written
+--
+-- A server of this process sends an answer in parts, as Anthropic streams
+-- it. It sends a part once the window shows the one before it, so that
+-- nothing here depends on how fast the computer is, and notes what the
+-- window showed then (sSeen).
+
+-- The answers, by request: "parts", keys 1 to N, each with its "bytes",
+-- what the window is to show of it ("shows", in the conversation or in the
+-- activity row) before the next is sent, and the message that is sent to
+-- this stack then ("then"); and "end": "hold" leaves the connection open.
+-- What the window showed after each part, by request and part; what was
+-- asked, by request, and how many requests came; the connections that have
+-- ended (as this end of them heard it); and what a step of a test notes
+local sStreams, sSeen, sStreamAsked, sStreamCount, sStreamGone, sStep
+
+private function TestStartStream
+   delete variable sStreams
+   delete variable sSeen
+   delete variable sStreamAsked
+   delete variable sStep
+   put 0 into sStreamCount
+   put empty into sStreamGone
+   TestSkipIfNot "sockets"
+   accept connections on port 0 with message "xtaTestStreamAccept"
+   put it & return after sServers
+   return it
+end TestStartStream
+
+on xtaTestStreamAccept pSocket
+   read from socket pSocket until crlf & crlf with message "xtaTestStreamHead"
+end xtaTestStreamAccept
+
+on xtaTestStreamHead pSocket, pData
+   local tLine
+   add 1 to sStreamCount
+   put pData into sStreamAsked[sStreamCount]
+   repeat for each line tLine in pData
+      if tLine begins with "Content-Length:" then
+         read from socket pSocket for (word 2 of tLine) bytes with message "xtaTestStreamBody"
+      end if
+   end repeat
+end xtaTestStreamHead
+
+on xtaTestStreamBody pSocket, pData
+   put pData after sStreamAsked[sStreamCount]
+   -- (hears it when the window ends the connection)
+   read from socket pSocket with message "xtaTestStreamMore"
+   xtaTestStreamSend pSocket, sStreamCount, 1
+end xtaTestStreamBody
+
+on xtaTestStreamMore pSocket, pData
+end xtaTestStreamMore
+
+on socketClosed pSocket
+   put pSocket & return after sStreamGone
+end socketClosed
+
+on socketError pSocket, pError
+   put pSocket && pError & return after sStreamGone
+end socketError
+
+-- Sends part pPart of the answer to request pRequest
+on xtaTestStreamSend pSocket, pRequest, pPart
+   if pSocket is not among the lines of the openSockets then
+      exit xtaTestStreamSend
+   end if
+   if sStep["wait"] is true then
+      -- (what the test does meanwhile is not done yet)
+      send "xtaTestStreamSend pSocket, pRequest, pPart" to me in 20 milliseconds
+      exit xtaTestStreamSend
+   end if
+   if pPart > the number of elements of sStreams[pRequest]["parts"] then
+      if sStreams[pRequest]["end"] is not "hold" then
+         close socket pSocket
+      end if
+      exit xtaTestStreamSend
+   end if
+   write sStreams[pRequest]["parts"][pPart]["bytes"] to socket pSocket
+   xtaTestStreamStep pSocket, pRequest, pPart, the milliseconds
+end xtaTestStreamSend
+
+-- Waits until the window shows part pPart (10 seconds at most, for a slow
+-- computer), notes what it shows, does what the test does then, and goes
+-- on to the next part
+on xtaTestStreamStep pSocket, pRequest, pPart, pSince
+   local tShows
+   put sStreams[pRequest]["parts"][pPart]["shows"] into tShows
+   if tShows is not empty and the milliseconds - pSince < 10000 and there is a stack kWindow then
+      if not (field "Conversation" of stack kWindow contains tShows or field "Activity" of stack kWindow contains tShows) then
+         send "xtaTestStreamStep pSocket, pRequest, pPart, pSince" to me in 20 milliseconds
+         exit xtaTestStreamStep
+      end if
+   end if
+   put TestWindowNow() into sSeen[pRequest][pPart]
+   if sStreams[pRequest]["parts"][pPart]["then"] is not empty then
+      send sStreams[pRequest]["parts"][pPart]["then"] to me
+   end if
+   send "xtaTestStreamSend pSocket, pRequest, pPart + 1" to me in 20 milliseconds
+end xtaTestStreamStep
+
+-- What the window shows now
+private function TestWindowNow
+   local tNow
+   if there is not a stack kWindow then
+      return empty
+   end if
+   put field "Conversation" of stack kWindow into tNow["conversation"]
+   put the styledText of field "Conversation" of stack kWindow into tNow["styled"]
+   put field "Activity" of stack kWindow into tNow["activity"]
+   put field "Pill" of stack kWindow into tNow["pill"]
+   put the label of button "Send" of stack kWindow into tNow["send"]
+   put the vScroll of field "Conversation" of stack kWindow into tNow["scroll"]
+   put TestConversationEnd() into tNow["end"]
+   put the selectedChunk of field "Conversation" of stack kWindow into tNow["selected"]
+   put the selectedChunk of field "Prompt" of stack kWindow into tNow["caret"]
+   return tNow
+end TestWindowNow
+
+-- One more part of the answer to request pRequest: pBytes; pShows, what
+-- the window is to show then; and pThen, what is done then
+private command TestSend pRequest, pBytes, pShows, pThen
+   local tPart
+   put the number of elements of sStreams[pRequest]["parts"] + 1 into tPart
+   if tPart is 1 then
+      put "HTTP/1.1 200 OK" & crlf & "Content-Type: text/event-stream; charset=utf-8" & crlf & "Connection: close" & crlf & crlf before pBytes
+   end if
+   put textEncode(pBytes, "UTF-8") into sStreams[pRequest]["parts"][tPart]["bytes"]
+   put pShows into sStreams[pRequest]["parts"][tPart]["shows"]
+   put pThen into sStreams[pRequest]["parts"][tPart]["then"]
+end TestSend
+
+-- An answer to request pRequest that comes in one piece (JSON)
+private command TestSendWhole pRequest, pJson
+   put textEncode("HTTP/1.1 200 OK" & crlf & "Content-Type: application/json" & crlf & "Connection: close" & crlf & crlf & pJson, "UTF-8") \
+         into sStreams[pRequest]["parts"][1]["bytes"]
+end TestSendWhole
+
+-- An event as Anthropic sends it: its name, and the other members of its
+-- data (JSON)
+private function TestEvent pName, pMembers
+   if pMembers is not empty then
+      put comma before pMembers
+   end if
+   return "event: " & pName & lf & "data: {" & TestQ("type") & ":" & TestQ(pName) & pMembers & "}" & lf & lf
+end TestEvent
+
+-- The events an answer is made of: how it begins; a block of it, as it is
+-- at first (pBlock, JSON); more of block pIndex, its "text", its
+-- "thinking" or the input of its call ("partial_json"); and how it ends
+private function TestAnswerBegins
+   return TestEvent("message_start", TestQ("message") & ":{" & TestQ("role") & ":" & TestQ("assistant") & "," & TestQ("content") & ":[]," & \
+         TestQ("usage") & ":{" & TestQ("input_tokens") & ":10," & TestQ("cache_read_input_tokens") & ":5000," & TestQ("output_tokens") & ":1}}")
+end TestAnswerBegins
+
+private function TestBlockBegins pIndex, pBlock
+   return TestEvent("content_block_start", TestQ("index") & ":" & pIndex & "," & TestQ("content_block") & ":" & pBlock)
+end TestBlockBegins
+
+private function TestMoreOf pIndex, pKind, pText
+   local tName
+   switch pKind
+      case "thinking"
+         put "thinking_delta" into tName
+         break
+      case "signature"
+         put "signature_delta" into tName
+         break
+      case "partial_json"
+         put "input_json_delta" into tName
+         break
+      default
+         put "text_delta" into tName
+   end switch
+   return TestEvent("content_block_delta", TestQ("index") & ":" & pIndex & "," & TestQ("delta") & ":{" & TestQ("type") & ":" & TestQ(tName) & "," & \
+         TestQ(pKind) & ":" & TestQ(pText) & "}")
+end TestMoreOf
+
+private function TestBlockEnds pIndex
+   return TestEvent("content_block_stop", TestQ("index") & ":" & pIndex)
+end TestBlockEnds
+
+private function TestAnswerEnds pStop
+   return TestEvent("message_delta", TestQ("delta") & ":{" & TestQ("stop_reason") & ":" & TestQ(pStop) & "}," & \
+         TestQ("usage") & ":{" & TestQ("output_tokens") & ":20}") & TestEvent("message_stop")
+end TestAnswerEnds
+
+-- An answer that is one block of text: how it begins, with pText, and how
+-- it ends
+private function TestTextBegins pText
+   return TestAnswerBegins() & TestBlockBegins(0, TestTextBlock(empty)) & TestMoreOf(0, "text", pText)
+end TestTextBegins
+
+private function TestTextEnds
+   return TestBlockEnds(0) & TestAnswerEnds("end_turn")
+end TestTextEnds
+
+-- An answer that thinks first (block 0, whole), and then begins a block of
+-- text with pText
+private function TestThinksAndBegins pThinking, pText
+   return TestThinks(pThinking) & TestMoreOf(0, "signature", "c2ln") & TestBlockEnds(0) & \
+         TestBlockBegins(1, TestTextBlock(empty)) & TestMoreOf(1, "text", pText)
+end TestThinksAndBegins
+
+private function TestThinks pThinking
+   return TestAnswerBegins() & TestBlockBegins(0, "{" & TestQ("type") & ":" & TestQ("thinking") & "," & TestQ("thinking") & ":" & TestQ(empty) & "," & \
+         TestQ("signature") & ":" & TestQ(empty) & "}") & TestMoreOf(0, "thinking", pThinking)
+end TestThinks
+
+-- A call of pTool (block pIndex) with pInput, as much of it as there is
+private function TestCallBegins pIndex, pTool, pInput
+   return TestBlockBegins(pIndex, "{" & TestQ("type") & ":" & TestQ("tool_use") & "," & TestQ("id") & ":" & TestQ("toolu_1") & "," & \
+         TestQ("name") & ":" & TestQ(pTool) & "," & TestQ("input") & ":{}}") & TestMoreOf(pIndex, "partial_json", pInput)
+end TestCallBegins
+
+-- pStyled, a field's styledText, without the last pLast of its paragraphs
+private function TestAllBut pStyled, pLast
+   local tIndex, tCount
+   put the number of elements of pStyled into tCount
+   repeat with tIndex = tCount down to max(1, tCount - pLast + 1)
+      delete variable pStyled[tIndex]
+   end repeat
+   return pStyled
+end TestAllBut
+
+-- Asks pQuestion, and waits for what comes of it
+private command TestAskIt pQuestion
+   put pQuestion into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+end TestAskIt
+
+-- Waits until the server's end of a connection has seen it end, 5 seconds
+-- at most. A test server's connection that the window closed is seen so.
+private function TestTheConnectionEnded
+   local tStart
+   put the milliseconds into tStart
+   repeat until sStreamGone is not empty or the milliseconds - tStart > 5000
+      wait 20 milliseconds with messages
+   end repeat
+   return sStreamGone is not empty
+end TestTheConnectionEnded
+
+-- Stop, as the user presses it, and when
+on xtaTestStreamStop
+   put the milliseconds into sStep["stopped"]
+   dispatch "xtaSendOrStop" to stack kMain
+end xtaTestStreamStop
+
+-- The answer is in the window while the server still has the rest of it.
+-- Whole, it looks as it did while it was written, and as one that came in
+-- one piece looks
+on TestAnAnswerShowsAsItIsWritten
+   local tPort, tFirst, tSecond, tThird, tText, tStreamed, tStatus, tAsked
+   put "Use **a field** and its `lockText`:" & return & return & "- one *thing*" & return into tFirst
+   put "- another" & return & return & "```livecodescript" & return & "on mouseUp" & return & "   beep -- once" & return into tSecond
+   -- (a line of code that is one before it but for its capitals)
+   put "   Beep -- ONCE" & return & "end mouseUp" & return & "```" & return & "That is all, caf" & numToCodepoint(233) & "." into tThird
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins(tFirst), "one thing"
+   TestSend 1, TestMoreOf(0, "text", tSecond), "beep -- once"
+   TestSend 1, TestMoreOf(0, "text", tThird), "That is all"
+   TestSend 1, TestTextEnds()
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   put the styledText of field "Conversation" of stack kWindow into tStreamed
+   put field "Status" of stack kWindow into tStatus
+   TestDiagnostic sSeen[1][1]["conversation"]
+   TestDiagnostic sSeen[1][2]["conversation"]
+   TestAssert "asked once, for the answer as it is written", sStreamCount is 1 and TestBodyOf(sStreamAsked[1]) contains (TestQ("stream") & ":true")
+   TestAssert "the first of it shows before the rest is sent", sSeen[1][1]["conversation"] contains "Use a field and its lockText:" \
+         and not (sSeen[1][1]["conversation"] contains "beep")
+   TestAssert "under the assistant's name", "xTalk Assistant" is among the lines of sSeen[1][1]["conversation"]
+   TestAssert "code shows as code, under its header", sSeen[1][2]["conversation"] contains "xTalk Script     Copy   Insert" \
+         and "   beep -- once" is among the lines of sSeen[1][2]["conversation"] and not (sSeen[1][2]["conversation"] contains "```")
+   TestAssert "the window says that it is being written, and can stop it", sSeen[1][1]["activity"] is "Writing" \
+         and sSeen[1][1]["pill"] is "Writing" and sSeen[1][1]["send"] is "Stop"
+   set the caseSensitive to true
+   -- (the last paragraph is empty; before it, now, stand what it took and
+   -- that its code compiles)
+   TestAssert "whole, it looks as it did while it was written", TestAllBut(tStreamed, 3) is TestAllBut(sSeen[1][3]["styled"], 1)
+   TestDiagnostic tStatus
+   TestAssert "what it took is said as always", tStatus begins with "Answered in " and tStatus contains "1 request" \
+         and tStatus contains "5010 tokens in (99% read from the cache), 20 out"
+   TestAssert "its code can be inserted", the enabled of button "Insert" of stack kWindow
+   TestAssert "and the row is gone", not the visible of field "Activity" of stack kWindow and field "Pill" of stack kWindow is "Ready"
+
+   -- The same answer in one piece
+   put tFirst & tSecond & tThird into tText
+   put TestBodyOf(sStreamAsked[1]) into tAsked
+   put TestStartServer("200 OK", TestAnswer(tText)) into tPort
+   dispatch "xtaNewConversation" to stack kMain
+   revIDESetPreference "cXTalkAssistant,baseUrl,anthropic", "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   TestAssert "one that comes in one piece looks the same", sServed is 1 \
+         and TestAllBut(the styledText of field "Conversation" of stack kWindow, 2) is TestAllBut(tStreamed, 2)
+end TestAnAnswerShowsAsItIsWritten
+
+-- What xtaTestEveryStep writes, bit by bit
+local sWhole
+
+-- Shows sWhole as it would be written a character at a time, and notes:
+-- "other", where it is not what the whole conversation drawn again shows,
+-- and "text", what each step showed
+on xtaTestEveryStep
+   local tTo, tSoFar, tShown
+   set the caseSensitive to true
+   put "writing" into tSoFar["doing"]
+   repeat with tTo = 1 to the number of chars of sWhole
+      put char 1 to tTo of sWhole into tSoFar["text"]
+      dispatch "xtaAnswerSoFar" to stack kMain with tSoFar
+      put the styledText of field "Conversation" of stack kWindow into tShown
+      put field "Conversation" of stack kWindow into sStep["text"][tTo]
+      dispatch "xtaSetProviderByName" to stack kMain with "Anthropic"
+      if tShown is not the styledText of field "Conversation" of stack kWindow then
+         put tTo & space after sStep["other"]
+      end if
+   end repeat
+end xtaTestEveryStep
+
+-- However little more of it has come, what the window shows of an answer
+-- is what it would show if it drew the whole conversation again; and what
+-- it has shown stays: no marks of Markdown show for a moment and then go
+on TestEveryStepOfAnAnswerIsRight
+   local tPort, tStep, tLast, tText, tWrong
+   put "## Two ways" & return & "Use **a field**, or a `button`:" & return & return & "- one" & return & "- **two**" & return & "1. three" & return & \
+         TestBlock("livecodescript", "on mouseUp pX" & return & "   put " & quote & "a" & quote & " & pX -- b" & return & "end mouseUp") & return & \
+         "***" & return & TestBlock("memory", "It is a test.") & return & "Then `click` it." into sWhole
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("H"), "H", "xtaTestEveryStep"
+   TestSend 1, TestMoreOf(0, "text", "ello.")
+   TestSend 1, TestTextEnds()
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   TestDiagnostic sStep["other"]
+   TestAssert "each step is what the whole conversation shows", the number of elements of sStep["text"] is the number of chars of sWhole \
+         and sStep["other"] is empty
+   put sStep["text"][the number of chars of sWhole] into tLast
+   TestDiagnostic tLast
+   repeat with tStep = 1 to the number of chars of sWhole
+      put sStep["text"][tStep] into tText
+      repeat while the last char of tText is return
+         delete the last char of tText
+      end repeat
+      if not (tLast begins with tText) then
+         put tStep & ":" && the last line of tText & return after tWrong
+      end if
+   end repeat
+   TestDiagnostic tWrong
+   TestAssert "and what was shown stays as it was", tWrong is empty
+   TestAssert "up to the last word", tLast contains "Two ways" and tLast contains "Then click it."
+   TestAssert "a note it proposes is not shown as it is written", not (tLast contains "It is a test.")
+   TestAssert "the answer that came is shown", field "Conversation" of stack kWindow contains "Hello." \
+         and not (field "Conversation" of stack kWindow contains "Two ways")
+end TestEveryStepOfAnAnswerIsRight
+
+-- Stop ends the request at once. What was written of the answer stays, as
+-- text alone: of a call to a tool that was being written nothing is
+-- carried out or sent back, nor what the model thought. "Go on" goes on
+-- from there. Before, the whole answer was lost, and the question went
+-- back into the prompt.
+on TestStopKeepsWhatWasWritten
+   local tPort, tConversation, tLine, tBody, tDoc, tEnded
+   put TestStartStream() into tPort
+   TestSend 1, TestThinksAndBegins("They want a field.", "Use a field." & return & "Set its lo"), "Set its lo"
+   TestSend 1, TestBlockEnds(1) & TestCallBegins(2, "last_error", "{" & quote & "a"), "Writing a call to last_error", "xtaTestStreamStop"
+   put "hold" into sStreams[1]["end"]
+   TestSendWhole 2, TestAnswer("ckText to true.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   put the milliseconds - sStep["stopped"] into tEnded
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestDiagnostic field "Status" of stack kWindow && "/" && tEnded && "ms"
+   TestAssert "it stopped at once, and the connection was ended", tEnded < 5000 and TestTheConnectionEnded() and sStreamCount is 1
+   put lineOffset("Use a field.", tConversation) into tLine
+   TestAssert "what was written stays", tLine > 0 and line tLine + 1 of tConversation is "Set its lo"
+   TestAssert "with why it ends there, and Go on", line tLine + 2 of tConversation is "Stopped here: you pressed Stop." \
+         and line tLine + 3 of tConversation is "Go on"
+   TestAssert "what the model thought shows too", tConversation contains "They want a field."
+   TestAssert "nothing was done with the tool", TestCount(tConversation, "last_error") is 0
+   TestAssert "the question is answered, not back in the prompt", field "Prompt" of stack kWindow is empty
+   TestAssert "the status line says it was stopped", field "Status" of stack kWindow begins with "Answered in " \
+         and field "Status" of stack kWindow contains "you stopped it"
+   TestAssert "Send is Send again", the label of button "Send" of stack kWindow is "Send" and not the visible of field "Activity" of stack kWindow \
+         and field "Pill" of stack kWindow is "Ready"
+
+   dispatch "xtaConversationLink" to stack kMain with "goon"
+   put TestBodyOf(sStreamAsked[2]) into tBody
+   put xtaJsonParse(tBody) into tDoc
+   TestDiagnostic xtaJsonRaw(tBody, xtaJsonMember(tDoc, "messages"))
+   TestAssert "Go on asks again", sStreamCount is 2 and field "Conversation" of stack kWindow contains "ckText to true."
+   TestAssert "the answer goes back as far as it came", xtaJsonText(xtaJsonGet(tDoc, "messages/2/role")) is "assistant" \
+         and xtaJsonRaw(tBody, xtaJsonMember(tDoc, "messages")) contains TestQ("Use a field." & return & "Set its lo")
+   TestAssert "as text alone", not (xtaJsonRaw(tBody, xtaJsonMember(tDoc, "messages")) contains "They want a field.") \
+         and not (xtaJsonRaw(tBody, xtaJsonMember(tDoc, "messages")) contains "tool_use") \
+         and not (xtaJsonRaw(tBody, xtaJsonMember(tDoc, "messages")) contains "signature")
+end TestStopKeepsWhatWasWritten
+
+-- Stop before the answer has any words: there is nothing to keep, and the
+-- question goes back into the prompt, as it always did. What the model
+-- thought until then, which the window showed, goes.
+on TestStopBeforeTheFirstWord
+   local tPort
+   put TestStartStream() into tPort
+   TestSend 1, TestThinks("They want a field."), "They want a field.", "xtaTestStreamStop"
+   put "hold" into sStreams[1]["end"]
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   TestDiagnostic sSeen[1][1]["activity"] && "/" && sSeen[1][1]["pill"] && "/" && field "Status" of stack kWindow
+   TestAssert "what it thinks shows as it is written", sSeen[1][1]["conversation"] contains "They want a field." \
+         and sSeen[1][1]["activity"] is "Thinking" and sSeen[1][1]["pill"] is "Thinking"
+   TestAssert "the question is back in the prompt", field "Prompt" of stack kWindow is "How?"
+   TestAssert "and nothing of it in the conversation", not (field "Conversation" of stack kWindow contains "How?") \
+         and not (field "Conversation" of stack kWindow contains "They want a field.") \
+         and not (field "Conversation" of stack kWindow contains "Stopped here")
+   TestAssert "the status line says who stopped it", field "Status" of stack kWindow begins with "You stopped it."
+   TestAssert "the connection was ended", TestTheConnectionEnded() and sStreamCount is 1
+end TestStopBeforeTheFirstWord
+
+-- A connection that is lost while the answer is written: what came of it
+-- stays, the window says why it ends there, and it is not asked for again
+-- (the provider may already have charged for it). Lost before the first
+-- word, it is an error as it was, with the question back in the prompt.
+on TestALostConnectionKeepsWhatWasWritten
+   local tPort, tConversation, tLine
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("Use a field. It ha"), "It ha"
+   TestSend 2, TestAnswerBegins()
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestCatchDialogs "OK"
+   TestAskIt "How?"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestDiagnostic field "Status" of stack kWindow
+   put lineOffset("Use a field. It ha", tConversation) into tLine
+   TestAssert "what was written stays, and why it ends there, and Go on", tLine > 0 \
+         and line tLine + 1 of tConversation is "Stopped here: the connection to the server was lost." and line tLine + 2 of tConversation is "Go on"
+   TestAssert "the status line says so too", field "Status" of stack kWindow contains "the connection was lost"
+   TestAssert "asked once, and no dialog", sStreamCount is 1 and TestDialogs() is empty
+   TestAssert "the prompt is empty", field "Prompt" of stack kWindow is empty
+
+   TestAskIt "And then?"
+   TestDiagnostic TestDialogs()
+   TestAssert "lost before the first word, the question is back in the prompt", sStreamCount is 2 and field "Prompt" of stack kWindow is "And then?" \
+         and not (field "Conversation" of stack kWindow contains "And then?")
+   TestAssert "and a dialog says why", TestDialogs() contains "The connection to the server was lost before the answer was complete."
+end TestALostConnectionKeepsWhatWasWritten
+
+-- An error the provider sends in the middle of an answer is that error.
+-- Before the first word, one that will pass is asked again, as when it
+-- comes in place of an answer. After it, what was written stays, and it is
+-- not asked for again.
+on TestAnErrorInAnAnswerKeepsWhatWasWritten
+   local tPort, tConversation, tLine, tError
+   put TestEvent("error", TestQ("error") & ":{" & TestQ("type") & ":" & TestQ("overloaded_error") & "," & TestQ("message") & ":" & TestQ("Overloaded") & "}") into tError
+   put TestStartStream() into tPort
+   TestSend 1, TestThinks("Hm."), "Hm."
+   TestSend 1, tError
+   TestSend 2, TestTextBegins("Use a field. It ha"), "It ha"
+   TestSend 2, tError
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestCatchDialogs "OK"
+   TestAskIt "How?"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   TestDiagnostic field "Status" of stack kWindow
+   TestDiagnostic TestDialogs()
+   TestAssert "before the first word it is asked again, once more", sStreamCount is 2
+   TestAssert "with nothing left of the first", not (sSeen[2][1]["conversation"] contains "Hm.")
+   put lineOffset("Use a field. It ha", tConversation) into tLine
+   TestAssert "after it, what was written stays, with the error, and Go on", tLine > 0 \
+         and line tLine + 1 of tConversation begins with "Stopped here on an error: " and line tLine + 1 of tConversation contains "overloaded" \
+         and line tLine + 2 of tConversation is "Go on"
+   TestAssert "a dialog says it", TestDialogs() contains "overloaded"
+   TestAssert "the status line too", field "Status" of stack kWindow contains "stopped on an error"
+   TestAssert "the prompt is empty", field "Prompt" of stack kWindow is empty
+end TestAnErrorInAnAnswerKeepsWhatWasWritten
+
+-- An answer that is asked for again with more room starts over: what was
+-- shown of the first goes
+on TestAnAnswerAskedForAgainStartsOver
+   local tPort
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("Let me look."), "Let me look."
+   TestSend 1, TestBlockEnds(0) & TestCallBegins(1, "last_error", "{"), "Writing a call to last_error"
+   TestSend 1, TestBlockEnds(1) & TestAnswerEnds("max_tokens")
+   TestSend 2, TestTextBegins("I looked."), "I looked."
+   TestSend 2, TestTextEnds()
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   TestDiagnostic sSeen[2][1]["conversation"]
+   TestAssert "asked for again", sStreamCount is 2
+   TestAssert "the first goes", sSeen[1][2]["conversation"] contains "Let me look." and not (sSeen[2][1]["conversation"] contains "Let me look.") \
+         and not (field "Conversation" of stack kWindow contains "Let me look.")
+   TestAssert "the second is shown", field "Conversation" of stack kWindow contains "I looked."
+end TestAnAnswerAskedForAgainStartsOver
+
+-- The activity row and the pill say what the model is doing: thinking,
+-- writing, or writing a call to a tool, and in which round of corrections
+on TestTheActivityRowSaysWhatIsWritten
+   local tPort, tBad, tGood
+   put "Here:" & return & TestBlock("livecodescript", "on mouseUp" & return & "   put 1 inot tX" & return & "end mouseUp") into tBad
+   put "Fixed:" & return & TestBlock("livecodescript", "on mouseUp" & return & "   beep" & return & "end mouseUp") into tGood
+   put TestStartStream() into tPort
+   TestSend 1, TestThinks("Hm."), "Hm."
+   TestSend 1, TestMoreOf(0, "signature", "c2ln") & TestBlockEnds(0) & TestBlockBegins(1, TestTextBlock(empty)) & TestMoreOf(1, "text", "Let me look."), "Let me look."
+   TestSend 1, TestBlockEnds(1) & TestCallBegins(2, "last_error", "{"), "Writing a call to"
+   TestSend 1, TestMoreOf(2, "partial_json", "}") & TestBlockEnds(2) & TestAnswerEnds("tool_use")
+   TestSend 2, TestTextBegins(tBad), "inot"
+   TestSend 2, TestTextEnds()
+   TestSend 3, TestTextBegins(tGood), "Fixed:"
+   TestSend 3, TestTextEnds()
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   TestDiagnostic sSeen[1][1]["activity"] && "/" && sSeen[1][2]["activity"] && "/" && sSeen[1][3]["activity"] && "/" && sSeen[2][1]["activity"] && "/" && \
+         sSeen[3][1]["activity"]
+   TestAssert "it thinks", sSeen[1][1]["activity"] is "Thinking" and sSeen[1][1]["pill"] is "Thinking"
+   TestAssert "it writes", sSeen[1][2]["activity"] is "Writing" and sSeen[1][2]["pill"] is "Writing"
+   TestAssert "it writes a call to a tool, which is carried out", sSeen[1][3]["activity"] is "Writing a call to last_error" and sSeen[1][3]["pill"] is "Writing" \
+         and sStreamCount is 3 and TestBodyOf(sStreamAsked[2]) contains TestQ("tool_result")
+   TestAssert "it goes on, and writes", sSeen[2][1]["activity"] is "Writing"
+   TestAssert "it writes the code again", sSeen[3][1]["activity"] is "Writing (round 1 of 5)"
+   TestAssert "and all of it is in the conversation, once", TestCount(field "Conversation" of stack kWindow, "Let me look.") is 1 \
+         and TestCount(field "Conversation" of stack kWindow, "Here:") is 1 and TestCount(field "Conversation" of stack kWindow, "Fixed:") is 1
+end TestTheActivityRowSaysWhatIsWritten
+
+-- What the user does while an answer is written: reads further up (and
+-- selects a word of the question there), goes back to the end, and goes to
+-- the prompt
+on xtaTestReadFurtherUp
+   select char 13 to 21 of field "Conversation" of stack kWindow
+   set the vScroll of field "Conversation" of stack kWindow to 40
+   put TestWindowNow() into sStep["up"]
+   -- (this goes when the whole conversation is drawn again)
+   set the backgroundColor of char 1 to 3 of line 1 of field "Conversation" of stack kWindow to "1,2,3"
+end xtaTestReadFurtherUp
+
+on xtaTestBackToTheEnd
+   put the backgroundColor of char 1 to 3 of line 1 of field "Conversation" of stack kWindow into sStep["mark"]
+   set the vScroll of field "Conversation" of stack kWindow to TestConversationEnd()
+end xtaTestBackToTheEnd
+
+on xtaTestGoToThePrompt
+   put "Next question" into field "Prompt" of stack kWindow
+   select char 1 to 4 of field "Prompt" of stack kWindow
+   put TestWindowNow() into sStep["prompt"]
+end xtaTestGoToThePrompt
+
+-- The conversation goes on to the end of what is written when it was at
+-- its end, and stays where the user is reading. What the user has selected
+-- stays selected, and the prompt can be typed in. Only the answer is drawn
+-- again, not the whole conversation each time.
+on TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
+   local tPort, tLong, tMore, tIndex, tPart
+   repeat with tIndex = 1 to 60
+      put "Paragraph" && tIndex && "of a long answer." & return & return after tLong
+   end repeat
+   repeat with tIndex = 1 to 12
+      put return & return & "A line more" after tMore
+   end repeat
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins(tLong & "One"), "One"
+   TestSend 1, TestMoreOf(0, "text", tMore & " two"), "more two", "xtaTestReadFurtherUp"
+   TestSend 1, TestMoreOf(0, "text", tMore & " three"), "more three", "xtaTestBackToTheEnd"
+   TestSend 1, TestMoreOf(0, "text", tMore & " four"), "more four", "xtaTestGoToThePrompt"
+   TestSend 1, TestMoreOf(0, "text", tMore & " five"), "more five"
+   TestSend 1, TestTextEnds()
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "Tell me something long"
+   repeat with tPart = 1 to 5
+      TestDiagnostic tPart & ": at" && sSeen[1][tPart]["scroll"] && "of" && sSeen[1][tPart]["end"] & ", selected:" && sSeen[1][tPart]["selected"] & \
+            ", in the prompt:" && sSeen[1][tPart]["caret"]
+   end repeat
+   TestAssert "it goes on to the end of what is written", sSeen[1][1]["end"] > 300 and sSeen[1][1]["scroll"] is sSeen[1][1]["end"] \
+         and sSeen[1][2]["end"] > sSeen[1][1]["end"] and sSeen[1][2]["scroll"] is sSeen[1][2]["end"]
+   TestAssert "it stays where the user reads", sStep["up"]["scroll"] is 40 and sSeen[1][3]["end"] > sSeen[1][2]["end"] and sSeen[1][3]["scroll"] is 40
+   TestAssert "with what the user selected there", sSeen[1][3]["selected"] is sStep["up"]["selected"] \
+         and (sStep["up"]["selected"] begins with "char 13 to 21" or the environment is "mobile")
+   TestAssert "the rest of the conversation is not drawn again", sStep["mark"] is "1,2,3"
+   TestAssert "back at its end, it goes on to the end again", sSeen[1][4]["end"] > sSeen[1][3]["end"] and sSeen[1][4]["scroll"] is sSeen[1][4]["end"]
+   TestAssert "the prompt keeps what is typed and selected in it", field "Prompt" of stack kWindow is "Next question" \
+         and sSeen[1][5]["caret"] is sStep["prompt"]["caret"] and (sStep["prompt"]["caret"] begins with "char 1 to 4" or the environment is "mobile")
+   TestAssert "whole, it is shown at its end", the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
+end TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
+
+-- Turns the assistant off, as the IDE does when the user turns it off
+on xtaTestTurnOff
+   send "extensionFinalize" to stack kMain
+   put (there is a stack kWindow) into sStep["window"]
+   put the stacksInUse into sStep["used"]
+end xtaTestTurnOff
+
+-- Turned off while an answer is written, the assistant ends the request,
+-- and goes with everything it loaded
+on TestTurnedOffAsAnAnswerIsWritten
+   local tPort, tLeft
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("Use a field."), "Use a field.", "xtaTestTurnOff"
+   TestSend 1, TestMoreOf(0, "text", " It has a lockText.")
+   put "hold" into sStreams[1]["end"]
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAssert "the library is in use", (kMain & "-stream") is among the lines of the stacksInUse
+   TestAskIt "How?"
+   TestAssert "the window has gone", sStep["window"] is false and there is not a stack kWindow
+   repeat for each line tLeft in sStep["used"]
+      TestAssert "nothing of it is left in use", not (tLeft contains "xtalkassistant")
+   end repeat
+   TestAssert "the connection was ended", TestTheConnectionEnded()
+   -- It works when it is turned on again
+   put TestStartServer("200 OK", TestAnswer("Hello again.")) into tPort
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   TestAssert "turned on again, it answers", field "Conversation" of stack kWindow contains "Hello again."
+end TestTurnedOffAsAnAnswerIsWritten
+
+-- A script that hears of the answer as it comes can leave everything that
+-- runs (exit to top), the question's own handler too. What was shown of
+-- the answer stays, the window says why it ends there, and it takes
+-- questions again. The request does not go on in the background.
+on TestAScriptThatLeavesAsAnAnswerIsWritten
+   local tPort, tStart, tConversation, tLine
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("Use a field."), "Use a field."
+   TestSend 1, TestMoreOf(0, "text", " Leave now.")
+   put "hold" into sStreams[1]["end"]
+   TestSendWhole 2, TestAnswer("It is there.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   create invisible stack "xtaTestLeaver"
+   set the script of stack "xtaTestLeaver" to "on xtaAnswerSoFar pSoFar" & return & "if pSoFar[" & quote & "text" & quote & "] contains " & quote & "Leave" & quote & " then" & return & \
+         "exit to top" & return & "end if" & return & "pass xtaAnswerSoFar" & return & "end xtaAnswerSoFar"
+   insert the script of stack "xtaTestLeaver" into front
+   put "How?" into field "Prompt" of stack kWindow
+   send "xtaSendPrompt" to stack kMain in 0 milliseconds
+   put the milliseconds into tStart
+   repeat until (sStreamCount > 0 and the label of button "Send" of stack kWindow is "Send") or the milliseconds - tStart > 15000
+      wait 20 milliseconds with messages
+   end repeat
+   remove the script of stack "xtaTestLeaver" from front
+   delete stack "xtaTestLeaver"
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation
+   put lineOffset("Use a field.", tConversation) into tLine
+   TestAssert "what was shown stays, with why it ends there, and Go on", tLine > 0 and line tLine + 1 of tConversation is \
+         "Stopped here: a script that ran meanwhile ended everything that was running (exit to top), this question too." \
+         and line tLine + 2 of tConversation is "Go on"
+   TestAssert "the window is not working any more", the label of button "Send" of stack kWindow is "Send" and the visible of field "Activity" of stack kWindow is false
+   TestAssert "the connection was ended", TestTheConnectionEnded() and sStreamCount is 1
+   TestAskIt "And now?"
+   TestAssert "the next question is answered", sStreamCount is 2 and field "Conversation" of stack kWindow contains "It is there." \
+         and TestBodyOf(sStreamAsked[2]) contains TestQ("Use a field.")
+end TestAScriptThatLeavesAsAnAnswerIsWritten
+
+-- The user closes the window while an answer is written, and opens it
+-- again once more of it has come (what the plugin is told of the answer is
+-- heard in front of it: the window cannot show it)
+on xtaTestReopen pSince
+   if pSince is empty then
+      put the milliseconds into pSince
+   end if
+   if not (the cHeard of stack "xtaTestHears" contains "Lock it.") and the milliseconds - pSince < 10000 then
+      put true into sStep["wait"]
+      send "xtaTestReopen pSince" to me in 20 milliseconds
+      exit xtaTestReopen
+   end if
+   put TestWindowIsClosed() into sStep["closed"]
+   TestTheEngineIsIdle
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   put TestWindowNow() into sStep["reopened"]
+   put false into sStep["wait"]
+end xtaTestReopen
+
+private function TestWindowIsClosed
+   if there is not a stack kWindow then
+      return true
+   end if
+   return the mode of stack kWindow is 0
+end TestWindowIsClosed
+
+-- Opened again, the window shows what has come meanwhile, and goes on
+on TestTheWindowClosedAsAnAnswerIsWritten
+   local tPort
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("Use a field."), "Use a field.", "xtaTestCloseTheWindow"
+   TestSend 1, TestMoreOf(0, "text", " Lock it."), empty, "xtaTestReopen"
+   TestSend 1, TestMoreOf(0, "text", " Name it."), "Name it."
+   TestSend 1, TestTextEnds()
+   create invisible stack "xtaTestHears"
+   set the script of stack "xtaTestHears" to "on xtaAnswerSoFar pSoFar" & return & "set the cHeard of stack " & quote & "xtaTestHears" & quote & \
+         " to pSoFar[" & quote & "text" & quote & "]" & return & "pass xtaAnswerSoFar" & return & "end xtaAnswerSoFar"
+   insert the script of stack "xtaTestHears" into front
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestAskIt "How?"
+   remove the script of stack "xtaTestHears" from front
+   delete stack "xtaTestHears"
+   TestDiagnostic sStep["reopened"]["conversation"] && "/" && sStep["reopened"]["activity"]
+   TestAssert "the window was closed meanwhile", sStep["closed"] is true
+   TestAssert "opened again, it shows what has come", sStep["reopened"]["conversation"] contains "Use a field. Lock it."
+   TestAssert "and goes on", sSeen[1][3]["conversation"] contains "Use a field. Lock it. Name it." and sSeen[1][3]["activity"] is "Writing"
+   TestAssert "to the end, once", TestCount(field "Conversation" of stack kWindow, "Use a field. Lock it. Name it.") is 1 \
+         and field "Status" of stack kWindow begins with "Answered in "
+end TestTheWindowClosedAsAnAnswerIsWritten
+
+-- Copy above a code block of the answer that is being written
+on xtaTestCopyTheCode
+   set the clipboardData["text"] to "nothing"
+   dispatch "xtaConversationLink" to stack kMain with "copy,2,1"
+   put the clipboardData["text"] into sStep["copied"][the number of elements of sStep["copied"] + 1]
+   put field "Status" of stack kWindow into sStep["said"][the number of elements of sStep["said"] + 1]
+end xtaTestCopyTheCode
+
+-- A code block can be copied once it is whole, also while the rest of the
+-- answer is written; before that, the window says that it is not
+on TestCodeThatIsBeingWrittenIsCopiedOnceItIsWhole
+   local tPort
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("Here:" & return & "```livecodescript" & return & "on mouseUp" & return & "   be"), "   be", "xtaTestCopyTheCode"
+   TestSend 1, TestMoreOf(0, "text", "ep" & return & "end mouseUp" & return & "```" & return & "It beeps."), "It beeps.", "xtaTestCopyTheCode"
+   TestSend 1, TestTextEnds()
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   if not TestClipboardWorks() then
+      TestSkip "Copy", "no clipboard here"
+      exit TestCodeThatIsBeingWrittenIsCopiedOnceItIsWhole
+   end if
+   TestAskIt "How?"
+   TestDiagnostic sStep["said"][1] && "/" && sStep["said"][2]
+   TestAssert "half of it is not copied, and the window says why", sStep["copied"][1] is "nothing" and sStep["said"][1] is "This code is still being written."
+   TestAssert "whole, it is copied", sStep["copied"][2] is ("on mouseUp" & return & "   beep" & return & "end mouseUp")
+end TestCodeThatIsBeingWrittenIsCopiedOnceItIsWhole
