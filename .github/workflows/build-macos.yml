@@ -196,6 +196,8 @@ on:
       - 'tools/ci/backdrop_focus_check.py'
       - 'tools/ci/backdrop-quit-check.livecodescript'
       - 'tools/ci/backdrop_quit_check.py'
+      - 'tools/ci/browser-calls-check.livecodescript'
+      - 'tools/ci/browser_calls_check.py'
       - 'tools/ci/browser-wm-check.livecodescript'
       - 'tools/ci/browser_wm_check.py'
       - 'tools/ci/grab-menu-check.livecodescript'
@@ -218,6 +220,8 @@ on:
       - 'tools/ci/win_crashtrace.py'
       - 'tools/ci/window-frame-check.livecodescript'
       - 'tools/ci/window_frame_check.py'
+      - 'tools/ci/window-script-size-check.livecodescript'
+      - 'tools/ci/window_script_size_check.py'
       - 'tools/ci/dark-switch-check.livecodescript'
       - 'tools/ci/dark_switch_check.py'
   workflow_dispatch:
@@ -984,10 +988,7 @@ jobs:
       # with the repository variables OXT_NO_EXTERNAL_ASSETS and
       # OXT_NO_XTALK_EXTENSIONS (1), as in build-windows.yml, except in
       # release builds (a tag, or the input release of release.yml, also in
-      # its dry runs). No Visual C++ runtime is bundled here (it comes from
-      # Visual Studio on the Windows runner), so the Windows libraries of
-      # enetxt and Box2Dxt in this package need the Visual C++
-      # Redistributable; package.py warns about it.
+      # its dry runs).
       - name: Stage OXT-Beyond.app
         env:
           OXT_WEB_RUNTIME: ${{ runner.temp }}/web-runtime

@@ -754,6 +754,11 @@ void MCScreenDC::destroywindow(Window &window)
 void MCScreenDC::raisewindow(Window window)
 {
 	gdk_window_raise(window);
+
+	// OXT-Beyond: (see there)
+	MCStack *t_stack = MCdispatcher->findstackd(window);
+	if (t_stack != nullptr)
+		t_stack->view_device_raised();
 }
 
 void MCScreenDC::iconifywindow(Window window)
