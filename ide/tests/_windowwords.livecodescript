@@ -187,8 +187,10 @@ private function whatIsSeenOf pControl
    return tRect
 end whatIsSeenOf
 
--- The buttons and menus of the card that are lower than a Mac's, which lose
--- their upper edge there
+-- The buttons and menus of the card that are lower than most of the IDE's,
+-- so that a Mac's are cut off. (A Mac's button is whole from 24 points on:
+-- of one of 23, the usual height, the engine leaves the line at the top out,
+-- and of a menu at every height.)
 function buttonsTooLow pStack, pCard
    local tLow, tControl, tCard, i
    if pCard is empty then put 1 into pCard

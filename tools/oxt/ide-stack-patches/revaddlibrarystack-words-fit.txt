@@ -2,7 +2,7 @@
 # small font of their own, "MS Sans Serif" at 10 points. They are in the
 # window's font now, and the window as much wider as they need; its menu
 # and its two buttons, 18 and 20 points high, are as high as other
-# windows', so that a Mac's do not lose their upper edge.
+# windows'.
 file: Toolset/palettes/revaddlibrarystack.livecode
 object: stack "revAddLibraryStack"
 property: rect

@@ -2,7 +2,7 @@
 # was two dots without a border on every system. It looks and is called
 # "Choose..." as those of the other pages now, and stands at their place;
 # the folder's field ends before it. The menu of the property profiles is as
-# high as a Mac's, which lost its upper edge.
+# high as the window's other menus.
 file: Toolset/palettes/standalone settings/revstandalonesettings.8.rev
 object: field id 1492 of card id 1002 of stack "revStandaloneSettings"
 property: rect

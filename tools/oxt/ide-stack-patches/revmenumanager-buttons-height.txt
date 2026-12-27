@@ -1,5 +1,5 @@
 # OXT-Beyond: the Menu Builder's buttons were 20 points high and its menus
-# 17, lower than a Mac's, which lost their upper edge there. The buttons
+# 17, lower than a Mac's, which were cut off there. The buttons
 # are 24 points high now, as other windows' are, and the menus 22, each
 # with its middle where it was or a point beside it. (Six of them are in
 # revmenumanager-fit-linux.txt, which made them wider.) The check box

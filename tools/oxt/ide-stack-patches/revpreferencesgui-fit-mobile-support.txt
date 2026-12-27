@@ -4,8 +4,7 @@
 # the iOS SDKs' "Remove entry" button was cut off ("Remove entr"; the IDE
 # tour's step preferences measures every button of each pane). It and "Add
 # entry" above it start 8 pixels further left, nearer the list. Both are a
-# pixel higher than they were: macOS draws the upper edge of a button only
-# from 23 pixels on.
+# pixel higher than they were, as high as the window's other buttons.
 file: Toolset/palettes/revpreferencesgui.rev
 object: button "Add entry" of card "Mobile Support"
 property: rect

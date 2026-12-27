@@ -300,8 +300,8 @@ on TestInspectObjectInANarrowRow
 end TestInspectObjectInANarrowRow
 
 -- The buttons and menus of the Inspector's rows, as they are in the files:
--- lower than these a Mac's lose their upper edge. (The menu of the custom
--- property sets gets its height when the page is laid out.)
+-- lower than these a Mac's are cut off. (The menu of the custom property
+-- sets gets its height when the page is laid out.)
 on TestTheButtonsAreAsHighAsAMacs
    local tFolder, tFile, tStack, tCard, tWords, tLow, tCount, tLoaded
    set the itemDelimiter to slash

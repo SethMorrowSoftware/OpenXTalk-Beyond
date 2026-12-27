@@ -3,8 +3,8 @@
 # "Menus" without its colon and "Move objects down to accommodate men". The
 # window is 58 points wider, and its fields begin where the labels end. In
 # both windows the menu of stacks and the buttons OK and Cancel are as high
-# as other dialogs' (they were 17 to 20 points), so that a Mac's do not
-# lose their upper edge, and OK and Cancel are alike.
+# as other dialogs' (they were 17 to 20 points, and a Mac's were cut off),
+# and OK and Cancel are alike.
 file: Toolset/palettes/revmenumanager.rev
 object: stack "revNewMenu"
 property: rect
