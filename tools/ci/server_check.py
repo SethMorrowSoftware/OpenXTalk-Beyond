@@ -54,7 +54,8 @@ page syntax (<?lc ?> blocks and literal text), $_GET, $_GET_RAW, $_POST,
 $_POST_RAW, $_FILES with the uploaded file's contents, $_COOKIE,
 $_SERVER, put header, put new header, a "Status:" header, put cookie
 with its attributes, include and require, start session and $_SESSION
-over two requests, the outputTextEncoding, the errorMode (a script error
+over two requests, characters of a query and a cookie that nobody
+escaped, the outputTextEncoding, the errorMode (a script error
 shown in the page, then hidden), and revDB with SQLite, revXML and revZip
 loaded from externals/ and drivers/. On Linux and macOS a page that names
 the engine on its first line ("#!") is also run as a program of its own,
@@ -1204,6 +1205,24 @@ def run_body_in_pieces(engine, www, results):
                 'exit %s, %s, stderr %r' % (p.returncode, r.describe(), err[:200]))
 
 
+def run_unescaped(engine, www, results):
+    """A query and a cookie with characters that nobody escaped, as some
+    programs send them. The page has them as it has the escaped ones, as
+    the bytes of UTF-8. Up to 0.2.10 one that the native encoding does not
+    have garbled every name and value of $_GET or $_COOKIE."""
+    where = 'cgi unescaped characters'
+    text = '\u65e5\u672c'
+    try:
+        r = CgiTransport(engine, www).send(request('decode.lc', query='a=%s&b=after' % text, cookie='one=1; k=' + text))
+    except (OSError, subprocess.SubprocessError) as e:
+        results.add(where, 'run', False, repr(e))
+        return
+    for what, field, wanted in (('a value in the query', 'a', text), ('the value after it', 'b', 'after'),
+                                ('a cookie', 'k', text)):
+        results.add(where, what, r.field(field) == wanted.encode('utf-8').hex(),
+                    'exit %s, %s, stderr %r' % (r.returncode, r.describe(), r.stderr[:200]))
+
+
 # A command whose background children end while it is still writing, so
 # SIGCHLD comes in the middle of shell()'s wait for more output.
 SHELL_COMMAND = ('for i in 1 2 3 4 5; do (sleep 0.0$i; exit 0) & done; '
@@ -1409,6 +1428,7 @@ def main(argv=None):
             run_shell(engine, work, results)
         run_no_document_root(engine, www, results, p.family == 'windows')
         run_body_in_pieces(engine, www, results)
+        run_unescaped(engine, www, results)
         if args.memcheck != 'no':
             valgrind = shutil.which('valgrind') if p.family == 'linux' else None
             if valgrind:
