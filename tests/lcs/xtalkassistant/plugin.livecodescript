@@ -7961,6 +7961,17 @@ private function TestLastIsError pRequest
    return xtaJsonText(xtaJsonGet(tDoc, "messages/" & xtaJsonCount(xtaJsonMember(tDoc, "messages")) & "/content/1/is_error")) is "true"
 end TestLastIsError
 
+-- Whether the stack pName is in front. On a phone a stack comes to the front
+-- as an event that waits its turn, and one of the app's own stack can come
+-- first, at any time, and make that one the topStack: there it is enough
+-- that the stack is open
+private function TestIsInFront pName
+   if the environment is "mobile" then
+      return pName is among the lines of the openStacks
+   end if
+   return the short name of the topStack is pName
+end TestIsInFront
+
 -- A question that the model answers with open_stack for pPath, with its own
 -- handlers when pRun is true; pAnswers are the user's, for the bar
 private command TestAskToOpen pPath, pRun, pAnswers
@@ -8061,7 +8072,7 @@ on TestOpenStackOpensAFileOnceTheUserSaysYes
    TestAskToOpen "xtaTestMarks", false, empty
    put TestLastResult(sServed, 1) into tText
    TestAssert "one that is open comes to the front, and nobody is asked", sAsked is empty and not TestLastIsError(sServed) \
-         and tText contains "was open already, and is in front now" and the short name of the topStack is "xtaTestMarks"
+         and tText contains "was open already, and is in front now" and TestIsInFront("xtaTestMarks")
    TestAssert "the user lets the model read it, so what is in it is told", tText contains "It has 2 cards"
    TestAssert "and the window says that it was open", TestConversationLine("The stack") is ("The stack" && quote & "xtaTestMarks" & quote && "was open already")
    put empty into sAnswers
@@ -8281,14 +8292,13 @@ end TestStopWhileOpenStackAsks
 -- other window comes up in its place, not even for what asks nothing (a
 -- file they let be opened before, a stack to show)
 on TestNothingComesUpOnceTheWindowIsClosed
-   local tFile, tCalls, tTop
+   local tFile, tCalls
    put sPrefsFolder & "/xtaTestMarks.livecode" into tFile
    TestStartToOpen
    TestMakeStackThatMarks "xtaTestMarks", tFile
    xtaBuildAllowStackFile tFile
    create stack "xtaTestOther"
    go stack "xtaTestOther"
-   put the short name of the topStack into tTop
    put "open_stack" into tCalls[1]["name"]
    put "{" & TestQ("path") & ":" & TestQ(tFile) & "}" into tCalls[1]["input"]
    put "show_in_ide" into tCalls[2]["name"]
@@ -8299,7 +8309,7 @@ on TestNothingComesUpOnceTheWindowIsClosed
    put "Open it" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
    TestAssert "the file is not opened", "xtaTestMarks" is not among the lines of the mainStacks
-   TestAssert "and nothing comes to the front", tTop is "xtaTestOther" and the short name of the topStack is tTop
+   TestAssert "and nothing comes to the front", TestIsInFront("xtaTestOther")
    put 0 into sDelay
    TestTheEngineIsIdle
    dispatch "xtalkAssistantMenuPick" to stack kMain
@@ -8326,7 +8336,7 @@ on TestShowInIDEAsksNothingAndTellsNoNames
    put TestLastResult(sServed, 1) into tText
    TestDiagnostic tText
    TestAssert "the card is shown, and nobody is asked", sAsked is empty and not TestLastIsError(sServed) and the short name of this card of stack "xtaTestMarks" is "Back" \
-         and the short name of the topStack is "xtaTestMarks"
+         and TestIsInFront("xtaTestMarks")
    wait 100 milliseconds with messages
    TestAssert "none of its handlers ran" && gXtaTestOpened, gXtaTestOpened is empty
    TestAssert "the model is told of it by its id", tText contains ("on the card with the id" && sShownIds["Back"] & ".") and not (tText contains (quote & "Back" & quote))
