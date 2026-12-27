@@ -1864,14 +1864,21 @@ private command xtbShowPlanSelect pIds, @xShow
       put xtbCurrentCard(tStack) into tCard
       repeat for each line tId in tIds
          if xtbOnCard(tId, tCard) is empty then
-            put xtbCardOf(the long id of control id tId of tStack) into tCard
+            put xtbCardWith(tId, tStack) into tOther
+            if tOther is not empty then
+               put tOther into tCard
+            end if
             exit repeat
          end if
       end repeat
    end if
    repeat for each line tId in tIds
       if xtbOnCard(tId, tCard) is empty then
-         put xtbCardOf(the long id of control id tId of tStack) into tOther
+         put xtbCardWith(tId, tStack) into tOther
+         if tOther is empty then
+            put "The control with the id" && tId && "is on no card, so it cannot be shown." into xShow["problem"]
+            exit xtbShowPlanSelect
+         end if
          put "The control with the id" && tId && "is on" && xtbTold(tOther, xShow["unread"]) & ", not on" && xtbTold(tCard, xShow["unread"]) & \
                ". What is selected at once is on one card." into xShow["problem"]
          exit xtbShowPlanSelect
@@ -1914,6 +1921,8 @@ private command xtbShowPlanScript pScriptOf, pLine, pHandler, @xShow
       if there is a card id pScriptOf of tStack then
          put the long id of card id pScriptOf of tStack into tObject
       else
+         -- (with its card, which xtbCardWith has the engine look at)
+         get xtbCardWith(pScriptOf, tStack)
          put the long id of control id pScriptOf of tStack into tObject
       end if
    end if
@@ -9338,9 +9347,11 @@ private function xtbMainStackOf pStack
 end xtbMainStackOf
 
 -- The long id of the card a control is on (as its long id says), or of a
--- card
+-- card. Of a stack that has just come from its file, the engine gives the
+-- long id of a control without a card, until something was asked of its
+-- card: the card is looked for then.
 private function xtbCardOf pObject
-   local tAt, tId, tStack
+   local tAt, tId, tStack, tCard
    put the long id of pObject into pObject
    if word 1 of pObject is "card" then
       return pObject
@@ -9349,8 +9360,26 @@ private function xtbCardOf pObject
    put char tAt + 1 to -1 of pObject into tId
    put word 3 of tId into tId
    put xtbStackOf(pObject) into tStack
+   if tAt is 0 then
+      put xtbCardWith(word 3 of pObject, tStack) into tCard
+      if tCard is not empty then
+         return tCard
+      end if
+   end if
    return the long id of card id tId of tStack
 end xtbCardOf
+
+-- The long id of the first card of pStack that the control with the id pId
+-- is on, or empty when it is on none (in a group that no card has)
+private function xtbCardWith pId, pStack
+   local tCardId
+   repeat for each line tCardId in the cardIds of pStack
+      if there is a control id pId of card id tCardId of pStack then
+         return the long id of card id tCardId of pStack
+      end if
+   end repeat
+   return empty
+end xtbCardWith
 
 -- The long id of a stack's current card
 private function xtbCurrentCard pStack

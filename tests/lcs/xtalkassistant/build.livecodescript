@@ -6937,3 +6937,77 @@ on TestAStackNotReadOpensWithNothingToldOfIt
    unlock messages
    TestDeleteFolder tFolder
 end TestAStackNotReadOpensWithNothingToldOfIt
+
+-- Of a stack that has just come from its file, the engine gives the long id
+-- of a control without its card, until something was asked of that card. A
+-- control that the model knew from before is found on it all the same.
+on TestAControlOfAStackJustOpenedIsFoundOnItsCard
+   local tFolder, tFile, tStack, tFar, tInGroup, tMain, tLoose, tCard, tCase, tShown, tPlan, tDefault
+   put TestShowFolder() into tFolder
+   TestStartShowStandIn
+   put TestStackWithMarks("xtaTestFresh") into tStack
+   put the short id of button "Far" of card "Other" of tStack into tFar
+   put the short id of card "Main" of tStack into tMain
+   put the short name of the defaultStack into tDefault
+   lock messages
+   set the defaultStack to "xtaTestFresh"
+   put the long id of card "Other" of tStack into tCard
+   go tCard
+   create group "Pair"
+   create button "Inner" in group "Pair"
+   put the short id of button "Inner" of card "Other" of tStack into tInGroup
+   -- (a group that is on no card)
+   create group "Loose"
+   set the backgroundBehavior of group "Loose" of card "Other" of tStack to true
+   create button "Lost" in group "Loose" of card "Other" of tStack
+   put the short id of button "Lost" of card "Other" of tStack into tLoose
+   remove group "Loose" from card "Other"
+   put the long id of card "Main" of tStack into tCard
+   go tCard
+   set the defaultStack to tDefault
+   unlock messages
+   put TestFileOf(tStack, tFolder & "/xtaTestFresh.livecode") into tFile
+   xtaBuildAllowStackFile tFile
+   repeat for each item tCase in "select,in a group,another card,on no card,script,change"
+      -- (each as the first thing asked of the stack)
+      put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tShown
+      put the long id of stack "xtaTestFresh" into tStack
+      switch tCase
+         case "select"
+            put TestShow("stack=xtaTestFresh;select=" & tFar, empty) into tShown
+            TestAssert "a control on another card is selected there", tShown["ok"] is true and the short name of this card of tStack is "Other" \
+                  and the selectedObjects is the long id of button "Far" of card "Other" of tStack
+            break
+         case "in a group"
+            put TestShow("stack=xtaTestFresh;select=" & tInGroup, empty) into tShown
+            TestAssert "so is one in a group", tShown["ok"] is true and the short name of this card of tStack is "Other" \
+                  and the selectedObjects is the long id of button "Inner" of card "Other" of tStack
+            break
+         case "another card"
+            put TestShow("stack=xtaTestFresh;card=" & tMain & ";select=" & tFar, empty) into tShown
+            TestAssert "one that is not on the card asked for: which it is on", tShown["ok"] is false and tShown["text"] contains ("is on the card" && quote & "Other" & quote)
+            break
+         case "on no card"
+            put TestShow("stack=xtaTestFresh;select=" & tLoose, empty) into tShown
+            TestAssert "one that is on no card is said to be", tShown["ok"] is false and tShown["text"] contains "is on no card" \
+                  and the short name of this card of tStack is "Main"
+            break
+         case "script"
+            put TestShow("stack=xtaTestFresh;script_of=" & tFar & ";line=1", empty) into tShown
+            TestAssert "its script is shown", tShown["ok"] is true and the cShows of stack "revTestEditor" is the long id of button "Far" of card "Other" of tStack
+            break
+         default
+            put empty into tShown
+            put TestPlan("{`changes`:[{`action`:`set`,`object`:" & tFar & ",`properties`:{`label`:`New`}}]}", tStack) into tPlan
+            TestAssert "and make_changes finds it", tPlan["ok"] is true
+            put xtaBuildApply(tPlan) into tPlan
+            TestAssert "and changes it", tPlan["ok"] is true and the label of button "Far" of card "Other" of tStack is "New"
+      end switch
+      TestDiagnostic tCase & ":" && tShown["text"]
+      lock messages
+      delete stack "xtaTestFresh"
+      unlock messages
+   end repeat
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAControlOfAStackJustOpenedIsFoundOnItsCard
