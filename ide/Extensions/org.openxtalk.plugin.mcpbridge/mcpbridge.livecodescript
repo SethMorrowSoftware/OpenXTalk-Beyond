@@ -590,6 +590,10 @@ private function mcbToolSays pTool
          return "turns the sounds off or on"
       case "restart_ide"
          return "restarts the IDE"
+      case "open_stack"
+         return "opens a stack file"
+      case "show_in_ide"
+         return "shows you a card or a script"
    end switch
    return empty
 end mcbToolSays

@@ -395,7 +395,7 @@ on TestGuideAndNotesAreSent
    TestAssert "then the user's notes", xtaJsonText(xtaJsonGet(tSystem, "2/text")) contains "- Builds for Linux only."
    TestDiagnostic field "Status" of stack kWindow
    TestAssert "what the cache saved is shown", field "Status" of stack kWindow contains "5010 tokens in (99% read from the cache)"
-   TestAssert "the tools go with it", xtaJsonCount(xtaJsonMember(tDoc, "tools")) is 9 \
+   TestAssert "the tools go with it", xtaJsonCount(xtaJsonMember(tDoc, "tools")) is 11 \
          and xtaJsonText(xtaJsonGet(tDoc, "tools/1/name")) is "lookup_dictionary" \
          and xtaJsonText(xtaJsonGet(tDoc, "tools/6/name")) is "make_changes" \
          and xtaJsonText(xtaJsonGet(tDoc, "tools/7/name")) is "run_code" \
@@ -1066,7 +1066,7 @@ on TestToolsRefusedByALocalServer
    dispatch "xtaSendPrompt" to stack kMain
    TestAssert "asked twice", sServed is 2
    put xtaJsonParse(TestBodyOf(sRequests[1])) into tDoc
-   TestAssert "first with tools", xtaJsonCount(xtaJsonMember(tDoc, "tools")) is 9
+   TestAssert "first with tools", xtaJsonCount(xtaJsonMember(tDoc, "tools")) is 11
    put xtaJsonParse(TestBodyOf(sRequests[2])) into tDoc
    TestAssert "then without", xtaJsonType(xtaJsonMember(tDoc, "tools")) is "missing"
    TestAssert "the answer is shown", field "Conversation" of stack kWindow contains "Hello."
@@ -1486,7 +1486,7 @@ on TestPicturesCanBeTurnedOff
       put xtaJsonText(xtaJsonGet(tDoc, "tools/" & tIndex & "/name")) & comma after tText
    end repeat
    TestDiagnostic tText
-   TestAssert "no pictures: no look_at_card", tText is "lookup_dictionary,check_code,read_stack,last_error,debug_state,make_changes,run_code,save_stack,"
+   TestAssert "no pictures: no look_at_card", tText is "lookup_dictionary,check_code,read_stack,last_error,debug_state,make_changes,run_code,save_stack,open_stack,show_in_ide,"
    dispatch "xtaSettingsPrepare" to stack kMain with empty
    TestAssert "the Settings show it off", not the hilite of button "Pictures" of stack kSettings \
          and the enabled of button "Pictures" of stack kSettings
@@ -1615,7 +1615,7 @@ on TestChangingStacksCanBeTurnedOff
       put xtaJsonText(xtaJsonGet(tDoc, "tools/" & tIndex & "/name")) & comma after tText
    end repeat
    TestDiagnostic tText
-   TestAssert "the tools that change, run and save are not sent", tText is "lookup_dictionary,check_code,read_stack,last_error,debug_state,look_at_card,"
+   TestAssert "the tools that change, run and save are not sent", tText is "lookup_dictionary,check_code,read_stack,last_error,debug_state,look_at_card,open_stack,show_in_ide,"
    put xtaJsonText(xtaJsonGet(xtaJsonParse(TestBodyOf(sRequests[2])), "messages/3/content/1/content")) into tText
    TestAssert "a call to one is refused", tText contains "has not let the assistant change stacks" and sAsked is empty
 end TestChangingStacksCanBeTurnedOff
@@ -5127,7 +5127,7 @@ on TestTheToolDescriptionsSayWhatTheToolsDo
       put xtaJsonText(xtaJsonGet(tDoc, "tools/" & tIndex & "/description")) into tText[tName]
       put tIndex into tAt[tName]
    end repeat
-   TestAssert "the nine tools go with a question", the number of elements of tText is 9
+   TestAssert "the eleven tools go with a question", the number of elements of tText is 11
    TestDiagnostic tText["last_error"]
    TestAssert "last_error: the lines of the script come once the user allowed reading the stack", \
          tText["last_error"] contains "and, once the user has allowed reading that stack, the lines of the script around it."
@@ -7815,3 +7815,526 @@ private function TestPiece pText, pFinish
    return "data: {" & TestQ("choices") & ":[{" & TestQ("index") & ":0," & TestQ("delta") & ":{" & TestQ("content") & ":" & TestQ(pText) & "}," & \
          TestQ("finish_reason") & ":" & pFinish & "}]}" & lf & lf
 end TestPiece
+
+--------------------------------------------------------------------------------
+-- Opening a stack, and showing one (open_stack and show_in_ide)
+
+-- The handlers of the stacks below that ran, in order, and the ids in the
+-- latest of them, by name
+global gXtaTestOpened
+local sShownIds
+
+-- pText with quotes for its backquotes: JSON, or a script
+private function TestQuoted pText
+   replace "`" with quote in pText
+   return pText
+end TestQuoted
+
+-- A stack named pName whose handlers for opening and for its cards leave a
+-- mark: the card "Front" with the button "Go", and the card "Back" with
+-- the button "Far". Saved as pFile and taken out of memory again, or, with
+-- no file, in memory and open.
+private command TestMakeStackThatMarks pName, pFile
+   local tOldDefault, tStack, tCard, tMessage, tScript
+   put the defaultStack into tOldDefault
+   lock messages
+   create stack pName
+   put the long id of stack pName into tStack
+   set the defaultStack to pName
+   set the name of card 1 of tStack to "Front"
+   create button "Go"
+   put the short id of it into sShownIds["Go"]
+   set the script of it to "on mouseUp" & return & "   beep" & return & "end mouseUp"
+   create card "Back"
+   create button "Far"
+   put the short id of it into sShownIds["Far"]
+   put the short id of card "Front" of tStack into sShownIds["Front"]
+   put the short id of card "Back" of tStack into sShownIds["Back"]
+   put the long id of card "Front" of tStack into tCard
+   go tCard
+   repeat for each item tMessage in "preOpenStack,openStack,preOpenCard,openCard,closeCard"
+      put "on" && tMessage & return & "global gXtaTestOpened" & return & "put `" & tMessage & " ` after gXtaTestOpened" & return & "end" && tMessage & return after tScript
+   end repeat
+   set the script of tStack to TestQuoted(tScript)
+   set the defaultStack to tOldDefault
+   if pFile is not empty then
+      save stack pName as pFile
+      delete stack pName
+   end if
+   unlock messages
+   put empty into gXtaTestOpened
+end TestMakeStackThatMarks
+
+-- How many times the handler pMark ran
+private function TestTimesOpened pMark
+   local tMark, tTimes
+   put 0 into tTimes
+   repeat for each word tMark in gXtaTestOpened
+      if tMark is pMark then
+         add 1 to tTimes
+      end if
+   end repeat
+   return tTimes
+end TestTimesOpened
+
+-- What a call that is refused leaves as it was: the stacks in memory,
+-- their windows and the card each shows, what is selected, the
+-- defaultStack and lockMessages
+private function TestStacksNow
+   local tState, tName, tSelected
+   put the selectedObjects into tSelected
+   replace return with "; " in tSelected
+   put the short name of the defaultStack & "," && the lockMessages & "," && tSelected & return into tState
+   repeat for each line tName in the mainStacks
+      put tName && the mode of stack tName && the short id of this card of stack tName & return after tState
+   end repeat
+   return tState
+end TestStacksNow
+
+-- Whether the first result in the last message of request pRequest is an
+-- error (TestLastResult has its text)
+private function TestLastIsError pRequest
+   local tDoc
+   put xtaJsonParse(TestBodyOf(sRequests[pRequest])) into tDoc
+   return xtaJsonText(xtaJsonGet(tDoc, "messages/" & xtaJsonCount(xtaJsonMember(tDoc, "messages")) & "/content/1/is_error")) is "true"
+end TestLastIsError
+
+-- A question that the model answers with open_stack for pPath, with its own
+-- handlers when pRun is true; pAnswers are the user's, for the bar
+private command TestAskToOpen pPath, pRun, pAnswers
+   local tInput
+   put "{" & TestQ("path") & ":" & TestQ(pPath) into tInput
+   if pRun is true then
+      put "," & TestQ("run_handlers") & ":true" after tInput
+   end if
+   TestAskForACall "Open it", "open_stack", tInput & "}", pAnswers
+   TestDiagnostic TestLastResult(sServed, 1)
+end TestAskToOpen
+
+-- The assistant's window, ready, with a question asked and answered (so
+-- that all it loads is loaded), and the user's stack xtaTestWork in front
+private command TestStartToOpen
+   TestOpenTheWindow "http://127.0.0.1:" & TestStartServer("200 OK", TestAnswer("Hello."))
+   create stack "xtaTestWork"
+   go stack "xtaTestWork"
+   put "Hello" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+end TestStartToOpen
+
+-- The two are the last of the tools. That a stack's own handlers can run
+-- is only offered while the Settings let the model run code.
+on TestTheModelIsOfferedToOpenAndToShow
+   local tDoc, tTools, tText
+   TestStartToOpen
+   put xtaJsonParse(TestRequestBody()) into tDoc
+   put xtaJsonMember(tDoc, "tools") into tTools
+   TestAssert "they are the last two", xtaJsonCount(tTools) is 11 and xtaJsonText(xtaJsonGet(tTools, "10/name")) is "open_stack" \
+         and xtaJsonText(xtaJsonGet(tTools, "11/name")) is "show_in_ide"
+   TestAssert "open_stack takes a path", xtaJsonText(xtaJsonGet(tTools, "10/input_schema/properties/path/type")) is "string" \
+         and xtaJsonText(xtaJsonGet(tTools, "10/input_schema/required/1")) is "path"
+   TestAssert "and whether its own handlers run", xtaJsonText(xtaJsonGet(tTools, "10/input_schema/properties/run_handlers/type")) is "boolean" \
+         and xtaJsonText(xtaJsonGet(tTools, "10/description")) contains "the user is asked every time"
+   TestAssert "show_in_ide takes a stack, a card, controls and a script", \
+         xtaJsonText(xtaJsonGet(tTools, "11/input_schema/properties/stack/type")) is "string" \
+         and xtaJsonText(xtaJsonGet(tTools, "11/input_schema/properties/card/type")) is "integer" \
+         and xtaJsonText(xtaJsonGet(tTools, "11/input_schema/properties/select/items/type")) is "integer" \
+         and xtaJsonType(xtaJsonGet(tTools, "11/input_schema/properties/script_of")) is "object" \
+         and xtaJsonText(xtaJsonGet(tTools, "11/input_schema/properties/line/type")) is "integer" \
+         and xtaJsonText(xtaJsonGet(tTools, "11/input_schema/properties/handler/type")) is "string"
+
+   revIDESetPreference "cXTalkAssistant,build", false
+   put "Hello again" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   put xtaJsonParse(TestRequestBody()) into tDoc
+   put xtaJsonMember(tDoc, "tools") into tTools
+   put xtaJsonCount(tTools) into tText
+   TestAssert "without changing stacks, both are still there", tText is 8 and xtaJsonText(xtaJsonGet(tTools, "7/name")) is "open_stack" \
+         and xtaJsonText(xtaJsonGet(tTools, "8/name")) is "show_in_ide"
+   TestAssert "and nothing is said of a stack's own handlers running", xtaJsonType(xtaJsonGet(tTools, "7/input_schema/properties/run_handlers")) is "missing" \
+         and not (xtaJsonText(xtaJsonGet(tTools, "7/description")) contains "run_handlers") \
+         and xtaJsonText(xtaJsonGet(tTools, "7/input_schema/required/1")) is "path"
+   TestDeleteStacks "xtaTestWork"
+end TestTheModelIsOfferedToOpenAndToShow
+
+-- A file is asked about in the window's bar before anything of it is
+-- loaded. Don't Open changes nothing and is not remembered. Open opens it
+-- with none of its handlers run, and holds for that file, in every tool.
+on TestOpenStackOpensAFileOnceTheUserSaysYes
+   local tFile, tText, tBefore, tAsk
+   put sPrefsFolder & "/xtaTestMarks.livecode" into tFile
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestMarks", tFile
+   put TestStacksNow() into tBefore
+   TestAssert "the stack is not in memory", "xtaTestMarks" is not among the lines of the mainStacks and there is a file tFile
+
+   TestAskToOpen tFile, false, "no"
+   put "Open the stack file" && quote & "xtaTestMarks.livecode" & quote & "?" into tAsk
+   TestAssert "the bar asks about the file, by its name", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked is tAsk
+   put item 2 of line 1 of sAsked into tText
+   TestAssert "with its folder, and what comes of it", tText contains ("It is in the folder" && sPrefsFolder) \
+         and tText contains "It opens in a window; and none of its own handlers runs as it opens. This is asked once for each file."
+   TestAssert "and what the model is told", tText contains "The model is told its file; its size; and the names of its substacks and of the card it opens on."
+   TestAssert "with no button to allow it for the session", item 3 of line 1 of sAsked is false
+   TestAssert "Don't Open: the model is told that the user said no", TestLastIsError(sServed) and TestLastResult(sServed, 1) is \
+         ("Nothing was opened: the user said no to the stack file" && quote & "xtaTestMarks.livecode" & quote & ". Do not ask again unless they ask you to.")
+   TestAssert "and nothing is opened, moved or changed", TestStacksNow() is tBefore
+   TestAssert "the window says what the user chose", TestConversationLine("You chose") is ("You chose not to open the stack file" && quote & "xtaTestMarks.livecode" & quote)
+
+   TestAskToOpen tFile, false, "yes"
+   put TestLastResult(sServed, 1) into tText
+   TestAssert "a no is not remembered: it is asked again", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked is tAsk
+   TestAssert "it is open, to be edited", "xtaTestMarks" is among the lines of the openStacks and the mode of stack "xtaTestMarks" is 1
+   wait 100 milliseconds with messages
+   TestAssert "none of its handlers ran" && gXtaTestOpened, gXtaTestOpened is empty
+   TestAssert "the model is told so", not TestLastIsError(sServed) and tText begins with ("Opened the stack" && quote & "xtaTestMarks" & quote && "(" & tFile & ") in an editable window. " & \
+         "Messages were locked as it opened, so none of its own handlers")
+   TestAssert "and what the user was told it would be", tText contains "It has 2 cards" and tText contains ("is on the card" && quote & "Front" & quote)
+   TestAssert "one line in the conversation", TestConversationLine("Opened the stack") is ("Opened the stack" && quote & "xtaTestMarks" & quote)
+   TestAssert "nothing is left locked", the lockMessages is false and the short name of the defaultStack is not "xtaTestMarks"
+
+   TestAskForACall "Read it", "read_stack", "{" & TestQ("stack") & ":" & TestQ(tFile) & "}", "yes"
+   TestAssert "the next tool asks about reading alone, not about the file", the number of lines of sAsked is 1 \
+         and item 1 of line 1 of sAsked is ("Let the assistant read your stack" && quote & "xtaTestMarks" & quote & "?")
+   TestAskToOpen "xtaTestMarks", false, empty
+   put TestLastResult(sServed, 1) into tText
+   TestAssert "one that is open comes to the front, and nobody is asked", sAsked is empty and not TestLastIsError(sServed) \
+         and tText contains "was open already, and is in front now" and the short name of the topStack is "xtaTestMarks"
+   TestAssert "the user lets the model read it, so what is in it is told", tText contains "It has 2 cards"
+   TestAssert "and the window says that it was open", TestConversationLine("The stack") is ("The stack" && quote & "xtaTestMarks" & quote && "was open already")
+   put empty into sAnswers
+   TestDeleteStacks "xtaTestMarks,xtaTestWork"
+   xtaBuildTestOnlyStackFileRule empty
+   delete file tFile
+end TestOpenStackOpensAFileOnceTheUserSaysYes
+
+-- A stack that the user has open, or in memory from an earlier yes, opens
+-- without a question, and until the user lets the model read it nothing of
+-- what is in it goes to the provider
+on TestOpenStackTellsNothingOfAStackThatIsNotRead
+   local tText, tTold, tBody
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestMarks", empty
+   TestAssert "(the stack is open)", the mode of stack "xtaTestMarks" is 1
+   TestAskToOpen "xtaTestMarks", false, empty
+   put TestLastResult(sServed, 1) into tText
+   TestAssert "nobody is asked", sAsked is empty and not TestLastIsError(sServed)
+   TestAssert "the model is told that it is open", tText begins with ("The stack" && quote & "xtaTestMarks" & quote && "was open already, and is in front now. It was not opened again, so none of its handlers ran.")
+   TestAssert "and that reading it is asked about", tText contains "read_stack gives its outline, once the user lets you read it."
+   put TestBodyOf(sRequests[sServed]) into tBody
+   repeat for each item tTold in "Front,Back,Far"
+      TestAssert "the name of what is in it is not sent:" && tTold, not (tBody contains (numToChar(92) & quote & tTold & numToChar(92) & quote))
+   end repeat
+   put empty into sAnswers
+   TestDeleteStacks "xtaTestMarks,xtaTestWork"
+end TestOpenStackTellsNothingOfAStackThatIsNotRead
+
+-- From then on the question is about the stack that opened: the tools that
+-- name none work on it, although the question was sent about another. The
+-- next question is about the stack in front, as every question is.
+on TestTheQuestionGoesOnWithTheStackThatOpened
+   local tFile, tCalls
+   put sPrefsFolder & "/xtaTestMarks.livecode" into tFile
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestMarks", tFile
+   put "open_stack" into tCalls[1]["name"]
+   put "{" & TestQ("path") & ":" & TestQ(tFile) & "}" into tCalls[1]["input"]
+   put "make_changes" into tCalls[2]["name"]
+   put TestAddAButton("Added") into tCalls[2]["input"]
+   put "show_in_ide" into tCalls[3]["name"]
+   put "{" & TestQ("card") & ":" & sShownIds["Back"] & "}" into tCalls[3]["input"]
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("Done.")
+   put "Open my other stack and add a button" into field "Prompt" of stack kWindow
+   TestAnswerAsks "yes,yes"
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic sAsked
+   TestDiagnostic TestLastResult(sServed, 2)
+   TestDiagnostic TestLastResult(sServed, 3)
+   TestAssert "the changes are asked about for the stack that opened", item 1 of line 2 of sAsked is ("Apply this change to the stack" && quote & "xtaTestMarks" & quote & "?")
+   TestAssert "and made there", there is a button "Added" of card "Front" of stack "xtaTestMarks" and there is not a button "Added" of stack "xtaTestWork"
+   TestAssert "a card of it is shown", the short name of this card of stack "xtaTestMarks" is "Back" and TestLastResult(sServed, 3) contains "is in front now"
+   TestAssert "with none of its handlers run" && gXtaTestOpened, gXtaTestOpened is empty
+
+   -- The user goes back to the other stack, and asks
+   go stack "xtaTestWork"
+   TestAskForACall "Add one here", "make_changes", TestAddAButton("Here"), "yes"
+   TestAssert "the next question is about the stack in front", item 1 of line 1 of sAsked is ("Apply this change to the stack" && quote & "xtaTestWork" & quote & "?") \
+         and there is a button "Here" of stack "xtaTestWork"
+   put empty into sAnswers
+   TestDeleteStacks "xtaTestMarks,xtaTestWork"
+   xtaBuildTestOnlyStackFileRule empty
+   delete file tFile
+end TestTheQuestionGoesOnWithTheStackThatOpened
+
+-- With run_handlers the stack's own handlers run, which is code from a
+-- file: the bar says so, it is asked each time, a yes to opening the file
+-- does not stand for it, and it is refused, unasked, once the Settings do
+-- not let the model run code
+on TestOpenStackRunsHandlersOnlyWhenTheUserSaysSo
+   local tFile, tText, tBefore, tAsk, tMark
+   put sPrefsFolder & "/xtaTestMarks.livecode" into tFile
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestMarks", tFile
+   put TestStacksNow() into tBefore
+   -- (the user let the file be opened before)
+   xtaBuildAllowStackFile tFile
+   put "Open the stack file" && quote & "xtaTestMarks.livecode" & quote && "and run its handlers?" into tAsk
+
+   TestAskToOpen tFile, true, "no"
+   put item 2 of line 1 of sAsked into tText
+   TestAssert "the bar asks about its handlers", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked is tAsk
+   TestAssert "and says what that is", tText contains "Its own handlers (preOpenStack; openStack; openCard) run as it opens; as when you open it yourself. That is code that came with it; and it can do anything OXT-Beyond can" \
+         and tText contains "This is asked every time." and tText contains "and any error in its handlers."
+   TestAssert "Don't Open: nothing is opened, and nothing ran", TestStacksNow() is tBefore and gXtaTestOpened is empty and TestLastIsError(sServed)
+   TestAssert "the model is told", TestLastResult(sServed, 1) is ("Nothing was opened: the user did not let the stack file" && quote & "xtaTestMarks.livecode" & quote && \
+         "open with its own handlers. Ask them what they would like instead.")
+
+   TestAskToOpen tFile, true, "yes"
+   repeat for each item tMark in "preOpenStack,openStack,preOpenCard,openCard"
+      TestAssert tMark && "ran, once", TestTimesOpened(tMark) is 1
+   end repeat
+   TestAssert "the model is told that they ran", TestLastResult(sServed, 1) contains "and let its own handlers (preOpenStack, openStack, openCard) run as it opened."
+   TestAssert "and so is the user", TestConversationLine("Opened the stack") is ("Opened the stack" && quote & "xtaTestMarks" & quote && "with its own handlers")
+
+   put empty into gXtaTestOpened
+   TestAskToOpen tFile, true, empty
+   TestAssert "one that is open does not open again: nobody is asked, and nothing runs" && gXtaTestOpened, sAsked is empty and gXtaTestOpened is empty \
+         and TestLastResult(sServed, 1) contains "It was not opened again, so none of its handlers ran."
+
+   lock messages
+   TestDeleteStacks "xtaTestMarks"
+   unlock messages
+   TestAskToOpen tFile, true, "no"
+   TestAssert "the next time it is asked again", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked is tAsk and gXtaTestOpened is empty
+
+   revIDESetPreference "cXTalkAssistant,build", false
+   TestAskToOpen tFile, true, empty
+   TestAssert "not while the Settings do not let the model run code", sAsked is empty and TestLastIsError(sServed) and TestStacksNow() is tBefore \
+         and TestLastResult(sServed, 1) contains "the user has not let the assistant run code (in its Settings)"
+   TestAssert "the window says so", TestConversationLine("Did not open the stack with its own handlers") contains "turned off in the Settings"
+   TestAskToOpen tFile, false, empty
+   TestAssert "without them it opens", "xtaTestMarks" is among the lines of the openStacks and not TestLastIsError(sServed)
+   wait 100 milliseconds with messages
+   TestAssert "and none runs" && gXtaTestOpened, gXtaTestOpened is empty
+
+   -- A stack in memory with no window, as a tool that read it leaves it: it
+   -- opens unasked, but not with its own handlers
+   revIDESetPreference "cXTalkAssistant,build", true
+   lock messages
+   TestDeleteStacks "xtaTestMarks"
+   unlock messages
+   get xtaTargetStack(tFile, empty)
+   TestAssert "(it is in memory, with no window)", "xtaTestMarks" is among the lines of the mainStacks and the mode of stack "xtaTestMarks" is 0
+   TestAskToOpen "xtaTestMarks", true, "no"
+   TestAssert "its handlers are asked about", item 1 of line 1 of sAsked is ("Open the stack" && quote & "xtaTestMarks" & quote && "and run its handlers?") \
+         and item 2 of line 1 of sAsked begins with "It is in memory; with no window." and TestLastIsError(sServed) and the mode of stack "xtaTestMarks" is 0
+   TestAskToOpen "xtaTestMarks", false, empty
+   TestAssert "without them it opens unasked", sAsked is empty and not TestLastIsError(sServed) and the mode of stack "xtaTestMarks" is 1 \
+         and not (TestLastResult(sServed, 1) contains tFile)
+   wait 100 milliseconds with messages
+   TestAssert "and none of them ran" && gXtaTestOpened, gXtaTestOpened is empty
+   put empty into sAnswers
+   TestDeleteStacks "xtaTestMarks,xtaTestWork"
+   xtaBuildTestOnlyStackFileRule empty
+   delete file tFile
+end TestOpenStackRunsHandlersOnlyWhenTheUserSaysSo
+
+-- What cannot be opened is told in words, and leaves nothing behind. Only
+-- a file is asked about: a folder, a name that is nowhere and one of the
+-- IDE's files are not.
+on TestOpenStackSaysWhyNothingOpened
+   local tFile, tFolder, tPalette, tHyperCard, tBefore, tCase, tPath, tText
+   put sPrefsFolder & "/Toolset" into tFolder
+   put tFolder & "/xtaTestPaletteOnDisk.livecode" into tPalette
+   put sPrefsFolder & "/xtaTestNoStack.livecode" into tFile
+   put sPrefsFolder & "/xtaTestOldStack" into tHyperCard
+   TestStartToOpen
+   create folder tFolder
+   TestMakeStackThatMarks "xtaTestPaletteOnDisk", tPalette
+   xtaBuildTestOnlyIDEFolders tFolder
+   put "Not a stack at all" into url ("file:" & tFile)
+   put numToByte(0) & numToByte(0) & numToByte(8) & numToByte(0) & "STAK" & "and the rest of a HyperCard stack" into url ("binfile:" & tHyperCard)
+   put TestStacksNow() into tBefore
+   repeat for each line tCase in \
+         (space & tab & "Give the full path of a stack file") & return & \
+         (sPrefsFolder & tab & "is a folder, not a stack file") & return & \
+         (sPrefsFolder & "/xtaTestNowhere.livecode" & tab & "There is no file") & return & \
+         ("xtaTestNowhere" & tab & "There is no stack named") & return & \
+         (tPalette & tab & "is one of the IDE's") & return & \
+         (kWindow & tab & "is one of the IDE's")
+      set the itemDelimiter to tab
+      put item 1 of tCase into tPath
+      TestAskToOpen tPath, false, "yes"
+      TestAssert "nobody is asked, and it says why:" && item 2 of tCase, sAsked is empty and TestLastIsError(sServed) \
+            and TestLastResult(sServed, 1) begins with "Nothing was opened:" and TestLastResult(sServed, 1) contains item 2 of tCase
+      TestAssert "and nothing is left behind", TestStacksNow() is tBefore
+      put empty into sAnswers
+   end repeat
+   TestAssert "the window says it in a line", TestConversationLine("Found no stack to open") is "Found no stack to open"
+
+   TestAskToOpen tFile, false, "yes"
+   TestAssert "a file that is no stack: asked about, then told", the number of lines of sAsked is 1 and TestLastIsError(sServed) and TestLastResult(sServed, 1) begins with ("Nothing was opened: The file" && tFile)
+   TestAssert "and nothing is left behind", TestStacksNow() is tBefore and TestConversationLine("Could not open the stack") is not empty
+   TestAskToOpen tHyperCard, false, "yes"
+   put TestLastResult(sServed, 1) into tText
+   TestAssert "a HyperCard stack is imported, and it says how", TestLastIsError(sServed) and tText contains "is a HyperCard stack, which is imported, not opened." \
+         and tText ends with "Ask the user to import it, with File > Import Stack > HyperCard Stack..."
+   TestAssert "nothing is left of it either", TestStacksNow() is tBefore
+   TestAssert "the window says so", TestConversationLine("Did not open the stack file") is ("Did not open the stack file" && quote & "xtaTestOldStack" & quote & ": a HyperCard stack is imported, not opened")
+   xtaBuildTestOnlyIDEFolders empty
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteStacks "xtaTestWork"
+   delete file tFile
+   delete file tHyperCard
+   delete file tPalette
+   delete folder tFolder
+end TestOpenStackSaysWhyNothingOpened
+
+-- Stop, pressed while the bar asks about the file, opens nothing
+on TestStopWhileOpenStackAsks
+   local tFile, tBefore, tCalls, tServed
+   put sPrefsFolder & "/xtaTestMarks.livecode" into tFile
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestMarks", tFile
+   put TestStacksNow() into tBefore
+   put "open_stack" into tCalls[1]["name"]
+   put "{" & TestQ("path") & ":" & TestQ(tFile) & "}" into tCalls[1]["input"]
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   TestQueueAnswer "200 OK", TestAnswer("Never asked for.")
+   put sServed + 1 into tServed
+   put "Open it" into field "Prompt" of stack kWindow
+   TestPressStopIn 500
+   dispatch "xtaSendPrompt" to stack kMain
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "Stop came while the bar asked", sDuring[tServed]["before stop"]["activity"] begins with "Waiting for your answer"
+   TestAssert "nothing is opened", TestStacksNow() is tBefore and sServed is tServed
+   TestAssert "the window says why", TestConversationLine("Did not open the stack file") is ("Did not open the stack file" && quote & "xtaTestMarks.livecode" & quote & ": you pressed Stop")
+   TestDeleteStacks "xtaTestWork"
+   delete file tFile
+end TestStopWhileOpenStackAsks
+
+-- The user closed the assistant's window while the model answered: no
+-- other window comes up in its place, not even for what asks nothing (a
+-- file they let be opened before, a stack to show)
+on TestNothingComesUpOnceTheWindowIsClosed
+   local tFile, tCalls, tTop
+   put sPrefsFolder & "/xtaTestMarks.livecode" into tFile
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestMarks", tFile
+   xtaBuildAllowStackFile tFile
+   create stack "xtaTestOther"
+   go stack "xtaTestOther"
+   put the short name of the topStack into tTop
+   put "open_stack" into tCalls[1]["name"]
+   put "{" & TestQ("path") & ":" & TestQ(tFile) & "}" into tCalls[1]["input"]
+   put "show_in_ide" into tCalls[2]["name"]
+   put "{" & TestQ("stack") & ":" & TestQ("xtaTestWork") & "}" into tCalls[2]["input"]
+   TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
+   put 500 into sDelay
+   TestCloseTheWindowIn 150
+   put "Open it" into field "Prompt" of stack kWindow
+   dispatch "xtaSendPrompt" to stack kMain
+   TestAssert "the file is not opened", "xtaTestMarks" is not among the lines of the mainStacks
+   TestAssert "and nothing comes to the front", tTop is "xtaTestOther" and the short name of the topStack is tTop
+   put 0 into sDelay
+   TestTheEngineIsIdle
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "the window, open again, says why", \
+         TestConversationLine("Did not open") is ("Did not open the stack file" && quote & "xtaTestMarks.livecode" & quote & ": the assistant's window was closed") \
+         and TestConversationLine("Showed nothing") is "Showed nothing: the assistant's window was closed"
+   TestDeleteStacks "xtaTestMarks,xtaTestOther,xtaTestWork"
+   xtaBuildTestOnlyStackFileRule empty
+   delete file tFile
+end TestNothingComesUpOnceTheWindowIsClosed
+
+-- show_in_ide asks nothing. Until the user lets the model read the stack,
+-- the model gets no name of what is in it; the user's line has the names.
+-- A wrong id moves nothing, and no file is opened.
+on TestShowInIDEAsksNothingAndTellsNoNames
+   local tFile, tText, tBefore
+   put sPrefsFolder & "/xtaTestAway.livecode" into tFile
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestAway", tFile
+   TestMakeStackThatMarks "xtaTestMarks", empty
+   go stack "xtaTestWork"
+   TestAskForACall "Where is it?", "show_in_ide", "{" & TestQ("stack") & ":" & TestQ("xtaTestMarks") & "," & TestQ("card") & ":" & sShownIds["Back"] & "}", empty
+   put TestLastResult(sServed, 1) into tText
+   TestDiagnostic tText
+   TestAssert "the card is shown, and nobody is asked", sAsked is empty and not TestLastIsError(sServed) and the short name of this card of stack "xtaTestMarks" is "Back" \
+         and the short name of the topStack is "xtaTestMarks"
+   wait 100 milliseconds with messages
+   TestAssert "none of its handlers ran" && gXtaTestOpened, gXtaTestOpened is empty
+   TestAssert "the model is told of it by its id", tText contains ("on the card with the id" && sShownIds["Back"] & ".") and not (tText contains (quote & "Back" & quote))
+   TestAssert "the user's line has its name", TestConversationLine("Showed") is ("Showed the card" && quote & "Back" & quote && "of the stack" && quote & "xtaTestMarks" & quote)
+
+   put TestStacksNow() into tBefore
+   TestAskForACall "Where is it?", "show_in_ide", "{" & TestQ("card") & ":0," & TestQ("stack") & ":" & TestQ("xtaTestMarks") & "}", empty
+   TestDiagnostic TestLastResult(sServed, 1)
+   TestAssert "an id of 0 shows nothing", TestLastIsError(sServed) and TestLastResult(sServed, 1) begins with "Nothing was shown: An id is a whole number from 1" and TestStacksNow() is tBefore
+   TestAskForACall "Where is it?", "show_in_ide", "{" & TestQ("card") & ":" & sShownIds["Front"] & "," & TestQ("select") & ":[" & sShownIds["Go"] & ",99999]," & \
+         TestQ("stack") & ":" & TestQ("xtaTestMarks") & "}", empty
+   TestDiagnostic TestLastResult(sServed, 1)
+   TestAssert "nor does a list with one wrong id", TestLastIsError(sServed) and TestLastResult(sServed, 1) contains "has no control with the id 99999" and TestStacksNow() is tBefore
+   TestAssert "the window says so", TestConversationLine("Could not show it") is "Could not show it"
+   TestAskForACall "Where is it?", "show_in_ide", "{" & TestQ("stack") & ":" & TestQ(tFile) & "}", empty
+   TestDiagnostic TestLastResult(sServed, 1)
+   TestAssert "a stack file is not opened by it", sAsked is empty and TestLastIsError(sServed) and TestLastResult(sServed, 1) contains "show_in_ide opens no file. open_stack does." \
+         and TestStacksNow() is tBefore
+
+   -- Once the user lets the model read it, it is told the names
+   TestAskForACall "Read it", "read_stack", "{" & TestQ("stack") & ":" & TestQ("xtaTestMarks") & "}", "yes"
+   TestAskForACall "Where is the button?", "show_in_ide", "{" & TestQ("select") & ":[" & sShownIds["Go"] & "]," & TestQ("stack") & ":" & TestQ("xtaTestMarks") & "}", empty
+   put TestLastResult(sServed, 1) into tText
+   TestDiagnostic tText
+   TestAssert "a control on another card is selected there", sAsked is empty and not TestLastIsError(sServed) and the short name of this card of stack "xtaTestMarks" is "Front" \
+         and the short name of the selectedObjects is "Go"
+   TestAssert "the names are told", tText contains ("Selected for the user: the button" && quote & "Go" & quote && "(id" && sShownIds["Go"] & ").")
+   TestAssert "and the window says it", TestConversationLine("Selected") is ("Selected 1 control on the card" && quote & "Front" & quote && "of the stack" && quote & "xtaTestMarks" & quote)
+   put empty into sAnswers
+   TestDeleteStacks "xtaTestMarks,xtaTestWork"
+   delete file tFile
+end TestShowInIDEAsksNothingAndTellsNoNames
+
+-- A script opens in the Script Editor, at the line or the handler asked
+-- for. The IDE's handlers for it are stand-ins here.
+on TestShowInIDEOpensAScript
+   local tStub, tButton
+   put "function revScriptEditor pObject" & return & "return `xtaTestScripts`" & return & "end revScriptEditor" & return & \
+         "on revIDEEditScriptOfObject pObject" & return & "set the cShows of stack `xtaTestScripts` to the long id of pObject" & return & "end revIDEEditScriptOfObject" & return & \
+         "command revSEGetCurrentObject" & return & "return the cShows of stack `xtaTestScripts`" & return & "end revSEGetCurrentObject" & return & \
+         "command revSEGetModifiedObjects" & return & "return empty" & return & "end revSEGetModifiedObjects" & return & \
+         "command revSEGoExecutionPoint pObject, pLine" & return & "set the cLine of stack `xtaTestScripts` to pLine" & return & "end revSEGoExecutionPoint" into tStub
+   TestStartToOpen
+   TestMakeStackThatMarks "xtaTestMarks", empty
+   create invisible stack "xtaTestScripts"
+   set the script of stack "xtaTestScripts" to TestQuoted(tStub)
+   start using stack "xtaTestScripts"
+   put the long id of button "Go" of card "Front" of stack "xtaTestMarks" into tButton
+   TestAskForACall "Show me its script", "show_in_ide", "{" & TestQ("script_of") & ":" & sShownIds["Go"] & "," & TestQ("line") & ":2," & TestQ("stack") & ":" & TestQ("xtaTestMarks") & "}", empty
+   TestDiagnostic TestLastResult(sServed, 1)
+   TestAssert "the Script Editor has it, at the line", sAsked is empty and not TestLastIsError(sServed) and the cShows of stack "xtaTestScripts" is tButton and the cLine of stack "xtaTestScripts" is 2
+   TestAssert "one line in the conversation", TestConversationLine("Showed the script") is ("Showed the script of the button" && quote & "Go" & quote && "of the stack" && quote & "xtaTestMarks" & quote)
+   TestAskForACall "Show me its script", "show_in_ide", "{" & TestQ("script_of") & ":" & sShownIds["Go"] & "," & TestQ("handler") & ":" & TestQ("mouseUp") & "," & \
+         TestQ("stack") & ":" & TestQ("xtaTestMarks") & "}", empty
+   TestDiagnostic TestLastResult(sServed, 1)
+   TestAssert "or at a handler, whose line is not told before the stack is read", the cLine of stack "xtaTestScripts" is 1 and TestLastResult(sServed, 1) is \
+         ("The Script Editor shows the script of the control with the id" && sShownIds["Go"] & ", at its handler mouseUp.")
+   put empty into sAnswers
+   stop using stack "xtaTestScripts"
+   TestDeleteStacks "xtaTestScripts,xtaTestMarks,xtaTestWork"
+end TestShowInIDEOpensAScript
+
+-- The question's stack was closed while the bar asked: another one is not
+-- shown in its place
+on TestShowInIDEDoesNotShowAnotherStackInstead
+   local tCalls
+   put "make_changes" into tCalls[1]["name"]
+   put TestAddAButton("Hello") into tCalls[1]["input"]
+   put "show_in_ide" into tCalls[2]["name"]
+   put "{" & TestQ("card") & ":1002}" into tCalls[2]["input"]
+   TestAskWhile "close", tCalls
+   TestDiagnostic TestToldOfCall(2)
+   TestAssert "the model is told that it is gone", TestToldOfCall(2) begins with ("Nothing was done: the stack" && quote & "xtaTestWork" & quote)
+   TestDeleteStacks "xtaTestOther,xtaTestWork"
+end TestShowInIDEDoesNotShowAnotherStackInstead
