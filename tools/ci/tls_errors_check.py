@@ -98,6 +98,9 @@ EXPECTED = (
     Expected('CERTIFICATES-NO-SUCH-FILE/FIRST', '', '^Error loading CA file and/or directory .*none.pem$', 'error'),
 )
 
+# How long a server waits for the client's next bytes, in seconds
+LONGEST_WAIT = 20
+
 
 def log(msg=''):
     print(msg, flush=True)
@@ -137,15 +140,21 @@ class Conversation:
     def send(self, data):
         self.conn.sendall(self.record(data))
 
+    def read(self):
+        data = self.tls.read(1000)
+        if not data:  # and so it would be for ever
+            raise EOFError('the client has said goodbye')
+        self.received += data
+
     def wait_for(self, words):
         while words not in self.received:
-            self.received += self.ask(self.tls.read, 1000)
+            self.ask(self.read)
 
     def has(self, words):
         """Whether the client has said words by now."""
         while words not in self.received:
             try:
-                self.received += self.tls.read(1000)
+                self.read()
             except ssl.SSLWantReadError:
                 if not select.select([self.conn], [], [], 0)[0]:
                     return False
@@ -199,6 +208,7 @@ class Server:
         self.listener.listen(8)
         self.port = self.listener.getsockname()[1]
         self.events = []
+        self.talks = []  # a thread for each connection
         threading.Thread(target=self.run, daemon=True).start()
 
     def run(self):
@@ -207,11 +217,13 @@ class Server:
                 conn, _ = self.listener.accept()
             except OSError:
                 return
-            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+            talk = threading.Thread(target=self.serve, args=(conn,), daemon=True)
+            talk.start()
+            self.talks.append(talk)
 
     def serve(self, conn):
         try:
-            conn.settimeout(20)
+            conn.settimeout(LONGEST_WAIT)
             if self.name == 'slow':
                 time.sleep(0.5)
             if self.ctx is not None:
@@ -224,6 +236,13 @@ class Server:
             self.events.append('%s: %s' % (self.name, e.__class__.__name__))
         finally:
             conn.close()
+
+    def wait(self):
+        """Until every connection has ended, which they do when the engine has.
+        A thread that is still in OpenSSL while Python ends can crash it
+        ("double free or corruption"), after a check that passed."""
+        for talk in list(self.talks):
+            talk.join(LONGEST_WAIT + 10)
 
     def close(self):
         self.listener.close()
@@ -283,6 +302,8 @@ def main(argv=None):
             lines.append('INFO the engine timed out after %d seconds' % args.timeout)
             proc.kill()
             output, _ = proc.communicate()
+        for server in servers:
+            server.wait()
         output = output.decode('utf-8', 'replace')
         result = []
         if os.path.exists(result_log):

@@ -27,9 +27,13 @@ import re
 import shutil
 import socket
 import ssl
+import stat
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 CI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, CI)
@@ -114,6 +118,7 @@ class ServersTest(unittest.TestCase):
         server = tls_errors_check.Server(name, certificate and self.certificates.make(certificate),
                                          self.certificates.key, after)
         self.addCleanup(server.close)
+        self.server = server
         ctx = ssl.create_default_context(cafile=self.certificates.path('ca.pem'))
         # (Python 3.13 asks for more of a certificate than the engine does)
         ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
@@ -156,9 +161,67 @@ class ServersTest(unittest.TestCase):
         with self.assertRaises(ssl.SSLEOFError):
             client.recv(100)
 
+    def test_a_connection_ends_with_the_clients_goodbye(self):
+        """It read nothing over and over instead, until the check was over"""
+        for words in (b'', b'GO ON\r\n'):
+            with self.subTest(words):
+                client = self.connect('good')
+                self.assertEqual(client.recv(100), b'ONE\r\n')
+                client.sendall(words)
+                client.settimeout(0.2)
+                try:
+                    client.unwrap()  # says it, and waits for the server's
+                except OSError:
+                    pass
+                self.server.talks[0].join(10)
+                self.assertFalse(self.server.talks[0].is_alive())
+                self.assertEqual(self.server.events, ['good: EOFError'])
+
     def test_one_speaks_no_tls(self):
         with self.assertRaises(ssl.SSLError):
             self.connect('speaks-no-tls')
+
+
+@unittest.skipIf(sys.platform == 'win32', 'the stand-in for the engine is a script')
+class WaitTest(unittest.TestCase):
+
+    # It says goodbye to nobody, like an engine that quits
+    ENGINE = '''#!%s
+import os, socket, ssl
+ctx = ssl.create_default_context()
+ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+port = int(os.environ['OXT_TLSERRORS_PORTS'].split(',')[1])
+ctx.wrap_socket(socket.create_connection(('127.0.0.1', port), 10)).recv(100)
+os._exit(0)
+'''
+
+    def test_the_servers_are_done_before_the_check_is(self):
+        """Python can crash when it ends while a thread is still in OpenSSL"""
+        if not shutil.which('openssl'):
+            self.skipTest('no openssl command')
+        work = tempfile.mkdtemp(prefix='oxt-tlserrors-test-')
+        self.addCleanup(shutil.rmtree, work, True)
+        engine = os.path.join(work, 'engine')
+        with open(engine, 'w', encoding='utf-8') as f:
+            f.write(self.ENGINE % sys.executable)
+        os.chmod(engine, stat.S_IRWXU)
+        with open(os.path.join(work, 'revsecurity.so'), 'wb'):
+            pass
+        done = []
+
+        def slow_to_end(talk):
+            talk.send(b'ONE\r\n')
+            time.sleep(0.7)
+            done.append(threading.current_thread())
+
+        def evaluate(*args):
+            return [('the servers are done', len(done) == 1 and not done[0].is_alive(), repr(done))]
+
+        with mock.patch.object(tls_errors_check, 'SERVERS', (('good', tls_errors_check.HOST, slow_to_end),)), \
+                mock.patch.object(tls_errors_check, 'evaluate', evaluate), \
+                mock.patch.object(tls_errors_check, 'log'), \
+                mock.patch.dict(os.environ, GITHUB_ACTIONS=''):
+            self.assertEqual(tls_errors_check.main(['--engine', engine]), 0)
 
 
 class AgreementTest(unittest.TestCase):

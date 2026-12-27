@@ -27,6 +27,10 @@ constant kAskHeight = 172
 constant kAskTitleHeight = 34
 constant kPillWidth = 92
 constant kActivityHeight = 26
+-- The least width of the provider's menu, and what the model keeps when
+-- the provider's name asks for more
+constant kProviderWidth = 150
+constant kModelWidth = 110
 -- How near its end the conversation is taken to be shown at it (as in the
 -- main stack)
 constant kEndSlack = 8
@@ -53,6 +57,22 @@ on xtawRelayout
    xtawLayout the width of me, the height of me
 end xtawRelayout
 
+-- The main stack has shown the provider: another one's name may need
+-- another width
+on xtawProviderShown
+   if the mode of me is not 0 and the width of button "Provider" of me is not xtawProviderWidth(the width of me) then
+      xtawLayout the width of me, the height of me
+   end if
+end xtawProviderShown
+
+-- How wide the provider's menu is in a window pWidth wide: as wide as its
+-- name and its arrow need, while that leaves the model its room (OpenAI's
+-- name, longer than Anthropic's, was written over the arrow)
+private function xtawProviderWidth pWidth
+   return max(kProviderWidth, min(the formattedWidth of button "Provider" of me + 26, \
+         pWidth - 2 * kEdge - 2 * (72 + kGap) - kGap - kModelWidth))
+end xtawProviderWidth
+
 on closeStack
    dispatch "xtaWindowClosed" to stack kMain
    pass closeStack
@@ -60,6 +80,7 @@ end closeStack
 
 private command xtawLayout pWidth, pHeight
    local tLeft, tRight, tTop, tBottom, tX, tPanelTop, tAtEnd, tAsk, tTitle
+   local tProvider
    put kEdge into tLeft
    put pWidth - kEdge into tRight
    lock screen
@@ -76,10 +97,12 @@ private command xtawLayout pWidth, pHeight
    -- The settings: provider, model, the model list, and the menu of the
    -- rest
    put kBand + 28 into tTop
-   set the rect of button "Provider" of me to tLeft, tTop, tLeft + 150, tTop + kRowHeight
-   set the rect of button "More" of me to tRight - 72, tTop, tRight, tTop + kRowHeight
+   put xtawProviderWidth(pWidth) into tProvider
+   set the rect of button "Provider" of me to tLeft, tTop, tLeft + tProvider, tTop + kRowHeight
+   dispatch "xtaPlaceMenu" to stack kMain with the short name of me, "More", \
+         (tRight - 72) & comma & tTop & comma & tRight & comma & (tTop + kRowHeight)
    set the rect of button "Models" of me to tRight - 72 - kGap - 72, tTop, tRight - 72 - kGap, tTop + kRowHeight
-   set the rect of button "Model" of me to tLeft + 150 + kGap, tTop, tRight - 2 * (72 + kGap), tTop + kRowHeight
+   set the rect of button "Model" of me to tLeft + tProvider + kGap, tTop, tRight - 2 * (72 + kGap), tTop + kRowHeight
    put tTop + kRowHeight + kGap into tPanelTop
 
    -- Bottom up: the footer, the prompt and Send, then the row of actions
@@ -321,12 +344,17 @@ private command xtawPromptLeft
    end if
 end xtawPromptLeft
 
--- Escape stops the assistant while it answers
+-- Escape stops the assistant while it answers. With a menu of the window
+-- open it closes the menu alone, as the engine does with a key that no
+-- script keeps
 on escapeKey
-   dispatch "xtaEscape" to stack kMain
-   if the result is not true then
-      pass escapeKey
+   if word 1 of the target is not "button" or the menuButton is empty then
+      dispatch "xtaEscape" to stack kMain
+      if the result is true then
+         exit escapeKey
+      end if
    end if
+   pass escapeKey
 end escapeKey
 
 -- Return starts a new line in the prompt; Command-Return (Control-Return on

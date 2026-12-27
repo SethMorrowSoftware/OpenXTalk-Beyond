@@ -1272,6 +1272,8 @@ GdkAtom MCdndselectionatom;
 
 void MCScreenDC::EnqueueGdkEvents(bool p_block)
 {
+    MCLinuxTermHold t_hold;
+
     while (true)
     {
         // Run the GLib main loop. We only block for the first iteration.

@@ -675,7 +675,9 @@ private command xtaBuildWindow
    set the resizable of stack kWindow to true
    set the destroyStack of stack kWindow to true
    xtaUiChrome kTitle, kWindowWidth, kWindowHeight
-   set the minWidth of stack kWindow to 460
+   -- (at which the longest provider's name, the model's and the buttons
+   -- beside them have their room: the behavior's kModelWidth)
+   set the minWidth of stack kWindow to 512
    set the minHeight of stack kWindow to 520
    xtaUiPill "Pill", (kWindowWidth - 108) & comma & (kUiBand - 18) div 2 & comma & (kWindowWidth - 16) & comma & (kUiBand + 18) div 2
 
@@ -694,11 +696,7 @@ private command xtaBuildWindow
    set the label of button "Models" to "Models"
    set the tooltip of button "Models" to "Ask the provider which models it has"
 
-   create button "More"
-   set the style of button "More" to "menu"
-   set the menuMode of button "More" to "pulldown"
-   set the label of button "More" to "More"
-   set the text of button "More" to xtaMoreMenuText()
+   xtaUiMenu "More", xtaMoreMenuText(), empty, (kWindowWidth - 88) & ",72," & (kWindowWidth - 16) & ",96"
 
    -- The conversation, on a panel (made first, so that it is behind)
    xtaUiPanel "ConversationPanel", "16,90," & (kWindowWidth - 16) & ",400"
@@ -1116,6 +1114,8 @@ private command xtaPaintWindow
    set the foregroundColor of field "PromptHint" of stack kWindow to xtaUi("Muted")
    set the foregroundColor of field "Prompt" of stack kWindow to xtaUi("Ink")
    set the foregroundColor of field "uiFooter" of stack kWindow to xtaUi("Muted")
+   set the backgroundColor of graphic "MoreArrow" of stack kWindow to xtaUi("Ink")
+   xtaUiMenuColors the long id of button "More" of stack kWindow
    -- the flat buttons that are not filled with the accent
    repeat with tIndex = 1 to the number of buttons of card 1 of stack kWindow
       put the long id of button tIndex of card 1 of stack kWindow into tButton
@@ -1210,8 +1210,8 @@ end xtaUiFill
 
 -- Flat buttons, as Learn draws them: every push button of the card of
 -- stack pStack a slate chip, and those named in pPrimary (the ones that
--- say yes) filled with the accent. Menus and checkboxes keep
--- the platform's look.
+-- say yes) filled with the accent. Option menus, combo boxes and
+-- checkboxes keep the platform's look.
 private command xtaUiButtons pStack, pPrimary
    local tIndex, tButton
    repeat with tIndex = 1 to the number of buttons of this card of stack pStack
@@ -1235,13 +1235,90 @@ private command xtaUiButtons pStack, pPrimary
    end repeat
 end xtaUiButtons
 
--- A flat button's ground, ink and colour while pressed
+-- A flat button's ground, ink and colour while pressed. While it is
+-- disabled, Windows and Linux draw its words twice: a point lower and to
+-- the right in its topColor, and over that in its bottomColor. The engine
+-- makes both from the ground, for a raised look, and on a dark chip the
+-- words were nearly black (Insert Code before there is any code). Here
+-- the first cannot be seen, and the second is half way between the
+-- ground and the ink. (A Mac draws such words grey, whatever these are.)
 private command xtaUiButtonColors pButton, pGround, pInk, pPressed
    set the backgroundColor of pButton to pGround
    set the borderColor of pButton to pGround
    set the foregroundColor of pButton to pInk
    set the hiliteColor of pButton to pPressed
+   set the topColor of pButton to pGround
+   set the bottomColor of pButton to xtaUiHalfWay(pGround, pInk)
 end xtaUiButtonColors
+
+-- The colour half way between two
+private function xtaUiHalfWay pOne, pOther
+   local tItem, tHalf
+   repeat with tItem = 1 to 3
+      put (item tItem of pOne + item tItem of pOther) div 2 into item tItem of tHalf
+   end repeat
+   return tHalf
+end xtaUiHalfWay
+
+-- A button that opens a menu, at pRect, in the look of the flat ones: a
+-- chip (the push button pName & "Chip", which xtaUiButtons draws as it
+-- draws the others) with a small arrow on it that points down (graphic
+-- pName & "Arrow"), and over both the menu's own button, which draws
+-- nothing and opens the menu. The engine's pull-down button looked like
+-- none of the buttons beside it (raised on Windows, a grey square on
+-- Linux), and nothing in it said there that it opens a menu.
+private command xtaUiMenu pName, pItems, pTooltip, pRect
+   -- The words are the chip's: a menu's items take the font of its button,
+   -- and would be bold as the chip's words are
+   create button (pName & "Chip")
+   set the label of button (pName & "Chip") to pName
+   set the traversalOn of button (pName & "Chip") to false
+   -- (their middle is left of the arrow)
+   set the margins of button (pName & "Chip") to "4,4,22,4"
+   xtaUiGfx pName & "Arrow", pRect
+   set the style of graphic (pName & "Arrow") to "polygon"
+   set the filled of graphic (pName & "Arrow") to true
+   set the backgroundColor of graphic (pName & "Arrow") to xtaUi("Ink")
+   set the lineSize of graphic (pName & "Arrow") to 0
+   create button pName
+   set the style of button pName to "menu"
+   set the menuMode of button pName to "pulldown"
+   set the text of button pName to pItems
+   set the tooltip of button pName to pTooltip
+   -- A border of no width draws nothing, and macOS opens the system's own
+   -- menu only from a pull-down button that has a border
+   set the showBorder of button pName to true
+   set the borderWidth of button pName to 0
+   set the threeD of button pName to false
+   set the opaque of button pName to false
+   set the showFocusBorder of button pName to false
+   -- (a space for its words, not none: only around words does Windows draw
+   -- the dotted line of the button that has the focus)
+   set the label of button pName to space
+   xtaUiMenuColors the long id of button pName
+   xtaPlaceMenu the short name of this stack, pName, pRect
+end xtaUiMenu
+
+-- What a menu says that cannot be chosen now is drawn as a disabled
+-- button's words are (xtaUiButtonColors), in colours that its items take
+-- from its button: they too can be read, in the dark as in the light
+private command xtaUiMenuColors pButton
+   set the topColor of pButton to xtaUi("Bg")
+   set the bottomColor of pButton to xtaUiHalfWay(xtaUi("Bg"), xtaUi("Ink"))
+end xtaUiMenuColors
+
+-- Puts the menu button pName of stack pStack (xtaUiMenu) at pRect, with
+-- its chip and its arrow (the window's behavior does it too, as the
+-- window is resized)
+on xtaPlaceMenu pStack, pName, pRect
+   local tLeft, tTop
+   put item 3 of pRect - 18 into tLeft
+   put (item 2 of pRect + item 4 of pRect) div 2 - 2 into tTop
+   set the rect of button (pName & "Chip") of stack pStack to pRect
+   set the points of graphic (pName & "Arrow") of stack pStack to tLeft & comma & tTop & return & \
+         (tLeft + 8) & comma & tTop & return & (tLeft + 4) & comma & (tTop + 4) & return & tLeft & comma & tTop
+   set the rect of button pName of stack pStack to pRect
+end xtaPlaceMenu
 
 -- A caption at a fixed rect
 private command xtaUiLabel pName, pText, pRect, pSize
@@ -1308,6 +1385,25 @@ private command xtaUiInput pName, pRect
    set the textSize of field pName to 11
    set the textFont of field pName to xtaUiMonoFont()
 end xtaUiInput
+
+-- Puts the words of the one-line field pName in the middle of its height,
+-- by the height that a line has in its font (they stood at its top: what
+-- was typed in a box of the Settings, and the note beside it, were higher
+-- than the row's label)
+private command xtaUiMiddle pName
+   local tText, tLine, tMargins
+   put the text of field pName into tText
+   set the text of field pName to "0"
+   put the formattedRect of char 1 of field pName into tLine
+   put the margins of field pName into tMargins
+   if the number of items of tMargins is 1 then
+      -- (four that are the same are given as one)
+      put tMargins & comma & tMargins & comma & tMargins & comma & tMargins into tMargins
+   end if
+   add (the top of field pName + the bottom of field pName - item 2 of tLine - item 4 of tLine) div 2 to item 2 of tMargins
+   set the margins of field pName to tMargins
+   set the text of field pName to tText
+end xtaUiMiddle
 
 -- A read-only area for code and data: mono, flat, scrolling
 private command xtaUiArea pName, pRect
@@ -1415,6 +1511,7 @@ private command xtaRefreshWindow
    set the text of field "uiFooter" of stack kWindow to xtaFooterText()
    set the text of field "PromptHint" of stack kWindow to xtaPromptHint()
    unlock messages
+   dispatch "xtawProviderShown" to stack kWindow
    xtaPromptChanged
    xtaShowConversation
    xtaUpdateButtons
@@ -3506,16 +3603,13 @@ private command xtaBuildSettings
    set the style of button "Provider" to "menu"
    set the menuMode of button "Provider" to "option"
    set the text of button "Provider" to xtaProviderNames()
-   set the rect of button "Provider" to tLeft, tTop, tLeft + 180, tTop + 24
+   -- (OpenAI's name, the longest, has room beside the arrow)
+   set the rect of button "Provider" to tLeft, tTop, tLeft + 200, tTop + 24
    -- The online services that speak OpenAI's API, each with a key of its
    -- own: the way to them, for a user who would not know the URL
-   create button "Services"
-   set the style of button "Services" to "menu"
-   set the menuMode of button "Services" to "pulldown"
-   set the label of button "Services" to "Services"
-   set the text of button "Services" to xtaOnlineServiceItems()
-   set the rect of button "Services" to tRight - 100, tTop, tRight, tTop + 24
-   set the tooltip of button "Services" to "Use an online service with OpenAI's API (OpenRouter, Groq, Gemini, DeepSeek, Mistral and more), with its own key"
+   xtaUiMenu "Services", xtaOnlineServiceItems(), \
+         "Use an online service with OpenAI's API (OpenRouter, Groq, Gemini, DeepSeek, Mistral and more), with its own key", \
+         (tRight - 100) & comma & tTop & comma & tRight & comma & (tTop + 24)
 
    add 27 to tTop
    xtaSettingsLabel "API key", tTop
@@ -3532,13 +3626,9 @@ private command xtaBuildSettings
    xtaSettingsField "Base URL", tLeft, tTop, tRight - 108
    -- The servers that run a model on this computer, at their own
    -- addresses: the way to them, for a user who would not know the URL
-   create button "Local"
-   set the style of button "Local" to "menu"
-   set the menuMode of button "Local" to "pulldown"
-   set the label of button "Local" to "Local"
-   set the text of button "Local" to xtaLocalServerItems()
-   set the rect of button "Local" to tRight - 100, tTop, tRight, tTop + 24
-   set the tooltip of button "Local" to "Use a model running on this computer, in LM Studio, Ollama, llama.cpp, Jan, vLLM or KoboldCpp (no key needed)"
+   xtaUiMenu "Local", xtaLocalServerItems(), \
+         "Use a model running on this computer, in LM Studio, Ollama, llama.cpp, Jan, vLLM or KoboldCpp (no key needed)", \
+         (tRight - 100) & comma & tTop & comma & tRight & comma & (tTop + 24)
    add 25 to tTop
    xtaSettingsNote "Base URL Note", tLeft, tTop, tRight, 31
 
@@ -3563,22 +3653,20 @@ private command xtaBuildSettings
    xtaSettingsLabel "Context length", tTop
    xtaSettingsField "Context Length", tLeft, tTop, tLeft + 80
    set the tooltip of field "Context Length" to "LM Studio 0.4 or later loads the model with at least this many tokens of context before each question"
-   xtaSettingsNote "Context Length Note", tLeft + 88, tTop, tRight, 20
+   xtaSettingsNote "Context Length Note", tLeft + 88, tTop, tRight, 24
    put "tokens of context, for a model in LM Studio (empty: as LM Studio loads it)" into field "Context Length Note"
 
    add 27 to tTop
    xtaSettingsSection "Section3", "3  Answers", tTop
    xtaSettingsLabel "Longest answer", tTop
    xtaSettingsField "Max Tokens", tLeft, tTop, tLeft + 80
-   -- (at the row's top, with the note's top margin of 6, its words are
-   -- where they were at 2 points down with a margin of 4)
-   xtaSettingsNote "Max Tokens Note", tLeft + 88, tTop, tRight, 20
+   xtaSettingsNote "Max Tokens Note", tLeft + 88, tTop, tRight, 24
    put "tokens (empty:" && xtaMaxTokens("anthropic", empty) && "for Anthropic; OpenAI's model decides)" into field "Max Tokens Note"
 
    add 27 to tTop
    xtaSettingsLabel "Fix rounds", tTop
    xtaSettingsField "Fix Rounds", tLeft, tTop, tLeft + 80
-   xtaSettingsNote "Fix Rounds Note", tLeft + 88, tTop, tRight, 20
+   xtaSettingsNote "Fix Rounds Note", tLeft + 88, tTop, tRight, 24
    put "0 to" && kMaxFixRounds & ": tries to correct code that does not compile" into field "Fix Rounds Note"
 
    -- How many tools the model may use for one question (xtaToolBudget):
@@ -3587,13 +3675,13 @@ private command xtaBuildSettings
    xtaSettingsLabel "Tool limit", tTop
    xtaSettingsField "Tool Calls", tLeft, tTop, tLeft + 80
    set the tooltip of field "Tool Calls" to "The assistant stops when the model has used this many tools for one question. Tell it to go on, and it has as many again."
-   xtaSettingsNote "Tool Calls Note", tLeft + 88, tTop, tRight, 20
+   xtaSettingsNote "Tool Calls Note", tLeft + 88, tTop, tRight, 24
    put kLeastToolCalls && "to" && kMostToolCalls && "(empty:" && kMaxToolCalls & "): tools the model may use for one question" into field "Tool Calls Note"
 
    add 27 to tTop
    xtaSettingsLabel "Wait for an answer", tTop
    xtaSettingsField "Timeout", tLeft, tTop, tLeft + 80
-   xtaSettingsNote "Timeout Note", tLeft + 88, tTop, tRight, 20
+   xtaSettingsNote "Timeout Note", tLeft + 88, tTop, tRight, 24
    put "seconds (" & kMinTimeout && "to" && kMaxTimeout & "; empty:" && kDefaultTimeout & ", more for a long answer)" into field "Timeout Note"
 
    add 27 to tTop
@@ -3629,7 +3717,7 @@ private command xtaBuildSettings
    set the style of button "Effort" to "menu"
    set the menuMode of button "Effort" to "option"
    set the text of button "Effort" to xtaEffortItems()
-   set the rect of button "Effort" to tLeft, tTop, tLeft + 180, tTop + 24
+   set the rect of button "Effort" to tLeft, tTop, tLeft + 200, tTop + 24
    set the tooltip of button "Effort" to "How hard Claude's models work at an answer: more effort thinks longer and costs more. Other models are not asked for any."
    create button "Cancel"
    set the rect of button "Cancel" to tRight - 196, tTop, tRight - 106, tTop + 24
@@ -3658,6 +3746,7 @@ private command xtaSettingsLabel pText, pTop
    xtaUiLabel "Label" && pText, pText, "16," & (pTop + 4) & ",158," & (pTop + 20), 11
    set the textAlign of field ("Label" && pText) to "right"
    set the dontWrap of field ("Label" && pText) to true
+   xtaUiMiddle "Label" && pText
 end xtaSettingsLabel
 
 -- A one-line entry field
@@ -3665,20 +3754,28 @@ private command xtaSettingsField pName, pLeft, pTop, pRight
    xtaUiInput pName, pLeft & comma & pTop & comma & pRight & comma & (pTop + 24)
    set the dontWrap of field pName to true
    set the autoTab of field pName to false
+   xtaUiMiddle pName
 end xtaSettingsField
 
--- Small text that explains the row above it (or beside it, one line).
+-- Small text that explains the row above it, or beside it: then it is one
+-- line, as high as the row (24), with its words level with the row's.
 -- The top margin is 6: the engine starts a label's words 6 points above
 -- its top margin, so with 4 they started 2 points above the note, and on
 -- Linux the field cut a row of pixels off the tops of the first line's
--- capitals (rc.6.12c; the IDE tour's tourFieldsWhole measures it). The
--- margins are given as four numbers, the form the suite's kit found OXT
--- keeps.
+-- capitals (rc.6.12c; the IDE tour's tourFieldsWhole measures it). It
+-- starts them 2 points left of its left margin too: with a margin of 1 the
+-- first letter of every line lost its left edge. So the field begins 2
+-- points before pLeft, with a margin of 3, and the words are where they
+-- were. The margins are given as four numbers, the form the suite's kit
+-- found OXT keeps.
 private command xtaSettingsNote pName, pLeft, pTop, pRight, pHeight
-   xtaUiLabel pName, empty, pLeft & comma & pTop & comma & pRight & comma & (pTop + pHeight), 10
+   xtaUiLabel pName, empty, (pLeft - 2) & comma & pTop & comma & pRight & comma & (pTop + pHeight), 10
    set the foregroundColor of field pName to xtaUi("Muted")
-   set the dontWrap of field pName to (pHeight < 24)
-   set the margins of field pName to "1,6,1,1"
+   set the dontWrap of field pName to (pHeight <= 24)
+   set the margins of field pName to "3,6,1,1"
+   if pHeight <= 24 then
+      xtaUiMiddle pName
+   end if
 end xtaSettingsNote
 
 private command xtaSettingsCheckbox pName, pLabel, pLeft, pTop, pRight

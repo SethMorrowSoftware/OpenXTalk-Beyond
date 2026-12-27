@@ -166,6 +166,13 @@ extern bool MCS_secondstodatetime(double p_seconds, MCDateTime& r_datetime);
 // microseconds" (MCS_time() has only milliseconds on Windows). Each
 // platform's date file has it: w32date.cpp, syscfdate.cpp, sysunxdate.cpp
 extern real8 MCS_microseconds(void);
+#if defined(_LINUX_DESKTOP) || defined(_LINUX_SERVER)
+// OXT-Beyond: a signal that tells the engine to end (TERM, say) waits until the
+// engine answers it: in a loop that waits for events, where it is true when a
+// script has answered, or after a statement of a script (dsklnx.cpp)
+extern bool MCS_answerendsignal(void);
+extern void MCS_answerendsignalafterstatement(void);
+#endif
 extern const MCDateTimeLocale *MCS_getdatetimelocale(void);     // REMOVE ME
 extern MCLocaleRef MCS_getsystemlocale();
 
