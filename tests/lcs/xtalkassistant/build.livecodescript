@@ -6718,3 +6718,74 @@ on TestAStacksPrintTellsWhetherItWasChanged
    delete tStack
    unlock messages
 end TestAStacksPrintTellsWhetherItWasChanged
+
+-- What a tool call of show_in_ide asks for, from its JSON: ids as numbers
+-- or as text, in a list or in one text. An item of the list that is no id
+-- does not pass for a shorter list.
+on TestWhatToShowIsReadFromTheCall
+   local tStack, tWhat, tGo, tNotes, tBefore, tDone
+   put xtaShowInput(xtaJsonParse(TestJson("{`stack`:` Notes `,`card`:1002,`select`:[1004,`1005`, 1006],`script_of`:`stack`,`line`:3}"))) into tWhat
+   TestAssertSame "a name without the spaces around it", tWhat["stack"], "Notes"
+   TestAssertSame "a card's id", tWhat["card"], 1002
+   TestAssertSame "ids as numbers and as text", tWhat["select"], "1004" & return & "1005" & return & "1006" & return
+   TestAssertSame "whose script", tWhat["script_of"], "stack"
+   TestAssertSame "and its line", tWhat["line"], 3
+   TestAssert "what is not given is empty", tWhat["handler"] is empty
+   put xtaShowInput(xtaJsonParse(TestJson("{`select`:`1004, 1005`,`handler`:`mouseUp`,`card`:`1002`}"))) into tWhat
+   TestAssert "ids in one text", word 1 of tWhat["select"] is 1004 and word 2 of tWhat["select"] is 1005 and the number of words of tWhat["select"] is 2
+   TestAssert "a handler, and an id as text", tWhat["handler"] is "mouseUp" and tWhat["card"] is 1002
+   put xtaShowInput(xtaJsonParse(TestJson("{`select`:1004}"))) into tWhat
+   TestAssert "one id", word 1 to -1 of tWhat["select"] is 1004
+   put xtaShowInput(xtaJsonParse("{}")) into tWhat
+   TestAssert "nothing at all", tWhat["stack"] is empty and tWhat["select"] is empty and tWhat["script_of"] is empty
+
+   put TestStackWithMarks("xtaTestShown") into tStack
+   lock messages
+   toplevel tStack
+   unlock messages
+   put the short id of button "Go" of card "Main" of tStack into tGo
+   put the short id of field "Notes" of card "Main" of tStack into tNotes
+   put TestStateNow() into tBefore
+   put xtaShowInIDE(xtaShowInput(xtaJsonParse("{" & quote & "select" & quote & ":[" & tGo & ",null]}")), tStack) into tDone
+   TestDiagnostic tDone["text"]
+   TestAssert "a list with nothing in one place is refused", tDone["ok"] is false and TestStateNow() is tBefore
+   put xtaShowInIDE(xtaShowInput(xtaJsonParse("{" & quote & "select" & quote & ":[" & tGo & ",[" & tNotes & "]]}")), tStack) into tDone
+   TestAssert "and so is a list in the list", tDone["ok"] is false and TestStateNow() is tBefore
+   put xtaShowInIDE(xtaShowInput(xtaJsonParse("{" & quote & "select" & quote & ":[" & tGo & "," & tNotes & "]}")), tStack) into tDone
+   TestDiagnostic tDone["text"]
+   TestAssert "the two are selected", tDone["ok"] is true and tDone["summary"] begins with "Selected 2 controls"
+   lock messages
+   delete tStack
+   unlock messages
+end TestWhatToShowIsReadFromTheCall
+
+-- A substack opens by its own name. The other tools work on main stacks
+-- when none is named, so the answer says how to name it to them.
+on TestASubstackOpensByItsName
+   local tFolder, tFile, tStack, tSub, tOpened, tTarget
+   put TestShowFolder() into tFolder
+   put TestStackWithMarks("xtaTestWhole") into tStack
+   create invisible stack "xtaTestPart"
+   set the mainStack of stack "xtaTestPart" to "xtaTestWhole"
+   set the visible of stack "xtaTestPart" of tStack to true
+   put TestFileOf(tStack, tFolder & "/xtaTestWhole.livecode") into tFile
+   -- (read by another tool, it is in memory with no window)
+   xtaBuildAllowStackFile tFile
+   put xtaTargetStack(tFile, empty) into tTarget
+   put tTarget["stack"] into tStack
+   TestAssert "it is in memory, with no window", tStack is the long id of stack "xtaTestWhole" and the mode of tStack is 0
+   put xtaOpenStackFile(xtaOpenStackPlan("xtaTestPart", tStack), false) into tOpened
+   TestDiagnostic tOpened["text"]
+   put the long id of stack "xtaTestPart" of tStack into tSub
+   TestAssert "the substack opens, and its main stack does not", tOpened["ok"] is true and tOpened["stack"] is tSub and the mode of tSub is 1 and the mode of tStack is 0
+   TestAssert "none of the handlers ran" && gXtaTestMarks, gXtaTestMarks is empty
+   TestAssert "the answer says whose it is", tOpened["text"] contains ("a substack of" && quote & "xtaTestWhole" & quote)
+   TestAssert "and how to name it", tOpened["text"] contains ("name it as" && quote & "xtaTestPart of xtaTestWhole" & quote) and not (tOpened["text"] contains "when no stack is named")
+   put xtaTargetStack("xtaTestPart of xtaTestWhole", empty) into tTarget
+   TestAssert "which names it", tTarget["stack"] is tSub
+   xtaBuildTestOnlyStackFileRule empty
+   lock messages
+   delete tStack
+   unlock messages
+   TestDeleteFolder tFolder
+end TestASubstackOpensByItsName

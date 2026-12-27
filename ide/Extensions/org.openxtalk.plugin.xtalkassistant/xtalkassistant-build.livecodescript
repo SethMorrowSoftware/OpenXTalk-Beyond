@@ -84,6 +84,7 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaOpenStackFile(pPlan, pRunHandlers)   opens it, with messages locked
 --    xtaOpenNow pKey                  for the message of xtaOpenStackFile's
 --                                     only
+--    xtaShowInput(pInput)             what show_in_ide was given, as an array
 --    xtaShowInIDE(pWhat, pDefault)    shows the user a stack, a card,
 --                                     controls or a script (show_in_ide)
 --    xtaBuildStackInMemory(pName)     a stack by its name, if it is loaded
@@ -1514,7 +1515,12 @@ private function xtbStackFacts pStack, pShared
    if tProtected then
       return tText & return & "It is password-protected, so the other tools do not read or change it."
    end if
-   return tText & return & "read_stack gives its outline. The other tools work on it when no stack is named."
+   put return & "read_stack gives its outline." after tText
+   if pStack is tMain then
+      return tText && "The other tools work on it when no stack is named."
+   end if
+   -- (the tools' own stack is always a main stack)
+   return tText && "In the other tools, name it as" && quote & the short name of pStack && "of" && the short name of tMain & quote & "."
 end xtbStackFacts
 
 -- Tells the IDE of the stack pStack, which opened just now, what its own
@@ -1552,6 +1558,33 @@ private function xtbOpenScriptOnly pStack
    end try
    return tFailed is not true
 end xtbOpenScriptOnly
+
+-- What a tool call of show_in_ide asks for (pInput, parsed JSON), as
+-- xtaShowInIDE takes it. A list that holds something else than text and
+-- numbers does not pass for a shorter one.
+function xtaShowInput pInput
+   local tWhat, tKey, tNode, tIndex, tId, tIds
+   repeat for each item tKey in "stack,card,script_of,line,handler"
+      put word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, tKey)) into tWhat[tKey]
+   end repeat
+   put xtaJsonMember(pInput, "select") into tNode
+   if xtaJsonType(tNode) is "array" then
+      repeat with tIndex = 1 to xtaJsonCount(tNode)
+         put word 1 to -1 of xtaJsonText(xtaJsonItem(tNode, tIndex)) into tId
+         if tId is empty then
+            put "nothing" into tId
+         end if
+         put tId & return after tIds
+      end repeat
+   else
+      -- (one id, or several in a text)
+      put xtaJsonText(tNode) into tIds
+      replace comma with return in tIds
+      replace space with return in tIds
+   end if
+   put tIds into tWhat["select"]
+   return tWhat
+end xtaShowInput
 
 -- What show_in_ide does: brings a stack's window to the front, goes to a
 -- card of it, selects controls, or opens a script in the Script Editor. It
