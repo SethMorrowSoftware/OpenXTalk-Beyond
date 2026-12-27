@@ -7011,3 +7011,131 @@ on TestAControlOfAStackJustOpenedIsFoundOnItsCard
    xtaBuildTestOnlyStackFileRule empty
    TestDeleteFolder tFolder
 end TestAControlOfAStackJustOpenedIsFoundOnItsCard
+
+global gXtaTestCalled
+
+-- The engine takes a stack's name to end at a quotation mark, and goes on
+-- reading: with a name that has a call in it, that is made wherever the
+-- stack's long id is used, with messages locked too. No file with such a
+-- stack is opened, and none is shown; of one that is only named with
+-- quotation marks the user is told so.
+on TestAStackWhoseNameWouldRunIsNotOpened
+   local tFolder, tFile, tStack, tUser, tCase, tCalls, tBig, tDone, tShown, tPlan, tBefore, tId, tError
+   put TestShowFolder() into tFolder
+   TestStartShowStandIn
+   create invisible stack "xtaTestCalled"
+   TestSetScript the long id of stack "xtaTestCalled", "global gXtaTestCalled" & return & "function xtaTestCall" & return & \
+         "add 1 to gXtaTestCalled" & return & "return `xtaTestOdd`" & return & "end xtaTestCall"
+   start using stack "xtaTestCalled"
+   put "a` of stack the value of `xtaTestCall()" into tCalls
+   replace "`" with quote in tCalls
+   put "The" && quote & "Big" & quote && "One" into tBig
+   put TestUserStack() into tUser
+
+   put tFolder & "/xtaTestOdd.livecode" into tFile
+   xtaBuildAllowStackFile tFile
+   repeat for each item tCase in "a substack,the main stack"
+      put TestStackWithMarks("xtaTestOdd") into tStack
+      if tCase is "a substack" then
+         create invisible stack "xtaTestOddSub"
+         set the mainStack of stack "xtaTestOddSub" to "xtaTestOdd"
+         set the name of stack "xtaTestOddSub" of stack "xtaTestOdd" to tCalls
+         put the long id of stack tCalls of stack "xtaTestOdd" into tId
+         put 0 into gXtaTestCalled
+         try
+            get the long id of tId
+         catch tError
+         end try
+         TestAssert "(its long id does make the call)", gXtaTestCalled > 0
+         put 0 into gXtaTestCalled
+         TestAssert "a digest of its stack is not made", xtaStackPrint(tStack) is empty and gXtaTestCalled is 0
+         lock messages
+         close stack "xtaTestOdd"
+         unlock messages
+         put xtaOpenStackFile(xtaOpenStackPlan("xtaTestOdd", tUser), true) into tDone
+         TestDiagnostic tDone["text"]
+         TestAssert "in memory with such a substack, a stack gets no window", tDone["ok"] is false and tDone["text"] contains "a quotation mark or a line break in its name" \
+               and the mode of stack "xtaTestOdd" is 0 and gXtaTestCalled is 0 and gXtaTestMarks is empty
+         put TestFileOf(tStack, tFile) into tFile
+      else
+         lock messages
+         set the name of stack "xtaTestOdd" to tCalls
+         save stack tCalls as tFile
+         delete stack tCalls
+         unlock messages
+         put empty into gXtaTestMarks
+      end if
+      put TestStateNow() into tBefore
+      put 0 into gXtaTestCalled
+      put xtaOpenStackFile(xtaOpenStackPlan(tFile, tUser), false) into tDone
+      TestDiagnostic tDone["text"]
+      TestAssert "with such a name of" && tCase & ", a file is not opened", tDone["ok"] is false \
+            and tDone["text"] contains ("The file" && tFile && "holds a stack with a quotation mark or a line break in its name")
+      TestAssertSame "it does not stay in memory", TestStateNow(), tBefore
+      TestAssert "and nothing of it ran", gXtaTestCalled is 0 and gXtaTestMarks is empty
+   end repeat
+
+   -- One in memory, never saved: its name is its long id
+   put TestStackWithMarks("xtaTestOdd") into tStack
+   lock messages
+   set the name of stack "xtaTestOdd" to tBig
+   unlock messages
+   put the long id of stack tBig into tStack
+   put xtaOpenStackPlan(tBig, tUser) into tPlan
+   TestDiagnostic tPlan["problem"]
+   TestAssert "one in memory with quotation marks in its name is refused in words", tPlan["stack"] is empty \
+         and tPlan["problem"] begins with ("The stack" && quote & tBig & quote && "has a quotation mark")
+   put xtaOpenStackFile(tPlan, false) into tDone
+   TestAssert "also when it is opened all the same", tDone["ok"] is false and tDone["text"] is ("Nothing was opened:" && tPlan["problem"])
+   put TestShow("stack=" & tBig, tUser) into tShown
+   TestAssert "nor is it shown", tShown["ok"] is false and tShown["text"] is ("Nothing was shown:" && tPlan["problem"])
+   put TestShow("card=1002", tStack) into tShown
+   TestDiagnostic tShown["text"]
+   TestAssert "where it is the stack the user works on, too", tShown["ok"] is false and tShown["text"] is ("Nothing was shown:" && tPlan["problem"])
+   lock messages
+   delete stack tBig
+   unlock messages
+
+   -- A folder or a file of such a name (Windows has none)
+   if the platform is not "Win32" then
+      put TestFileOf(TestStackWithMarks("xtaTestOdd"), tFolder & "/The" && quote & "Big" & quote && "One/xtaTestOdd.livecode") into tFile
+      xtaBuildAllowStackFile tFile
+      put TestStateNow() into tBefore
+      put xtaOpenStackPlan(tFile, tUser) into tPlan
+      TestDiagnostic tPlan["problem"]
+      TestAssert "a path with quotation marks is refused in words", tPlan["problem"] contains "or the path of its file"
+      TestAssertSame "with nothing loaded", TestStateNow(), tBefore
+   end if
+
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAStackWhoseNameWouldRunIsNotOpened
+
+-- The engine takes the name of a substack that is a number for its place
+-- among the substacks. A file with one opens all the same, and what cannot
+-- be told of it is not taken for something else.
+on TestAStackWithASubstackNamedByANumberOpens
+   local tFolder, tFile, tStack, tDone, tPlan, tShown
+   put TestShowFolder() into tFolder
+   TestStartShowStandIn
+   put TestStackWithMarks("xtaTestYears") into tStack
+   create invisible stack "xtaTestYear"
+   set the mainStack of stack "xtaTestYear" to "xtaTestYears"
+   set the name of stack "xtaTestYear" of stack "xtaTestYears" to "2024"
+   put TestFileOf(tStack, tFolder & "/xtaTestYears.livecode") into tFile
+   xtaBuildAllowStackFile tFile
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tDone
+   TestDiagnostic tDone["text"]
+   TestAssert "it opens", tDone["ok"] is true and tDone["text"] contains ("Its substacks:" && quote & "2024" & quote & ".")
+   TestAssert "whether it is as it opened is not known", xtaStackPrint(tDone["stack"]) is empty
+   put xtaOpenStackPlan("2024", tDone["stack"]) into tPlan
+   TestDiagnostic tPlan["problem"]
+   TestAssert "the substack is not found by its name, which is said", tPlan["stack"] is empty and tPlan["problem"] begins with ("The engine cannot find the stack" && quote & "2024" & quote)
+   put TestShow("stack=2024", tDone["stack"]) into tShown
+   TestAssert "also where it is to be shown", tShown["ok"] is false and tShown["text"] is ("Nothing was shown:" && tPlan["problem"])
+   xtaBuildTestOnlyStackFileRule empty
+   lock messages
+   delete stack "xtaTestYears"
+   unlock messages
+   TestDeleteFolder tFolder
+end TestAStackWithASubstackNamedByANumberOpens
