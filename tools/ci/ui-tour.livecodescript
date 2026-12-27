@@ -10585,13 +10585,26 @@ on tour_search
    if tFails is not empty then throw line 1 to -1 of tFails
 end tour_search
 
+-- What the window that shows an error (revErrorDisplay) says, and closes it;
+-- empty when it is not open. The IDE tells of a script that does not compile
+-- once, when it is first asked for: that of the library which the step
+-- extension-builder-errors leaves in memory, when the Project Browser is open
+-- and a stack is made, several steps later
+function tourErrorClosed
+   local tSaid
+   if there is not a stack "revErrorDisplay" or the mode of stack "revErrorDisplay" is 0 then return empty
+   put field "Error" of group "errorDisplay" of stack "revErrorDisplay" into tSaid
+   close stack "revErrorDisplay"
+   return tourJoin(tSaid)
+end tourErrorClosed
+
 -- Find and Replace made wider (#793; tools/oxt/ide-stack-patches/
 -- revsearch-wider-window-scripts.txt): what it finds in a stack with long
 -- names, which its 450 pixels cut off, is whole at 900, as are its buttons'
 -- words and its labels, and as narrow again as it was it looks as it did
 -- (ide/tests/search/widerwindow.livecodescript compares every control)
 on tour_search_wide
-   local tStack, tCard, tFound, tFails, tDefault, tColumn, tNeed, i
+   local tStack, tCard, tFound, tFails, tDefault, tColumn, tNeed, tSaid, i
    put revIDEPaletteToStackName("search") into tStack
    revIDEOpenPalette "search"
    tourWait 1000
@@ -10627,6 +10640,12 @@ on tour_search_wide
          set the width of stack tStack to i
          tourWait 500
          if i is 900 then
+            put tourErrorClosed() into tSaid
+            if tSaid is not empty then
+               tourRecord "INFO search-wide: the error window was in front of it, and was closed:" && tSaid
+               if "org.openxtalk.tour.brokenlib" is not in tSaid then put "an error was shown:" && tSaid & return after tFails
+               tourWait 300
+            end if
             tourShotStack tStack, "20b-search-wide"
             put tourButtonsWhole(tStack) after tFails
             put tourFieldsWhole(tStack) after tFails
