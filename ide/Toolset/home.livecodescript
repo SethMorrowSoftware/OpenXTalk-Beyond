@@ -32,6 +32,7 @@ on startup
       revInternal__SetupPreferences
       revInternal__SetupCustomizationPath
       revInternal__SetupExternals
+      revInternal__SetupUserFolders
    catch tError
       revInternal__Log "Error", tError
    end try
@@ -765,6 +766,27 @@ command revInternal__SetupCustomizationPath
    
    revInternal__Log "Leave", "Customization Path Setup"
 end revInternal__SetupCustomizationPath
+
+-- OXT-Beyond: the user folder has a Plugins and an Externals folder from the
+-- start, beside the Extensions folder that the extension library makes there,
+-- so that people can see where theirs go (asked for by bwmilby,
+-- openxtalk.org p=27979). The IDE reads both when they are there; it never
+-- made them. A folder that exists is left as it is, and one that cannot be
+-- made is only noted in the log, as with the IDE's other folders. The web IDE
+-- makes neither: it loads no externals, and its folders are in the browser,
+-- where nobody can put a plugin by hand.
+private command revInternal__SetupUserFolders
+   local tFolder
+   if sCustomizationPath is empty or revEnvironmentIsWeb() then
+      exit revInternal__SetupUserFolders
+   end if
+   repeat for each line tFolder in revEnvironmentUserPluginsPath() & return & \
+         revEnvironmentUserExternalsPath()
+      if there is not a folder tFolder then
+         revInternal__EnsureFolder tFolder
+      end if
+   end repeat
+end revInternal__SetupUserFolders
 
 -- macOS: the user folder was "Documents/OXT-Beyond extensions", although it
 -- holds Plugins, Resources, Toolset and the rest as well as Extensions
