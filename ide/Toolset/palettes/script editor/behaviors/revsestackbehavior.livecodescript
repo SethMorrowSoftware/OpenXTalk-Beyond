@@ -52,6 +52,13 @@ local sLastShownExecutionPoint
 #   Sets the current object to edit to pObject. If pStartingLine is given, then seeks to that line
 #   otherwise seeks to the last selected line.
 command revSESetCurrentObject pObject, pStartingLine, pDontSendCallbacks
+   # OXT-Beyond: revEditScriptInNewWindow sends this in a message of its own, once the window is open. A window that
+   # was closed again by then is still in memory for a moment, but its field is not open: the engine crashed as it
+   # colored the script there (MCIdeScriptReplace), and there is nobody to show it to.
+   if the mode of me is 0 then
+      exit revSESetCurrentObject
+   end if
+   
    lock screen
    
    revSEGetCurrentObject

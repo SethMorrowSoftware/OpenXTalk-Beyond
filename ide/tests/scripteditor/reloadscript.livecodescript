@@ -37,13 +37,28 @@ on TestSetup
    set the defaultStack to sDefaultStack
    edit the script of button "Two" of stack kStack
    edit the script of button "One" of stack kStack
-   wait 200 milliseconds with messages
-   put line 1 of revListScriptEditors() into sEditor
-   dispatch "revSESetCurrentObject" to sEditor with revRuggedId(TestObject("One"))
+   -- (the editor's window opens in messages of its own: on a busy computer
+   -- not in the same moment)
+   put empty into sEditor
+   repeat 100 times
+      wait 50 milliseconds with messages
+      if sEditor is empty then
+         put line 1 of revListScriptEditors() into sEditor
+      end if
+      if sEditor is not empty and the number of lines of TestAsk("revSEGetTargetObjects") is 2 then
+         exit repeat
+      end if
+   end repeat
+   if sEditor is not empty then
+      dispatch "revSESetCurrentObject" to sEditor with revRuggedId(TestObject("One"))
+   end if
 end TestSetup
 
 on TestTeardown
-   close sEditor
+   local tEditor
+   repeat for each line tEditor in revListScriptEditors()
+      close tEditor
+   end repeat
    wait 100 milliseconds with messages
    delete stack kStack
    set the defaultStack to sDefaultStack
@@ -278,3 +293,29 @@ on TestTheAssistantChangesTheScript
    stop using stack tBuild
    stop using stack tCore
 end TestTheAssistantChangesTheScript
+
+-- An editor that is closed again right after it was opened is still in
+-- memory when it is given its script, in a message of its own: the engine
+-- crashed as it colored the text of a field that is not open.
+on TestAClosedWindowIsGivenAScript
+   local tShown
+   if not (there is a sEditor) then
+      TestAssert "an editor is open", false
+      exit TestAClosedWindowIsGivenAScript
+   end if
+   put TestShown() into tShown
+   set the destroyStack of sEditor to false
+   close sEditor
+   TestAssert "it is closed, and still there", there is a sEditor and the mode of sEditor is 0
+
+   dispatch "revSESetCurrentObject" to sEditor with revRuggedId(TestObject("Two"))
+   TestAssert "a script it is given then is let be", there is a sEditor and the mode of sEditor is 0
+
+   toplevel sEditor
+   TestAssert "it shows what it showed when it is opened again", TestShown() is tShown
+   -- (it starts afresh as it opens, without tabs)
+   dispatch "revSEAddTargetObject" to sEditor with revRuggedId(TestObject("Two"))
+   dispatch "revSESetCurrentObject" to sEditor with revRuggedId(TestObject("Two"))
+   TestAssert "and then takes the script", TestShown() is the script of button "Two" of stack kStack
+   set the destroyStack of sEditor to true
+end TestAClosedWindowIsGivenAScript
