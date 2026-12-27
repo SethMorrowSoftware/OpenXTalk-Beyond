@@ -57,7 +57,7 @@ on closeStack
 end closeStack
 
 private command xtawLayout pWidth, pHeight
-   local tLeft, tRight, tTop, tBottom, tX, tPanelTop, tAtEnd
+   local tLeft, tRight, tTop, tBottom, tX, tPanelTop, tAtEnd, tAsk
    put kEdge into tLeft
    put pWidth - kEdge into tRight
    lock screen
@@ -98,8 +98,9 @@ private command xtawLayout pWidth, pHeight
    -- The bar that asks the user, while it is shown: what is asked, the
    -- details, and the answers, the one that says yes at the right
    if the visible of graphic "AskPanel" of me then
-      set the rect of graphic "AskPanel" of me to tLeft, tBottom - kAskHeight, tRight, tBottom
-      put tBottom - kAskHeight into tTop
+      put xtawAskHeight(tRight - tLeft, tBottom - tPanelTop) into tAsk
+      set the rect of graphic "AskPanel" of me to tLeft, tBottom - tAsk, tRight, tBottom
+      put tBottom - tAsk into tTop
       set the rect of field "AskTitle" of me to tLeft + 12, tTop + 10, tRight - 12, tTop + 44
       set the rect of field "AskDetail" of me to tLeft + 12, tTop + 48, tRight - 12, tBottom - 12 - kRowHeight - kGap
       put tRight - 12 into tX
@@ -110,7 +111,7 @@ private command xtawLayout pWidth, pHeight
          put tX - 160 - kGap into tX
       end if
       set the rect of button "AskNo" of me to tX - 110, tBottom - 12 - kRowHeight, tX, tBottom - 12
-      put tBottom - kAskHeight - kGap into tBottom
+      put tBottom - tAsk - kGap into tBottom
    end if
 
    -- The conversation takes the rest, on its panel; while the assistant
@@ -139,6 +140,23 @@ private command xtawLayout pWidth, pHeight
    end if
    unlock screen
 end xtawLayout
+
+-- How tall the bar that asks the user is, pWidth wide with pRoom above the
+-- prompt: tall enough to show its details without scrolling, so that what
+-- changes in a script can be read before it is applied, but never more than
+-- two thirds of the room (what led to it is above), and never less than
+-- kAskHeight.
+private function xtawAskHeight pWidth, pRoom
+   local tHeight, tOld
+   lock messages
+   put the width of field "AskDetail" of me into tOld
+   if tOld is not pWidth - 24 then
+      set the width of field "AskDetail" of me to pWidth - 24
+   end if
+   put the formattedHeight of field "AskDetail" of me + 48 + 12 + kRowHeight + kGap + 2 into tHeight
+   unlock messages
+   return max(kAskHeight, min(tHeight, pRoom * 2 div 3))
+end xtawAskHeight
 
 -- Scrolls the conversation to its end, and returns its scroll there: the
 -- engine keeps a field's vScroll within what there is to scroll

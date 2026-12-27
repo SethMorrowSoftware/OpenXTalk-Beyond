@@ -161,11 +161,15 @@ constant kMemoryFile = "xTalk Assistant Memory.txt"
 constant kMemoryWindow = "revXTalkAssistantMemory"
 -- The tools that change, run or save something, which the Settings
 -- switch takes away
-constant kBuildTools = "make_changes,run_code,save_stack"
+constant kBuildTools = "make_changes,run_code,save_stack,edit_script,undo_changes"
 -- How many of the changes of a batch the conversation lists under it,
 -- and of the lines a run put into the Message Box
 constant kShownChanges = 8
 constant kShownOutput = 6
+-- How many lines of what changed in a script the conversation shows under
+-- what a tool did, and how many are shown at most, there and in the bar
+constant kShownDiff = 12
+constant kMostDiff = 1500
 -- How often the activity row under the conversation is redrawn while the
 -- assistant works (its clock and its spinner), in milliseconds
 constant kTickMilliseconds = 125
@@ -914,6 +918,14 @@ private function xtaUi pName
             return "59,47,107"
          case "InlineInk"
             return "221,214,254"
+         case "AddBg"
+            return "20,60,40"
+         case "AddInk"
+            return "187,247,208"
+         case "CutBg"
+            return "80,28,36"
+         case "CutInk"
+            return "254,202,202"
       end switch
    end if
    switch pName
@@ -953,6 +965,14 @@ private function xtaUi pName
          return kUiInlineBg
       case "InlineInk"
          return kUiInlineInk
+      case "AddBg"
+         return "220,252,231"
+      case "AddInk"
+         return "22,101,52"
+      case "CutBg"
+         return "254,226,226"
+      case "CutInk"
+         return "153,27,27"
    end switch
    return kUiInk
 end xtaUi
@@ -1039,7 +1059,7 @@ end xtaFollowAppearance
 -- when it is made, and again when the appearance changes. The status
 -- line keeps what it says, in the new colour of its kind.
 private command xtaPaintWindow
-   local tOld, tKind, tName, tButton, tIndex
+   local tOld, tKind, tName, tButton, tIndex, tScroll
    if there is not a stack kWindow then
       exit xtaPaintWindow
    end if
@@ -1073,6 +1093,12 @@ private command xtaPaintWindow
    set the foregroundColor of field "AskDetail" of stack kWindow to xtaUi("Ink")
    set the backgroundColor of field "AskDetail" of stack kWindow to xtaUi("Card")
    set the borderColor of field "AskDetail" of stack kWindow to xtaUi("CardLine")
+   -- (what changes in a script has colours of its own)
+   if sAsk["diffs"] is an array then
+      put the vScroll of field "AskDetail" of stack kWindow into tScroll
+      xtaFillAsk
+      set the vScroll of field "AskDetail" of stack kWindow to tScroll
+   end if
    set the foregroundColor of button "Include" of stack kWindow to xtaUi("Ink")
    set the backgroundColor of graphic "PromptBg" of stack kWindow to xtaUi("Card")
    -- (the accent while the prompt has the focus: the window's behavior)
@@ -1797,7 +1823,8 @@ end xtaCounted
 --       xTalk, Insert;
 --    what the tools did, a line each in italics (amber when it did not
 --       work), with Undo after what can be undone; under a batch of
---       changes, what they were, and under a run, what it put out;
+--       changes, what they were, with what changed in the scripts, line by
+--       line, and under a run, what it put out;
 --    after an answer, what the compile check found, and the notes it
 --       proposes to remember, with Remember and Dismiss;
 --    once a question is answered, how long it took and what it cost, in
@@ -1827,7 +1854,7 @@ private command xtaShowConversation
          put sTurns[tIndex] into tTurn
          if tTurn["kind"] is "tools" then
             xtaDocSpeaker tDoc, tSpeaker, "xTalk Assistant"
-            xtaDocTools tDoc, tTurn["results"], tStates, the result
+            xtaDocTools tDoc, tTurn["results"], tStates, the result, tIndex
             next repeat
          end if
          if tTurn["role"] is "assistant" then
@@ -2017,6 +2044,8 @@ private function xtaWritingCall pTool
          return "Writing"
       case "make_changes"
          return "Writing the changes to make"
+      case "edit_script"
+         return "Writing a change to a script"
       case "run_code"
          return "Writing the code to run"
    end switch
@@ -2258,9 +2287,9 @@ private function xtaThousands pNumber
    return pNumber
 end xtaThousands
 
--- What the tools did (pResults, a tools turn's), a line each. pNew is
--- false when the line goes on the block of an answer.
-private command xtaDocTools @xDoc, pResults, pStates, pNew
+-- What the tools did (pResults, those of the tools turn pTurn), a line
+-- each. pNew is false when the line goes on the block of an answer.
+private command xtaDocTools @xDoc, pResults, pStates, pNew, pTurn
    local tCall, tResult, tSummary, tRuns, tStyle, tLink, tEntry, tPara, tSmall, tSub, tShown, tLine, tMore
    put xtaUi("InkSoft") into tSmall["textColor"]
    put 11 into tSmall["textSize"]
@@ -2313,6 +2342,7 @@ private command xtaDocTools @xDoc, pResults, pStates, pNew
          end if
          xtaDocLine xDoc, tLine, tSmall, tSub
       end repeat
+      xtaDocDiffs xDoc, tResult, pTurn, tCall
       -- What a run put into the Message Box, and returned
       xtaDocRunOutput xDoc, tResult
    end repeat
@@ -4499,7 +4529,7 @@ end xtaQuestionStack
 private function xtaQuestionStackGone pTool, pInput, @xResult
    local tChanges, tFirst
    if sBusy is not true or sQuestionStack is empty or sQuestionStack is among the lines of the mainStacks \
-         or pTool is not among the items of "read_stack,look_at_card,make_changes,run_code,save_stack,show_in_ide" \
+         or pTool is not among the items of "read_stack,look_at_card,make_changes,run_code,save_stack,show_in_ide,read_script,search_scripts,edit_script" \
          or word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "stack")) is not empty then
       return false
    end if
@@ -4970,7 +5000,7 @@ private function xtaTools
    put "Reads the stack the user is working on (that of the script open in the Script Editor, or else the stack in front). With nothing given: " & \
          "an outline of it and its substacks, their cards and their controls with ids and rects, and how long each script is. With an id from " & \
          "the outline, and the stack it is in (ids repeat from stack to stack): that card's or control's properties and script, and a card's " & \
-         "controls. With only a stack: that stack's properties, cards and script. A long script comes in part, and says so. The user is " & \
+         "controls. With only a stack: that stack's properties, cards and script. A long script comes in part, and says so: read_script reads the rest. The user is " & \
          "asked to allow it the first time; when they do not, go on without it." into tTools[3]["description"]
    put "{`type`:`object`,`properties`:{`stack`:{`type`:`string`,`description`:`The name of the stack or substack, as the outline gives it, or of another open stack`}," & \
          "`id`:{`type`:`integer`,`description`:`The id of a card or control, as the outline gives it`}}}" into tTools[3]["schema"]
@@ -4998,7 +5028,7 @@ private function xtaTools
          "properties, custom_properties, script, and ref, a word the later changes of the batch can use for it as object, card or group); " & \
          "set (object, and properties, custom_properties or script); or delete (object: a control or a card). A new stack is the first " & \
          "change of its batch, and the rest of the batch is in it; a new card goes after the current card. A script replaces the object's " & \
-         "whole script and is made of handlers. Properties are the engine's, by name, or a widget's own; a field also takes " & \
+         "whole script and is made of handlers: to change part of a script that is there, use edit_script. Properties are the engine's, by name, or a widget's own; a field also takes " & \
          "basicTableObject, cellEdit, cellFormat and maxColumnCount (the IDE's, for a table field); a list of numbers is one value " & \
          "([10, 20] is 10,20)." into tTools[6]["description"]
    put "{`type`:`object`,`properties`:{" & \
@@ -5072,6 +5102,48 @@ private function xtaTools
          "`script_of`:{`description`:`Whose script to open: the id of a card or a control, or the word stack for the stack's own`}," & \
          "`line`:{`type`:`integer`,`description`:`With script_of: the line to go to`}," & \
          "`handler`:{`type`:`string`,`description`:`With script_of: the handler to go to, by name, instead of a line`}}}" into tTools[11]["schema"]
+   put "read_script" into tTools[12]["name"]
+   put "Reads the script of a stack, card or control of the user's, with line numbers and where each handler begins and ends: all of a long " & \
+         "script, in parts (about 20,000 characters at a time; the result says where to read on), or one handler by name. Use it before " & \
+         "edit_script. The user is asked to allow it the first time, as for read_stack." into tTools[12]["description"]
+   put "{`type`:`object`,`properties`:{" & \
+         "`stack`:{`type`:`string`,`description`:`The stack or substack, by name; empty for the one the user is working on`}," & \
+         "`id`:{`type`:`integer`,`description`:`The id of a card or control, as read_stack gives it; none for the stack's own script`}," & \
+         "`handler`:{`type`:`string`,`description`:`Only this handler, by name (mouseUp)`}," & \
+         "`from_line`:{`type`:`integer`,`description`:`The first line to read (1 when none)`}," & \
+         "`to_line`:{`type`:`integer`,`description`:`The last line to read (the end when none)`}}}" into tTools[12]["schema"]
+   put "search_scripts" into tTools[13]["name"]
+   put "Finds text in every script of the user's stack (the stack, its cards and controls, and its substacks): each line found with its " & \
+         "object, line number and the handler it is in, and where a handler of that name is defined. Case is ignored. The user is asked to " & \
+         "allow it the first time, as for read_stack." into tTools[13]["description"]
+   put "{`type`:`object`,`properties`:{" & \
+         "`text`:{`type`:`string`,`description`:`What to find: a handler's name, a word, a phrase`}," & \
+         "`stack`:{`type`:`string`,`description`:`The stack to search, by name; empty for the one the user is working on`}," & \
+         "`regex`:{`type`:`boolean`,`description`:`text is a regular expression (PCRE), matched against each line`}},`required`:[`text`]}" \
+         into tTools[13]["schema"]
+   put "edit_script" into tTools[14]["name"]
+   put "Changes part of the script of a stack, card or control of the user's and leaves the rest as it is. The user sees what changes, line " & \
+         "by line, and applies it or not. Give handler and code (that handler whole, from its first line to its end line) to replace that " & \
+         "handler, or to add it when the script has none of that name; handler and delete: true to delete it; or from_line, to_line, " & \
+         "old_text and code to replace those lines (as read_script numbers them) while they still read as old_text (an empty code deletes " & \
+         "them). Read what you replace first (read_script). The whole script is checked and compiled before the user is asked: a mistake " & \
+         "comes back to you with nothing changed. Line numbers move after an edit: read again before the next edit by lines. Use it rather " & \
+         "than make_changes for a script that is there already." into tTools[14]["description"]
+   put "{`type`:`object`,`properties`:{" & \
+         "`stack`:{`type`:`string`,`description`:`The stack or substack, by name; empty for the one the user is working on`}," & \
+         "`id`:{`type`:`integer`,`description`:`The id of a card or control, as read_stack gives it; none for the stack's own script`}," & \
+         "`handler`:{`type`:`string`,`description`:`The handler to replace, add or delete, by name`}," & \
+         "`from_line`:{`type`:`integer`,`description`:`The first line to replace`}," & \
+         "`to_line`:{`type`:`integer`,`description`:`The last line to replace`}," & \
+         "`old_text`:{`type`:`string`,`description`:`With from_line and to_line: those lines as you read them, without their numbers`}," & \
+         "`code`:{`type`:`string`,`description`:`The new handler, or the new lines`}," & \
+         "`delete`:{`type`:`boolean`,`description`:`Delete the handler or the lines`}}}" into tTools[14]["schema"]
+   put "undo_changes" into tTools[15]["name"]
+   put "Takes back a change you made (entry, its number, from the result of the call that made it; the newest still applied when none), and " & \
+         "every later one on the same stack: what was created is deleted, what was set or deleted is as it was, and a run goes back to the copy " & \
+         "saved before it. The user is asked first. Use it when they want a change of yours taken back, or when one turned out wrong, rather than " & \
+         "writing the old state again. Read the stack again after." into tTools[15]["description"]
+   put "{`type`:`object`,`properties`:{`entry`:{`type`:`integer`,`description`:`The number of the change`}}}" into tTools[15]["schema"]
    repeat with tIndex = 1 to the number of elements of tTools
       replace "`" with quote in tTools[tIndex]["schema"]
    end repeat
@@ -5186,6 +5258,12 @@ private function xtaRunTool pCall, pDeclared, pProvider
       case "read_stack"
          if xtaStackFileRefused(pCall["name"], tInput, tResult) then return tResult
          return xtaToolReadStack(xtaJsonText(xtaJsonMember(tInput, "stack")), xtaJsonText(xtaJsonMember(tInput, "id")), pProvider)
+      case "read_script"
+         if xtaStackFileRefused(pCall["name"], tInput, tResult) then return tResult
+         return xtaToolReadScript(tInput, pProvider)
+      case "search_scripts"
+         if xtaStackFileRefused(pCall["name"], tInput, tResult) then return tResult
+         return xtaToolSearchScripts(tInput, pProvider)
       case "last_error"
          return xtaToolLastError()
       case "debug_state"
@@ -5204,8 +5282,10 @@ private function xtaRunTool pCall, pDeclared, pProvider
          if xtaStackFileRefused(pCall["name"], tInput, tResult) then return tResult
          return xtaToolLookAtCard(xtaJsonText(xtaJsonMember(tInput, "stack")), xtaJsonText(xtaJsonMember(tInput, "card")), pProvider)
       case "make_changes"
+      case "edit_script"
       case "run_code"
       case "save_stack"
+      case "undo_changes"
          -- Turned off in the Settings since the model was told of them
          if not xtaBuildOn() then
             put "The user has not let the assistant change stacks or run code (in its Settings). Tell them what to do instead, step by step." \
@@ -5223,6 +5303,12 @@ private function xtaRunTool pCall, pDeclared, pProvider
             xtaNoteScriptsWritten tResult
             xtaFollowNewStack tResult, tStacks
             return tResult
+         end if
+         if pCall["name"] is "edit_script" then
+            return xtaToolEditScript(tInput, pProvider)
+         end if
+         if pCall["name"] is "undo_changes" then
+            return xtaToolUndoChanges(tInput)
          end if
          if pCall["name"] is "save_stack" then
             return xtaToolSaveStack(xtaJsonText(xtaJsonMember(tInput, "stack")))
@@ -5392,31 +5478,32 @@ private function xtaToolCheck pCode, pDeclared
    return tResult
 end xtaToolCheck
 
--- The user's stack: an outline, or one stack, card or control (pStackName
--- and pId as the outline gives them). The first time for a stack, the user
--- is asked to allow it.
-private function xtaToolReadStack pStackName, pId, pProvider
-   local tWork, tMain, tName, tPassword, tError, tStack, tObject, tSub, tResult, tOther, tProblem
+-- The stack that a tool is to read (a long id): the one that pStackName
+-- names, or, when it names none, the main stack of the one the user works
+-- on. Empty when there is none, when it is password-protected, or when the
+-- user does not let it be read: xResult then says so, as the tool's
+-- result. The first time for a stack, the user is asked to allow it.
+private function xtaStackToRead pStackName, pProvider, @xResult
+   local tWork, tMain, tName, tPassword, tError, tSub, tOther, tProblem
    put xtaWorkStack() into tWork
    put tWork["stack"] into tMain
+   put true into xResult["error"]
    -- Another stack than the one the user works on, named as the other
    -- tools take one: read_stack reached only that one and its substacks,
    -- so it had nothing to show of a stack file the user let it open
    put xtaOtherStackToRead(pStackName, tMain, tProblem) into tOther
    if tProblem is not empty then
-      put tProblem into tResult["text"]
-      put true into tResult["error"]
-      put "Found no stack to read" into tResult["summary"]
-      return tResult
+      put tProblem into xResult["text"]
+      put "Found no stack to read" into xResult["summary"]
+      return empty
    end if
    if tOther is not empty then
       put xtaMainStackOf(tOther) into tMain
    end if
    if tMain is empty or there is not a tMain then
-      put "The user has no stack of their own open." into tResult["text"]
-      put true into tResult["error"]
-      put "Found no stack to read" into tResult["summary"]
-      return tResult
+      put "The user has no stack of their own open." into xResult["text"]
+      put "Found no stack to read" into xResult["summary"]
+      return empty
    end if
    put the short name of tMain into tName
    -- A password-protected stack's scripts are not sent (as with the open
@@ -5427,39 +5514,49 @@ private function xtaToolReadStack pStackName, pId, pProvider
    catch tError
    end try
    if tPassword is not empty then
-      put "The stack" && quote & tName & quote && "is password-protected, so it is not read." into tResult["text"]
-      put true into tResult["error"]
-      put "Did not read the stack" && quote & tName & quote & ": it is password-protected" into tResult["summary"]
-      return tResult
+      put "The stack" && quote & tName & quote && "is password-protected, so it is not read." into xResult["text"]
+      put "Did not read the stack" && quote & tName & quote & ": it is password-protected" into xResult["summary"]
+      return empty
    end if
    if not xtaReadAllowed(tMain, pProvider) then
-      put "The user did not allow reading the stack" && quote & tName & quote & ". Go on without it, and say what you would need to know." into tResult["text"]
-      put true into tResult["error"]
-      put "Not allowed to read the stack" && quote & tName & quote into tResult["summary"]
-      return tResult
+      put "The user did not allow reading the stack" && quote & tName & quote & ". Go on without it, and say what you would need to know." into xResult["text"]
+      put "Not allowed to read the stack" && quote & tName & quote into xResult["summary"]
+      return empty
    end if
 
    -- The stack asked for: the main stack, or one of its substacks
-   put tMain into tStack
-   if tOther is not empty then
-      put tOther into tStack
-   else if word 1 to -1 of pStackName is not empty and word 1 to -1 of pStackName is not tName then
-      put empty into tStack
+   if tOther is empty and word 1 to -1 of pStackName is not empty and word 1 to -1 of pStackName is not tName then
       repeat for each line tSub in the substacks of tMain
          if tSub is word 1 to -1 of pStackName then
-            put the long id of stack tSub of tMain into tStack
+            put the long id of stack tSub of tMain into tOther
             exit repeat
          end if
       end repeat
-      if tStack is empty then
+      if tOther is empty then
          put "The stack" && quote & tName & quote && "has no substack" && quote & pStackName & quote & ". Its substacks:" && \
-               the substacks of tMain into tResult["text"]
-         replace return with ", " in tResult["text"]
-         put true into tResult["error"]
-         put "Looked for a substack" && quote & pStackName & quote && "that is not there" into tResult["summary"]
-         return tResult
+               the substacks of tMain into xResult["text"]
+         replace return with ", " in xResult["text"]
+         put "Looked for a substack" && quote & pStackName & quote && "that is not there" into xResult["summary"]
+         return empty
       end if
    end if
+   put empty into xResult
+   if tOther is not empty then
+      return tOther
+   end if
+   return tMain
+end xtaStackToRead
+
+-- The user's stack: an outline, or one stack, card or control (pStackName
+-- and pId as the outline gives them)
+private function xtaToolReadStack pStackName, pId, pProvider
+   local tMain, tName, tStack, tObject, tResult
+   put xtaStackToRead(pStackName, pProvider, tResult) into tStack
+   if tStack is empty then
+      return tResult
+   end if
+   put xtaMainStackOf(tStack) into tMain
+   put the short name of tMain into tName
    xtaPhase "tool", "Reading the stack" && quote & tName & quote
    if pId is empty then
       if word 1 to -1 of pStackName is empty then
@@ -5508,9 +5605,9 @@ end xtaIsAnId
 -- xResult: what it was given of the object's script is kept with the
 -- result (its "shown", as xtaScriptShown counts it, with the object's
 -- "key"), where it stays for the conversation. A long script is given only
--- in its first part, and the model can only replace a script whole: so the
--- model is told there, in numbers, and told not to replace that script,
--- and the window says how much was read.
+-- in its first part, and make_changes replaces a script whole: so the
+-- model is told there, in numbers, how to read the rest and to change one
+-- handler, and the window says how much was read.
 private command xtaNoteScriptShown @xResult, pObject
    local tShown, tError
    try
@@ -5526,9 +5623,10 @@ private command xtaNoteScriptShown @xResult, pObject
    end if
    put return & return & "You were shown only the first part of this script:" && tShown["shownChars"] && "of its" && tShown["chars"] && "characters," && \
          tShown["shownLines"] && "of its" && tShown["lines"] && "lines." after xResult["text"]
+   put " read_script reads the rest (from_line" && tShown["shownLines"] + 1 & "), or a handler by its name." after xResult["text"]
    if xtaBuildOn() then
-      put " Do not set this script with make_changes: that replaces the whole script, and the part you were not shown would be lost." && \
-            "Give the user the handlers to put in or change instead, in your answer." after xResult["text"]
+      put " Change this script with edit_script, one handler at a time. Do not set it with make_changes: that replaces the whole script," && \
+            "and the part you were not shown would be lost." after xResult["text"]
    else
       put " When you give the user code for it, give the handlers to put in or change, never the script as a whole:" && \
             "the part you were not shown would be lost." after xResult["text"]
@@ -5597,6 +5695,7 @@ end xtaScriptShownApplied
 --       that ran) or in the model's own answers;
 --    "part": what it was given last of this script is only the first part
 --       of it ("shownLines", so many lines);
+--    "some": it was given only some of its lines (read_script);
 --    "read" or "wrote": it was given the whole of the script, or wrote it,
 --       and the script is another now;
 --    "none": it was given nothing of it.
@@ -5605,7 +5704,7 @@ end xtaScriptShownApplied
 -- itself (its "print"), because a new name for a stack never saved changes
 -- the key.
 private function xtaScriptShownBefore pObject, pScript
-   local tIndex, tCall, tKeys, tKey, tPrint, tShown, tLast, tPart, tWrote
+   local tIndex, tCall, tKeys, tKey, tPrint, tShown, tLast, tPart, tWrote, tLines
    put xtaScriptKey(pObject) into tKeys[1]
    put xtaScriptKeyUnsaved(pObject) into tKeys[2]
    put xtaScriptPrint(pScript) into tPrint
@@ -5628,6 +5727,14 @@ private function xtaScriptShownBefore pObject, pScript
                   put "wrote" into tLast["known"]
                end if
             end repeat
+            put sTurns[tIndex]["results"][tCall]["part"] into tLines
+            if tLast is not an array and tLines is an array and (tLines["key"] is tKeys[1] or tLines["key"] is tKeys[2]) then
+               if tLines["print"] is tPrint then
+                  put "some" into tLast["known"]
+               else
+                  put "read" into tLast["known"]
+               end if
+            end if
          end if
          subtract 1 from tCall
          if tShown is not an array then
@@ -5652,7 +5759,7 @@ private function xtaScriptShownBefore pObject, pScript
          end if
       end repeat
    end repeat
-   if xtaScriptShownAsText(pScript) then
+   if xtaScriptShownAsText(pScript) or xtaLinesShown(tPrint, 1, xtaLineCount(pScript)) then
       put "whole" into tLast["known"]
       return tLast
    end if
@@ -5738,6 +5845,9 @@ private function xtaCutScriptWarning pPlan
          case "part"
             put "The assistant was shown only the first part of it (its first" && tKnown["shownLines"] && "lines)." into tWhy
             break
+         case "some"
+            put "The assistant has read only some of its lines." into tWhy
+            break
          case "read"
             put "It has changed since the assistant read it." into tWhy
             break
@@ -5818,6 +5928,579 @@ private function xtaScriptKeyMade pSet, pText
    end if
    return tId && "of" && tStack
 end xtaScriptKeyMade
+
+--------------------------------------------------------------------------------
+-- The tools that read, search and change scripts in parts
+--
+-- read_stack gives the first part of a long script, and make_changes sets
+-- a script whole, so of a long one the assistant could only give the user
+-- handlers to paste. read_script reads all of it, in parts, and
+-- edit_script changes one handler, or lines that still read as the model
+-- read them, and leaves the rest. What they do is in the library that the
+-- xTalk MCP Bridge's tools use too (xtalkassistant-scripts). What is here
+-- is asking the user, what the model has been shown, and what the window
+-- shows.
+
+-- read_script: a script, or part of it, with line numbers. The user is
+-- asked as for read_stack.
+private function xtaToolReadScript pInput, pProvider
+   local tStack, tFound, tRead, tName, tResult
+   put xtaStackToRead(xtaJsonText(xtaJsonMember(pInput, "stack")), pProvider, tResult) into tStack
+   if tStack is empty then
+      return tResult
+   end if
+   put xtaScriptObject(empty, xtaJsonText(xtaJsonMember(pInput, "id")), tStack) into tFound
+   if tFound["problem"] is not empty then
+      put tFound["problem"] into tResult["text"]
+      put true into tResult["error"]
+      put "Found no script to read" into tResult["summary"]
+      return tResult
+   end if
+   xtaPhase "tool", "Reading the script of" && tFound["label"]
+   put xtaReadScript(tFound, pInput) into tRead
+   put tRead["text"] into tResult["text"]
+   if tRead["ok"] is not true then
+      put true into tResult["error"]
+      put "Did not find what it was to read in the script of" && tFound["label"] into tResult["summary"]
+      return tResult
+   end if
+   put false into tResult["error"]
+   put word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "handler")) into tName
+   if tName is not empty then
+      put "Read the handler" && tName && "of the script of" && tFound["label"] into tResult["summary"]
+   else if tRead["from"] is empty or (tRead["from"] is 1 and tRead["to"] is the number of lines of tRead["script"]) then
+      put "Read the script of" && tFound["label"] into tResult["summary"]
+   else
+      put "Read lines" && tRead["from"] && "to" && tRead["to"] && "of the script of" && tFound["label"] into tResult["summary"]
+   end if
+   xtaNoteLinesShown tResult, tFound["object"], tRead["script"], tRead["ranges"]
+   return tResult
+end xtaToolReadScript
+
+-- search_scripts: the lines that have some text, in the stack that is
+-- named (or worked on) and what belongs to it
+private function xtaToolSearchScripts pInput, pProvider
+   local tPattern, tStack, tMain, tFound, tResult
+   put xtaSearchPattern(pInput) into tPattern
+   if tPattern["problem"] is not empty then
+      put tPattern["problem"] into tResult["text"]
+      put true into tResult["error"]
+      put "Searched for nothing that can be found" into tResult["summary"]
+      return tResult
+   end if
+   put xtaStackToRead(xtaJsonText(xtaJsonMember(pInput, "stack")), pProvider, tResult) into tStack
+   if tStack is empty then
+      return tResult
+   end if
+   put xtaMainStackOf(tStack) into tMain
+   xtaPhase "tool", "Searching the scripts of the stack" && quote & the short name of tMain & quote
+   put xtaSearchScripts(tPattern, tMain & return) into tFound
+   put tFound["text"] into tResult["text"]
+   put false into tResult["error"]
+   put "Searched the scripts of the stack" && quote & the short name of tMain & quote && "for" && quote & xtaShortText(tPattern["given"]) & quote & \
+         ":" && tFound["count"] && xtaCounted(tFound["count"], "line", "lines") into tResult["summary"]
+   return tResult
+end xtaToolSearchScripts
+
+-- pText for a line of the window: on one line, and cut when it is long
+private function xtaShortText pText
+   replace return with space in pText
+   if the number of chars of pText > 60 then
+      return char 1 to 57 of pText & "..."
+   end if
+   return pText
+end xtaShortText
+
+-- edit_script: one handler of a script, or a range of its lines. The user
+-- sees what is different, line by line, and applies it or not; the whole
+-- script is then set as make_changes sets one.
+private function xtaToolEditScript pInput, pProvider
+   local tStack, tFound, tEdit, tPlan, tKnown, tDetail, tPart, tKey, tResult, tBefore, tRisk, tRisks, tShown
+   put xtaStackToRead(xtaJsonText(xtaJsonMember(pInput, "stack")), pProvider, tResult) into tStack
+   if tStack is empty then
+      put "Nothing was changed. " before tResult["text"]
+      return tResult
+   end if
+   xtaPhase "tool", "Checking the change the model asks for"
+   put xtaScriptObject(empty, xtaJsonText(xtaJsonMember(pInput, "id")), tStack) into tFound
+   if tFound["problem"] is not empty then
+      put "Nothing was changed:" && tFound["problem"] into tResult["text"]
+      put true into tResult["error"]
+      put "Found no script to change" into tResult["summary"]
+      return tResult
+   end if
+   put true into tResult["error"]
+   put "Proposed a change to the script of" && tFound["label"] && "that needs correcting first" into tResult["summary"]
+   put xtaScriptEditPlan(tFound, pInput) into tEdit
+   if tEdit["ok"] is not true then
+      put "Nothing was changed:" && tEdit["problem"] into tResult["text"]
+      return tResult
+   end if
+   if xtaScriptPrint(tEdit["old"]) is xtaScriptPrint(tEdit["new"]) then
+      put "Nothing was changed: the script reads so already." into tResult["text"]
+      put "Proposed a change to the script of" && tFound["label"] && "that changes nothing" into tResult["summary"]
+      return tResult
+   end if
+   put xtaScriptShownBefore(tFound["object"], tEdit["old"]) into tShown
+   put (tShown["known"] is "whole") into tKnown
+   -- A handler is replaced, or deleted, as a whole: what the model does not
+   -- know of would go. (Lines are given as they were read, in old_text.)
+   if tEdit["was"] is not empty and not tKnown then
+      if not xtaHandlerShown(tEdit["old"], tEdit["was"], tEdit["from"], tEdit["to"]) then
+         put "Nothing was changed: you have not read the handler" && tEdit["handler"] && "as it is now, and this would lose what you do not know of. " & \
+               "It reads:" & return & xtaNumberedLines(tEdit["old"], tEdit["from"], tEdit["to"]) & \
+               "Send the edit again if it is still what you want." into tResult["text"]
+         put "Read the handler" && tEdit["handler"] && "of the script of" && tFound["label"] && "before changing it" into tResult["summary"]
+         put false into tResult["error"]
+         xtaNoteLinesShown tResult, tFound["object"], tEdit["old"], tEdit["from"] & comma & tEdit["to"]
+         return tResult
+      end if
+   end if
+   put xtaBuildPlan(tEdit["batch"], tEdit["stack"], true) into tPlan
+   if tPlan["ok"] is not true then
+      put "Nothing was changed:" & return & tPlan["problems"] into tResult["text"]
+      return tResult
+   end if
+   put empty into tResult
+   -- (what the script used before the edit is not news)
+   put xtaRiskScan(tEdit["old"]) into tBefore
+   repeat for each line tRisk in tPlan["risks"]
+      if tRisk is not among the lines of tBefore then
+         put tRisk & return after tRisks
+      end if
+   end repeat
+   delete the last char of tRisks
+   put xtaRisksWarning(tRisks, "with this change, the script uses") & "Undo, in the conversation, takes it back." into tDetail
+   put xtaAskAndApply(tPlan, tEdit["ask"] & "?", tDetail, "edit", "the change to the script of" && tFound["label"]) into tResult
+   if tResult["entry"] is empty then
+      return tResult
+   end if
+   put tEdit["what"] & ". The script now has" && the number of lines of tEdit["new"] && \
+         "lines (line numbers after the edit have moved: read again before another edit by lines)." into tResult["text"]
+   if tResult["typed"] is not empty then
+      put return & tResult["typed"] after tResult["text"]
+   end if
+   put return & xtaHowToUndo(tResult["entry"]) after tResult["text"]
+   put tEdit["what"] into tResult["summary"]
+   -- What the model knows of the script now: all of it, when it knew all of
+   -- it before; else the handler, or the lines, it wrote
+   put xtaScriptKey(tFound["object"]) into tKey
+   if tKnown then
+      put xtaScriptPrint(tEdit["new"]) into tResult["wrote"][tKey]
+   else if xtaJsonText(xtaJsonMember(pInput, "delete")) is not true then
+      put tKey into tPart["key"]
+      put xtaScriptPrint(tEdit["new"]) into tPart["print"]
+      put true into tPart["handlers"][xtaScriptPrint(xtaJsonText(xtaJsonMember(pInput, "code")))]
+      put tPart into tResult["part"]
+   end if
+   return tResult
+end xtaToolEditScript
+
+-- What an answer says of the change it made, pEntry: how it is taken back.
+-- (The parameter is named, and so is the tool: a model that has neither in
+-- mind writes the old state again.) A run that changed several stacks made
+-- a change of each, pEntries, one per line.
+private function xtaHowToUndo pEntry, pEntries
+   if the number of lines of pEntries > 1 then
+      replace return with ", " in pEntries
+      return "These are changes" && pEntries & ", one for each stack in the order they are named; undo_changes takes each back by its number, given as entry."
+   end if
+   return "This is change" && pEntry & "; undo_changes with entry" && pEntry && "takes it back."
+end xtaHowToUndo
+
+-- undo_changes: a change of the model's, and every later one on the same
+-- stack, taken back once the user says so. The bar names each of them, and
+-- what the user changed since, which goes too.
+private function xtaToolUndoChanges pInput
+   local tEntry, tEntries, tIndex, tPlan, tNow, tTitle, tDetail, tMain, tAnswer, tDone, tResult
+   put true into tResult["error"]
+   put "Undid nothing" into tResult["summary"]
+   put word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "entry")) into tEntry
+   put xtaBuildEntries() into tEntries
+   if tEntry is empty then
+      repeat with tIndex = the number of elements of tEntries down to 1
+         if tEntries[tIndex]["state"] is "applied" then
+            put tIndex into tEntry
+            exit repeat
+         end if
+      end repeat
+      if tEntry is empty then
+         put "Nothing was undone: there is no change of yours that is still applied." into tResult["text"]
+         return tResult
+      end if
+   end if
+   put xtaBuildUndo(tEntry, "plan") into tPlan
+   if tPlan["entries"] is empty then
+      put "Nothing was undone:" && word 1 to -1 of tPlan["error"] into tResult["text"]
+      put "Undid nothing:" && line 1 of tPlan["error"] into tResult["summary"]
+      return tResult
+   end if
+   put tEntries[tEntry]["main"] into tMain
+   if tPlan["count"] is 1 then
+      put "Undo this change to the stack" && quote & tMain & quote & "?" into tTitle
+   else
+      put "Undo these" && tPlan["count"] && "changes to the stack" && quote & tMain & quote & "?" into tTitle
+   end if
+   if tPlan["changed"] is not empty then
+      put "Careful: you have changed some of this since the assistant did it, and what you changed goes too:" & return & \
+            tPlan["changed"] & return & return into tDetail
+   end if
+   repeat for each line tIndex in tPlan["entries"]
+      put tEntries[tIndex]["summary"] & return after tDetail
+   end repeat
+   put return & "The stack goes back to how it was before. This cannot be taken back." after tDetail
+   put xtaAskUser("undo", tTitle, tDetail, "Undo", empty, "Don't Undo") into tAnswer
+   if tAnswer is "stop" then
+      put "Nothing was undone:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
+      put "Undid nothing:" && xtaWhyNotAsked("you") into tResult["summary"]
+      return tResult
+   end if
+   if tAnswer is not "yes" then
+      put "The user chose not to undo this, and nothing was undone. Ask them what they would like instead." into tResult["text"]
+      put "You chose not to undo it" into tResult["summary"]
+      return tResult
+   end if
+   -- What the bar said is what is undone: the user can go on working while
+   -- it waits
+   put xtaBuildUndo(tEntry, "plan") into tNow
+   if tNow["entries"] is not tPlan["entries"] or tNow["changed"] is not tPlan["changed"] then
+      put "Nothing was undone: what it would take back changed while the question waited for the user." into tResult["text"]
+      put "Undid nothing: what it would take back changed while the question waited" into tResult["summary"]
+      return tResult
+   end if
+   xtaPhase "tool", "Undoing it"
+   put xtaBuildUndo(tEntry, true) into tDone
+   xtaRefreshMoreMenu
+   if tDone["undone"] is empty then
+      put "Nothing was undone:" && word 1 to -1 of tDone["error"] into tResult["text"]
+      put "Undid nothing:" && line 1 of tDone["error"] into tResult["summary"]
+      return tResult
+   end if
+   put tDone["summary"] & ":" into tResult["text"]
+   repeat for each line tIndex in tDone["undone"]
+      put return & "- change" && tIndex & ":" && tEntries[tIndex]["summary"] after tResult["text"]
+   end repeat
+   put tDone["summary"] into tResult["summary"]
+   if tDone["error"] is not empty then
+      put return & "Not all of it could be undone:" && word 1 to -1 of tDone["error"] after tResult["text"]
+      put ", but not all of it" after tResult["summary"]
+   else
+      put false into tResult["error"]
+   end if
+   if tDone["note"] is not empty then
+      put return & tDone["note"] after tResult["text"]
+   end if
+   put return & "Read the stack again before you change it: what was created is gone, with its ids." after tResult["text"]
+   return tResult
+end xtaToolUndoChanges
+
+-- After read_script, or an edit that gave a handler back: which lines of
+-- the script pScript of pObject (a long id) the model was given (pRanges,
+-- "from,to" one per line), kept with the result (its "part") for the
+-- conversation, with a print of each handler that is whole in them. That
+-- handler is known then also when another part of the script changes.
+private command xtaNoteLinesShown @xResult, pObject, pScript, pRanges
+   local tPart, tHandler, tRange, tFrom, tTo
+   if pRanges is empty then
+      exit xtaNoteLinesShown
+   end if
+   put xtaScriptKey(pObject) into tPart["key"]
+   put xtaScriptPrint(pScript) into tPart["print"]
+   put pRanges into tPart["ranges"]
+   repeat for each line tHandler in xtaHandlers(pScript)
+      set the itemDelimiter to tab
+      put item 3 of tHandler into tFrom
+      put item 4 of tHandler into tTo
+      set the itemDelimiter to comma
+      repeat for each line tRange in pRanges
+         if tFrom >= item 1 of tRange and tTo <= item 2 of tRange then
+            put true into tPart["handlers"][xtaScriptPrint(xtaHandlerText(pScript, tHandler))]
+         end if
+      end repeat
+   end repeat
+   put tPart into xResult["part"]
+end xtaNoteLinesShown
+
+-- True when the model has been given lines pFrom to pTo of the script whose
+-- print is pPrint, in one part or in several: by read_script, by
+-- read_stack, or as the open script that went with a question
+private function xtaLinesShown pPrint, pFrom, pTo
+   local tIndex, tCall, tPart, tShown, tRanges, tRange
+   repeat with tIndex = 1 to the number of elements of sTurns
+      put sTurns[tIndex]["contextShown"] into tShown
+      if tShown["cut"] is true and tShown["print"] is pPrint then
+         put "1," & tShown["shownLines"] & return after tRanges
+      end if
+      repeat with tCall = 1 to the number of elements of sTurns[tIndex]["results"]
+         put sTurns[tIndex]["results"][tCall]["part"] into tPart
+         if tPart["print"] is pPrint and tPart["ranges"] is not empty then
+            put tPart["ranges"] & return after tRanges
+         end if
+         put sTurns[tIndex]["results"][tCall]["shown"] into tShown
+         if tShown["cut"] is true and tShown["print"] is pPrint then
+            put "1," & tShown["shownLines"] & return after tRanges
+         end if
+      end repeat
+   end repeat
+   sort lines of tRanges numeric by item 1 of each
+   repeat for each line tRange in tRanges
+      if tRange is empty then
+         next repeat
+      end if
+      if item 1 of tRange > pFrom then
+         return false
+      end if
+      put max(pFrom, item 2 of tRange + 1) into pFrom
+      if pFrom > pTo then
+         return true
+      end if
+   end repeat
+   return false
+end xtaLinesShown
+
+-- True when the model has been given the handler pText, lines pFrom to pTo
+-- of the script pScript, as it is now, or wrote it
+private function xtaHandlerShown pScript, pText, pFrom, pTo
+   local tIndex, tCall, tPrint
+   if xtaLinesShown(xtaScriptPrint(pScript), pFrom, pTo) then
+      return true
+   end if
+   put xtaScriptPrint(pText) into tPrint
+   repeat with tIndex = the number of elements of sTurns down to 1
+      repeat with tCall = 1 to the number of elements of sTurns[tIndex]["results"]
+         if sTurns[tIndex]["results"][tCall]["part"]["handlers"][tPrint] is true then
+            return true
+         end if
+      end repeat
+   end repeat
+   return xtaScriptShownAsText(pText)
+end xtaHandlerShown
+
+-- The lines of a script, those that are only returns at its end not
+-- counted
+private function xtaLineCount pScript
+   repeat while the last char of pScript is return
+      delete the last char of pScript
+   end repeat
+   return the number of lines of pScript
+end xtaLineCount
+
+--------------------------------------------------------------------------------
+-- What changes in a script, line by line
+
+-- The scripts that the batch pPlan (xtaBuildPlan's, ok) sets, by number, as
+-- the bar and the conversation show them: "whose", "title" (whose, and how
+-- much changes), "lines", each a letter and the line (- taken out, + put
+-- in, a space for one that stays, @ for where a part begins), and for an
+-- object there is already, "object" (its long id) and "old" (a print of the
+-- script the lines were made from). One that stays as it is, is left out.
+private function xtaScriptDiffs pPlan
+   local tIndex, tChange, tObject, tOld, tDiff, tEntry, tLine, tLines, tDiffs, tCount, tError
+   put 0 into tCount
+   repeat with tIndex = 1 to the number of elements of pPlan["changes"]
+      put pPlan["changes"][tIndex] into tChange
+      if tChange["hasScript"] is not true or not (tChange["action"] is among the items of "create,set") then
+         next repeat
+      end if
+      put empty into tEntry
+      put empty into tOld
+      put empty into tObject
+      if tChange["action"] is "set" then
+         put tChange["longId"] into tObject
+      end if
+      if tObject is not empty then
+         try
+            put the script of tObject into tOld
+            put xtaObjectLabel(tObject) into tEntry["whose"]
+         catch tError
+            next repeat
+         end try
+         put tObject into tEntry["object"]
+         put xtaScriptPrint(tOld) into tEntry["old"]
+      else if tChange["action"] is "create" then
+         put "the new" && tChange["kind"] && quote & tChange["name"] & quote into tEntry["whose"]
+      else
+         -- (an object that the batch itself makes, by its ref)
+         put "the object of change" && tIndex into tEntry["whose"]
+      end if
+      put xtaScriptDiff(tOld, tChange["script"], 3) into tDiff
+      if tDiff["count"] is 0 then
+         next repeat
+      end if
+      put "The script of" && tEntry["whose"] & ":" && xtaDiffCount(tDiff) into tEntry["title"]
+      put empty into tLines
+      repeat with tLine = 1 to tDiff["count"]
+         put tDiff["lines"][tLine]["kind"] & tDiff["lines"][tLine]["text"] & return after tLines
+      end repeat
+      delete the last char of tLines
+      put tLines into tEntry["lines"]
+      add 1 to tCount
+      put tEntry into tDiffs[tCount]
+   end repeat
+   return tDiffs
+end xtaScriptDiffs
+
+-- "3 lines put in, 1 taken out"
+private function xtaDiffCount pDiff
+   if pDiff["removed"] is 0 then
+      return pDiff["added"] && xtaCounted(pDiff["added"], "line", "lines") && "put in"
+   end if
+   if pDiff["added"] is 0 then
+      return pDiff["removed"] && xtaCounted(pDiff["removed"], "line", "lines") && "taken out"
+   end if
+   return pDiff["added"] && xtaCounted(pDiff["added"], "line", "lines") && "put in," && pDiff["removed"] && "taken out"
+end xtaDiffCount
+
+-- Adds pDiff (one of xtaScriptDiffs') to xDoc: its title, then its lines on
+-- their grounds, green for those put in and red for those taken out, which
+-- begin with + and - as well. pMost is how many lines at most; what is
+-- left out is said. pIndent is how far in the lines begin. With pLink, the
+-- title ends with that link, which shows the rest, or takes it away again
+-- (pAll).
+private command xtaDocDiff @xDoc, pDiff, pMost, pIndent, pLink, pAll
+   local tRun, tPara, tLine, tShown, tKind, tTotal, tRuns, tLink
+   put the number of lines of pDiff["lines"] into tTotal
+   put xtaUi("InkSoft") into tRun["textColor"]
+   put 11 into tRun["textSize"]
+   put 4 into tPara["spaceAbove"]
+   put pIndent into tPara["leftIndent"]
+   if pLink is empty then
+      put "bold" into tRun["textStyle"]
+   end if
+   xtaRunAdd tRuns, pDiff["title"], tRun
+   delete variable tRun["textStyle"]
+   if pLink is not empty and (tTotal > pMost or pAll is true) then
+      xtaRunAdd tRuns, "    ", tRun
+      put "link" into tLink["textStyle"]
+      put 11 into tLink["textSize"]
+      put pLink into tLink["linkText"]
+      if pAll is true then
+         xtaRunAdd tRuns, "Show Less", tLink
+      else if pMost is 0 then
+         xtaRunAdd tRuns, "Show", tLink
+      else
+         xtaRunAdd tRuns, "Show All", tLink
+      end if
+   end if
+   xtaDocAdd xDoc, tRuns, tPara
+   if pMost is 0 then
+      exit xtaDocDiff
+   end if
+   put xtaCodeFont() into tRun["textFont"]
+   put 10 into tRun["textSize"]
+   delete variable tPara["spaceAbove"]
+   -- (a line that is too long for the field goes on under itself)
+   put pIndent + 14 into tPara["leftIndent"]
+   put -14 into tPara["firstIndent"]
+   put 0 into tShown
+   repeat for each line tLine in pDiff["lines"]
+      add 1 to tShown
+      if tShown > pMost then
+         put xtaUi("Muted") into tRun["textColor"]
+         put xtaUi("OutputBg") into tPara["backgroundColor"]
+         xtaDocLine xDoc, "... and" && tTotal - pMost && xtaCounted(tTotal - pMost, "more line", "more lines"), tRun, tPara
+         exit repeat
+      end if
+      put char 1 of tLine into tKind
+      delete char 1 of tLine
+      switch tKind
+         case "+"
+            put xtaUi("AddInk") into tRun["textColor"]
+            put xtaUi("AddBg") into tPara["backgroundColor"]
+            put "+ " before tLine
+            break
+         case "-"
+            put xtaUi("CutInk") into tRun["textColor"]
+            put xtaUi("CutBg") into tPara["backgroundColor"]
+            put "- " before tLine
+            break
+         case "@"
+            put xtaUi("Muted") into tRun["textColor"]
+            put xtaUi("OutputBg") into tPara["backgroundColor"]
+            break
+         default
+            put xtaUi("InkSoft") into tRun["textColor"]
+            put xtaUi("OutputBg") into tPara["backgroundColor"]
+            put "  " before tLine
+      end switch
+      xtaDocLine xDoc, tLine, tRun, tPara
+   end repeat
+end xtaDocDiff
+
+-- Under what a batch or an edit did in the conversation: what changed in
+-- the scripts (pResult's "diffs"), the first lines of each; of a script
+-- that is new, how long it is. Show All, or Show, has the rest
+-- (xtaShowDiff). pTurn and pCall say which result it is.
+private command xtaDocDiffs @xDoc, pResult, pTurn, pCall
+   local tIndex, tMost, tAll
+   repeat with tIndex = 1 to the number of elements of pResult["diffs"]
+      put (pResult["open"][tIndex] is true) into tAll
+      if tAll then
+         put kMostDiff into tMost
+      else if pResult["diffs"][tIndex]["old"] is empty then
+         put 0 into tMost
+      else
+         put kShownDiff into tMost
+      end if
+      xtaDocDiff xDoc, pResult["diffs"][tIndex], tMost, 16, "diff," & pTurn & comma & pCall & comma & tIndex, tAll
+   end repeat
+end xtaDocDiffs
+
+-- Show All, Show or Show Less over what changed in a script: number
+-- pIndex of the result pCall of the turn pTurn
+private command xtaShowDiff pTurn, pCall, pIndex
+   if pTurn is not an integer or pCall is not an integer or pIndex is not an integer \
+         or sTurns[pTurn]["results"][pCall]["diffs"][pIndex] is not an array then
+      exit xtaShowDiff
+   end if
+   put (sTurns[pTurn]["results"][pCall]["open"][pIndex] is not true) into sTurns[pTurn]["results"][pCall]["open"][pIndex]
+   xtaShowConversation
+end xtaShowDiff
+
+-- What changed in the scripts, as text, for Copy the Conversation: a block
+-- of Markdown for each (its language is "diff", which colours it on many
+-- sites)
+private function xtaDiffsAsText pDiffs
+   local tIndex, tLine, tText, tKind
+   repeat with tIndex = 1 to the number of elements of pDiffs
+      put return & "  " & pDiffs[tIndex]["title"] & return & return & "  ```diff" & return after tText
+      repeat for each line tLine in pDiffs[tIndex]["lines"]
+         put char 1 of tLine into tKind
+         delete char 1 of tLine
+         if tKind is "@" then
+            put "@@ " before tLine
+         else
+            put tKind & space before tLine
+         end if
+         put "  " & tLine & return after tText
+      end repeat
+      put "  ```" & return & return after tText
+   end repeat
+   return tText
+end xtaDiffsAsText
+
+-- Of the scripts that are to be set (pDiffs, xtaScriptDiffs'), those that
+-- the user has typed changes to in the Script Editor and not applied, for
+-- the bar to say so: what they typed stays there, and the editor asks them
+-- which of the two to keep. (The build library knows them, in an IDE whose
+-- editor says.)
+private function xtaTypedNotApplied pDiffs
+   local tIndex, tList, tSure, tNames, tError
+   repeat with tIndex = 1 to the number of elements of pDiffs
+      if pDiffs[tIndex]["object"] is empty then
+         next repeat
+      end if
+      try
+         put xtaUnappliedScripts(pDiffs[tIndex]["object"], tSure) into tList
+         if the long id of pDiffs[tIndex]["object"] is among the lines of tList then
+            put xtaObjectLabel(pDiffs[tIndex]["object"]) & ", " after tNames
+         end if
+      catch tError
+      end try
+   end repeat
+   delete char -2 to -1 of tNames
+   return tNames
+end xtaTypedNotApplied
 
 private function xtaToolLastError
    local tError, tResult
@@ -6166,7 +6849,7 @@ end xtaToolSaveStack
 -- applied only when the user presses Apply. A batch with mistakes goes
 -- back to the model without asking the user.
 private function xtaToolMakeChanges pInput
-   local tWork, tPlan, tWhat, tTitle, tAnswer, tApplied, tResult, tDetail, tRisks, tMain, tMainName, tGone, tMoved
+   local tWork, tPlan, tWhat, tTitle, tResult, tDetail, tMoved
    put xtaWorkStack() into tWork
    xtaPhase "tool", "Checking the changes the model asks for"
    put xtaBuildPlan(pInput, tWork["stack"]) into tPlan
@@ -6188,54 +6871,21 @@ private function xtaToolMakeChanges pInput
       put "Apply these" && tPlan["count"] && "changes to" && tWhat & "?" into tTitle
    end if
    put tPlan["lines"] & return & return & "Undo, in the conversation, takes them back." into tDetail
-   if tPlan["risks"] is not empty then
-      -- What the scripts it installs seem to use, as for code that is run
-      put tPlan["risks"] into tRisks
-      replace return with ", " in tRisks
-      put "Careful: a script in these changes uses" && tRisks & ". Undo takes the script back, but not what it did when it ran." & \
-            return & return before tDetail
-   end if
+   -- What the scripts it installs seem to use, as for code that is run
+   put xtaRisksWarning(tPlan["risks"], "a script in these changes uses") before tDetail
    -- First in what is asked: a script that the batch would replace whole,
    -- and that is not what the model has seen of it (xtaCutScriptWarning)
    put xtaCutScriptWarning(tPlan) before tDetail
-   if tPlan["newStack"] is not true then
-      put xtaMainStackOf(tPlan["stack"]) into tMain
-      put the short name of tMain into tMainName
-   end if
-   put xtaAskUser("changes", tTitle, tDetail, "Apply", empty, "Don't Apply") \
-         into tAnswer
-   if tAnswer is "stop" then
-      put "Nothing was changed:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
-      put true into tResult["error"]
-      put "Did not apply the changes:" && xtaWhyNotAsked("you") into tResult["summary"]
+   put xtaAskAndApply(tPlan, tTitle, tDetail, "changes", "the changes to" && tWhat) into tResult
+   if tResult["entry"] is empty then
       return tResult
    end if
-   if tAnswer is not "yes" then
-      put "The user chose not to apply these changes, and nothing was changed. Ask them what they would like instead; do not send the same batch again." \
-            into tResult["text"]
-      put true into tResult["error"]
-      put "You chose not to apply the changes to" && tWhat into tResult["summary"]
-      return tResult
-   end if
-   if tMain is not empty then
-      put xtaStackGoneWhileAsked(tMain, tMainName) into tGone
-      if tGone is not empty then
-         xtaSayStackGone tMainName, tGone, "changed", tResult
-         return tResult
-      end if
-   end if
-   xtaPhase "tool", "Applying the changes"
-   put xtaBuildApply(tPlan) into tApplied
-   if tApplied["ok"] is not true then
-      put tApplied["error"] into tResult["text"]
-      put true into tResult["error"]
-      put "Could not apply the changes:" && line 1 of tApplied["error"] into tResult["summary"]
-      return tResult
-   end if
-   put tApplied["text"] into tResult["text"]
    -- What the batch held that nothing reads (a misspelt member)
    if tPlan["notes"] is not empty then
       put return & "Note:" && tPlan["notes"] after tResult["text"]
+   end if
+   if tResult["typed"] is not empty then
+      put return & tResult["typed"] after tResult["text"]
    end if
    -- A new stack opens where the IDE's menu bar and Tools palette, or the
    -- assistant's window, may cover it
@@ -6249,13 +6899,109 @@ private function xtaToolMakeChanges pInput
          put return & "Its window was moved to" && tMoved & ", so that all of it, its title bar too, is on the screen and clear of the IDE's menu bar and Tools palette." after tResult["text"]
       end if
    end if
-   put false into tResult["error"]
-   put tApplied["summary"] into tResult["summary"]
-   put tApplied["entry"] into tResult["entry"]
+   put return & xtaHowToUndo(tResult["entry"]) after tResult["text"]
    put tPlan["lines"] into tResult["lines"]
-   xtaRefreshMoreMenu
    return tResult
 end xtaToolMakeChanges
+
+-- What a script that is to be installed seems to use that cannot be undone
+-- (pRisks, xtaRiskScan's words, one per line), for the bar; empty when
+-- there is nothing. pWho begins the sentence.
+private function xtaRisksWarning pRisks, pWho
+   if pRisks is empty then
+      return empty
+   end if
+   replace return with ", " in pRisks
+   return "Careful:" && pWho && pRisks & ". Undo takes the script back, but not what it did when it ran." & return & return
+end xtaRisksWarning
+
+-- Asks the user about the batch pPlan (xtaBuildPlan's, ok), and applies it
+-- when they press Apply: the part that make_changes and edit_script share.
+-- pTitle and pDetail are what the bar says; what changes in each script
+-- comes under it, line by line. pKind is "changes" or "edit", and pWhat
+-- says which ("the changes to the stack "X"") where the window tells of it.
+-- The result is the tool's: "text" (what was done, as the build library
+-- says it), "error", "summary", "diffs" (what the user was shown of the
+-- scripts), and "entry", which is empty when nothing was changed.
+private function xtaAskAndApply pPlan, pTitle, pDetail, pKind, pWhat
+   local tDiffs, tTyped, tMain, tMainName, tAnswer, tGone, tIndex, tScript, tApplied, tResult, tError, tThese, tBatch, tShort
+   put true into tResult["error"]
+   if pKind is "edit" then
+      put "this change" into tThese
+      put "edit" into tBatch
+      put pWhat into tShort
+   else
+      put "these changes" into tThese
+      put "batch" into tBatch
+      put "the changes" into tShort
+   end if
+   put xtaScriptDiffs(pPlan) into tDiffs
+   put xtaTypedNotApplied(tDiffs) into tTyped
+   if tTyped is not empty then
+      put "Careful: you have typed changes to the script of" && tTyped && "in the Script Editor and not applied them. " & \
+            "They stay there, and the editor asks you which of the two to keep." & return & return before pDetail
+   end if
+   if pPlan["newStack"] is not true then
+      put xtaMainStackOf(pPlan["stack"]) into tMain
+      put the short name of tMain into tMainName
+   end if
+   put xtaAskUser(pKind, pTitle, pDetail, "Apply", empty, "Don't Apply", tDiffs) into tAnswer
+   if tAnswer is "stop" then
+      put "Nothing was changed:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
+      put "Did not apply" && tShort & ":" && xtaWhyNotAsked("you") into tResult["summary"]
+      return tResult
+   end if
+   if tAnswer is not "yes" then
+      put "The user chose not to apply" && tThese & ", and nothing was changed. Ask them what they would like instead; do not send the same" && \
+            tBatch && "again." into tResult["text"]
+      put "You chose not to apply" && pWhat into tResult["summary"]
+      return tResult
+   end if
+   if tMain is not empty then
+      put xtaStackGoneWhileAsked(tMain, tMainName) into tGone
+      if tGone is not empty then
+         xtaSayStackGone tMainName, tGone, "changed", tResult
+         return tResult
+      end if
+   end if
+   -- What the bar showed is what is applied: a script that is no longer the
+   -- one the lines were made from (the user applied an edit of their own
+   -- while the question waited) is not set
+   repeat with tIndex = 1 to the number of elements of tDiffs
+      if tDiffs[tIndex]["object"] is empty then
+         next repeat
+      end if
+      put empty into tScript
+      try
+         put xtaScriptPrint(the script of tDiffs[tIndex]["object"]) into tScript
+      catch tError
+      end try
+      if tScript is not tDiffs[tIndex]["old"] then
+         put "Nothing was changed: the script of" && tDiffs[tIndex]["whose"] && "changed while the question waited for the user. " & \
+               "Read it again, then send the" && tBatch && "again if it is still right." into tResult["text"]
+         put "Did not apply" && tShort & ": the script of" && tDiffs[tIndex]["whose"] && "changed while the question waited" into tResult["summary"]
+         return tResult
+      end if
+   end repeat
+   xtaPhase "tool", "Applying the changes"
+   put xtaBuildApply(pPlan) into tApplied
+   if tApplied["ok"] is not true then
+      put tApplied["error"] into tResult["text"]
+      put "Could not apply" && tShort & ":" && line 1 of tApplied["error"] into tResult["summary"]
+      return tResult
+   end if
+   put false into tResult["error"]
+   put tApplied["text"] into tResult["text"]
+   if tTyped is not empty then
+      put "The user has typed changes to the script of" && tTyped && "in the Script Editor and not applied them: the editor keeps what they typed, " & \
+            "and asks them which of the two to keep. Say so in your answer." into tResult["typed"]
+   end if
+   put tApplied["summary"] into tResult["summary"]
+   put tApplied["entry"] into tResult["entry"]
+   put tDiffs into tResult["diffs"]
+   xtaRefreshMoreMenu
+   return tResult
+end xtaAskAndApply
 
 -- Moves pStack (a long id), a stack the assistant has just made, beside
 -- the assistant's window when the two overlap: to its left, else to its
@@ -6432,6 +7178,9 @@ private function xtaToolRunCode pInput
    put tRan["summary"] into tResult["summary"]
    put tRan["entry"] into tResult["entry"]
    put tRan["entries"] into tResult["entries"]
+   if tRan["entry"] is not empty then
+      put return & xtaHowToUndo(tRan["entry"], tRan["entries"]) after tResult["text"]
+   end if
    -- What it put into the Message Box and returned, for the window
    put tRan["output"] into tResult["output"]
    put tRan["value"] into tResult["value"]
@@ -6531,19 +7280,24 @@ end xtaReadAllowed
 -- again this session) or "no"; or "stop" when the user pressed Stop,
 -- closed the window or turned the assistant off (xtaWhyNotAsked says
 -- which of the first two). pKind is what is asked
--- ("changes", "run", "read", "save" or "open"); pSession is the label of
--- the button that allows it for the session, empty for none.
+-- ("changes", "edit", "run", "read", "save", "open" or "undo"); pSession is
+-- the label of the button that allows it for the session, empty for none.
+-- With pDiffs (xtaScriptDiffs'), what changes in scripts is under pDetail.
 -- A window the user closed while the model answered is not asked: nobody
 -- sees its bar, and the question would wait for an answer until the user
 -- happened to open the window again. (It is still in memory then, so
 -- "there is not a stack" did not see it: xtaWindowIsOpen.)
-private function xtaAskUser pKind, pTitle, pDetail, pYes, pSession, pNo
+private function xtaAskUser pKind, pTitle, pDetail, pYes, pSession, pNo, pDiffs
    local tShutDowns, tAnswer
    if not xtaWindowIsOpen() or sStopAsked is true then
       return "stop"
    end if
    put pKind into sAsk["kind"]
    put empty into sAsk["answer"]
+   put pDetail into sAsk["detail"]
+   if the number of elements of pDiffs > 0 then
+      put pDiffs into sAsk["diffs"]
+   end if
    xtaShowAsk pTitle, pDetail, pYes, pSession, pNo
    put sShutDowns into tShutDowns
    repeat while sAsk["answer"] is empty
@@ -6579,7 +7333,7 @@ private command xtaShowAsk pTitle, pDetail, pYes, pSession, pNo
    lock screen
    lock messages
    set the text of field "AskTitle" of stack kWindow to pTitle
-   set the text of field "AskDetail" of stack kWindow to pDetail
+   xtaFillAsk
    set the label of button "AskYes" of stack kWindow to pYes
    set the label of button "AskSession" of stack kWindow to pSession
    set the label of button "AskNo" of stack kWindow to pNo
@@ -6598,6 +7352,29 @@ private command xtaShowAsk pTitle, pDetail, pYes, pSession, pNo
    xtaStatus "Waiting for your answer, below the conversation.", "warn"
    unlock screen
 end xtaShowAsk
+
+-- Puts into the bar's field what it is to show (sAsk's "detail"), and
+-- under it what changes in the scripts, if any ("diffs"), in the colours of
+-- the appearance
+private command xtaFillAsk
+   local tDoc, tLine, tIndex, tLeft
+   if sAsk["diffs"] is not an array then
+      -- (the colours of the changes before these go too)
+      set the styledText of field "AskDetail" of stack kWindow to empty
+      set the text of field "AskDetail" of stack kWindow to sAsk["detail"]
+      exit xtaFillAsk
+   end if
+   repeat for each line tLine in sAsk["detail"]
+      xtaDocLine tDoc, tLine, empty, empty
+   end repeat
+   put kMostDiff into tLeft
+   repeat with tIndex = 1 to the number of elements of sAsk["diffs"]
+      xtaDocAdd tDoc, empty, empty
+      xtaDocDiff tDoc, sAsk["diffs"][tIndex], max(1, tLeft), 0
+      subtract the number of lines of sAsk["diffs"][tIndex]["lines"] from tLeft
+   end repeat
+   set the styledText of field "AskDetail" of stack kWindow to tDoc
+end xtaFillAsk
 
 private command xtaHideAsk
    local tName
@@ -6731,6 +7508,9 @@ on xtaConversationLink pLink
          break
       case "goon"
          xtaGoOn
+         break
+      case "diff"
+         xtaShowDiff item 2 of pLink, item 3 of pLink, item 4 of pLink
          break
    end switch
 end xtaConversationLink
@@ -7139,6 +7919,8 @@ private command xtaCopyConversation
          end if
          repeat with tCall = 1 to the number of elements of tTurn["results"]
             put "- *" & tTurn["results"][tCall]["summary"] & "*" & return after tText
+            -- What changed in the scripts, all of it
+            put xtaDiffsAsText(tTurn["results"][tCall]["diffs"]) after tText
             -- The code of a run, all of it
             if tTurn["results"][tCall]["code"] is not empty then
                put tTurn["results"][tCall]["code"] into tBody

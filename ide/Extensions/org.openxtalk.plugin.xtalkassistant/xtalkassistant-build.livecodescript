@@ -4742,6 +4742,9 @@ end xtbRenamedRef
 -- could not be undone because their checkpoints were gone, one per line:
 -- they are not among "undone". Asked for such a run itself, nothing is
 -- undone: what came after it would only go to make way for it.
+-- With pForce "plan", nothing is undone either way: "entries" and "count"
+-- are what would be, and "changed" what the user changed of it, or empty,
+-- for a caller that asks before it undoes anything.
 function xtaBuildUndo pEntry, pForce
    local tResult, tList, tIndex, tMain
    if pEntry is an integer then
@@ -4843,7 +4846,7 @@ private function xtbUndoEntries pList, pForce
    end if
    if pForce is not true then
       put xtbChangedSince(tChecked) into tChanged
-      if tChanged is not empty then
+      if tChanged is not empty or pForce is "plan" then
          delete the last char of tChanged
          put tChanged into tResult["changed"]
          put xtbWithGivenUpRuns(tChecked) into tResult["entries"]
