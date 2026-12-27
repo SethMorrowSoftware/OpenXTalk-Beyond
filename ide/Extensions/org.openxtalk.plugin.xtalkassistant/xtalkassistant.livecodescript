@@ -21,20 +21,23 @@ script "org.openxtalk.plugin.xtalkassistant"
 -- is compiled before the user reads it, and one that does not compile goes
 -- back to the model with the errors, a few rounds at most (the "fix
 -- rounds"). The model can ask for tools that read: the Dictionary, a
--- compile check, the user's stack (after the user allows it), the last
--- error the IDE showed the user, which a front script notes while the
--- assistant is on (xtalkassistant-errors.livecodescript), and where a
--- script paused in the debugger is. And it can ask for tools that build
--- and run (xtalkassistant-build.livecodescript): a batch of changes to the
--- user's stack (controls, cards, a new stack, properties, scripts), and
--- code to run in a sandbox or on the stack. Nothing changes and nothing
--- runs until the user says yes, in a bar the window shows: Apply for
--- changes, every time; Run for code, which the user can allow for the
--- session (code that reaches files, the network or other programs is
--- always asked about). Undo, next to what was applied in the
+-- compile check, the user's stack (after the user allows it), its scripts
+-- in parts and a search through them all, the last error the IDE showed
+-- the user, which a front script notes while the assistant is on
+-- (xtalkassistant-errors.livecodescript), and where a script paused in the
+-- debugger is; and for tools that open a stack file and show the user a
+-- card, a control or a script. And it can ask for tools that build and run
+-- (xtalkassistant-build.livecodescript): a batch of changes to the user's
+-- stack (controls, cards, a new stack, properties, scripts), a part of a
+-- script changed (xtalkassistant-scripts.livecodescript), and code to run
+-- in a sandbox or on the stack. Nothing changes and nothing runs until the
+-- user says yes, in a bar the window shows: Apply for changes, every time,
+-- with the lines that change in each script; Run for code, which the user
+-- can allow for the session (code that reaches files, the network or other
+-- programs is always asked about). Undo, next to what was applied in the
 -- conversation, takes it back exactly, and a run on the stack goes back
 -- to the checkpoint saved before it. The Settings switch "Let the model
--- change stacks and run code" takes those two tools away. An answer shows
+-- change your stacks and run code" takes those tools away. An answer shows
 -- in the window as it is written (xtalkassistant-stream.livecodescript),
 -- and Stop keeps what there is of it.
 --
@@ -51,7 +54,9 @@ script "org.openxtalk.plugin.xtalkassistant"
 -- providers, HTTP, the compile checks, the memory and what the tools
 -- read), xtalkassistant-stream.livecodescript (answers as they are
 -- written), xtalkassistant-build.livecodescript (what the tools that build
--- and run do, and Undo; all three tested by tests/lcs/xtalkassistant),
+-- and run do, and Undo), xtalkassistant-scripts.livecodescript (scripts
+-- read, searched and changed in parts; all four tested by
+-- tests/lcs/xtalkassistant, and the last two used by the MCP bridge too),
 -- xtalkassistant-window.livecodescript (the window's behavior),
 -- xtalkassistant-settings.livecodescript (the Settings dialog's),
 -- xtalkassistant-errors.livecodescript (the error hook) and
