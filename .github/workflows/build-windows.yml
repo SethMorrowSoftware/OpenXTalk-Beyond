@@ -179,6 +179,8 @@ on:
       - 'tools/ci/visual_effect_check.py'
       - 'tools/ci/window-opacity-check.livecodescript'
       - 'tools/ci/window_opacity_check.py'
+      - 'tools/ci/window-script-size-check.livecodescript'
+      - 'tools/ci/window_script_size_check.py'
       - 'tools/ci/jpeg-colour-check.livecodescript'
       - 'tools/ci/jpeg_colour_check.py'
       - 'tools/ci/merge_universal.py'

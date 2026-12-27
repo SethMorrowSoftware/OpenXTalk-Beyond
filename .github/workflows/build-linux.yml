@@ -2556,6 +2556,19 @@ jobs:
           python3 tools/ci/window_size_limits_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --log "$RUNNER_TEMP/logs/window-size-limits-check.log"
 
+      # A window has the place and size that a script gave it last, under the
+      # same three window managers: under GNOME's a stack that a script made,
+      # sized and went to stayed at 256 by 256, and everywhere a window that
+      # was changed and changed back at once kept the first change
+      # (tools/ci/window_script_size_check.py)
+      - name: Window script size check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
+          python3 tools/ci/window_script_size_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
+            --log "$RUNNER_TEMP/logs/window-script-size-check.log"
+
       # A palette asks the window manager for its border: a resizable one
       # with the engine's decorations (the Property Inspector) asked for its
       # title only, and labwc, the Raspberry Pi OS desktop, gave it no title

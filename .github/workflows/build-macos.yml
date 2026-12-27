@@ -218,6 +218,8 @@ on:
       - 'tools/ci/win_crashtrace.py'
       - 'tools/ci/window-frame-check.livecodescript'
       - 'tools/ci/window_frame_check.py'
+      - 'tools/ci/window-script-size-check.livecodescript'
+      - 'tools/ci/window_script_size_check.py'
       - 'tools/ci/dark-switch-check.livecodescript'
       - 'tools/ci/dark_switch_check.py'
   workflow_dispatch:
