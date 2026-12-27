@@ -6009,7 +6009,7 @@ end TestShow
 -- nothing else is changed. Its file is asked about first, by the rule
 -- there is, and nothing of it is loaded before the user said yes.
 on TestAStackFileOpensWithMessagesLocked
-   local tFolder, tFile, tPlan, tOpened, tStack, tBefore, tUser
+   local tFolder, tFile, tPlan, tOpened, tStack, tBefore, tUser, tSize
    put TestShowFolder() into tFolder
    TestStartShowStandIn
    put TestStackWithMarks("xtaTestOpened") into tStack
@@ -6040,8 +6040,10 @@ on TestAStackFileOpensWithMessagesLocked
    TestAssert "none of its handlers ran" && gXtaTestMarks, gXtaTestMarks is empty
    TestAssert "the answer says so", tOpened["text"] contains "Messages were locked as it opened, so its opening handlers (preOpenStack, openStack, openCard) did not run." \
          and tOpened["text"] contains "Now that it is open, its other handlers can, as when the user opens it."
+   -- (400 by 300, but on a phone, where a stack is as large as the screen)
+   put the width of stack "xtaTestOpened" && "by" && the height of stack "xtaTestOpened" && "pixels" into tSize
    TestAssert "and what the stack is", tOpened["text"] begins with ("Opened the stack" && quote & "xtaTestOpened" & quote && "(" & tFile & ")") \
-         and tOpened["text"] contains "2 cards" and tOpened["text"] contains "400 by 300 pixels" and tOpened["text"] contains ("Its substacks:" && quote & "xtaTestOpenedSub" & quote) \
+         and tOpened["text"] contains "2 cards" and tOpened["text"] contains tSize and tOpened["text"] contains ("Its substacks:" && quote & "xtaTestOpenedSub" & quote) \
          and tOpened["text"] contains "read_stack gives its outline"
    TestAssert "one line for the user", tOpened["summary"] is ("Opened the stack" && quote & "xtaTestOpened" & quote)
    TestAssert "messages are not left locked", the lockMessages is false
@@ -6589,6 +6591,9 @@ on TestShowOpensAScript
 
    TestStartShowStandIn
    put the long id of stack "revTestEditor" into tEditor
+   -- (on a phone the keyboard comes to a stack that opened as an event that
+   -- waits its turn, and makes it the topStack)
+   wait 100 milliseconds with messages
    put the topStack into tText
    put TestShow("stack=xtaTestShown;script_of=" & tGo, tUser) into tShown
    TestDiagnostic tShown["text"]

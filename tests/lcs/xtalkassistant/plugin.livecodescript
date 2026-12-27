@@ -49,7 +49,7 @@ local sAnswers, sAsked, sAnswerer, sAskedAt
 -- "asked", "escaped" and "answered": TestNoteTheWindow); how long the
 -- server waits before it answers, the answers it holds meanwhile, and
 -- whether it presses Escape in the window when a request comes
-local sDuring, sDelay, sPending, sHeldFor, sPressEscape
+local sDuring, sDelay, sPending, sHeldFor, sLengths, sPressEscape
 -- The angles the spinner was seen at (xtaTestSample)
 local sAngles
 -- The request at which the server turns the pictures switch off, as the
@@ -1877,14 +1877,22 @@ on xtaTestServerHeaders pSocket, pData
       end if
    end repeat
    if tLength is an integer and tLength > 0 then
+      put tLength into sLengths[pSocket]
       read from socket pSocket for tLength bytes with message "xtaTestServerBody"
    else
+      put 0 into sLengths[pSocket]
       xtaTestServerBody pSocket, empty
    end if
 end xtaTestServerHeaders
 
 on xtaTestServerBody pSocket, pData
    local tAnswer
+   -- (the engine gives what there is when the connection has ended: that is
+   -- no request, and no server answers it)
+   if the number of bytes of pData < sLengths[pSocket] then
+      TestDiagnostic "a request broke off after" && the number of bytes of pData && "of" && sLengths[pSocket] && "bytes"
+      exit xtaTestServerBody
+   end if
    put pData after sRequest
    add 1 to sServed
    put sRequest into sRequests[sServed]
@@ -6184,6 +6192,7 @@ on TestAScriptChangedSinceItWasReadIsNotReplacedUnnoticed
    put "Hello" into field "Prompt" of stack kWindow
    dispatch "xtaSendPrompt" to stack kMain
    TestAskForACall "Read my button", "read_stack", tRead, "yes"
+   TestDiagnostic sServed && "requests:" && quote & replaceText(field "Conversation" of stack kWindow, return, " / ") & quote
    TestAssert "the script was read", field "Conversation" of stack kWindow contains ("Read button" && quote & "One" & quote)
 
    -- The user's own lines, since
