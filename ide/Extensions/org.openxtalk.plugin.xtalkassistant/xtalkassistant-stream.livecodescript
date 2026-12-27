@@ -52,6 +52,9 @@ script "org.openxtalk.plugin.xtalkassistant-stream"
 --    xtaStreamOpened, xtaStreamWrote, xtaStreamGot, xtaStreamBeat
 --                                          its messages to itself
 
+-- The execution errors of a script that the user stopped as it ran
+-- (Control-period, Command-period on a Mac), as in the build library
+constant kAbortErrors = "98,160,171,240,251,324,470,488,538,604,624"
 -- How long the connection may take to be made, and then to be secured,
 -- before the request is left to libURL (which waits longer)
 constant kConnectSeconds = 15
@@ -124,7 +127,7 @@ local sProxySet
 -- "thinking", "doing" ("thinking", "writing" or "tool") and "tool" (the
 -- name of the tool whose call is being written).
 function xtaStreamPost pProvider, pUrl, pHeaders, pBody, pWait, pTell
-   local tAnswer, tError, tSent
+   local tAnswer, tError, tSent, tState, tStopped
    if sSocket is not empty and xtsWaiting() > 1 then
       -- (one answer at a time: the one that waits is left alone)
       put "The assistant is still waiting for the answer to another question. Try again when that one is done." into tAnswer["error"]
@@ -134,15 +137,25 @@ function xtaStreamPost pProvider, pUrl, pHeaders, pBody, pWait, pTell
    xtsClear
    put false into tSent
    try
-      put xtsPost(pProvider, pUrl, pHeaders, pBody, pWait, pTell, tSent) into tAnswer
+      put xtsPost(pProvider, pUrl, pHeaders, pBody, pWait, pTell, tSent, tState) into tAnswer
+      put empty into tError
    catch tError
       put empty into tAnswer
-      if tSent is true then
-         put "The answer could not be read:" && line 1 of tError into tAnswer["error"]
-      else
-         put true into tAnswer["unsent"]
-      end if
    end try
+   if tError is not empty then
+      -- (what was written so far is kept, as when the connection is lost.
+      -- The keys that stop a script stop the wait for the answer, which is
+      -- what Stop does)
+      put item 1 of line 1 of tError is among the items of kAbortErrors into tStopped
+      if tSent is not true and not tStopped then
+         put true into tAnswer["unsent"]
+      else if tStopped then
+         put xtsAnswer(tState, "stopped") into tAnswer
+      else
+         xtsKeep tState, tAnswer
+         put "The answer could not be read:" && line 1 of tError into tAnswer["error"]
+      end if
+   end if
    xtsClear
    return tAnswer
 end xtaStreamPost
@@ -168,11 +181,12 @@ command xtaStreamForget
 end xtaStreamForget
 
 -- The request itself. xSent becomes true when its last part is about to
--- be written: from then on it is never sent again. (The waiting is done
+-- be written: from then on it is never sent again. xState is what was read
+-- of the answer, for when an error ends this. (The waiting is done
 -- here and not in xtaStreamPost, as the engine's list of the handlers
 -- that are waiting leaves out the innermost: see xtsWaiting.)
-private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
-   local tParts, tFirst, tWhole, tState, tFrom, tLength, tBlocks, tPiece
+private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent, @xState
+   local tParts, tFirst, tWhole, tFrom, tLength, tBlocks, tPiece
    local tTries, tWhy, tNow, tThen, tSilent, tTold, tNext, tEnd, tGone
    put xtsUrlParts(pUrl) into tParts
    if tParts is empty or pBody is empty or the platform is "HTML5" or not xtsDirect(pUrl, tParts["host"]) then
@@ -237,7 +251,7 @@ private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
    end repeat
 
    -- The answer
-   xtsBegin tState, pProvider
+   xtsBegin xState, pProvider
    if sWrote >= tBlocks then
       -- (nothing is read before all is written: LiveCode takes a certificate
       -- for another host when a read is waiting as the connection is being
@@ -272,10 +286,10 @@ private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
             put sCame into tPiece
             put empty into sCame
          end if
-         xtsFeed tState, tPiece
+         xtsFeed xState, tPiece
          put empty into tPiece
       end if
-      if tState["done"] is true then
+      if xState["done"] is true then
          put "done" into tEnd
          exit repeat
       end if
@@ -298,7 +312,7 @@ private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
          put "time" into tEnd
          exit repeat
       end if
-      if tState["over"] is true and tSilent >= kLastWordMilliseconds then
+      if xState["over"] is true and tSilent >= kLastWordMilliseconds then
          put "done" into tEnd
          exit repeat
       end if
@@ -307,9 +321,9 @@ private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
          exit repeat
       end if
 
-      if tState["news"] is true and pTell is an array and (tNow >= tNext or tNow < tTold) then
-         put false into tState["news"]
-         xtsTell pTell, tState
+      if xState["news"] is true and pTell is an array and (tNow >= tNext or tNow < tTold) then
+         put false into xState["news"]
+         xtsTell pTell, xState
          put the milliseconds into tTold
          put tTold + max(kTellMilliseconds, 3 * (tTold - tNow)) into tNext
       end if
@@ -318,14 +332,14 @@ private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
          wait 0 milliseconds with messages
       else
          put the milliseconds + 500 into tNow
-         if tState["news"] is true and pTell is an array then
+         if xState["news"] is true and pTell is an array then
             put min(tNow, max(tNext, the milliseconds)) into tNow
          end if
          wait until sNews is true or the milliseconds >= tNow with messages
       end if
    end repeat
    xtsHangUp
-   return xtsAnswer(tState, tEnd)
+   return xtsAnswer(xState, tEnd)
 end xtsPost
 
 -- Opens a socket to the server that pParts is the address of and writes
@@ -870,6 +884,13 @@ private function xtsHeadWhole @xState, @xRest
    put (tStatus < 300) into xState["success"]
    put tHead into xState["headers"]
    put "body" into xState["part"]
+   put xtsHeader(tHead, "Content-Encoding") into tValue
+   if tValue is not among the items of ",identity" then
+      -- (it was not asked for, and libURL reads none either)
+      put "The server sent its answer compressed (" & char 1 to 20 of tValue & "), which the assistant cannot read. Turn compression off in the server, or in what stands between it and this computer." into xState["broken"]
+      put true into xState["done"]
+      return false
+   end if
    put xtsHeader(tHead, "Content-Length") into tValue
    if xtsHeader(tHead, "Transfer-Encoding") contains "chunked" then
       put "chunked" into xState["framing"]
@@ -1520,9 +1541,14 @@ private command xtsTakeOpenAI @xState, pData, pDoc
          next repeat
       end if
       put xtaJsonMember(tChoice, "delta") into tDelta
-      if xtaJsonType(tDelta) is not "object" and xState["text"] is empty and xState["callCount"] is 0 then
-         -- (a server that sends the answer as one piece)
+      if xtaJsonType(tDelta) is not "object" and (xState["messages"] is true or (xState["text"] is empty and xState["callCount"] is 0)) then
+         -- (a server that sends the answer as one piece, or all of its
+         -- pieces under this name; one that sent them as it should and then
+         -- says the whole answer again is not to be read twice)
          put xtaJsonMember(tChoice, "message") into tDelta
+         if xtaJsonType(tDelta) is "object" then
+            put true into xState["messages"]
+         end if
       end if
       repeat for each item tName in "reasoning_content,reasoning,refusal"
          put xtaJsonMember(tDelta, tName) into tPart
@@ -1612,6 +1638,12 @@ private command xtsCallPieces @xState, pData, pNode
             xState["calls"][tSlot]["id"] is not empty and xState["calls"][tSlot]["id"] is not tId then
          put empty into tSlot
       end if
+      -- (nor with an id: one that begins its arguments when the call before
+      -- it has all of its own is another call)
+      put xtaJsonGet(tPart, "function/arguments") into tNode
+      if tSlot is not empty and tName is not empty and tId is empty and xtsBeginsObject(tNode) and xtsCallIsWhole(xState, tSlot) then
+         put empty into tSlot
+      end if
       if tSlot is empty then
          add 1 to xState["callCount"]
          put xState["callCount"] into tSlot
@@ -1630,7 +1662,6 @@ private command xtsCallPieces @xState, pData, pNode
             put tName after xState["calls"][tSlot]["name"]
          end if
       end if
-      put xtaJsonGet(tPart, "function/arguments") into tNode
       if xtaJsonType(tNode) is "string" then
          put xtsInner(pData, tNode) after xState["calls"][tSlot]["arguments"]
       else if xtaJsonType(tNode) is "object" then
@@ -1639,6 +1670,29 @@ private command xtsCallPieces @xState, pData, pNode
       xtsDoing xState, "tool", xtsUnescaped(xState["calls"][tSlot]["name"])
    end repeat
 end xtsCallPieces
+
+-- Whether pNode, some of a call's arguments, is the beginning of an object
+-- or all of it
+private function xtsBeginsObject pNode
+   return xtaJsonType(pNode) is "object" or (xtaJsonType(pNode) is "string" and word 1 to -1 of xtaJsonText(pNode) begins with "{")
+end xtsBeginsObject
+
+-- Whether the call pSlot has all of its arguments, as far as they say
+private function xtsCallIsWhole @xState, pSlot
+   local tNode, tError
+   if xState["calls"][pSlot]["object"] is not empty then
+      return true
+   end if
+   if xState["calls"][pSlot]["arguments"] is empty then
+      return false
+   end if
+   try
+      put xtaJsonParse(xtsUnescaped(xState["calls"][pSlot]["arguments"])) into tNode
+   catch tError
+      return false
+   end try
+   return xtaJsonType(tNode) is "object"
+end xtsCallIsWhole
 
 -- The answer's text so far, as it is shown: what xtaParseReply would make
 -- of it. The thinking a local model writes into its answer is left out,

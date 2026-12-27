@@ -471,6 +471,21 @@ on TestStreamOpenAIAsOthersSendIt
          TestDelta(empty, "'tool_calls'") & "data: [DONE]" & lf & lf into tText
    put TestReplyTo(tText) into tReply
    TestAssert "one number for all", TestCalls(tReply) is TestJ("a one {'x':1}/b two {'x':2}")
+   -- (and no ids: each is whole when the next begins)
+   put TestDelta("'tool_calls':[{'index':0,'function':{'name':'one','arguments':'{\'x\':1}'}}]") & \
+         TestDelta("'tool_calls':[{'index':0,'function':{'name':'one','arguments':'{\'x\':{\'y\''}}]") & \
+         TestDelta("'tool_calls':[{'index':0,'function':{'arguments':':2}}'}}]") & \
+         TestDelta("'tool_calls':[{'index':0,'function':{'name':'two','arguments':{'z': 3}}}]") & \
+         TestDelta("'tool_calls':[{'index':0,'function':{'name':'three','arguments':'{}'}}]") & \
+         TestDelta(empty, "'tool_calls'") & "data: [DONE]" & lf & lf into tText
+   put TestReplyTo(tText) into tReply
+   TestDiagnostic TestCalls(tReply)
+   TestAssert "one number for all and no ids", TestCallsNamed(tReply) is TestJ("one {'x':1}/one {'x':{'y':2}}/two {'z': 3}/three {}")
+   put TestDelta("'tool_calls':[{'index':0,'function':{'name':'one','arguments':'{\'x\':'}}]") & \
+         TestDelta("'tool_calls':[{'index':0,'function':{'name':'one','arguments':'{\'y\':1}'}}]") & \
+         TestDelta("'tool_calls':[{'index':0,'function':{'name':'one','arguments':'}'}}]", "'tool_calls'") into tText
+   put TestReplyTo(tText) into tReply
+   TestAssert "an object within the arguments begins no call", TestCallsNamed(tReply) is TestJ("one {'x':{'y':1}}")
    -- (the name again in every piece, or another id)
    put TestDelta("'tool_calls':[{'index':0,'id':'a','function':{'name':'one','arguments':'{\'x\''}}]") & \
          TestDelta("'tool_calls':[{'index':0,'id':'a','function':{'name':'one','arguments':':1'}}]") & \
@@ -488,6 +503,16 @@ on TestStreamOpenAIAsOthersSendIt
    put TestPiece("'choices':[{'index':0,'message':{'role':'assistant','content':'All at once'},'finish_reason':'stop'}]") into tText
    put TestReplyTo(tText) into tReply
    TestAssert "in one piece", tReply["text"] is "All at once" and tReply["stop"] is "stop"
+   -- (its pieces under that name, and one that says it all again at the end)
+   put TestPiece("'choices':[{'index':0,'message':{'role':'assistant','content':'One '}}]") & \
+         TestPiece("'choices':[{'index':0,'message':{'content':'two '}}]") & \
+         TestPiece("'choices':[{'index':0,'message':{'content':'three'},'finish_reason':'stop'}]") into tText
+   put TestReplyTo(tText) into tReply
+   TestAssert "in pieces called messages", tReply["text"] is "One two three" and tReply["stop"] is "stop"
+   put TestDelta("'content':'One '") & TestDelta("'content':'two'") & \
+         TestPiece("'choices':[{'index':0,'message':{'role':'assistant','content':'One two'},'finish_reason':'stop'}]") into tText
+   put TestReplyTo(tText) into tReply
+   TestAssert "said again at the end, it is read once", tReply["text"] is "One two" and tReply["stop"] is "stop"
    put TestDelta("'content':null,'refusal':'I can'") & TestDelta("'refusal':'not.'", "'stop'") into tText
    put TestReplyTo(tText) into tReply
    TestAssert "a refusal is what it said", tReply["text"] is "I cannot."
@@ -525,8 +550,30 @@ private function TestCalls pReply
    return char 1 to -2 of tOut
 end TestCalls
 
+private function TestCallsNamed pReply
+   local tCall, tOut
+   repeat with tCall = 1 to the number of elements of pReply["calls"]
+      put pReply["calls"][tCall]["name"] && pReply["calls"][tCall]["input"] & "/" after tOut
+   end repeat
+   return char 1 to -2 of tOut
+end TestCallsNamed
+
 --------------------------------------------------------------------------------
 -- Errors, and answers that are not whole
+
+-- A server, or something between, that compresses the answer though it was
+-- not asked to: that is said, and not that the connection was lost
+on TestStreamCompressed
+   local tBytes, tAnswer
+   put TestStream(TestClaudeSays("Hi")) into tBytes
+   replace "Connection: close" with "Content-Encoding: gzip" in tBytes
+   put xtaStreamParse("anthropic", tBytes) into tAnswer
+   TestDiagnostic tAnswer["error"]
+   TestAssert "it says so", tAnswer["status"] is empty and tAnswer["lost"] is not true and tAnswer["error"] begins with "The server sent its answer compressed (gzip)"
+   replace "Content-Encoding: gzip" with "Content-Encoding: identity" in tBytes
+   put xtaStreamParse("anthropic", tBytes) into tAnswer
+   TestAssert "one that says it did not is read", tAnswer["status"] is 200
+end TestStreamCompressed
 
 -- An error in the stream counts as that error would have before it, with
 -- the status it would have had; what was written before it is kept
@@ -899,6 +946,73 @@ on TestStreamStop
    TestAssert "the next request", tAnswer["status"] is 200 and tAnswer["body"] contains "Again."
 end TestStreamStop
 
+-- The keys that stop a script (Control-period, Command-period on a Mac) end
+-- the wait for the answer with an error of the engine's, as an error in
+-- reading it does: what was written is kept. (Here the library's own
+-- script throws them once it has told of the answer.)
+on TestStreamInterrupted
+   local tPort, tAnswer, tScript, tWas, tError
+   put TestServe() into tPort
+   put the script of stack kStream into tWas
+   repeat for each item tError in "624,77"
+      put tWas into tScript
+      replace "xtsTell pTell, xState" & return with "xtsTell pTell, xState" & return & "throw " & quote & tError & ",323,1" & quote & return in tScript
+      TestAssert "(the script is changed)", tScript is not tWas
+      set the script of stack kStream to tScript
+      TestAnswer 1, TestStream(TestClaudeBegins("Half an answer"), "close"), empty, empty, "hold"
+      put empty into sGone
+      put xtaStreamPost("anthropic", TestUrl(tPort), TestHeaders(), "{}", 30, TestTell()) into tAnswer
+      TestDiagnostic tError & ":" && tAnswer["error"]
+      TestAssert "what was written is kept", tAnswer["written"] is "Half an answer" and tAnswer["status"] is empty and tAnswer["unsent"] is not true
+      if tError is 624 then
+         TestAssert "the keys are a Stop", tAnswer["stopped"] is true and tAnswer["error"] is "The request was stopped."
+      else
+         TestAssert "another error is said", tAnswer["stopped"] is not true and tAnswer["error"] is ("The answer could not be read:" && tError & ",323,1")
+      end if
+      TestAwait
+      TestAssert "the connection is closed", sGone is not empty
+   end repeat
+   -- Before anything was sent, libURL is not to send it instead
+   put tWas into tScript
+   replace "put xtsUrlParts(pUrl) into tParts" & return with "throw `624,323,1`" & return in tScript
+   replace "`" with quote in tScript
+   TestAssert "(the script is changed)", tScript is not tWas
+   set the script of stack kStream to tScript
+   put 0 into sCount
+   put xtaStreamPost("anthropic", TestUrl(tPort), TestHeaders(), "{}", 30, TestTell()) into tAnswer
+   TestAssert "stopped before it was sent", tAnswer["stopped"] is true and tAnswer["unsent"] is not true and sCount is 0
+   set the script of stack kStream to tWas
+end TestStreamInterrupted
+
+global gXtaTestHeard
+
+-- The messages about the sockets of other scripts go on to who hears them
+on TestStreamLeavesOtherSocketsAlone
+   local tPort, tStart
+   put TestServe() into tPort
+   -- (behind the library, in the order that messages go)
+   stop using stack kStream
+   create invisible stack "xtaTestHears"
+   set the script of stack "xtaTestHears" to "on socketClosed pSocket" & return & "global gXtaTestHeard" & return & "put `closed ` & pSocket & return after gXtaTestHeard" & return & "end socketClosed" & return & \
+         "on socketError pSocket" & return & "global gXtaTestHeard" & return & "put `error ` & pSocket & return after gXtaTestHeard" & return & "end socketError" & return & \
+         "on socketTimeout pSocket" & return & "global gXtaTestHeard" & return & "put `timeout ` & pSocket & return after gXtaTestHeard" & return & "end socketTimeout"
+   get the script of stack "xtaTestHears"
+   replace "`" with quote in it
+   set the script of stack "xtaTestHears" to it
+   start using stack "xtaTestHears"
+   start using stack kStream
+   create invisible stack "xtaTestOther"
+   put empty into gXtaTestHeard
+   repeat for each item tStart in "socketClosed,socketError,socketTimeout"
+      dispatch tStart to stack "xtaTestOther" with "127.0.0.1:" & tPort & "|other", "reason"
+   end repeat
+   TestDiagnostic gXtaTestHeard
+   TestAssert "each is heard", gXtaTestHeard is ("closed 127.0.0.1:" & tPort & "|other" & return & "error 127.0.0.1:" & tPort & "|other" & return & "timeout 127.0.0.1:" & tPort & "|other" & return)
+   stop using stack "xtaTestHears"
+   delete stack "xtaTestHears"
+   delete stack "xtaTestOther"
+end TestStreamLeavesOtherSocketsAlone
+
 -- The time without data is counted from the last byte that came, and the
 -- engine's own setting for it is left alone
 on TestStreamSilence
@@ -1056,8 +1170,8 @@ on TestStreamLeavesToLibURL
          (tAnswer["error"] is "The server did not answer in time." and not (the version contains "Beyond")))
    TestAssert "and it was sent nothing it could read", sCount is 0
    set the httpProxy to "127.0.0.1:" & tPort
-   put xtaStreamPost("anthropic", "http://127.0.0.1:" & tClosed & "/v1/messages", TestHeaders(), "{}", 30) into tAnswer
-   TestAssert "a proxy", tAnswer["unsent"] is true and sCount is 0
+   put xtaStreamPost("anthropic", TestUrl(tPort), TestHeaders(), "{}", 30) into tAnswer
+   TestAssert "a proxy, though the server could be reached", tAnswer["unsent"] is true and sCount is 0
    set the httpProxy to empty
    repeat for each item tUrl in "http://user:pass@127.0.0.1:" & tPort & "/v1/messages,http://[::1]:" & tPort & "/v1,ftp://127.0.0.1/x,file:/tmp/x,"
       put xtaStreamPost("anthropic", tUrl, TestHeaders(), "{}", 30) into tAnswer
