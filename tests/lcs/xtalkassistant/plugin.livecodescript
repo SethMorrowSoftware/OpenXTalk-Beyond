@@ -7064,6 +7064,7 @@ private function TestWindowNow
    put field "Activity" of stack kWindow into tNow["activity"]
    put field "Pill" of stack kWindow into tNow["pill"]
    put the label of button "Send" of stack kWindow into tNow["send"]
+   put the vScrollbar of field "Conversation" of stack kWindow into tNow["scrollbar"]
    put the vScroll of field "Conversation" of stack kWindow into tNow["scroll"]
    put TestConversationEnd() into tNow["end"]
    put the selectedChunk of field "Conversation" of stack kWindow into tNow["selected"]
@@ -7248,33 +7249,46 @@ on TestAnAnswerShowsAsItIsWritten
          and TestAllBut(the styledText of field "Conversation" of stack kWindow, 2) is TestAllBut(tStreamed, 2)
 end TestAnAnswerShowsAsItIsWritten
 
--- What xtaTestEveryStep writes, bit by bit
-local sWhole
+-- What xtaTestEveryStep writes, bit by bit: what the model thinks, and
+-- then its answer
+local sThought, sWhole
 
--- Shows sWhole as it would be written a character at a time, and notes:
--- "other", where it is not what the whole conversation drawn again shows,
--- and "text", what each step showed
+-- Shows them as they would be written a character at a time
 on xtaTestEveryStep
-   local tTo, tSoFar, tShown
-   set the caseSensitive to true
+   local tTo, tSoFar
+   put "thinking" into tSoFar["doing"]
+   repeat with tTo = 1 to the number of chars of sThought
+      put char 1 to tTo of sThought into tSoFar["thinking"]
+      TestOneStep tSoFar
+   end repeat
    put "writing" into tSoFar["doing"]
    repeat with tTo = 1 to the number of chars of sWhole
       put char 1 to tTo of sWhole into tSoFar["text"]
-      dispatch "xtaAnswerSoFar" to stack kMain with tSoFar
-      put the styledText of field "Conversation" of stack kWindow into tShown
-      put field "Conversation" of stack kWindow into sStep["text"][tTo]
-      dispatch "xtaSetProviderByName" to stack kMain with "Anthropic"
-      if tShown is not the styledText of field "Conversation" of stack kWindow then
-         put tTo & space after sStep["other"]
-      end if
+      TestOneStep tSoFar
    end repeat
 end xtaTestEveryStep
+
+-- Shows pSoFar, and notes: "text", what each step showed, and "other", the
+-- steps that were not what the whole conversation drawn again shows
+private command TestOneStep pSoFar
+   local tStep, tShown
+   set the caseSensitive to true
+   put the number of elements of sStep["text"] + 1 into tStep
+   dispatch "xtaAnswerSoFar" to stack kMain with pSoFar
+   put the styledText of field "Conversation" of stack kWindow into tShown
+   put field "Conversation" of stack kWindow into sStep["text"][tStep]
+   dispatch "xtaSetProviderByName" to stack kMain with "Anthropic"
+   if tShown is not the styledText of field "Conversation" of stack kWindow then
+      put tStep & space after sStep["other"]
+   end if
+end TestOneStep
 
 -- However little more of it has come, what the window shows of an answer
 -- is what it would show if it drew the whole conversation again; and what
 -- it has shown stays: no marks of Markdown show for a moment and then go
 on TestEveryStepOfAnAnswerIsRight
-   local tPort, tStep, tLast, tText, tWrong
+   local tPort, tStep, tSteps, tLast, tText, tWrong
+   put "They want" & return & "a **way** to do it." into sThought
    put "## Two ways" & return & "Use **a field**, or a `button`:" & return & return & "- one" & return & "- **two**" & return & "1. three" & return & \
          TestBlock("livecodescript", "on mouseUp pX" & return & "   put " & quote & "a" & quote & " & pX -- b" & return & "end mouseUp") & return & \
          "***" & return & TestBlock("memory", "It is a test.") & return & "Then `click` it." into sWhole
@@ -7285,11 +7299,11 @@ on TestEveryStepOfAnAnswerIsRight
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    TestAskIt "How?"
    TestDiagnostic sStep["other"]
-   TestAssert "each step is what the whole conversation shows", the number of elements of sStep["text"] is the number of chars of sWhole \
-         and sStep["other"] is empty
-   put sStep["text"][the number of chars of sWhole] into tLast
+   put the number of chars of sThought + the number of chars of sWhole into tSteps
+   TestAssert "each step is what the whole conversation shows", the number of elements of sStep["text"] is tSteps and sStep["other"] is empty
+   put sStep["text"][tSteps] into tLast
    TestDiagnostic tLast
-   repeat with tStep = 1 to the number of chars of sWhole
+   repeat with tStep = 1 to tSteps
       put sStep["text"][tStep] into tText
       repeat while the last char of tText is return
          delete the last char of tText
@@ -7300,7 +7314,7 @@ on TestEveryStepOfAnAnswerIsRight
    end repeat
    TestDiagnostic tWrong
    TestAssert "and what was shown stays as it was", tWrong is empty
-   TestAssert "up to the last word", tLast contains "Two ways" and tLast contains "Then click it."
+   TestAssert "up to the last word", tLast contains "They want a **way** to do it." and tLast contains "Two ways" and tLast contains "Then click it."
    TestAssert "a note it proposes is not shown as it is written", not (tLast contains "It is a test.")
    TestAssert "the answer that came is shown", field "Conversation" of stack kWindow contains "Hello." \
          and not (field "Conversation" of stack kWindow contains "Two ways")
@@ -7528,7 +7542,8 @@ on TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
       put return & return & "A line more" after tMore
    end repeat
    put TestStartStream() into tPort
-   TestSend 1, TestTextBegins(tLong & "One"), "One"
+   TestSend 1, TestTextBegins("Zero"), "Zero"
+   TestSend 1, TestMoreOf(0, "text", return & return & tLong & "One"), "One"
    TestSend 1, TestMoreOf(0, "text", tMore & " two"), "more two", "xtaTestReadFurtherUp"
    TestSend 1, TestMoreOf(0, "text", tMore & " three"), "more three", "xtaTestBackToTheEnd"
    TestSend 1, TestMoreOf(0, "text", tMore & " four"), "more four", "xtaTestGoToThePrompt"
@@ -7536,19 +7551,20 @@ on TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
    TestSend 1, TestTextEnds()
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    TestAskIt "Tell me something long"
-   repeat with tPart = 1 to 5
-      TestDiagnostic tPart & ": at" && sSeen[1][tPart]["scroll"] && "of" && sSeen[1][tPart]["end"] & ", selected:" && sSeen[1][tPart]["selected"] & \
-            ", in the prompt:" && sSeen[1][tPart]["caret"]
+   repeat with tPart = 1 to 6
+      TestDiagnostic tPart & ": at" && sSeen[1][tPart]["scroll"] && "of" && sSeen[1][tPart]["end"] & ", scrollbar:" && sSeen[1][tPart]["scrollbar"] & \
+            ", selected:" && sSeen[1][tPart]["selected"] & ", in the prompt:" && sSeen[1][tPart]["caret"]
    end repeat
-   TestAssert "it goes on to the end of what is written", sSeen[1][1]["end"] > 300 and sSeen[1][1]["scroll"] is sSeen[1][1]["end"] \
-         and sSeen[1][2]["end"] > sSeen[1][1]["end"] and sSeen[1][2]["scroll"] is sSeen[1][2]["end"]
-   TestAssert "it stays where the user reads", sStep["up"]["scroll"] is 40 and sSeen[1][3]["end"] > sSeen[1][2]["end"] and sSeen[1][3]["scroll"] is 40
+   TestAssert "it gets a scrollbar once it needs one", sSeen[1][1]["scrollbar"] is false and sSeen[1][2]["scrollbar"] is true
+   TestAssert "it goes on to the end of what is written", sSeen[1][2]["end"] > 300 and sSeen[1][2]["scroll"] is sSeen[1][2]["end"] \
+         and sSeen[1][3]["end"] > sSeen[1][2]["end"] and sSeen[1][3]["scroll"] is sSeen[1][3]["end"]
+   TestAssert "it stays where the user reads", sStep["up"]["scroll"] is 40 and sSeen[1][4]["end"] > sSeen[1][3]["end"] and sSeen[1][4]["scroll"] is 40
    TestAssert "with what the user selected there", sStep["up"]["selected"] begins with "char 13 to 21" \
-         and sSeen[1][3]["selected"] is sStep["up"]["selected"]
+         and sSeen[1][4]["selected"] is sStep["up"]["selected"]
    TestAssert "the rest of the conversation is not drawn again", sStep["mark"] is "1,2,3"
-   TestAssert "back at its end, it goes on to the end again", sSeen[1][4]["end"] > sSeen[1][3]["end"] and sSeen[1][4]["scroll"] is sSeen[1][4]["end"]
+   TestAssert "back at its end, it goes on to the end again", sSeen[1][5]["end"] > sSeen[1][4]["end"] and sSeen[1][5]["scroll"] is sSeen[1][5]["end"]
    TestAssert "the prompt keeps what is typed and selected in it", field "Prompt" of stack kWindow is "Next question" \
-         and sStep["prompt"]["caret"] begins with "char 1 to 4" and sSeen[1][5]["caret"] is sStep["prompt"]["caret"]
+         and sStep["prompt"]["caret"] begins with "char 1 to 4" and sSeen[1][6]["caret"] is sStep["prompt"]["caret"]
    TestAssert "whole, it is shown at its end", the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
 end TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
 
