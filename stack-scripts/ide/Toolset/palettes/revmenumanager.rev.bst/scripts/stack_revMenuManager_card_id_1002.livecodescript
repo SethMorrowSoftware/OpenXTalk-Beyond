@@ -53,6 +53,8 @@ on preOpenStack
    
    #MJ: adding the window constrain function.
    revInternal__ConstrainStack the short name of the owner of me
+   -- OXT-Beyond: arrows that can be seen on a dark window
+   revIDEIconsForAppearance the long id of me
    pass preOpenStack
 end preOpenStack
 

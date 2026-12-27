@@ -3156,12 +3156,16 @@ end revIDELightenPicture
 -- rulers, in pixels, centimeters and inches, were two white strips. And of
 -- the Script Editor's toolbar, Undo and Redo were a dark blue, darker than
 -- when there is nothing to undo, and Step Into, Step Over and Step Out had
--- lost the lines beside their arrows.
-constant kIconsForLight = "202696,202697,205493,200888,202662,202663,202667,202668,202669,202670,202672,202706,202707,202708,202709,202710,202711,22781,3729,210116,210117,210118,200705,200708,200709,200711,200712,200713,205000,205001,205002,205006,205007,205132,205138,205141,205144,205150"
-constant kIconStacks = "revIcons,revGeneralIcons,revStandaloneSettings"
+-- lost the lines beside their arrows. The window beside the name of the
+-- stack in the Message Box (that stack's own) was a dark grey too, and so
+-- were the arrows of the Menu Builder. Of Replicate's three pictures the
+-- arrow beside the turned square was black.
+constant kIconsForLight = "202696,202697,205493,200888,202662,202663,202667,202668,202669,202670,202672,202706,202707,202708,202709,202710,202711,22781,3729,210116,210117,210118,200705,200708,200709,200711,200712,200713,205000,205001,205002,205006,205007,205132,205138,205141,205144,205150,172079,172080,172081,203281,203282,203283,203284,203285,203286,203287,203288,203289,203290,200721"
+constant kIconStacks = "revIcons,revGeneralIcons,revStandaloneSettings,Message Box"
 constant kIconsOnWhite = "202696,202697,205493"
 constant kIconsBlue = "205000,205001,205002,205006,205007"
 constant kIconsDisabled = "205132,205138,205141,205144,205150"
+constant kIconsInColour = "200721"
 constant kDarkIconOffset = 1000000
 local sIconWindows
 
@@ -3260,7 +3264,9 @@ end revIDEColorRulers
 -- title bar. Of a picture that is drawn on white (kIconsOnWhite) only the
 -- white around it goes. The toolbar's blue arrows (kIconsBlue) become a
 -- lighter blue, and what they are when they cannot be pressed
--- (kIconsDisabled), a lighter blue already, is seen through by half.
+-- (kIconsDisabled), a lighter blue already, is seen through by half. A
+-- picture in colours with black lines around them (kIconsInColour) keeps
+-- both: only what is black beside it becomes light.
 private function ideDarkIcon pIcon
    local tIcon, tStack, tCopy, tData, tPixel, tNew, tMade
    local tAlphas, tRed, tGreen, tBlue, tGrey, tColour, tFaint, tLocked, i
@@ -3290,6 +3296,10 @@ private function ideDarkIcon pIcon
       end repeat
       put tFaint into tAlphas
       put tData into tMade
+      put empty into tData
+   else if pIcon is among the items of kIconsInColour then
+      put tData into tMade
+      ideLightenAside tMade, tAlphas, the width of tIcon
       put empty into tData
    end if
    repeat with i = 1 to the number of bytes of tData step 4
@@ -3324,6 +3334,34 @@ private function ideDarkIcon pIcon
    set the lockMessages to tLocked
    return kDarkIconOffset + pIcon
 end ideDarkIcon
+
+-- Makes light what is black in a picture in colours, pWidth pixels wide, and
+-- touches none of them. (xPixels is an imageData, pAlphas its alphaData.)
+private command ideLightenAside @xPixels, pAlphas, pWidth
+   local tKind, tTouches, tPixel, tNear, tRed, tGreen, tBlue, i
+   repeat with i = 1 to the number of bytes of pAlphas
+      if byteToNum(byte i of pAlphas) < 128 then next repeat
+      put byteToNum(byte 4 * i - 2 of xPixels) into tRed
+      put byteToNum(byte 4 * i - 1 of xPixels) into tGreen
+      put byteToNum(byte 4 * i of xPixels) into tBlue
+      if max(tRed, tGreen, tBlue) - min(tRed, tGreen, tBlue) > 40 then
+         put "colour" into tKind[i]
+      else if max(tRed, tGreen, tBlue) < 64 then
+         put "black" into tKind[i]
+      end if
+   end repeat
+   repeat for each key tPixel in tKind
+      if tKind[tPixel] is not "black" then next repeat
+      put false into tTouches
+      repeat for each item tNear in "-1,0,1"
+         repeat for each item i in "-1,0,1"
+            if tKind[tPixel + tNear * pWidth + i] is "colour" then put true into tTouches
+         end repeat
+      end repeat
+      if tTouches then next repeat
+      put numToByte(0) & numToByte(210) & numToByte(210) & numToByte(210) into byte 4 * tPixel - 3 to 4 * tPixel of xPixels
+   end repeat
+end ideLightenAside
 
 -- Takes away the white around a picture that is pWidth pixels wide, from
 -- both ends of every row of pixels and from the foot of every column: what

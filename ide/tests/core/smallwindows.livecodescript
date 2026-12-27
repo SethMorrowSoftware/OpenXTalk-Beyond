@@ -23,7 +23,9 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- windows had no frame on a Mac. The Tools palette's options cut "Vector
 -- Shapes" off, and the Quick Dictionary "Expression"; the words of Restore
 -- Development Tools touched the edges of their button. Three windows had no
--- title, so their title bars showed the names they have inside the IDE.
+-- title, so their title bars showed the names they have inside the IDE. And
+-- in dark the Menu Builder's arrows and the arrow in one of Replicate's
+-- pictures could hardly be seen.
 
 -- Each window's file in Toolset/palettes, and its stack
 constant kWindows = "revrotate.livecode:revRotate,revmenumanager.rev:revMenuManager,revmenumanager.rev:revNewMenu,revmenumanager.rev:revMenuDialog,revplugineditor.rev:revPlugInEditor,revaddlibrarystack.livecode:revAddLibraryStack,revmessagewatcher.rev:revSuppressMessages,replicate.oxtstack:revReplicate,reviconchooser.rev:revIconChooser,tools/toolsPopupOptions.oxtstack:toolsPopupOptions,revrestore.livecode:revRestore,../../Plugins/Quick Dictionary.livecode:Quick Dictionary"
@@ -115,6 +117,35 @@ on TestTheirButtonsAreAsHighAsAMacs
       TestAssert "the buttons of" && tStack && "are high enough", tLow is empty
    end repeat
 end TestTheirButtonsAreAsHighAsAMacs
+
+-- The arrows of the Menu Builder and Replicate, by their pictures: when the
+-- window opens, its card gives them those of the appearance
+on TestTheirArrowsAreSeenInTheDark
+   local tWindow, tStack, tCard, tScript, tOpening, tIcon, tShown, tExpected, tDark, i
+   repeat for each item tWindow in "revMenuManager:203282 203284 203285 203283 203281,revReplicate:200721"
+      set the itemDelimiter to colon
+      put item 1 of tWindow into tStack
+      put item 2 of tWindow into tExpected
+      set the itemDelimiter to comma
+      put the long id of card 1 of stack tStack into tCard
+      put the script of tCard into tScript
+      put char offset("on preOpenStack", tScript) to offset("end preOpenStack", tScript) of tScript into tOpening
+      TestAssert tStack && "asks for its pictures when it opens", tOpening contains "revIDEIconsForAppearance"
+      repeat for each item tDark in "true,false"
+         revIDEIconsForAppearance tCard, tDark
+         put empty into tShown
+         repeat with i = 1 to the number of buttons of tCard
+            put the icon of button i of tCard & space after tShown
+         end repeat
+         repeat for each word tIcon in tExpected
+            if tDark then add 1000000 to tIcon
+            TestAssert tStack & ", dark" && tDark & ": picture" && tIcon && "is shown", tIcon is among the words of tShown
+         end repeat
+      end repeat
+   end repeat
+   revIDEIconsForAppearance the long id of card 1 of stack "revMenuManager"
+   revIDEIconsForAppearance the long id of card 1 of stack "revReplicate"
+end TestTheirArrowsAreSeenInTheDark
 
 -- How many groups of the window are framed as the system frames them, and
 -- how many plainly

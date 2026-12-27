@@ -691,6 +691,8 @@ command positionOpenStacksButton
       set the opaque of button "Open Stacks" of group "Stacks" of me to false
       set the textsize of button "Open Stacks" of group "Stacks" of me to tTextSize
       set the icon of button "Open Stacks" of group "Stacks" of me to tIcon
+      -- OXT-Beyond: in the dark appearance a light one
+      revIDEIconsForAppearance the long id of button "Open Stacks" of group "Stacks" of me
       set the height of button "Open Stacks" to barHeight(tSize)
       if there is an image id tIcon of group "Stacks" of me then
          __LevelStackName the long id of button "Open Stacks" of group "Stacks" of me, the long id of image id tIcon of group "Stacks" of me
