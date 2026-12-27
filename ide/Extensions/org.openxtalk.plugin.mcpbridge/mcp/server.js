@@ -763,7 +763,7 @@ const TOOLS = [
     title: 'Show the user something',
     description: 'Shows the user what you mean, in OXT-Beyond: brings a stack\'s window to the front, goes to a card of it, ' +
       'selects controls as a click with the pointer tool does, or opens a script in the Script Editor, at a line or a handler. ' +
-      'It goes to the card with messages locked, so none of the stack\'s handlers runs. Nothing in the stack is changed, so ' +
+      'It goes to the card with messages locked, so no openCard or closeCard handler runs. Nothing in the stack is changed, so ' +
       'the user is not asked, and what they have not applied in the Script Editor stays. All ids are checked first: when one ' +
       'is wrong, nothing is shown. It opens no stack file (open_stack does).',
     inputSchema: {

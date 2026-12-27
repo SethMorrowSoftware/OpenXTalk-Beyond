@@ -5682,7 +5682,7 @@ private function mcbToolOpenStack pArguments
       end if
    else if tPlan["ask"] is true then
       put "The file is not open in " & mcbHostName() & ":" & return & tPlan["file"] & return & return & \
-            "It opens in a window with messages locked, so that none of its own handlers runs, and Claude's tools can read it and work on it. " & \
+            "It opens in a window with messages locked, so that none of its own handlers runs as it opens, and Claude's tools can read it and work on it. " & \
             "Claude asks once for each file." into tDetail
       if not mcbAllow("Claude asks to open a stack file.", tDetail, "Open") then
          return mcbResult("The stack file" && tPlan["file"] && "was not opened: the user did not allow it. Do not ask again unless they ask you to.", true)
