@@ -6700,7 +6700,7 @@ end TestAScriptOnlyStackShowsItsScript
 -- window or its scrolling did; and whether the Script Editor holds changes
 -- to a script of it
 on TestAStacksPrintTellsWhetherItWasChanged
-   local tStack, tSub, tPrint, tCase, tCard, tEditor
+   local tStack, tSub, tPrint, tCase, tCard, tEditor, tSure
    put TestStackWithMarks("xtaTestPrint") into tStack
    create invisible stack "xtaTestPrintSub"
    set the mainStack of stack "xtaTestPrintSub" to "xtaTestPrint"
@@ -6755,10 +6755,12 @@ on TestAStacksPrintTellsWhetherItWasChanged
    TestAssert "nor is one of another stack that is being written", xtaHasUnappliedScripts(tStack) is false
    set the cTyped of tEditor to tCase
    TestAssert "one of its own that is being written is", xtaHasUnappliedScripts(tStack) is true
+   TestAssertSame "and it is named", xtaUnappliedScripts(tStack, tSure), the long id of field "Deep" of card 1 of tSub
+   TestAssert "with no others", tSure is true
    set the cTyped of tEditor to empty
    create invisible stack "revPreferences"
    set the cExternalScriptEditor of stack "revPreferences" to true
-   TestAssert "what an editor outside the IDE holds is not known", xtaHasUnappliedScripts(tStack) is true
+   TestAssert "what an editor outside the IDE holds is not known", xtaHasUnappliedScripts(tStack) is true and xtaUnappliedScripts(tStack, tSure) is empty and tSure is false
    lock messages
    delete stack "revPreferences"
    delete group "Editor" of tEditor

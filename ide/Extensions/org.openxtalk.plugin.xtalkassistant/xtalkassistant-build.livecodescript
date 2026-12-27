@@ -77,7 +77,8 @@ script "org.openxtalk.plugin.xtalkassistant-build"
 --    xtaDebugState()                  a paused script, for the model
 --    xtaStackDump(pStack)             a stack as text, to compare
 --    xtaStackPrint(pStack)            a digest of a stack, to compare
---    xtaHasUnappliedScripts(pStack)   changes the Script Editor holds
+--    xtaUnappliedScripts(pStack, @rSure), xtaHasUnappliedScripts(pStack)
+--       changes the Script Editor holds
 --    xtaTargetStack(pName, pDefault)  the stack a tool names, checked
 --    xtaBuildAllowStackFile pFile     a stack file the user let a tool load
 --    xtaOpenStackPlan(pPath, pDefault)   what open_stack is to open, checked
@@ -5828,35 +5829,41 @@ function xtaStackPrint pStack
    return xtbPrint(tMain)
 end xtaStackPrint
 
--- True when a window of the Script Editor holds changes to a script of the
--- main stack of pStack, or of a substack of it, that the user has not
--- applied; and when there is no telling (no IDE, one that does not say, or
--- scripts that go to an editor outside it)
-function xtaHasUnappliedScripts pStack
-   local tMain, tEditors, tEditor, tChanged, tLine, tSure, tError
-   if xtbHasOutsideEditor() then
-      return true
-   end if
+-- The objects of the main stack of pStack, and of its substacks, to whose
+-- scripts a window of the Script Editor holds changes that the user has not
+-- applied: long ids, one per line. rSure is false when there may be others
+-- (no IDE, one that does not say, or scripts that go to an editor outside
+-- it).
+function xtaUnappliedScripts pStack, @rSure
+   local tMain, tEditors, tEditor, tChanged, tLine, tSure, tList, tError
    put xtbMainStackOf(pStack) into tMain
+   put not xtbHasOutsideEditor() into rSure
    try
       put revListScriptEditors() into tEditors
       repeat for each line tEditor in tEditors
          put xtbUnappliedIn(tEditor, tSure) into tChanged
          if tSure is false then
-            return true
+            put false into rSure
          end if
          repeat for each line tLine in tChanged
             if there is a tLine then
                if xtbMainStackOf(xtbStackOf(tLine)) is tMain then
-                  return true
+                  put the long id of tLine & return after tList
                end if
             end if
          end repeat
       end repeat
    catch tError
-      return true
+      put false into rSure
    end try
-   return false
+   delete the last char of tList
+   return tList
+end xtaUnappliedScripts
+
+-- True when there are such scripts, or when there may be
+function xtaHasUnappliedScripts pStack
+   local tSure
+   return xtaUnappliedScripts(pStack, tSure) is not empty or tSure is false
 end xtaHasUnappliedScripts
 
 --------------------------------------------------------------------------------

@@ -5825,7 +5825,7 @@ end TestStartEditorStandIn
 -- changed in it since, it is the user's.
 on TestCloseStackClosesWhatOpenStackOpened
    global gMcbTestEdited
-   local tReply, tFolder, tFile, tAsked, tCase, tStack, tKept, tCard
+   local tReply, tFolder, tFile, tAsked, tDetails, tCase, tStack, tKept, tCard
    TestStart
    TestStartEditorStandIn
    put TestIDEFolders() into tFolder
@@ -5873,6 +5873,7 @@ on TestCloseStackClosesWhatOpenStackOpened
       end switch
       dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
       put mcbTestAsked() into tAsked
+      put the number of chars of mcbTestAskedDetails() into tDetails
       put empty into gMcbTestMarks
       put TestCall("close_stack", "{`stack`:`mcbTestProject`}") into tReply
       TestDiagnostic tCase & ":" && TestText(tReply)
@@ -5883,6 +5884,8 @@ on TestCloseStackClosesWhatOpenStackOpened
       else
          TestAssert tCase & ": the user is asked, and a no keeps it", TestIsError(tReply) and TestAskedSince(tAsked) contains "Claude asks to close the stack" \
                and "mcbTestProject" is among the lines of the mainStacks
+         TestAssert tCase & ": and is told of typing that is lost where there is some", \
+               (char tDetails + 1 to -1 of mcbTestAskedDetails() contains "What you typed into its scripts and have not applied is lost.") is (tCase is among the items of "unapplied,being written")
       end if
       if tCase is "library" then
          stop using tStack
@@ -5893,6 +5896,24 @@ on TestCloseStackClosesWhatOpenStackOpened
       TestTakeAway "mcbTestProject"
       TestAssert tCase & ": its file is as it was", url ("binfile:" & tFile) is tKept
    end repeat
+   -- With asking off, what is typed there is still asked about, as other
+   -- changes not saved are (the IDE does not count it as one)
+   mcbSetUnasked true
+   put TestCall("open_stack", "{`path`:`" & tFile & "`}") into tReply
+   put the long id of stack "mcbTestProject" into tStack
+   put "what the user typed" into field "Notes" of card "Main" of tStack
+   set the cTyped of stack "revMcbTestEditor" to the long id of button "Far" of card "Other" of tStack
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put the number of chars of mcbTestAskedDetails() into tDetails
+   put TestCall("close_stack", "{`stack`:`mcbTestProject`}") into tReply
+   TestAssert "with asking off, a script that is being written is asked about", TestIsError(tReply) \
+         and char tDetails + 1 to -1 of mcbTestAskedDetails() contains "have not applied is lost" and "mcbTestProject" is among the lines of the mainStacks
+   set the cTyped of stack "revMcbTestEditor" to empty
+   put mcbTestAsked() into tAsked
+   put TestCall("close_stack", "{`stack`:`mcbTestProject`}") into tReply
+   TestAssert "and without one, the stack is closed as any stack of the user's is", not TestIsError(tReply) and mcbTestAsked() is tAsked \
+         and "mcbTestProject" is not among the lines of the mainStacks
+   mcbSetUnasked false
    put empty into gMcbTestEdited
    stop using stack "mcbTestEditors"
    xtaBuildTestOnlyIDEFolders empty

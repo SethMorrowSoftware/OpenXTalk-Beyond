@@ -4110,9 +4110,10 @@ end mcbIsAsOpened
 -- the temporary folder; one that open_stack brought in from its file goes
 -- without a question while nothing in it was changed since, as nothing is
 -- lost (mcbIsAsOpened); any other is asked about (and, when it has changes
--- not saved, always, even with asking off: they are lost)
+-- not saved, or not applied in the Script Editor, always, even with asking
+-- off: they are lost)
 private function mcbToolCloseStack pStackName
-   local tTarget, tMain, tName, tFile, tMade, tAsOpened, tDetail, tLoses, tCopy, tError, tAllowed, tStacks
+   local tTarget, tMain, tName, tFile, tMade, tAsOpened, tDetail, tLoses, tSure, tCopy, tError, tAllowed, tStacks
    if pStackName is empty then
       return mcbResult("Nothing was closed: name the stack to close (list_stacks names them).", true)
    end if
@@ -4138,6 +4139,12 @@ private function mcbToolCloseStack pStackName
          put "Changes made since it was last saved are lost. Its file stays as it was saved:" & return & tFile into tDetail
       else
          put "Its file stays as it is, and it can be opened again from there:" & return & tFile into tDetail
+      end if
+      -- What the user is writing in the Script Editor goes with it, and
+      -- the IDE does not count that among the changes not saved
+      if tFile is not empty and xtaUnappliedScripts(tMain, tSure) is not empty then
+         put "What you typed into its scripts and have not applied is lost." & return & return before tDetail
+         put true into tLoses
       end if
       put "It is closed, with its substacks, and taken out of memory." & return & return before tDetail
       if tLoses then
