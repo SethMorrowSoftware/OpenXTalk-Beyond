@@ -5946,7 +5946,8 @@ end TestStateNow
 -- The IDE's part, as far as these tools use it: the recent files, the
 -- selecting of objects, and one Script Editor window ("revTestEditor"),
 -- which gets a script a moment after it was asked for, as the IDE's does.
--- cHolds of the editor are the objects whose scripts it holds, cShows the
+-- cHolds of the editor are the objects whose scripts it holds, cReloaded
+-- those it was told to show again as they are now, cShows the
 -- one it shows, cUnapplied those with changes not applied, cTyped those
 -- whose changed script does not compile (which the editor's own list leaves
 -- out), cText the text of the one it shows, and cWentTo where it was taken
@@ -5958,7 +5959,9 @@ private command TestStartShowStandIn
          "end revSEGetCurrentObject" & return & "command revSEGetModifiedObjects" & return & "return the cUnapplied of me" & return & \
          "end revSEGetModifiedObjects" & return & "command revSEGoExecutionPoint pObject, pLine, pHighlight" & return & \
          "set the cWentTo of me to pObject && pLine && pHighlight" & return & "lock screen" & return & "end revSEGoExecutionPoint" & return & \
-         "function revSEGetScript" & return & "return the cText of me" & return & "end revSEGetScript"
+         "function revSEGetScript" & return & "return the cText of me" & return & "end revSEGetScript" & return & \
+         "command revSEReloadTargetObject pObject" & return & "set the cReloaded of me to the cReloaded of me & pObject & return" & return & \
+         "end revSEReloadTargetObject"
    put the short name of the defaultStack into tDefault
    set the defaultStack to "revTestEditor"
    create group "Script Tabs"
@@ -6661,6 +6664,61 @@ on TestShowOpensAScript
    delete tStack
    unlock messages
 end TestShowOpensAScript
+
+-- An open Script Editor showed the scripts as they were before a batch, an
+-- Undo or a run, and asked what to do about it when its window came to the
+-- front. It is told now which of them to show again.
+on TestTheScriptEditorIsToldOfNewScripts
+   local tStack, tOther, tGo, tNotes, tPlan, tDone, tHeld
+   TestStartShowStandIn
+   put TestUserStack() into tStack
+   put TestNewStack("xtaTestOther") into tOther
+   put the id of button "Go" of card "Main" of tStack into tGo
+   put the id of field "Notes" of card "Main" of tStack into tNotes
+   -- (as the editor names the objects it holds)
+   put "control id" && tGo && "of stack" && quote & kUserStack & quote into tHeld[1]
+   put "control id" && tNotes && "of stack" && quote & kUserStack & quote into tHeld[2]
+   put "card id" && the id of card 1 of tOther && "of stack" && quote & "xtaTestOther" & quote into tHeld[3]
+   put "control id 99999 of stack" && quote & kUserStack & quote into tHeld[4]
+   set the cHolds of stack "revTestEditor" to tHeld[1] & return & tHeld[2] & return & tHeld[3] & return & tHeld[4]
+
+   put TestPlan("{`changes`:[{`action`:`set`,`object`:" & tGo & ",`script`:`on mouseUp\n  answer \`hi\`\nend mouseUp`}]}", tStack) into tPlan
+   TestDiagnostic tPlan["problems"]
+   put xtaBuildApply(tPlan) into tDone
+   TestAssert "the batch is applied", tDone["ok"] is true
+   TestAssertSame "the editor is told of the scripts it holds of that stack", the cReloaded of stack "revTestEditor", tHeld[1] & return & tHeld[2] & return
+
+   set the cReloaded of stack "revTestEditor" to empty
+   put xtaBuildUndo(tDone["entry"]) into tDone
+   TestAssert "the batch is undone", tDone["ok"] is true
+   TestAssertSame "it is told of an Undo", the cReloaded of stack "revTestEditor", tHeld[1] & return & tHeld[2] & return
+
+   set the cReloaded of stack "revTestEditor" to empty
+   put xtaRunCode(TestRunPlan("{`code`:`set the script of button \`Go\` to \`-- by a run\``,`where`:`stack`}", tStack)) into tDone
+   TestAssert "the run set the script", the script of button "Go" of card "Main" of tStack begins with "-- by a run"
+   TestAssertSame "and of a run", the cReloaded of stack "revTestEditor", tHeld[1] & return & tHeld[2] & return
+
+   -- The editor keeps on the object where the user was in its script: Undo
+   -- does not take that for a change of theirs. (Another custom property of
+   -- the same set is one.)
+   set the script of button "Go" of card "Main" of tStack to "on mouseUp" & return & "end mouseUp"
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tGo & ",`script`:`on mouseUp\n  beep\nend mouseUp`}]}", tStack)) into tDone
+   set the cREVGeneral["scripteditorvscroll"] of button "Go" of card "Main" of tStack to 0
+   set the cREVGeneral["scripteditorselection"] of button "Go" of card "Main" of tStack to 14
+   put xtaBuildUndo(tDone["entry"]) into tPlan
+   TestAssert "looking at a script is no change of it", tPlan["ok"] is true and tPlan["changed"] is empty
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tGo & ",`script`:`on mouseUp\n  beep\nend mouseUp`}]}", tStack)) into tDone
+   set the cREVGeneral["mine"] of button "Go" of card "Main" of tStack to 14
+   put xtaBuildUndo(tDone["entry"]) into tPlan
+   TestAssert "another property is", tPlan["ok"] is false and tPlan["changed"] is not empty
+   put xtaBuildUndo(tDone["entry"], true) into tPlan
+
+   -- An editor that knows nothing of this (another IDE's) is no trouble
+   set the script of stack "revTestEditor" to empty
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tGo & ",`script`:`on mouseUp\nend mouseUp`}]}", tStack)) into tDone
+   TestDiagnostic tDone["error"]
+   TestAssert "an editor without the message is no trouble", tDone["ok"] is true
+end TestTheScriptEditorIsToldOfNewScripts
 
 -- A script-only stack has no window: opened, its script opens in the Script
 -- Editor, as with File > Open Stack; and it has no card to show

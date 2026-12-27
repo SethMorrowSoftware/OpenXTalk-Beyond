@@ -5972,8 +5972,8 @@ end xtaHasUnappliedScripts
 -- id, which is the engine's count of the ids it gave, and what changes
 -- while nobody changes the object: which button the keyboard is on, and
 -- the frame an animated picture has come to. Unless pAll, so is how the
--- user looks at it: where a stack's window is, and how far a field or a
--- group is scrolled.
+-- user looks at it: where a stack's window is, how far a field or a group
+-- is scrolled, and where in its script the Script Editor was.
 
 -- The main stack of pStack and its substacks, as text: two stacks that
 -- are the same give the same text
@@ -6023,7 +6023,18 @@ private function xtbStateText pObject, pDeep, pAll
    put "  (script)=" & xtbValueText(the script of pObject) & return after tText
    put "  (custom)=" & xtbValueText(the customProperties of pObject) & return after tText
    repeat for each line tSet in the customPropertySets of pObject
-      put "  (custom " & tSet & ")=" & xtbValueText(the customProperties[tSet] of pObject) & return after tText
+      put the customProperties[tSet] of pObject into tCustom
+      if tSet is "cREVGeneral" and not pAll then
+         -- (The Script Editor keeps here where the user was in the script.
+         -- Undo then asked about an object whose script they had only
+         -- looked at, as changed since.)
+         delete variable tCustom["scripteditorvscroll"]
+         delete variable tCustom["scripteditorselection"]
+         if the keys of tCustom is empty then
+            next repeat
+         end if
+      end if
+      put "  (custom " & tSet & ")=" & xtbValueText(tCustom) & return after tText
    end repeat
    -- A widget's own properties are in none of those, so Undo did not see
    -- that the user had set one, nor that a run had. Its state as the
@@ -9383,13 +9394,43 @@ private function xtbGivenName pObject
    return char (offset(quote, tName) + 1) to -2 of tName
 end xtbGivenName
 
+-- Tells the IDE that something in pStack, or in a stack it belongs to, was
+-- changed: closing it asks to save, and the Script Editor shows the scripts
+-- as they are now
 private command xtbMarkEdited pStack
    local tError
    try
       revIDESetEdited the short name of xtbMainStackOf(pStack)
    catch tError
    end try
+   xtbScriptEditorsFollow pStack
 end xtbMarkEdited
+
+-- The windows of the Script Editor show the scripts they hold of the main
+-- stack of pStack, and of its substacks, as they are now. They went on
+-- showing the old ones, and asked what to do when they next came to the
+-- front. Where the user has typed something that is not applied, the editor
+-- keeps that and asks then, as before; so does an editor that does not know
+-- this message (another IDE's).
+private command xtbScriptEditorsFollow pStack
+   local tMain, tEditors, tEditor, tObjects, tObject, tError
+   try
+      put xtbMainStackOf(pStack) into tMain
+      put revListScriptEditors() into tEditors
+      repeat for each line tEditor in tEditors
+         send "listTabs" to group "Script Tabs" of stack tEditor
+         put the result into tObjects
+         repeat for each line tObject in tObjects
+            if xtbIsPlainId(tObject) and there is a tObject then
+               if xtbMainStackOf(xtbStackOf(tObject)) is tMain then
+                  dispatch "revSEReloadTargetObject" to stack tEditor with tObject
+               end if
+            end if
+         end repeat
+      end repeat
+   catch tError
+   end try
+end xtbScriptEditorsFollow
 
 --------------------------------------------------------------------------------
 -- Objects
