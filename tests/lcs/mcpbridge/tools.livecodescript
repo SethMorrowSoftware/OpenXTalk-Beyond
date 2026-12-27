@@ -5798,10 +5798,19 @@ on TestOpenStackSaysWhatItCannotOpen
 end TestOpenStackSaysWhatItCannotOpen
 
 -- The Script Editor's part for close_stack: one window of it, whose
--- cUnapplied names the objects with changes not applied
+-- cUnapplied names the objects with changes not applied, and cTyped the one
+-- whose changed script does not compile (which its own list leaves out)
 private command TestStartEditorStandIn
+   local tDefault
    create invisible stack "revMcbTestEditor"
    set the script of stack "revMcbTestEditor" to "command revSEGetModifiedObjects" & return & "return the cUnapplied of me" & return & "end revSEGetModifiedObjects"
+   put the short name of the defaultStack into tDefault
+   set the defaultStack to "revMcbTestEditor"
+   create group "Script Tabs"
+   set the script of group "Script Tabs" to "command listTabs" & return & "return the cTyped of the owner of the owner of me" & return & "end listTabs"
+   create group "Editor"
+   set the script of group "Editor" to "command getDirty pObject" & return & "return (pObject is the cTyped of the owner of the owner of me)" & return & "end getDirty"
+   set the defaultStack to tDefault
    create invisible stack "mcbTestEditors"
    set the script of stack "mcbTestEditors" to "function revListScriptEditors" & return & \
          "return the long id of stack" && quote & "revMcbTestEditor" & quote & return & "end revListScriptEditors"
@@ -5823,7 +5832,7 @@ on TestCloseStackClosesWhatOpenStackOpened
    put TestFileWithMarks("mcbTestProject", tFolder & "/Documents") into tFile
    put url ("binfile:" & tFile) into tKept
    put "nothing edited" into gMcbTestEdited
-   repeat for each item tCase in "as it was,scrolled away,typed,edited,unapplied,library,changed by Claude,no IDE,its handlers,in memory"
+   repeat for each item tCase in "as it was,scrolled away,typed,edited,unapplied,being written,library,changed by Claude,no IDE,its handlers,in memory"
       dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
       if tCase is "in memory" then
          put TestCall("read_stack", "{`stack`:`" & tFile & "`}") into tReply
@@ -5848,6 +5857,9 @@ on TestCloseStackClosesWhatOpenStackOpened
             break
          case "unapplied"
             set the cUnapplied of stack "revMcbTestEditor" to the long id of button "Far" of card "Other" of tStack
+            break
+         case "being written"
+            set the cTyped of stack "revMcbTestEditor" to the long id of button "Far" of card "Other" of tStack
             break
          case "library"
             start using tStack
@@ -5877,6 +5889,7 @@ on TestCloseStackClosesWhatOpenStackOpened
       end if
       put "nothing edited" into gMcbTestEdited
       set the cUnapplied of stack "revMcbTestEditor" to empty
+      set the cTyped of stack "revMcbTestEditor" to empty
       TestTakeAway "mcbTestProject"
       TestAssert tCase & ": its file is as it was", url ("binfile:" & tFile) is tKept
    end repeat

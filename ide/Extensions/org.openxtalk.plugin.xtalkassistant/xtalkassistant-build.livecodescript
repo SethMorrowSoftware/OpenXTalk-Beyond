@@ -1061,7 +1061,8 @@ end xtbNoStackFile
 -- stack, which is imported, not opened. A stack that is refused does not
 -- stay in memory.
 function xtaOpenStackFile pPlan, pRunHandlers
-   local tResult, tLoaded, tOldLock, tOldDefault, tError, tFailed
+   local tResult, tLoaded, tOldLock, tOldDefault, tOldScreen, tError, tFailed
+   put the lockScreen into tOldScreen
    put the lockMessages into tOldLock
    put the defaultStack into tOldDefault
    try
@@ -1084,8 +1085,26 @@ function xtaOpenStackFile pPlan, pRunHandlers
       put return & "The IDE opens its script in the Script Editor." after tResult["text"]
       put return & "The IDE opens its script in the Script Editor." after tResult["brief"]
    end if
+   xtbScreenAsItWas tOldScreen
    return tResult
 end xtaOpenStackFile
+
+-- The Script Editor locks the screen as it goes to a line, and leaves it to
+-- the engine to unlock it once every handler is over. The assistant's go on
+-- until the question is answered, waiting with messages, and until then no
+-- window would be drawn. pWasLocked is the lockScreen from before.
+private command xtbScreenAsItWas pWasLocked
+   if pWasLocked is true then
+      exit xtbScreenAsItWas
+   end if
+   -- (it is locked as many times as it was asked to be)
+   repeat 100 times
+      if the lockScreen is not true then
+         exit repeat
+      end if
+      unlock screen
+   end repeat
+end xtbScreenAsItWas
 
 private function xtbNotOpened pWhy
    local tResult
@@ -1623,7 +1642,7 @@ end xtaShowInput
 -- a script. Returns an array: "ok", "text" and "summary", as
 -- xtaOpenStackFile's (the summary, a line for the user, has the names).
 function xtaShowInIDE pWhat, pDefault
-   local tShow, tResult, tStack, tText, tDone, tOldLock, tOldDefault, tError, tFailed, tUnread
+   local tShow, tResult, tStack, tText, tDone, tOldLock, tOldDefault, tOldScreen, tError, tFailed, tUnread
    put xtbShowPlan(pWhat, pDefault) into tShow
    if tShow["problem"] is not empty then
       put false into tResult["ok"]
@@ -1634,6 +1653,7 @@ function xtaShowInIDE pWhat, pDefault
    put tShow["stack"] into tStack
    put true into tResult["ok"]
    put (pWhat["unread"] is true) into tUnread
+   put the lockScreen into tOldScreen
    if tShow["window"] is true then
       put the lockMessages into tOldLock
       put the defaultStack into tOldDefault
@@ -1678,6 +1698,7 @@ function xtaShowInIDE pWhat, pDefault
          end if
       end if
    end if
+   xtbScreenAsItWas tOldScreen
    delete the last char of tText
    put tText into tResult["text"]
    return tResult
@@ -2207,24 +2228,48 @@ private function xtbEditorWith pObject
    return empty
 end xtbEditorWith
 
--- True when the Script Editor's window tEditor holds changes to the script
+-- True when the Script Editor's window pEditor holds changes to the script
 -- of pObject that are not applied
 private function xtbIsUnapplied pEditor, pObject
-   local tChanged, tLine, tError
+   local tLine, tSure
+   repeat for each line tLine in xtbUnappliedIn(pEditor, tSure)
+      if there is a tLine then
+         if the long id of tLine is the long id of pObject then
+            return true
+         end if
+      end if
+   end repeat
+   return false
+end xtbIsUnapplied
+
+-- The objects whose scripts the user changed in the Script Editor's window
+-- pEditor and has not applied, one per line; rSure is false when the editor
+-- does not say (another IDE's). The editor's own list leaves out a script
+-- that does not compile as it stands, which a script that is being written
+-- often does not: of the others it holds, the editor is asked one by one.
+private function xtbUnappliedIn pEditor, @rSure
+   local tChanged, tHeld, tLine, tDirty, tError
+   put false into rSure
    try
       send "revSEGetModifiedObjects" to stack pEditor
       put the result into tChanged
-      repeat for each line tLine in tChanged
-         if there is a tLine then
-            if the long id of tLine is the long id of pObject then
-               return true
-            end if
+      send "listTabs" to group "Script Tabs" of stack pEditor
+      put the result into tHeld
+      repeat for each line tLine in tHeld
+         if tLine is among the lines of tChanged then
+            next repeat
+         end if
+         dispatch "getDirty" to group "Editor" of stack pEditor with tLine
+         put the result into tDirty
+         if tDirty is true then
+            put return & tLine after tChanged
          end if
       end repeat
+      put true into rSure
    catch tError
    end try
-   return false
-end xtbIsUnapplied
+   return tChanged
+end xtbUnappliedIn
 
 -- An object as the model is told of it: as xtbNamed has it, or, with
 -- pUnread true (the user has not let the model read its stack), by its id
@@ -5785,15 +5830,21 @@ end xtaStackPrint
 
 -- True when a window of the Script Editor holds changes to a script of the
 -- main stack of pStack, or of a substack of it, that the user has not
--- applied; and when there is no telling (no IDE, or one that does not say)
+-- applied; and when there is no telling (no IDE, one that does not say, or
+-- scripts that go to an editor outside it)
 function xtaHasUnappliedScripts pStack
-   local tMain, tEditors, tEditor, tChanged, tLine, tError
+   local tMain, tEditors, tEditor, tChanged, tLine, tSure, tError
+   if xtbHasOutsideEditor() then
+      return true
+   end if
    put xtbMainStackOf(pStack) into tMain
    try
       put revListScriptEditors() into tEditors
       repeat for each line tEditor in tEditors
-         send "revSEGetModifiedObjects" to tEditor
-         put the result into tChanged
+         put xtbUnappliedIn(tEditor, tSure) into tChanged
+         if tSure is false then
+            return true
+         end if
          repeat for each line tLine in tChanged
             if there is a tLine then
                if xtbMainStackOf(xtbStackOf(tLine)) is tMain then

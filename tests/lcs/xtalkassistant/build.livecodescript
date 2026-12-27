@@ -5947,15 +5947,26 @@ end TestStateNow
 -- selecting of objects, and one Script Editor window ("revTestEditor"),
 -- which gets a script a moment after it was asked for, as the IDE's does.
 -- cHolds of the editor are the objects whose scripts it holds, cShows the
--- one it shows, cUnapplied those with changes not applied, cText the text
--- of the one it shows, and cWentTo where it was taken to.
+-- one it shows, cUnapplied those with changes not applied, cTyped those
+-- whose changed script does not compile (which the editor's own list leaves
+-- out), cText the text of the one it shows, and cWentTo where it was taken
+-- to, which leaves the screen locked, as in the IDE's.
 private command TestStartShowStandIn
+   local tDefault
    create invisible stack "revTestEditor"
    TestSetScript the long id of stack "revTestEditor", "command revSEGetCurrentObject" & return & "return the cShows of me" & return & \
          "end revSEGetCurrentObject" & return & "command revSEGetModifiedObjects" & return & "return the cUnapplied of me" & return & \
          "end revSEGetModifiedObjects" & return & "command revSEGoExecutionPoint pObject, pLine, pHighlight" & return & \
-         "set the cWentTo of me to pObject && pLine && pHighlight" & return & "end revSEGoExecutionPoint" & return & \
+         "set the cWentTo of me to pObject && pLine && pHighlight" & return & "lock screen" & return & "end revSEGoExecutionPoint" & return & \
          "function revSEGetScript" & return & "return the cText of me" & return & "end revSEGetScript"
+   put the short name of the defaultStack into tDefault
+   set the defaultStack to "revTestEditor"
+   create group "Script Tabs"
+   TestSetScript the long id of group "Script Tabs", "command listTabs" & return & "return the cHolds of stack `revTestEditor`" & return & "end listTabs"
+   create group "Editor"
+   TestSetScript the long id of group "Editor", "command getDirty pObject" & return & "if pObject is among the lines of the cTyped of stack `revTestEditor` then" & return & \
+         "return true" & return & "end if" & return & "return empty" & return & "end getDirty"
+   set the defaultStack to tDefault
    create invisible stack "xtaTestShowIDE"
    TestSetScript the long id of stack "xtaTestShowIDE", "local sRecent, sSelected, sNext" & return & \
          "function revListScriptEditors" & return & "return the long id of stack `revTestEditor`" & return & "end revListScriptEditors" & return & \
@@ -6584,6 +6595,15 @@ on TestShowOpensAScript
    put TestShow("stack=xtaTestShown;script_of=" & tGo & ";line=7", tUser) into tShown
    TestDiagnostic tShown["text"]
    TestAssert "at a line", tShown["ok"] is true and the cWentTo of tEditor is (tObject && "7 true") and tShown["text"] contains "at line 7"
+   -- (the assistant's handler goes on for as long as the question does, and
+   -- no window would be drawn until then)
+   TestAssert "the screen is not left locked, as the Script Editor leaves it", the lockScreen is false
+   lock screen
+   put TestShow("stack=xtaTestShown;script_of=" & tGo & ";line=7", tUser) into tShown
+   TestAssert "one who had it locked still has", the lockScreen is true
+   repeat while the lockScreen
+      unlock screen
+   end repeat
    put TestShow("stack=xtaTestShown;script_of=" & tGo & ";handler=xtaTestSecond", tUser) into tShown
    TestDiagnostic tShown["text"]
    TestAssert "at a handler, a private one too", tShown["ok"] is true and the cWentTo of tEditor is (tObject && "5 true") and tShown["text"] contains "at its handler xtaTestSecond (line 5)"
@@ -6599,6 +6619,8 @@ on TestShowOpensAScript
 
    -- What the user has not applied: it stays, the handler is looked up in
    -- it, and the answer says so
+   put TestShow("stack=xtaTestShown;script_of=" & tGo & ";handler=mouseUp", tUser) into tShown
+   TestAssert "of a script that is as it was applied, nothing is said", tShown["ok"] is true and not (tShown["text"] contains "not applied")
    set the cUnapplied of tEditor to tObject
    set the cText of tEditor to "-- a new line" & return & return & the script of tObject
    put the cText of tEditor into tText
@@ -6607,12 +6629,22 @@ on TestShowOpensAScript
    TestAssert "a handler is found where the user has it now", tShown["ok"] is true and the cWentTo of tEditor is (tObject && "3 true")
    TestAssert "and it is said that they have not applied it", tShown["text"] contains "changes that the user has not applied"
    TestAssertSame "which stay as they are", the cText of tEditor, tText
+   -- (in the middle of a word it does not compile)
+   set the cUnapplied of tEditor to empty
+   set the cTyped of tEditor to tObject
+   set the cText of tEditor to "on mouseU" & return & return & return & the script of tObject
+   put the cText of tEditor into tText
+   put TestShow("stack=xtaTestShown;script_of=" & tGo & ";handler=mouseUp", tUser) into tShown
+   TestDiagnostic tShown["text"]
+   TestAssert "the same of a script that does not compile as the user has it", tShown["ok"] is true and the cWentTo of tEditor is (tObject && "4 true") \
+         and tShown["text"] contains "changes that the user has not applied"
+   TestAssertSame "which stays as it is too", the cText of tEditor, tText
+   set the cTyped of tEditor to empty
 
    -- A script that does not compile is looked through as text
    lock messages
    set the script of tObject to "on mouseDown" & return & "  if then" & return & "end mouseDown" & return & "on mouseUp" & return & "end mouseUp"
    unlock messages
-   set the cUnapplied of tEditor to empty
    put TestShow("stack=xtaTestShown;script_of=" & tGo & ";handler=mouseUp", tUser) into tShown
    TestDiagnostic tShown["text"]
    TestAssert "a handler of a script that does not compile", tShown["ok"] is true and the cWentTo of tEditor is (tObject && "4 true")
@@ -6714,6 +6746,24 @@ on TestAStacksPrintTellsWhetherItWasChanged
    TestAssert "a script of its substack is", xtaHasUnappliedScripts(tStack) is true
    set the cUnapplied of tEditor to the long id of stack "xtaTestIDE"
    TestAssert "one of another stack is not its own", xtaHasUnappliedScripts(tStack) is false
+   -- One that does not compile as the user has it, named as the editor
+   -- names it
+   put "control id" && the short id of field "Deep" of card 1 of tSub && "of stack" && quote & "xtaTestPrintSub" & quote into tCase
+   set the cHolds of tEditor to the long id of stack "xtaTestIDE" & return & tCase
+   TestAssert "nor is one that the editor only holds", xtaHasUnappliedScripts(tStack) is false
+   set the cTyped of tEditor to the long id of stack "xtaTestIDE"
+   TestAssert "nor is one of another stack that is being written", xtaHasUnappliedScripts(tStack) is false
+   set the cTyped of tEditor to tCase
+   TestAssert "one of its own that is being written is", xtaHasUnappliedScripts(tStack) is true
+   set the cTyped of tEditor to empty
+   create invisible stack "revPreferences"
+   set the cExternalScriptEditor of stack "revPreferences" to true
+   TestAssert "what an editor outside the IDE holds is not known", xtaHasUnappliedScripts(tStack) is true
+   lock messages
+   delete stack "revPreferences"
+   delete group "Editor" of tEditor
+   unlock messages
+   TestAssert "nor is what an editor that does not say holds", xtaHasUnappliedScripts(tStack) is true
    lock messages
    delete tStack
    unlock messages
