@@ -1,0 +1,2 @@
+- Linux: an app that shows a `backdrop` no longer crashes GNOME's window manager when it quits. It happened about one time in 20, and in a Wayland session everything the user had open went with it. Such an app now waits until the window manager has let go of its windows, for a quarter of a second at the most (#NNN)
+- Tests: tools/ci/backdrop_quit_check.py in build-linux.yml is a slow window manager and hears how an app with a backdrop quits (it fails on 0.2.10), and tools/ci/tests/test_backdrop_quit.py (#NNN)

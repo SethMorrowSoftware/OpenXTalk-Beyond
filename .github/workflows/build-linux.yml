@@ -2510,6 +2510,19 @@ jobs:
           python3 tools/ci/backdrop_focus_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --log "$RUNNER_TEMP/logs/backdrop-focus-check.log" --shots "$RUNNER_TEMP/logs/backdrop-focus-shots"
 
+      # An app with the backdrop shown quits, and the window manager takes
+      # its time: the window that the stacks' group goes by must be there
+      # until it has seen to them (up to 0.2.10 mutter, GNOME's, crashed
+      # about one time in 20, and a Wayland session went with it;
+      # tools/ci/backdrop_quit_check.py)
+      - name: Backdrop quit check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
+          python3 tools/ci/backdrop_quit_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
+            --log "$RUNNER_TEMP/logs/backdrop-quit-check.log"
+
       # A stack's window at the opacity of its blendLevel: set twice with
       # the screen locked, and the IDE's way with the Message Box (made
       # invisible as a palette at blendLevel 99, closed, set to 0 twice
