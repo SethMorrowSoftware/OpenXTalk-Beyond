@@ -2292,6 +2292,21 @@ jobs:
           python3 tools/ci/media_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" --what widget,revbrowser \
             --browser-backend cef --desktop xfce --log "$RUNNER_TEMP/logs/media-check-desktop-xfce.log"
 
+      # Whom the browser widget and revBrowser ask for something while they
+      # show a page of this machine: nobody, and the spelling dictionary's
+      # server once someone writes into a page. CEF 156 is a whole Chrome
+      # and called Google's servers on its own account. Three programs run
+      # side by side for it, since revBrowser made no browser in a second
+      # one, and they must leave no files behind
+      # (tools/ci/browser_calls_check.py). x86_64 only: the only Linux
+      # build with CEF.
+      - name: Browser calls check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 10
+        run: |
+          python3 tools/ci/browser_calls_check.py --install "$OXT_ROOT" --platform "linux-$ARCH" \
+            --log "$RUNNER_TEMP/logs/browser-calls-check.log" --shots "$RUNNER_TEMP/logs/browser-calls-shots"
+
       # What a script sees of the browser's htmlText and url (the url and
       # htmlText properties, the messages, and where the page's JavaScript
       # says it is) is what it saw in the release before, line by line

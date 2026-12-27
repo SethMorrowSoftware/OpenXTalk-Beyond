@@ -22,6 +22,11 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include <X11/Xlib.h>
 #include <dlfcn.h>
+#include <ftw.h>
+#include <limits.h>
+#include <stdio.h>
+
+#include <string>
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -203,6 +208,42 @@ void MCCefPlatformCloseBrowserWindow(CefRefPtr<CefBrowser> p_browser)
 		return;
 	
 	XDestroyWindow(t_display, t_window);
+}
+
+//////////
+
+static int MCCefLinuxRemoveEntry(const char *p_path, const struct stat *, int, struct FTW *)
+{
+	// (what cannot be removed does not keep the rest)
+	/* UNCHECKED */ remove(p_path);
+	return 0;
+}
+
+// (CefDeleteFile does nothing on this thread, which is the one of Chromium's
+// windows)
+void MCCefPlatformRemoveFolder(const char *p_folder)
+{
+	// The socket by which Chromium knows that the folder is in use is in one
+	// more folder for temporary files, and this one has a link to it.
+	// (CefShutdown would take that away.)
+	char t_path[PATH_MAX];
+	ssize_t t_length;
+	t_length = readlink((std::string(p_folder) + "/SingletonSocket").c_str(), t_path, sizeof(t_path));
+	if (t_length > 0 && t_length < ssize_t(sizeof(t_path)))
+	{
+		std::string t_socket(t_path, t_length);
+		std::string t_socket_folder = t_socket.substr(0, t_socket.rfind('/'));
+		/* UNCHECKED */ unlink(t_socket.c_str());
+		/* UNCHECKED */ unlink((t_socket_folder + "/SingletonCookie").c_str());
+		/* UNCHECKED */ rmdir(t_socket_folder.c_str());
+	}
+	
+	// What is in a folder comes before it, and links are not followed
+	/* UNCHECKED */ nftw(p_folder, MCCefLinuxRemoveEntry, 16, FTW_DEPTH | FTW_PHYS);
+}
+
+void MCCefPlatformRemoveOldFolders(const CefString &p_parent, const char *p_prefix)
+{
 }
 
 ////////////////////////////////////////////////////////////////////////////////

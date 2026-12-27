@@ -194,6 +194,8 @@ on:
       - 'tools/ci/*.ps1'
       - 'tools/ci/backdrop-focus-check.livecodescript'
       - 'tools/ci/backdrop_focus_check.py'
+      - 'tools/ci/browser-calls-check.livecodescript'
+      - 'tools/ci/browser_calls_check.py'
       - 'tools/ci/browser-wm-check.livecodescript'
       - 'tools/ci/browser_wm_check.py'
       - 'tools/ci/grab-menu-check.livecodescript'

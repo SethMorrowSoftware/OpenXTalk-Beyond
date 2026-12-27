@@ -73,10 +73,12 @@ class Switch(unittest.TestCase):
         self.assertEqual(text.count('AppendLinuxPasswordStore(p_command_line);'), 1)
 
     def test_revbrowser_tells_it_too_where_it_starts_chromium(self):
-        m = re.search(r'#if defined\(__linux__\)\n(?:(?!#endif).)*?class MCRevBrowserCefApp : public CefApp\n.*?\n\};\n'
-                      r'#endif\n', read(*REVBROWSER), re.S)
+        m = re.search(r'class MCRevBrowserCefApp : public CefApp\n.*?\n\};\n', read(*REVBROWSER), re.S)
         self.assertIsNotNone(m)
-        self.assertIn('kPasswordStore, "basic"', m.group(0))
+        linux = re.search(r'\n#if defined\(__linux__\)\n(.*?)\n#endif\n', m.group(0), re.S)
+        self.assertIsNotNone(linux)
+        self.assertIn('kPasswordStore, "basic"', linux.group(1))
+        self.assertEqual(m.group(0).count('"basic"'), 1)
 
     def test_nothing_that_the_key_would_protect_is_kept(self):
         # The reason why the built-in key is enough. A cache that stays when
@@ -85,7 +87,13 @@ class Switch(unittest.TestCase):
         self.assertIn('t_success = s_temp_cache.CreateUniqueTempDir();', text)
         self.assertEqual(re.findall(r'cache_path\)?\.\w+\((.*)\);', text), ['s_temp_cache.GetPath()'])
         self.assertIn('(void) s_temp_cache.Delete();', text)
-        self.assertNotIn('cache_path', read(*REVBROWSER))
+        # (revBrowser names the folder for the files that Chromium has even
+        # when it keeps nothing, a temporary one too)
+        text = read(*REVBROWSER)
+        self.assertEqual(re.findall(r't_settings\.(\w*cache_path)\)\.\w+\((.*)\);', text),
+                         [('root_cache_path', 's_cef_folder')])
+        self.assertIn('if (!CefCreateTempDirectoryInDirectory(t_temp, kCefFolderPrefix, t_folder))', text)
+        self.assertIn('MCCefPlatformRemoveFolder(s_cef_folder.c_str());', text)
 
 
 @unittest.skipUnless(sys.platform.startswith('linux') and shutil.which('dbus-run-session')

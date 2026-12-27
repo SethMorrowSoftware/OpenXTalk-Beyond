@@ -83,6 +83,12 @@ class Generated(unittest.TestCase):
         self.assertRegex(text, r'#if defined\(__linux__\)\n#define CEF_X11 1\n#endif')
 
 
+def revbrowser_on_linux(text):
+    """What revBrowser's app tells Chromium as it starts, on Linux alone."""
+    app = re.search(r'\nclass MCRevBrowserCefApp : public CefApp\n.*?\n\};\n', text, re.S).group(0)
+    return re.search(r'\n#if defined\(__linux__\)\n(.*?)\n#endif\n', app, re.S).group(1)
+
+
 class MainArgs(unittest.TestCase):
     def test_cef_gets_the_program_on_linux(self):
         # CEF 156 (Chrome's start-up) reads the program from the arguments
@@ -110,9 +116,9 @@ class MainArgs(unittest.TestCase):
         m = re.search(r'void OnBeforeChildProcessLaunch\(.*?\n\t\}\n', lib, re.S)
         self.assertNotIn('AppendLinuxUiToolkit', m.group(0))
         rev = read(os.path.join(REPO, 'revbrowser', 'src', 'cefbrowser.cpp'))
-        # revBrowser had no CefApp; on Linux it now has one that gives the switch
-        self.assertRegex(rev, r'#if defined\(__linux__\)\n\tCefRefPtr<CefApp> t_app = new MCRevBrowserCefApp\(\);\n'
-                              r'#else\n\tCefRefPtr<CefApp> t_app = nil;\n#endif')
+        # revBrowser had no CefApp; it now has one, that gives the switch on Linux
+        self.assertIn('\n\tCefRefPtr<CefApp> t_app = new MCRevBrowserCefApp();\n', rev)
+        self.assertIn('p_command_line->AppendSwitchWithValue(kUiToolkit, "fallback");', revbrowser_on_linux(rev))
 
     def test_chromium_is_told_x11_whatever_the_session_is_named(self):
         # Where XDG_SESSION_TYPE is "wayland" Chromium takes Wayland for
@@ -140,10 +146,8 @@ class MainArgs(unittest.TestCase):
         self.assertIn('static void AppendLinuxOzonePlatform(CefRefPtr<CefCommandLine> p_command_line)', m.group(0))
         rev = read(os.path.join(REPO, 'revbrowser', 'src', 'cefbrowser.cpp'))
         # revBrowser starts CEF itself where it is the first to make a browser
-        m = re.search(r'#if defined\(__linux__\)\n// OXT-Beyond: \[\[ CEF 156 \]\].*?class MCRevBrowserCefApp : public CefApp\n'
-                      r'.*?\n\};\n#endif\n', rev, re.S)
-        self.assertIsNotNone(m)
-        self.assertIn('p_command_line->AppendSwitchWithValue(kOzonePlatform, "x11");', m.group(0))
+        self.assertIn('p_command_line->AppendSwitchWithValue(kOzonePlatform, "x11");', revbrowser_on_linux(rev))
+        self.assertEqual(rev.count('AppendSwitchWithValue(kOzonePlatform'), 1)
 
 
 class RevBrowserAsCef74(unittest.TestCase):

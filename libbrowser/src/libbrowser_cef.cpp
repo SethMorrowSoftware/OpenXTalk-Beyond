@@ -24,6 +24,7 @@
 #include <stdlib.h>
 
 #include "libbrowser_cef.h"
+#include "libbrowser_cef_quiet.h"
 #include "libbrowser_cef_result.h"
 #include "libbrowser_cef_source.h"
 #if defined(__linux__)
@@ -299,6 +300,7 @@ public:
 		// was never asked, and the page did not load.
 		p_command_line->AppendSwitch("disable-chrome-login-prompt");
 #endif
+		MCCefAppendQuietSwitches(p_command_line);
 #if defined(TARGET_PLATFORM_LINUX)
 		AppendDeviceScaleFactor(p_command_line);
 		AppendLinuxUiToolkit(p_command_line);
@@ -647,7 +649,11 @@ bool MCCefInitialise(void)
 		t_success = s_temp_cache.CreateUniqueTempDir();
 	
 	if (t_success)
+	{
 		CefString(&t_settings.cache_path).FromString(s_temp_cache.GetPath());
+		// (without them there is a browser too, one that calls more often)
+		/* UNCHECKED */ MCCefWriteQuietPreferences(s_temp_cache.GetPath());
+	}
 
 	CefRefPtr<CefApp> t_app = new (nothrow) MCCefBrowserApp();
 	
@@ -774,7 +780,7 @@ struct MCCefErrorInfo
 // URL that failed)
 static const char kMCCefErrorPageURL[] = "chrome-error://chromewebdata/";
 
-class MCCefBrowserClient : public CefClient, CefLifeSpanHandler, CefRequestHandler, CefResourceRequestHandler, /* CefDownloadHandler ,*/ CefLoadHandler, CefContextMenuHandler, CefDragHandler, CefFocusHandler, CefFrameHandler
+class MCCefBrowserClient : public CefClient, CefLifeSpanHandler, CefRequestHandler, CefResourceRequestHandler, /* CefDownloadHandler ,*/ CefLoadHandler, CefContextMenuHandler, CefDragHandler, CefFocusHandler, CefFrameHandler, CefKeyboardHandler
 {
 public:
 	enum PageOrigin
@@ -907,6 +913,7 @@ public:
 	virtual CefRefPtr<CefDragHandler> GetDragHandler() override { return this; }
 	virtual CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
 	virtual CefRefPtr<CefFrameHandler> GetFrameHandler() override { return this; }
+	virtual CefRefPtr<CefKeyboardHandler> GetKeyboardHandler() override { return this; }
 	
 	void AddLoadingUrl(const CefString &p_url, PageOrigin p_origin)
 	{
@@ -1591,6 +1598,10 @@ public:
 	
 	virtual void OnBeforeContextMenu(CefRefPtr<CefBrowser> p_browser, CefRefPtr<CefFrame> p_frame, CefRefPtr<CefContextMenuParams> p_params, CefRefPtr<CefMenuModel> p_model) override
 	{
+		// (something may be pasted without a key)
+		if (p_params->IsEditable())
+			MCCefCheckSpelling(p_browser);
+		
 		std::lock_guard<std::recursive_mutex> t_lock(m_owner_mutex);
 		// IM-2014-07-21: [[ Bug 12296 ]] If browser has been closed then exit
 		if (nil == m_owner)
@@ -1621,6 +1632,16 @@ public:
 #else
 		return false;
 #endif
+	}
+	
+	// CefKeyboardHandler interface
+	
+	// Called on UI thread
+	virtual bool OnPreKeyEvent(CefRefPtr<CefBrowser> p_browser, const CefKeyEvent &p_event, CefEventHandle p_os_event, bool *r_is_keyboard_shortcut) override
+	{
+		if (p_event.focus_on_editable_field)
+			MCCefCheckSpelling(p_browser);
+		return false;
 	}
 	
 	IMPLEMENT_REFCOUNTING(MCCefBrowserClient);
