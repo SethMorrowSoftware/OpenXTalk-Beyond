@@ -3596,18 +3596,19 @@ end mcbUnsavedState
 -- opened (its scripts, texts and properties: the IDE does not mark every
 -- change, one typed into a field for one), its windows have the size they
 -- had (which is no part of that print), the Script Editor holds no
--- change to a script of it, and nothing uses it as a library. One that the
--- user closed and opened again since is theirs (it has another window), and
--- so is one with a script that the Script Editor showed: the editor keeps
--- its place in a property of that object, which cannot be told from what
--- the user changed. Where one of these cannot be told, it is the user's.
+-- change to a script of it, and other stacks have no use of its scripts
+-- (mcbServesOthers). One that the user closed and opened again since is
+-- theirs (it has another window), and so is one with a script that the
+-- Script Editor showed: the editor keeps its place in a property of that
+-- object, which cannot be told from what the user changed. Where one of
+-- these cannot be told, it is the user's.
 private function mcbIsAsOpened pStack
    local tPrint, tError
    put sOpenedPrints[pStack]["print"] into tPrint
    if tPrint is empty or mcbUnsavedState(pStack) is not "saved" or the windowId of pStack is not sOpenedPrints[pStack]["window"] then
       return false
    end if
-   if the short name of pStack is among the lines of the stacksInUse or pStack is among the lines of the stacksInUse then
+   if mcbServesOthers(pStack) then
       return false
    end if
    set the caseSensitive to true
@@ -3618,6 +3619,30 @@ private function mcbIsAsOpened pStack
       return false
    end try
 end mcbIsAsOpened
+
+-- True when scripts of the main stack pStack (a long id) answer the messages
+-- of other stacks: it or a substack of it is in use as a library, or an
+-- object of it is in the front or in the back. That ends when it closes.
+-- (These are told by their names, as text: none is asked for by its long
+-- id, which the engine would read as code where a substack is named so.)
+private function mcbServesOthers pStack
+   local tName, tUsed, tLine
+   put the stacksInUse into tUsed
+   if pStack is among the lines of tUsed then
+      return true
+   end if
+   repeat for each line tName in (the short name of pStack & return & the substacks of pStack)
+      if tName is not empty and tName is among the lines of tUsed then
+         return true
+      end if
+   end repeat
+   repeat for each line tLine in (the frontScripts & return & the backScripts)
+      if tLine ends with pStack then
+         return true
+      end if
+   end repeat
+   return false
+end mcbServesOthers
 
 -- The width and height of the main stack pStack and of each of its
 -- substacks, one per line

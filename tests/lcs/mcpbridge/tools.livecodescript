@@ -5499,8 +5499,9 @@ global gMcbTestMarks
 -- The file of a stack named pName, which is not in memory: the card "Main"
 -- with the button "Go" and the field "Notes", and the card "Other" with the
 -- button "Far". Its handlers for each message that opens or closes it, or
--- goes to a card, leave a mark.
-private function TestFileWithMarks pName, pFolder
+-- goes to a card, leave a mark. With pSubstack it has a substack of that
+-- name.
+private function TestFileWithMarks pName, pFolder, pSubstack
    local tStack, tCard, tMessage, tScript, tOldDefault, tFile
    put the defaultStack into tOldDefault
    lock messages
@@ -5524,6 +5525,10 @@ private function TestFileWithMarks pName, pFolder
    end repeat
    set the script of tStack to tScript
    set the visible of tStack to true
+   if pSubstack is not empty then
+      create invisible stack pSubstack
+      set the mainStack of stack pSubstack to pName
+   end if
    set the defaultStack to tOldDefault
    put pFolder & "/" & pName & ".livecode" into tFile
    save tStack as tFile
@@ -5830,10 +5835,11 @@ on TestCloseStackClosesWhatOpenStackOpened
    TestStart
    TestStartEditorStandIn
    put TestIDEFolders() into tFolder
-   put TestFileWithMarks("mcbTestProject", tFolder & "/Documents") into tFile
+   put TestFileWithMarks("mcbTestProject", tFolder & "/Documents", "mcbTestProjectLibrary") into tFile
    put url ("binfile:" & tFile) into tKept
    put "nothing edited" into gMcbTestEdited
-   repeat for each item tCase in "as it was,scrolled away,resized,typed,edited,unapplied,being written,library,changed by Claude,no IDE,its handlers,in memory"
+   repeat for each item tCase in "as it was,scrolled away,resized,typed,edited,unapplied,being written,library,a substack as a library,in the back,in the front," & \
+         "changed by Claude,no IDE,its handlers,in memory"
       dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
       if tCase is "in memory" then
          put TestCall("read_stack", "{`stack`:`" & tFile & "`}") into tReply
@@ -5870,6 +5876,15 @@ on TestCloseStackClosesWhatOpenStackOpened
          case "library"
             start using tStack
             break
+         case "a substack as a library"
+            start using stack "mcbTestProjectLibrary"
+            break
+         case "in the back"
+            insert the script of button "Far" of card "Other" of tStack into back
+            break
+         case "in the front"
+            insert the script of button "Far" of card "Other" of tStack into front
+            break
          case "changed by Claude"
             put TestCall("make_changes", "{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Added`}]}") into tReply
             TestAssert "a button is made in it", not TestIsError(tReply) and there is a button "Added" of card 1 of tStack
@@ -5893,9 +5908,19 @@ on TestCloseStackClosesWhatOpenStackOpened
          TestAssert tCase & ": and is told of typing that is lost where there is some", \
                (char tDetails + 1 to -1 of mcbTestAskedDetails() contains "What you typed into its scripts and have not applied is lost.") is (tCase is among the items of "unapplied,being written")
       end if
-      if tCase is "library" then
-         stop using tStack
-      end if
+      switch tCase
+         case "library"
+            stop using tStack
+            break
+         case "a substack as a library"
+            stop using stack "mcbTestProjectLibrary"
+            break
+         case "in the back"
+            remove the script of button "Far" of card "Other" of tStack from back
+            break
+         case "in the front"
+            remove the script of button "Far" of card "Other" of tStack from front
+      end switch
       put "nothing edited" into gMcbTestEdited
       set the cUnapplied of stack "revMcbTestEditor" to empty
       set the cTyped of stack "revMcbTestEditor" to empty
