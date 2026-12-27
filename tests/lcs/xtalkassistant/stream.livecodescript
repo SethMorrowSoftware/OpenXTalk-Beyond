@@ -738,13 +738,11 @@ private function TestHeaders
    return xtaRequestHeaders("anthropic", "sk-stream-secret")
 end TestHeaders
 
--- The request libURL would write, to the byte, but for its body's
--- length; and the answer, with what was told on the way
+-- One request over a socket: its answer, and what was told on the way
 on TestStreamPost
    local tPort, tAnswer, tReply, tExpected, tBody, tIndex, tFine, tText
    put TestServe() into tPort
    TestAnswer 1, TestStream(TestClaude()), 200, 40
-   TestAnswer 2, TestResponse("200 OK", "application/json", "{}", "length")
    put "{" & quote & "a" & quote & ":" & quote & numToCodepoint(8364) & quote & "}" into tBody
    put xtaStreamPost("anthropic", TestUrl(tPort), TestHeaders(), tBody, 30, TestTell()) into tAnswer
    TestDiagnostic tAnswer["error"] && tAnswer["unsent"]
@@ -772,15 +770,25 @@ on TestStreamPost
    TestDiagnostic "told" && sToldCount && "times"
    TestAssert "told more than once, each time more, and not too often", sToldCount > 1 and tFine
    TestAssert "first that it thinks", sTold[1]["doing"] is "thinking" and sTold[1]["text"] is empty
-
-   post textEncode(tBody, "UTF-8") to url TestUrl(tPort)
-   set the httpHeaders to TestHeaders()
-   post textEncode(tBody, "UTF-8") to url TestUrl(tPort)
-   set the httpHeaders to empty
-   TestDiagnostic sHeads[1]
-   TestAssert "the head is the one libURL writes", sHeads[1] is sHeads[3] and sHeads[1] contains "x-api-key: sk-stream-secret"
-   TestAssert "and so is the body", sBodies[1] is sBodies[3]
 end TestStreamPost
+
+-- The request is the one libURL would write for it, to the byte
+on TestStreamPostIsWhatLibURLWrites
+   local tPort, tAnswer, tBody, tProvider
+   TestSkipIf "mobile"
+   put "{" & quote & "a" & quote & ":" & quote & numToCodepoint(8364) & quote & "}" into tBody
+   repeat for each item tProvider in "anthropic,openai"
+      put TestServe() into tPort
+      TestAnswer 1, TestResponse("200 OK", "application/json", "{}", "length")
+      put xtaStreamPost(tProvider, TestUrl(tPort), xtaRequestHeaders(tProvider, "sk-stream-secret"), tBody, 30) into tAnswer
+      set the httpHeaders to xtaRequestHeaders(tProvider, "sk-stream-secret")
+      post textEncode(tBody, "UTF-8") to url TestUrl(tPort)
+      set the httpHeaders to empty
+      TestDiagnostic sHeads[1]
+      TestAssert tProvider & ": the head", sHeads[1] is sHeads[2] and sHeads[1] contains "sk-stream-secret"
+      TestAssert "and the body", sBodies[1] is sBodies[2] and sBodies[1] is textEncode(tBody, "UTF-8")
+   end repeat
+end TestStreamPostIsWhatLibURLWrites
 
 -- What it says it is doing: thinking, writing, and which tool's call
 on TestStreamTellsWhatItDoes
@@ -1080,3 +1088,243 @@ end TestStreamKeepsNoKey
 on xtaTestLook
    put xtaTestKept() into sSeen["kept"]
 end xtaTestLook
+
+--------------------------------------------------------------------------------
+-- What the core asks (xtaAsk)
+
+private function TestSettings pPort, pProvider
+   local tSettings
+   put pProvider into tSettings["provider"]
+   put "http://127.0.0.1:" & pPort into tSettings["baseUrl"]
+   if pProvider is "openai" then
+      put "/v1" after tSettings["baseUrl"]
+   end if
+   put "sk-stream-secret" into tSettings["key"]
+   put "some-model" into tSettings["model"]
+   put 30 into tSettings["timeout"]
+   put true into tSettings["stream"]
+   put TestTell() into tSettings["tell"]
+   return tSettings
+end TestSettings
+
+private function TestTurns
+   local tTurns
+   put "user" into tTurns[1]["role"]
+   put TestJ("What does the 'e' in caf" & numToCodepoint(233) & " mean?") into tTurns[1]["text"]
+   return tTurns
+end TestTurns
+
+private function TestTools
+   local tTools
+   put "list_stacks" into tTools[1]["name"]
+   put "Lists the stacks." into tTools[1]["description"]
+   put TestJ("{'type':'object','properties':{}}") into tTools[1]["schema"]
+   return tTools
+end TestTools
+
+-- With a stream the answer is the one there is without, and what is asked
+-- differs only in asking for it. Without, it is what it always was, to the
+-- byte.
+on TestStreamAsk
+   local tPort, tSettings, tStreamed, tPlain, tProvider, tMore, tTokensName, tTurns, tBody
+   repeat for each item tProvider in "anthropic,openai"
+      put TestServe() into tPort
+      if tProvider is "anthropic" then
+         TestAnswer 1, TestStream(TestClaude()), 300, 40
+         TestAnswer 2, TestResponse("200 OK", "application/json", TestClaudeWhole(), "length")
+         put TestJ("'stream':true,") into tMore
+         put empty into tTokensName
+      else
+         TestAnswer 1, TestStream(TestGpt()), 300, 40
+         TestAnswer 2, TestResponse("200 OK", "application/json", TestGptWhole(), "length")
+         put TestJ("'stream':true,'stream_options':{'include_usage':true},") into tMore
+         put "max_tokens" into tTokensName
+      end if
+      put 0 into sToldCount
+      put TestSettings(tPort, tProvider) into tSettings
+      put 5000 into tSettings["maxTokens"]
+      put xtaAsk(tSettings, "Be brief.", TestTurns(), TestTools()) into tStreamed
+      put false into tSettings["stream"]
+      put xtaAsk(tSettings, "Be brief.", TestTurns(), TestTools()) into tPlain
+      TestDiagnostic tStreamed["error"] && tPlain["error"]
+      TestAssert tProvider & ": the same answer", tStreamed["ok"] is true and TestSame(tStreamed, tPlain)
+      TestAssert "with its text on the way", sToldCount > 0
+      put textEncode(xtaRequestBody(tProvider, "some-model", "Be brief.", TestTurns(), 5000, TestTools(), tTokensName), "UTF-8") into tBody
+      TestAssert "without a stream, the request is as it always was", sBodies[2] is tBody and not (tBody contains "stream")
+      put textEncode(tMore, "UTF-8") after byte 1 of tBody
+      TestAssert "with one, it only asks for that", sBodies[1] is tBody
+      TestAssert "one request each", sCount is 2
+   end repeat
+   -- What came as a stream goes back as it would have
+   put TestServe() into tPort
+   TestAnswer 1, TestStream(TestClaude())
+   put TestSettings(tPort, "anthropic") into tSettings
+   put xtaAsk(tSettings, "Be brief.", TestTurns(), TestTools()) into tStreamed
+   put TestTurns() into tTurns
+   put "assistant" into tTurns[2]["role"]
+   put tStreamed["text"] into tTurns[2]["text"]
+   put tStreamed["calls"] into tTurns[2]["calls"]
+   put tStreamed["blocks"] into tTurns[2]["blocks"]
+   put xtaLastPrefixKey() into tTurns[2]["blocksKey"]
+   put xtaRequestBody("anthropic", "some-model", "Be brief.", tTurns, 5000, TestTools()) into tBody
+   put xtaJsonParse(TestClaudeWhole()) into tPlain
+   TestAssert "its thinking and its calls go back to the letter", tBody contains xtaJsonRaw(TestClaudeWhole(), xtaJsonMember(tPlain, "content"))
+end TestStreamAsk
+
+-- A server that will not count the tokens of a stream, or not stream, is
+-- asked again without, and only once
+on TestStreamAskOfAServerThatRefuses
+   local tPort, tSettings, tReply
+   put TestServe() into tPort
+   put TestSettings(tPort, "openai") into tSettings
+   TestAnswer 1, TestResponse("422 Unprocessable Entity", "application/json", TestJ("{'detail':[{'type':'extra_forbidden','loc':['body','stream_options'],'msg':'Extra inputs are not permitted'}]}"), "length")
+   TestAnswer 2, TestStream(TestGptSays("Fine"))
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestDiagnostic tReply["error"]
+   TestAssert "no count: asked again", tReply["ok"] is true and tReply["text"] is "Fine" and sCount is 2
+   TestAssert "first with it, then without", sBodies[1] contains "stream_options" and not (sBodies[2] contains "stream_options") and sBodies[2] contains TestJ("'stream':true")
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "the next time it is not asked for", tReply["ok"] is true and sCount is 3 and not (sBodies[3] contains "stream_options") and sBodies[3] contains TestJ("'stream':true")
+   put "other-model" into tSettings["model"]
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "of another model it is", sCount is 4 and sBodies[4] contains "stream_options"
+
+   -- (OpenAI's own words for it)
+   put TestServe() into tPort
+   put TestSettings(tPort, "openai") into tSettings
+   TestAnswer 1, TestResponse("400 Bad Request", "application/json", TestJ("{'error':{'message':'Your organization must be verified to stream this model.','type':'invalid_request_error','param':'stream','code':'unsupported_value'}}"), "length")
+   TestAnswer 2, TestResponse("200 OK", "application/json", TestGptWhole(), "length")
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "no stream: asked as always", tReply["ok"] is true and tReply["text"] is not empty and sCount is 2 and not (sBodies[2] contains "stream")
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "and from then on at once", tReply["ok"] is true and sCount is 3 and not (sBodies[3] contains "stream")
+   xtaStreamForget
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "until it is forgotten", sCount is 4 and sBodies[4] contains TestJ("'stream':true")
+
+   -- (a server that says tools and a stream do not go together)
+   put TestServe() into tPort
+   put TestSettings(tPort, "openai") into tSettings
+   TestAnswer 1, TestResponse("500 Internal Server Error", "application/json", TestJ("{'error':{'code':500,'message':'Cannot use tools with stream','type':'server_error'}}"), "length")
+   TestAnswer 2, TestResponse("200 OK", "application/json", TestGptWhole(), "length")
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "not with tools: asked as always", tReply["ok"] is true and sCount is 2 and not (sBodies[2] contains "stream")
+end TestStreamAskOfAServerThatRefuses
+
+-- An error that is not about the stream is that error, though it says the
+-- request over again
+on TestStreamAskGetsAnotherError
+   local tPort, tSettings, tReply, tSaid
+   put TestServe() into tPort
+   put TestSettings(tPort, "openai") into tSettings
+   put TestJ("{'error':'Field required: messages','input':{'model':'some-model','stream':true,'stream_options':{'include_usage':true}}}") into tSaid
+   TestAnswer 1, TestResponse("400 Bad Request", "application/json", tSaid, "length")
+   TestAnswer 2, TestResponse("500 Internal Server Error", "text/plain", "The stream ended early", "length")
+   TestAnswer 3, TestResponse("503 Service Unavailable", "text/plain", "upstream connect error", "length")
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestDiagnostic tReply["error"]
+   TestAssert "an error that repeats the request", tReply["ok"] is false and tReply["error"] contains "Field required" and sCount is 1
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "an error of the server's own is one to try again", tReply["ok"] is false and tReply["retry"] is true and sCount is 2
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "so is one that is not ready", tReply["status"] is 503 and tReply["retry"] is true and sCount is 3
+   TestAssert "a stream is still asked for", xtaStreamRefused(tSettings["baseUrl"] & "/chat/completions", "some-model") is empty
+end TestStreamAskGetsAnotherError
+
+-- A server that does not know "stream" sends its answer in one piece
+on TestStreamAskOfAServerThatDoesNotStream
+   local tPort, tSettings, tReply
+   put TestServe() into tPort
+   put TestSettings(tPort, "openai") into tSettings
+   TestAnswer 1, TestResponse("200 OK", "application/json", TestGptWhole(), "length"), 200, 10
+   put xtaAsk(tSettings, empty, TestTurns(), TestTools()) into tReply
+   TestAssert "the answer", tReply["ok"] is true and TestSame(tReply, xtaParseReply("openai", 200, TestGptWhole()))
+   TestAssert "nothing was told", sToldCount is 0
+end TestStreamAskOfAServerThatDoesNotStream
+
+-- What was written of an answer that did not get to its end comes with
+-- why, and its request is not asked again by itself. With nothing written
+-- it is all as without a stream.
+on TestStreamAskEndsTooSoon
+   local tPort, tSettings, tReply, tError
+   put TestServe() into tPort
+   put TestSettings(tPort, "anthropic") into tSettings
+   put TestEvent("error", "'error':{'type':'overloaded_error','message':'Overloaded'}") into tError
+   TestAnswer 1, TestStream(tError)
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "an error first: as it is without a stream", tReply["ok"] is false and tReply["status"] is 529 and \
+         tReply["written"] is empty and xtaRetryWait(tReply, 0) is 2
+   TestAnswer 1, TestStream(TestClaudeBegins("Half an answer") & tError)
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestDiagnostic tReply["error"]
+   TestAssert "an error after text: the text and the error", tReply["ok"] is false and tReply["written"] is "Half an answer" and \
+         tReply["error"] contains "overloaded" and tReply["lost"] is false
+   TestAssert "and it is not asked again", xtaRetryWait(tReply, 0) is empty
+   TestAnswer 1, TestStream(TestClaudeBegins("Half an answer"))
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "a connection that is lost", tReply["ok"] is false and tReply["written"] is "Half an answer" and tReply["lost"] is true and tReply["error"] contains "lost"
+   put "stop" into sOnTold
+   TestAnswer 1, TestStream(TestClaudeBegins("Half an answer"), "close"), empty, empty, "hold"
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "Stop", tReply["ok"] is false and tReply["stopped"] is true and tReply["written"] is "Half an answer" and tReply["error"] is "The request was stopped."
+   -- Before anything was written (and by the core's own handler)
+   TestAnswer 1, TestStream(TestEvent("message_start", "'message':{'content':[]}"), "close"), empty, empty, "hold"
+   send "xtaTestCoreStop" to me in 200 milliseconds
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   TestAssert "Stop before that", sSeen["ended"] is true and tReply["stopped"] is true and "written" is not among the keys of tReply
+   TestAssert "nothing is left to stop", xtaHttpCancel() is false
+end TestStreamAskEndsTooSoon
+
+on xtaTestCoreStop
+   put xtaHttpCancel() into sSeen["ended"]
+end xtaTestCoreStop
+
+-- An answer with something in it that is not known here does not go back
+-- as Anthropic's own words, which it would refuse changed
+on TestStreamAskLeavesOutBlocksItCouldNotRead
+   local tPort, tReply
+   put TestServe() into tPort
+   TestAnswer 1, TestStream(TestClaudeBegins("Hi") & TestEvent("content_block_delta", "'index':0,'delta':{'type':'new_delta','more':1}") & \
+         TestEvent("message_delta", "'delta':{'stop_reason':'end_turn'}") & TestEvent("message_stop"))
+   put xtaAsk(TestSettings(tPort, "anthropic"), empty, TestTurns()) into tReply
+   TestAssert "the text without the blocks", tReply["ok"] is true and tReply["text"] is "Hi" and tReply["blocks"] is empty
+end TestStreamAskLeavesOutBlocksItCouldNotRead
+
+-- What the library leaves to libURL is asked for as always: with nobody
+-- there, in the words there were for it, and through a proxy
+on TestStreamAskThroughLibURL
+   local tPort, tClosed, tSettings, tReply, tPlain
+   TestSkipIf "mobile"
+   put TestServe() into tPort
+   accept connections on port 0 with message "xtaTestAccept"
+   put it into tClosed
+   close socket tClosed
+   put TestSettings(tClosed, "openai") into tSettings
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   put false into tSettings["stream"]
+   put xtaAsk(tSettings, empty, TestTurns()) into tPlain
+   TestDiagnostic tReply["error"]
+   TestAssert "nobody there: the same words", tReply["ok"] is false and word 1 to 7 of tReply["error"] is word 1 to 7 of tPlain["error"] and \
+         tReply["error"] contains "could not be reached" and tReply["error"] contains "Is the server running?"
+   put true into tSettings["stream"]
+   TestAnswer 1, TestResponse("200 OK", "application/json", TestGptWhole(), "length")
+   set the httpProxy to "127.0.0.1:" & tPort
+   put xtaAsk(tSettings, empty, TestTurns()) into tReply
+   set the httpProxy to empty
+   TestDiagnostic line 1 of sHeads[1]
+   TestAssert "a proxy: asked through it, with no stream", tReply["ok"] is true and sHeads[1] contains ("POST http://127.0.0.1:" & tClosed) and not (sBodies[1] contains "stream")
+end TestStreamAskThroughLibURL
+
+-- The xTalk MCP Bridge has the core without this library: it asks as
+-- always, whatever the settings say, and Stop is as it was
+on TestStreamAskWithoutTheLibrary
+   local tPort, tReply
+   put TestServe() into tPort
+   TestAnswer 1, TestResponse("200 OK", "application/json", TestClaudeWhole(), "length")
+   stop using stack kStream
+   put xtaAsk(TestSettings(tPort, "anthropic"), empty, TestTurns(), TestTools()) into tReply
+   TestAssert "nothing to stop", xtaHttpCancel() is false
+   start using stack kStream
+   TestDiagnostic tReply["error"]
+   TestAssert "the answer, with no stream", tReply["ok"] is true and tReply["text"] is not empty and not (sBodies[1] contains "stream")
+end TestStreamAskWithoutTheLibrary
