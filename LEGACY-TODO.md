@@ -161,8 +161,8 @@ Workarounds their authors were not happy with. 30 notes, by part of the reposito
 - [ide/Toolset/palettes/behaviors/revinspectorbehavior.livecodescript:47](ide/Toolset/palettes/behaviors/revinspectorbehavior.livecodescript#L47) `HACK for stopping the gradient and effects palette getting stuck behind the inspector!!`
 - [ide/Toolset/palettes/extension manager/revideextensionmanagerstorebehavior.livecodescript:29](ide/Toolset/palettes/extension%20manager/revideextensionmanagerstorebehavior.livecodescript#L29) `Hack to get round bug 18946`
 - [ide/Toolset/palettes/reverrordisplay.livecodescript:582](ide/Toolset/palettes/reverrordisplay.livecodescript#L582) `attempting to highlight the appropriate line number. This is a total hack, but there doensn't seem`
-- [ide/Toolset/palettes/script editor/behaviors/revsecommoneditorbehavior.livecodescript:3940](ide/Toolset/palettes/script%20editor/behaviors/revsecommoneditorbehavior.livecodescript#L3940) `First wrap the script to the required width, this is a total hack as doing it properly would take quite a while.`
-- [ide/Toolset/palettes/script editor/behaviors/revseeditorbehavior.livecodescript:2282](ide/Toolset/palettes/script%20editor/behaviors/revseeditorbehavior.livecodescript#L2282) `this is clearly a bit of a hack, but hopefully doing is this way will minimize the risk.`
+- [ide/Toolset/palettes/script editor/behaviors/revsecommoneditorbehavior.livecodescript:3967](ide/Toolset/palettes/script%20editor/behaviors/revsecommoneditorbehavior.livecodescript#L3967) `First wrap the script to the required width, this is a total hack as doing it properly would take quite a while.`
+- [ide/Toolset/palettes/script editor/behaviors/revseeditorbehavior.livecodescript:2434](ide/Toolset/palettes/script%20editor/behaviors/revseeditorbehavior.livecodescript#L2434) `this is clearly a bit of a hack, but hopefully doing is this way will minimize the risk.`
 - [ide/Toolset/palettes/script editor/behaviors/revsevariablespanebehavior.livecodescript:122](ide/Toolset/palettes/script%20editor/behaviors/revsevariablespanebehavior.livecodescript#L122) `If the user chooses a large font, we need to increase the size of the template, for now we just hack this as`
 
 <a id="hack-libfoundation"></a>
@@ -593,7 +593,7 @@ Work left for later. 423 notes, by part of the repository:
 - [ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript:67](ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript#L67) `local sLockDrawing -- todo: add set/get. When locked we don't redraw when data is created, deleted, reordered or updated.`
 - [ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript:2569](ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript#L2569) `todo: can we only perform actions if visible of scrollbar is different than pBoolean?`
 - [ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript:6642](ide/Toolset/palettes/revdatagridlibrary/behaviorsdatagridbuttonbehavior.livecodescript#L6642) `todo: optimize so we don't toggle unless we need to`
-- [ide/Toolset/palettes/script editor/behaviors/revseeditorbehavior.livecodescript:728](ide/Toolset/palettes/script%20editor/behaviors/revseeditorbehavior.livecodescript#L728) `TODO remove use of revAvailableHandlers here (quite invasive)`
+- [ide/Toolset/palettes/script editor/behaviors/revseeditorbehavior.livecodescript:860](ide/Toolset/palettes/script%20editor/behaviors/revseeditorbehavior.livecodescript#L860) `TODO remove use of revAvailableHandlers here (quite invasive)`
 - [ide/tests/_testrunner.livecodescript:319](ide/tests/_testrunner.livecodescript#L319) `TODO Can't get exit status from open process`
 
 <a id="todo-libgraphics"></a>
