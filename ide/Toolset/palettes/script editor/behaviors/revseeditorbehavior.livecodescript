@@ -414,6 +414,35 @@ command setObject pObjectId, pDontSendCallbacks
    end if
 end setObject
 
+# Parameters
+#   pObject : the rugged id of an object whose script is edited
+# Description
+#   OXT-Beyond: Shows the script pObject has now, after something else than this script editor set it. The caller
+#   (revSEReloadTargetObject) has seen that no unapplied changes are lost by it. The keyboard stays where it is, and
+#   the script stays scrolled as far as it was.
+command scriptReload pObject
+   # The text as the editor last had it, for a tab that is not in front, or that was left and came back to
+   clearCache pObject, true
+   textForgetUndo pObject
+   
+   if pObject is not getObjectID() then
+      exit scriptReload
+   end if
+   
+   lock screen
+   local tScroll
+   put the vScroll of field "Script" of me into tScroll
+   
+   local tScript
+   put the script of pObject into tScript
+   textSetScriptRaw tScript
+   set the vScroll of field "Script" of me to tScroll
+   
+   send "updateCompilationErrors" to group "Gutter" of me
+   selectionUpdate
+   unlock screen
+end scriptReload
+
 # Description
 #   Reverts the script of the current object to the last applied version
 command revertObject
