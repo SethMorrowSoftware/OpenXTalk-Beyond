@@ -42,6 +42,8 @@ constant kMaxPairs = 20000
 -- What tells an issue of xtaCheckScript's about a name that is not declared
 -- from its others (xtaCompileIssue in the core)
 constant kUndeclaredMark = "(explicitVariables)"
+-- and of a line that is in no handler
+constant kOutsideMark = "is outside any handler"
 
 --------------------------------------------------------------------------------
 -- The object a tool names
@@ -141,35 +143,70 @@ end xtaScriptOf
 -- getprop, setprop, before, after; "private" before it), tab, name, tab,
 -- first line, tab, last line. Read from the text, so that a script that
 -- does not compile has them too: a handler begins at a line whose first
--- word is its kind and ends at "end" and its name. What is inside a block
--- comment (/* to */, over as many lines as it likes) is not code: a line
--- of a header that begins "on Windows" is no handler, and neither is one
--- that was commented out.
+-- word is its kind and ends at "end" and its name (which ends where a word
+-- of code does: getProp cItem[pKey] is cItem, and end mouseUp--done ends
+-- mouseUp). What is inside a block comment (/* to */, over as many lines as
+-- it likes) is not code: a line of a header that begins "on Windows" is no
+-- handler, and neither is one that was commented out; nor is what is in a
+-- text over several lines (OXT-Beyond's three quotes). One that has no such
+-- end, before the next handler begins or the script is over, has "unended"
+-- after another tab, and its last line is the one before that.
 function xtaHandlers pScript
-   local tLineNo, tLine, tKind, tName, tStart, tList, tWords, tInComment
+   local tLineNo, tLine, tKind, tName, tNewKind, tNewName, tRest, tStart, tList, tWords, tInComment, tContinued, tBegun, tBegunAt
+   put xtaWithoutTexts(pScript) into pScript
    put 0 into tLineNo
    put false into tInComment
+   put false into tContinued
    repeat for each line tLine in pScript
       add 1 to tLineNo
-      -- Only a line that a block comment touches is read sign by sign
-      if tInComment or tLine contains "/*" then
+      -- Only a line that a block comment touches, or that may go on in the
+      -- next one, is read sign by sign
+      if tInComment or tLine contains "/*" or tLine contains "\" then
          put xtrLineCode(tLine, tInComment) into tLine
       end if
       put word 1 to -1 of tLine into tWords
-      if tName is empty then
-         if matchText(tWords, "(?i)^((?:private\s+)?(?:on|command|function|getprop|setprop|before|after))\s+([^\s(]+)", tKind, tName) then
-            put tLineNo into tStart
-            put toLower(tKind) into tKind
-            replace tab with space in tKind
+      if tContinued then
+         -- (the rest of a statement: put x, and after y on its next line)
+         put the last char of tWords is "\" into tContinued
+         if tBegun is empty then
+            next repeat
          end if
-      else if toLower(word 1 of tWords) is "end" and toLower(word 2 of tWords) is toLower(tName) then
+         put char 1 to -2 of tBegun & space & tWords into tWords
+      else
+         put the last char of tWords is "\" into tContinued
+         put tLineNo into tBegunAt
+      end if
+      put empty into tBegun
+      if word 1 of tWords is among the items of "private,on,command,function,getprop,setprop,before,after" then
+         if tContinued and matchText(tWords, "(?i)^(?:private|(?:private\s+)?(?:on|command|function|getprop|setprop|before|after))\s*\\$") then
+            -- (its name is on the next line)
+            put tWords into tBegun
+            next repeat
+         end if
+         if matchText(tWords, "(?i)^((?:private\s+)?(?:on|command|function|getprop|setprop|before|after))\s+" & xtrNameEnds() & "(.*)$", \
+               tNewKind, tNewName, tRest) then
+            if tName is not empty then
+               put tKind & tab & tName & tab & tStart & tab & tBegunAt - 1 & tab & "unended" & return after tList
+            end if
+            put tNewName into tName
+            put tBegunAt into tStart
+            put toLower(tNewKind) into tKind
+            replace tab with space in tKind
+            if tRest contains ";" and xtrEnds(tRest, tName) then
+               put tKind & tab & tName & tab & tStart & tab & tLineNo & return after tList
+               put empty into tName
+            end if
+            next repeat
+         end if
+      end if
+      if tName is not empty and (word 1 of tWords is "end" or tWords contains ";") and xtrEnds(tWords, tName) then
          put tKind & tab & tName & tab & tStart & tab & tLineNo & return after tList
          put empty into tName
       end if
    end repeat
    if tName is not empty then
       -- Never ended: to the end of the script
-      put tKind & tab & tName & tab & tStart & tab & tLineNo & return after tList
+      put tKind & tab & tName & tab & tStart & tab & tLineNo & tab & "unended" & return after tList
    end if
    if tList is not empty then
       delete the last char of tList
@@ -177,13 +214,48 @@ function xtaHandlers pScript
    return tList
 end xtaHandlers
 
+-- The pattern of a handler's name, up to where a word of code ends
+private function xtrNameEnds
+   return "([^\s(\[;#,\\" & quote & "]+?)(?=$|[\s(\[;#,\\" & quote & "]|--|//)"
+end xtrNameEnds
+
+-- True when the line pCode ends the handler pName, as its only statement or
+-- as one of several (beep; end one)
+private function xtrEnds pCode, pName
+   local tEnd, tRest, tOut, tPart, tIsText
+   if matchText(pCode, "(?i)^end\s+" & xtrNameEnds(), tEnd) and tEnd is pName then
+      return true
+   end if
+   if not (pCode contains ";") or not (pCode contains "end") then
+      return false
+   end if
+   -- (without the text of its strings, and then its comment)
+   put false into tIsText
+   set the itemDelimiter to quote
+   repeat for each item tPart in pCode
+      if not tIsText then
+         put tPart & space after tOut
+      end if
+      put not tIsText into tIsText
+   end repeat
+   put replaceText(tOut, "(--|#|//).*$", "") into tRest
+   set the itemDelimiter to ";"
+   repeat for each item tPart in tRest
+      put empty into tEnd
+      if matchText(word 1 to -1 of tPart, "(?i)^end\s+" & xtrNameEnds(), tEnd) and tEnd is pName then
+         return true
+      end if
+   end repeat
+   return false
+end xtrEnds
+
 -- The code of one line of a script: the line without its block comments,
 -- a space where each was. xInComment says whether the line begins inside
 -- one, and comes back saying whether it ends inside one. As the engine
 -- reads a script: a /* inside a quoted literal opens nothing, and neither
 -- does one after --, # or //, where the rest of the line is a comment
 -- already, or after the backslash that carries a statement on to the next
--- line; the comment ends at the first */ after its opening slash (so /*/
+-- line (which is then the last sign of what is returned); the comment ends at the first */ after its opening slash (so /*/
 -- is a whole comment), and can end on the line it began on.
 private function xtrLineCode pLine, @xInComment
    local tOut, tAt, tLength, tChar, tPair, tEnd
@@ -213,7 +285,10 @@ private function xtrLineCode pLine, @xInComment
          next repeat
       end if
       put char tAt to tAt + 1 of pLine into tPair
-      if tChar is "#" or tChar is backslash or tPair is "--" or tPair is "//" then
+      if tChar is backslash then
+         return tOut & backslash
+      end if
+      if tChar is "#" or tPair is "--" or tPair is "//" then
          return tOut
       end if
       if tPair is "/*" then
@@ -248,7 +323,11 @@ function xtaHandlerIndex pHandlers
    local tLine, tOut
    set the itemDelimiter to tab
    repeat for each line tLine in pHandlers
-      put "- " & item 1 of tLine && item 2 of tLine & ", lines" && item 3 of tLine && "to" && item 4 of tLine & return after tOut
+      put "- " & item 1 of tLine && item 2 of tLine & ", lines" && item 3 of tLine && "to" && item 4 of tLine after tOut
+      if item 5 of tLine is not empty then
+         put " (its end line is not found)" after tOut
+      end if
+      put return after tOut
    end repeat
    if tOut is empty then
       return "(none)"
@@ -305,7 +384,7 @@ function xtaReadScript pFound, pInput
    put the number of lines of tScript into tTotal
    put xtaHandlers(tScript) into tHandlers
    set the itemDelimiter to tab
-   put word 1 to -1 of xtrArg(pInput, "handler") into tName
+   put xtrHandlerArg(pInput) into tName
    if tName is not empty then
       put xtaHandlersNamed(tHandlers, tName) into tMatches
       if tMatches is empty then
@@ -314,9 +393,16 @@ function xtaReadScript pFound, pInput
          return tRead
       end if
       put "The script of" && pFound["label"] & "," && tTotal && "lines; the handler" && tName & ":" & return into tText
+      -- (at most kScriptReadChars at once, as of a whole script)
+      put kScriptReadChars into tChars
       repeat for each line tLine in tMatches
-         put xtaNumberedLines(tScript, item 3 of tLine, item 4 of tLine) after tText
-         put item 3 of tLine & comma & item 4 of tLine & return after tRead["ranges"]
+         put item 3 of tLine into tFrom
+         put xtrLastLine(tScript, tFrom, item 4 of tLine, tChars) into tTo
+         put xtaNumberedLines(tScript, tFrom, tTo) after tText
+         put tFrom & comma & tTo & return after tRead["ranges"]
+         if tTo < item 4 of tLine then
+            put "(It goes on to line" && item 4 of tLine & ": read on with from_line" && tTo + 1 & ".)" & return after tText
+         end if
       end repeat
       delete the last char of tText
       put true into tRead["ok"]
@@ -345,16 +431,8 @@ function xtaReadScript pFound, pInput
    end if
    put min(tTo, tTotal) into tTo
    -- At most kScriptReadChars at once, whole lines (one line at least)
-   put 0 into tChars
-   put tFrom - 1 into tLineNo
-   repeat for each line tLine in line tFrom to tTo of tScript
-      add 1 to tLineNo
-      add the number of chars of tLine + 8 to tChars
-      if tChars > kScriptReadChars and tLineNo > tFrom then
-         put tLineNo - 1 into tTo
-         exit repeat
-      end if
-   end repeat
+   put kScriptReadChars into tChars
+   put xtrLastLine(tScript, tFrom, tTo, tChars) into tTo
    put "The script of" && pFound["label"] & "," && tTotal && "lines." into tText
    if tFrom is 1 and tHandlers is not empty then
       put return & "Its handlers:" & return & xtaHandlerIndex(tHandlers) after tText
@@ -371,6 +449,22 @@ function xtaReadScript pFound, pInput
    put tFrom & comma & tTo & return into tRead["ranges"]
    return tRead
 end xtaReadScript
+
+-- The last of the lines pFrom to pTo of pScript that is given when at most
+-- xChars characters are, with 8 for each line's number (one line at least);
+-- xChars is then what is left of them
+private function xtrLastLine pScript, pFrom, pTo, @xChars
+   local tLine, tLineNo
+   put pFrom - 1 into tLineNo
+   repeat for each line tLine in line pFrom to pTo of pScript
+      add 1 to tLineNo
+      subtract the number of chars of tLine + 8 from xChars
+      if xChars < 0 and tLineNo > pFrom then
+         return tLineNo - 1
+      end if
+   end repeat
+   return pTo
+end xtrLastLine
 
 --------------------------------------------------------------------------------
 -- Finding text in scripts
@@ -543,7 +637,7 @@ end xtrSearched
 --                stack that is in
 function xtaScriptEditPlan pFound, pInput
    local tScript, tError, tHandlers, tName, tMatches, tCode, tDelete, tFrom, tTo, tOld, tNew, tTotal, tCodeHandlers
-   local tId, tCurrent, tEdit, tLabel, tLines
+   local tId, tCurrent, tEdit, tLabel, tLines, tEmptyLine
    put false into tEdit["ok"]
    put pFound["label"] into tLabel
    try
@@ -555,7 +649,7 @@ function xtaScriptEditPlan pFound, pInput
    put the number of lines of tScript into tTotal
    put xtrLinesGiven(pInput, "code") into tCode
    put (xtrArg(pInput, "delete") is true) into tDelete
-   put word 1 to -1 of xtrArg(pInput, "handler") into tName
+   put xtrHandlerArg(pInput) into tName
    set the itemDelimiter to tab
    if tName is not empty then
       put xtaHandlers(tScript) into tHandlers
@@ -563,6 +657,12 @@ function xtaScriptEditPlan pFound, pInput
       if the number of lines of tMatches > 1 then
          put "the script of" && tLabel && "has more than one handler named" && quote & tName & quote & \
                " (" & xtaHandlerIndex(tMatches) & "). Change one by its lines: from_line, to_line and old_text." into tEdit["problem"]
+         return tEdit
+      end if
+      if item 5 of tMatches is not empty then
+         -- (where it ends is a guess, and what is after it would go too)
+         put "the handler" && tName && "of the script of" && tLabel && "begins at line" && item 3 of tMatches && "and has no line that ends it (end" && tName & \
+               "). Change it by its lines: from_line, to_line and old_text." into tEdit["problem"]
          return tEdit
       end if
       if tMatches is not empty then
@@ -590,7 +690,7 @@ function xtaScriptEditPlan pFound, pInput
             return tEdit
          end if
          put xtaHandlers(tCode) into tCodeHandlers
-         if the number of lines of tCodeHandlers is not 1 or toLower(item 2 of tCodeHandlers) is not toLower(tName) \
+         if the number of lines of tCodeHandlers is not 1 or toLower(item 2 of tCodeHandlers) is not toLower(tName) or item 5 of tCodeHandlers is not empty \
                or item 3 of tCodeHandlers is not 1 or item 4 of tCodeHandlers is not the number of lines of tCode then
             put "code must be the one handler" && tName & ", whole, from its first line to its end line, and nothing else. " & \
                   "To add other handlers, edit them one at a time; to change other lines, use from_line, to_line and old_text." into tEdit["problem"]
@@ -650,13 +750,15 @@ function xtaScriptEditPlan pFound, pInput
          return tEdit
       end if
       put tFrom && "to" && tTo && "of the script of" && tLabel into tLines
-      if tCode is empty then
+      -- (code that is a line end alone is an empty line, not nothing)
+      put (tCode is empty and not tDelete and xtrArg(pInput, "code") is not empty) into tEmptyLine
+      if tCode is empty and not tEmptyLine then
          put xtrWithout(tScript, tFrom, tTo) into tNew
          put "Deleted lines" && tLines into tEdit["what"]
          put "Delete lines" && tLines into tEdit["ask"]
       else
          put xtrReplacing(tScript, tFrom, tTo, tCode) into tNew
-         put "Replaced lines" && tLines && "with" && the number of lines of tCode && "line(s)" into tEdit["what"]
+         put "Replaced lines" && tLines && "with" && max(1, the number of lines of tCode) && "line(s)" into tEdit["what"]
          put "Change lines" && tLines into tEdit["ask"]
       end if
    end if
@@ -664,7 +766,7 @@ function xtaScriptEditPlan pFound, pInput
    put tTo into tEdit["to"]
    put tScript into tEdit["old"]
    put tNew into tEdit["new"]
-   put xtrEditProblems(tScript, tNew) into tLines
+   put xtrEditProblems(tScript, tNew, pFound["stack"]) into tLines
    if tLines is not empty then
       replace return with return & "  - " in tLines
       put "with this edit, the script would have mistakes (line numbers are those of the whole script after the edit):" & \
@@ -689,30 +791,41 @@ function xtaScriptEditPlan pFound, pInput
 end xtaScriptEditPlan
 
 -- What is wrong with the script pNew that was not wrong with it before the
--- edit, when it was pOld: one per line, "line N: what", or empty. The whole
--- has to compile; the rest that is looked for in code of a model's (a
--- variable that is not declared, a line outside any handler, a handler
--- defined twice) is asked of what the edit put there alone. Old scripts
--- have such things, and the engine allows them: up to 0.2.10 one variable
--- not declared, anywhere in a script, kept edit_script from changing any
--- other handler of it. In a handler that had undeclared variables before
--- the edit, they are let be: the model was not asked to clean it up.
-private function xtrEditProblems pOld, pNew
-   local tNow, tBefore, tIssue, tText, tKnown, tOut, tHandlers, tHandler, tOlds, tOldHandlers, tKey, tDeclared, tOldDeclared, tLineNo
-   put xtaCheckScript(pNew, empty) into tNow
+-- edit, when it was pOld (pStack: the stack it is in): one per line, "line
+-- N: what", or empty. The whole has to compile; the rest that is looked for
+-- in code of a model's (a variable that is not declared, a line outside any
+-- handler, a handler defined twice) is asked of what the edit put there
+-- alone. Old scripts have such things, and the engine allows them: up to
+-- 0.2.10 one variable not declared, anywhere in a script, kept edit_script
+-- from changing any other handler of it. In a handler that had undeclared
+-- variables before the edit, they are let be: the model was not asked to
+-- clean it up.
+private function xtrEditProblems pOld, pNew, pStack
+   local tNow, tBefore, tIssue, tText, tKnown, tOut, tOldClean, tMore
+   put xtaCheckScript(pNew, empty, pStack) into tNow
    if tNow["ok"] is true or word 1 to -1 of pNew is empty then
       return empty
    end if
-   if xtaCompileProblem(pNew) is not empty then
+   if tNow["compiles"] is not true then
       return tNow["issues"]
    end if
    -- What the scan finds: what there was as often before is left out
-   put xtaCheckScript(pOld, empty) into tBefore
+   put xtaCheckScript(pOld, empty, pStack) into tBefore
+   put tBefore["compiles"] into tOldClean
    repeat for each line tIssue in tBefore["issues"]
       add 1 to tKnown[xtrIssueText(tIssue)]
+      if tIssue contains kUndeclaredMark then
+         put false into tOldClean
+      end if
    end repeat
+   put tNow["statements"] - tBefore["statements"] into tMore
    repeat for each line tIssue in tNow["issues"]
       if tIssue contains kUndeclaredMark then
+         -- (all was declared before, so what is not now is this edit's: a
+         -- declaration taken away, say, that other handlers need)
+         if tOldClean then
+            put tIssue & return after tOut
+         end if
          next repeat
       end if
       put xtrIssueText(tIssue) into tText
@@ -720,42 +833,166 @@ private function xtrEditProblems pOld, pNew
          subtract 1 from tKnown[tText]
          next repeat
       end if
+      if tIssue contains kOutsideMark then
+         subtract 1 from tMore
+      end if
       put tIssue & return after tOut
    end repeat
-   -- What is not declared: the compiler names the first in the script and
-   -- no other, so the handlers that the edit changed are looked at one by
-   -- one, with what the script declares outside its handlers
+   if tMore > 0 then
+      -- (only the first three such lines are named, and those were there)
+      put "it has" && xtrCounted(tMore, "more line", "more lines") && "outside any handler than before, and the engine ignores such a line" & return after tOut
+   end if
+   if not tOldClean then
+      put xtrUndeclaredNow(pOld, pNew, tBefore["topLines"], tNow["topLines"], pStack) after tOut
+   end if
+   if the last char of tOut is return then
+      delete the last char of tOut
+   end if
+   return tOut
+end xtrEditProblems
+
+private function xtrCounted pNumber, pOne, pMany
+   if pNumber is 1 then
+      return pNumber && pOne
+   end if
+   return pNumber && pMany
+end xtrCounted
+
+-- The names that are not declared in pNew because of the edit that made it
+-- of pOld, a script that had such names already: one issue per line, each
+-- with a return. pOldLines and pNewLines are what each declares outside its
+-- handlers, and where (xtaCheckScript's "topLines"). The compiler names the first in a script and no other, so
+-- the handlers are looked at one by one, each with what the script declares
+-- above it. One that the edit left as it was is looked at only when a name
+-- in it was declared above it before, and is not now.
+private function xtrUndeclaredNow pOld, pNew, pOldLines, pNewLines, pStack
+   local tHandler, tHandlers, tText, tKey, tOlds, tNews, tMoved, tMovedNames, tName, tIndex
+   local tSame, tIssue, tLineNo, tGone, tOldIssues, tLet, tOut, tFrom
    set the itemDelimiter to tab
-   put xtaHandlers(pOld) into tOldHandlers
-   repeat for each line tHandler in tOldHandlers
-      put xtaHandlerText(pOld, tHandler) into tOlds[toLower(item 1 of tHandler && item 2 of tHandler)]
+   put xtaHandlers(pOld) into tHandlers
+   repeat for each line tHandler in tHandlers
+      put xtrHandlerKey(tHandler) into tKey
+      add 1 to tOlds[tKey]["count"]
+      put xtaHandlerText(pOld, tHandler) into tOlds[tKey]["texts"][tOlds[tKey]["count"]]
+      put item 3 of tHandler into tOlds[tKey]["from"][tOlds[tKey]["count"]]
    end repeat
-   put xtaDeclaredNames(pNew) into tDeclared
-   put xtaDeclaredNames(pOld) into tOldDeclared
    put xtaHandlers(pNew) into tHandlers
    repeat for each line tHandler in tHandlers
-      put toLower(item 1 of tHandler && item 2 of tHandler) into tKey
-      put xtaHandlerText(pNew, tHandler) into tText
-      if xtrSameText(tText, tOlds[tKey]) then
-         next repeat
+      put true into tNews[xtrHandlerKey(tHandler)]
+   end repeat
+   -- (what the handlers that are gone had: one of them may be this one,
+   -- under a new name)
+   repeat for each key tKey in tOlds
+      if tNews[tKey] is not true then
+         repeat with tIndex = 1 to tOlds[tKey]["count"]
+            put xtrUndeclaredIn(tOlds[tKey]["texts"][tIndex], xtrDeclaredAbove(pOldLines, tOlds[tKey]["from"][tIndex]), pStack) into tIssue
+            if tIssue is not empty then
+               put xtrUndeclaredName(tIssue) & return after tGone
+            end if
+         end repeat
       end if
-      put xtrUndeclaredIn(tText, tDeclared) into tIssue
+   end repeat
+   -- The names whose first declaration went, or comes later now
+   repeat for each line tName in pOldLines
+      if tMoved[item 1 of tName]["was"] is empty then
+         put item 2 of tName into tMoved[item 1 of tName]["was"]
+      end if
+   end repeat
+   repeat for each line tName in pNewLines
+      if tMoved[item 1 of tName]["is"] is empty then
+         put item 2 of tName into tMoved[item 1 of tName]["is"]
+      end if
+   end repeat
+   repeat for each line tHandler in tHandlers
+      put xtrHandlerKey(tHandler) into tKey
+      put item 3 of tHandler into tFrom
+      put xtaHandlerText(pNew, tHandler) into tText
+      put 0 into tSame
+      repeat with tIndex = 1 to tOlds[tKey]["count"]
+         if xtrSameText(tText, tOlds[tKey]["texts"][tIndex]) then
+            put tIndex into tSame
+            exit repeat
+         end if
+      end repeat
+      if tSame > 0 then
+         -- As it was: does it still have what it had above it?
+         put false into tMovedNames
+         repeat for each key tName in tMoved
+            if tMoved[tName]["was"] is not empty and tMoved[tName]["was"] < tOlds[tKey]["from"][tSame] \
+                  and (tMoved[tName]["is"] is empty or tMoved[tName]["is"] > tFrom) and tName is in tText then
+               put true into tMovedNames
+               exit repeat
+            end if
+         end repeat
+         if not tMovedNames then
+            next repeat
+         end if
+      end if
+      put xtrUndeclaredIn(tText, xtrDeclaredAbove(pNewLines, tFrom), pStack) into tIssue
       if tIssue is empty then
          next repeat
       end if
-      if tOlds[tKey] is not empty and xtrUndeclaredIn(tOlds[tKey], tOldDeclared) is not empty then
+      -- What it, or one that it was, had already is let be
+      put false into tLet
+      repeat with tIndex = 1 to tOlds[tKey]["count"]
+         if tSame > 0 and tIndex is not tSame then
+            next repeat
+         end if
+         put xtrUndeclaredIn(tOlds[tKey]["texts"][tIndex], xtrDeclaredAbove(pOldLines, tOlds[tKey]["from"][tIndex]), pStack) into tOldIssues
+         if tOldIssues is not empty and (tSame is 0 or xtrUndeclaredName(tOldIssues) is xtrUndeclaredName(tIssue)) then
+            put true into tLet
+            exit repeat
+         end if
+      end repeat
+      if tOlds[tKey]["count"] is empty and xtrUndeclaredName(tIssue) is among the lines of tGone then
+         put true into tLet
+      end if
+      if tLet then
          next repeat
       end if
       -- (its line is counted in the handler)
       if matchText(tIssue, "^line ([0-9]+)", tLineNo) then
          delete char 1 to the number of chars of ("line " & tLineNo) of tIssue
-         put "line" && tLineNo + item 3 of tHandler - 1 before tIssue
+         put "line" && tLineNo + tFrom - 1 before tIssue
       end if
       put tIssue & return after tOut
    end repeat
-   delete the last char of tOut
    return tOut
-end xtrEditProblems
+end xtrUndeclaredNow
+
+-- What makes a handler (a line of xtaHandlers') the same one after an edit:
+-- its name, and whether it answers a command, a function or a property
+-- ("on" and "command" are one, and "private" does not count)
+private function xtrHandlerKey pHandler
+   local tKind
+   set the itemDelimiter to tab
+   put toLower(the last word of item 1 of pHandler) into tKind
+   if tKind is "on" then
+      put "command" into tKind
+   end if
+   return tKind && toLower(item 2 of pHandler)
+end xtrHandlerKey
+
+-- Of pLines (xtaCheckScript's "topLines"), the names declared above the line pLineNo
+private function xtrDeclaredAbove pLines, pLineNo
+   local tLine, tNames
+   set the itemDelimiter to tab
+   repeat for each line tLine in pLines
+      if item 2 of tLine < pLineNo then
+         put item 1 of tLine & return after tNames
+      end if
+   end repeat
+   return tNames
+end xtrDeclaredAbove
+
+-- The name that an issue of xtaCheckScript's says is not declared
+private function xtrUndeclaredName pIssue
+   local tName
+   if matchText(pIssue, "near " & quote & "([^" & quote & "]*)" & quote, tName) then
+      return tName
+   end if
+   return empty
+end xtrUndeclaredName
 
 -- An issue of xtaCheckScript's without its "line N:", to compare it with
 -- those of a script whose lines have moved
@@ -769,9 +1006,9 @@ end xtrIssueText
 
 -- The issue of xtaCheckScript's that says that the handler pHandler uses a
 -- name that is not declared (pDeclared are declared outside it), or empty
-private function xtrUndeclaredIn pHandler, pDeclared
+private function xtrUndeclaredIn pHandler, pDeclared, pStack
    local tCheck, tIssue
-   put xtaCheckScript(pHandler, pDeclared) into tCheck
+   put xtaCheckScript(pHandler, pDeclared, pStack) into tCheck
    repeat for each line tIssue in tCheck["issues"]
       if tIssue contains kUndeclaredMark then
          return tIssue
@@ -793,26 +1030,35 @@ private function xtrLinesGiven pInput, pName
    return tText
 end xtrLinesGiven
 
+-- The name of the handler that the call's pInput gives, as xtaHandlers has
+-- it: getProp cItem[pKey] is cItem
+private function xtrHandlerArg pInput
+   local tName
+   put word 1 to -1 of xtrArg(pInput, "handler") into tName
+   if offset("[", tName) > 1 then
+      delete char offset("[", tName) to -1 of tName
+      put word 1 to -1 of tName into tName
+   end if
+   return tName
+end xtrHandlerArg
+
 private function xtrArg pInput, pName
    return xtaJsonText(xtaJsonMember(pInput, pName))
 end xtrArg
 
 -- pScript without lines pFrom to pTo
 private function xtrWithout pScript, pFrom, pTo
-   local tBefore, tAfter
-   if pFrom > 1 then
-      put line 1 to pFrom - 1 of pScript into tBefore
+   -- (told by the line numbers: what is before or after may be empty lines)
+   if pFrom <= 1 and pTo >= the number of lines of pScript then
+      return empty
    end if
-   if pTo < the number of lines of pScript then
-      put line pTo + 1 to -1 of pScript into tAfter
+   if pFrom <= 1 then
+      return line pTo + 1 to -1 of pScript
    end if
-   if tBefore is empty then
-      return tAfter
+   if pTo >= the number of lines of pScript then
+      return line 1 to pFrom - 1 of pScript
    end if
-   if tAfter is empty then
-      return tBefore
-   end if
-   return tBefore & return & tAfter
+   return line 1 to pFrom - 1 of pScript & return & line pTo + 1 to -1 of pScript
 end xtrWithout
 
 -- pScript with lines pFrom to pTo replaced by pCode

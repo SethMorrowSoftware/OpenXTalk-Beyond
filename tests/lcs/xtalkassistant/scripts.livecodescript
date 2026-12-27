@@ -238,6 +238,161 @@ on TestAnEditOfAnOldScript
    xtaBuildCleanup
 end TestAnEditOfAnOldScript
 
+-- What comes of editing pScript (bars for its line ends) with pInput: the
+-- script it would be, with bars, or "refused:" and why
+private function TestEdited pScript, pInput
+   local tEdit, tStack
+   if there is a stack kUserStack then
+      delete stack kUserStack
+   end if
+   put TestStackWith(TestLines(pScript)) into tStack
+   put xtaScriptEditPlan(TestFound(tStack), TestInput(pInput)) into tEdit
+   if tEdit["ok"] is not true then
+      return "refused:" && tEdit["problem"]
+   end if
+   put tEdit["new"] into tEdit
+   replace return with "|" in tEdit
+   return tEdit
+end TestEdited
+
+-- The handlers xtaHandlers finds in pScript, as "name from-to" separated by
+-- commas, with "?" after one whose end line is not found
+private function TestHandlers pScript
+   local tLine, tOut
+   set the itemDelimiter to tab
+   repeat for each line tLine in xtaHandlers(TestLines(pScript))
+      put item 2 of tLine && item 3 of tLine & "-" & item 4 of tLine after tOut
+      if item 5 of tLine is not empty then
+         put "?" after tOut
+      end if
+      put ", " after tOut
+   end repeat
+   delete char -2 to -1 of tOut
+   return tOut
+end TestHandlers
+
+private command TestAssertHandlers pWhat, pScript, pExpected
+   local tFound
+   replace "\t" with tab in pScript
+   replace "`" with quote in pScript
+   put TestHandlers(pScript) into tFound
+   if tFound is not pExpected then
+      TestDiagnostic pWhat & ":" && tFound
+   end if
+   TestAssert pWhat, tFound is pExpected
+end TestAssertHandlers
+
+-- Where a handler begins and ends, as the engine takes it. One read wrong
+-- took the handlers after it along when it was replaced.
+on TestWhereAHandlerEnds
+   TestAssertHandlers "a property with a key", "getProp cFoo[pKey]|  return 1|end cFoo||setProp cFoo[pKey] pValue|  beep|end cFoo||on two|end two", "cFoo 1-3, cFoo 5-7, two 9-10"
+   TestAssertHandlers "a comment right after the name", "on one|  beep|end one--done||on two--it|end two//||function three(a)|end three# x", "one 1-3, two 5-6, three 8-9"
+   TestAssertHandlers "all on one line", "on one; beep; end one|on two|  beep; end two|on three|end three", "one 1-1, two 2-3, three 4-5"
+   TestAssertHandlers "end in a string is not its end", "on one|  put `a; end one` & `; end one`|  beep -- ; end one|end one|on two|end two", "one 1-4, two 5-6"
+   TestAssertHandlers "a name on the next line", "on \|  one|  beep|end one|private function \|   two pA|   return pA|end two", "one 1-4, two 5-8"
+   TestAssertHandlers "a line that goes on is not a handler's first", "on one|  put 1 \|    after x|  beep|end one|on two|end two", "one 1-5, two 6-7"
+   TestAssertHandlers "tabs and upper case", "On mouseUp|  beep|END\tMOUSEUP\t-- x|on two|end two", "mouseUp 1-3, two 4-5"
+   TestAssertHandlers "one with no end line ends before the next", "on one|  beep|end onee||on two|end two", "one 1-4?, two 5-6"
+   TestAssertHandlers "one that the script ends in", "on one|end one|on two|  beep", "one 1-2, two 3-4?"
+   TestAssertHandlers "what is in a text over several lines is no code", "on one|  put ```|on two|end one|  ``` into x|end one|on three|end three", "one 1-6, three 7-8"
+   TestAssert "the index says which has no end", xtaHandlerIndex(xtaHandlers(TestLines("on one|  beep|end onee||on two|end two"))) contains \
+         "- on one, lines 1 to 4 (its end line is not found)"
+end TestWhereAHandlerEnds
+
+on TestAnEditLeavesTheHandlersAfterItAlone
+   TestAssert "after a property with a key", TestEdited("getProp cFoo[pKey]|  return 1|end cFoo||on two|  beep|end two", "{`handler`:`cFoo[pKey]`,`code`:`getProp cFoo[pKey]\n  return 2\nend cFoo`}") \
+         is "getProp cFoo[pKey]|  return 2|end cFoo||on two|  beep|end two"
+   TestAssert "after an end with a comment at it", TestEdited("on one|  beep|end one--done||on two|  beep|end two", "{`handler`:`one`,`code`:`on one\n  beep 2\nend one`}") \
+         is "on one|  beep 2|end one||on two|  beep|end two"
+   get TestEdited("on one|  beep|end onee||on two|  beep|end two", "{`handler`:`one`,`code`:`on one\n  beep 2\nend one`}")
+   TestDiagnostic it
+   TestAssert "one with no end line is not replaced by its name", it begins with "refused:" and it contains "begins at line 1" and it contains "from_line"
+   TestAssert "but by its lines", TestEdited("on one|  beep|end onee||on two|  beep|end two", "{`from_line`:3,`to_line`:3,`old_text`:`end onee`,`code`:`end one`}") \
+         is "on one|  beep|end one||on two|  beep|end two"
+end TestAnEditLeavesTheHandlersAfterItAlone
+
+-- An edit is held to the mistakes it brings: a variable that other handlers
+-- need and that is not declared any more is one, wherever they are
+on TestAnEditThatTakesADeclarationAwayIsRefused
+   local tCount, tMax
+   put "local sCount||on up|  add 1 to sCount|end up||function howMany|  return sCount|end howMany" into tCount
+   get TestEdited(tCount, "{`from_line`:1,`to_line`:1,`old_text`:`local sCount`,`delete`:true}")
+   TestDiagnostic it
+   TestAssert "a script local that is used", it begins with "refused:" and it contains "sCount"
+   put "constant kMax = 5||on up|  if 3 > kMax then beep|end up" into tMax
+   TestAssert "a constant under a new name", TestEdited(tMax, "{`from_line`:1,`to_line`:1,`old_text`:`constant kMax = 5`,`code`:`constant kMost = 5`}") begins with "refused:"
+   TestAssert "in a script that has other undeclared names, too", TestEdited(tCount & "||on old|  put 1 into tOne|end old", \
+         "{`from_line`:1,`to_line`:1,`old_text`:`local sCount`,`delete`:true}") begins with "refused:"
+   TestAssert "a name used above where it is declared", TestEdited("on one|  beep|end one||local sX||on two|  put 5 into sX|end two", \
+         "{`handler`:`one`,`code`:`on one\n  put sX + 1 into sX\nend one`}") begins with "refused:"
+   TestAssert "a declaration that nothing needs can go", TestEdited("local sNone||on up|  beep|end up", \
+         "{`from_line`:1,`to_line`:1,`old_text`:`local sNone`,`delete`:true}") is "|on up|  beep|end up"
+end TestAnEditThatTakesADeclarationAwayIsRefused
+
+-- What an old script had already does not stand in the way
+on TestWhatAnOldScriptHadIsLetBe
+   local tOld
+   put "on doIt|  put 1 into tOne|end doIt" into tOld
+   TestAssert "another handler, where one is defined twice", TestEdited(tOld & "||on doIt|  beep|end doIt||on last|  beep|end last", \
+         "{`handler`:`last`,`code`:`on last\n  beep 3\nend last`}") ends with "beep 3|end last"
+   TestAssert "the other way round, too", TestEdited("on doIt|  beep|end doIt||" & tOld & "||on last|  beep|end last", \
+         "{`handler`:`last`,`code`:`on last\n  beep 3\nend last`}") ends with "beep 3|end last"
+   TestAssert "on made command", TestEdited(tOld, "{`handler`:`doIt`,`code`:`command doIt\n  put 1 into tOne\nend doIt`}") is "command doIt|  put 1 into tOne|end doIt"
+   TestAssert "a handler given another name", TestEdited(tOld, \
+         "{`from_line`:1,`to_line`:3,`old_text`:`on doIt\n  put 1 into tOne\nend doIt`,`code`:`on doThat\n  put 1 into tOne\nend doThat`}") is "on doThat|  put 1 into tOne|end doThat"
+   get TestEdited(tOld & "||on last|  beep|end last", "{`handler`:`last`,`code`:`on last\n  put 2 into tTwo\nend last`}")
+   TestAssert "but another name in another handler is the edit's", it begins with "refused:" and it contains "tTwo"
+   get TestEdited("put 1 into x|put 2 into x|put 3 into x||on last|  beep|end last", "{`from_line`:7,`to_line`:7,`old_text`:`end last`,`code`:`end last\n\nput 77 into zz`}")
+   TestDiagnostic it
+   TestAssert "so is a fourth line outside any handler", it begins with "refused:" and it contains "1 more line outside any handler than before"
+end TestWhatAnOldScriptHadIsLetBe
+
+-- A stack imported from HyperCard may have a handler with the name of a
+-- command, which other stacks may not
+on TestAnEditInAHyperCardStack
+   local tStack, tScript, tEdit
+   put TestLines("on doMenu pItem|  pass doMenu|end doMenu||on two|  beep|end two") into tScript
+   put TestStackWith("on two" & return & "end two") into tStack
+   set the hyperTalkCompatible of tStack to true
+   set the script of button "Go" of tStack to tScript
+   if the result is not empty then
+      TestSkip "a handler named doMenu", "this engine takes none:" && line 1 of the result
+      exit TestAnEditInAHyperCardStack
+   end if
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`two`,`code`:`on two\n  beep 2\nend two`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "another handler of it is edited", tEdit["ok"] is true
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`doMenu`,`code`:`on doMenu pItem\n  beep\n  pass doMenu\nend doMenu`}")) into tEdit
+   TestAssert "and that one", tEdit["ok"] is true
+   set the hyperTalkCompatible of tStack to false
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`two`,`code`:`on two\n  beep 2\nend two`}")) into tEdit
+   TestAssert "in any other stack the engine says no", tEdit["ok"] is not true
+end TestAnEditInAHyperCardStack
+
+on TestAnEditOfEmptyLines
+   local tScript
+   put "|-- a|-- b|on one|  beep|end one||" into tScript
+   TestAssert "an empty first line stays", TestEdited(tScript, "{`from_line`:2,`to_line`:2,`old_text`:`-- a`,`delete`:true}") begins with "|-- b|on one"
+   TestAssert "a line made an empty one", TestEdited(tScript, "{`from_line`:2,`to_line`:2,`old_text`:`-- a`,`code`:`\n`}") begins with "||-- b|on one"
+   TestAssert "no text at all takes the line away", TestEdited(tScript, "{`from_line`:2,`to_line`:2,`old_text`:`-- a`,`code`:``}") begins with "|-- b|on one"
+end TestAnEditOfEmptyLines
+
+-- One handler can be longer than what a call gives at once
+on TestALongHandlerIsReadInParts
+   local tStack, tScript, tLine, tRead, tTo
+   put "on one" & return into tScript
+   repeat with tLine = 1 to 2000
+      put "   put" && quote & "a line of some length, number" && tLine & quote && "into tText" & return after tScript
+   end repeat
+   put "end one" & return & "on two" & return & "end two" after tScript
+   put TestStackWith(tScript) into tStack
+   put xtaReadScript(TestFound(tStack), TestInput("{`handler`:`one`}")) into tRead
+   put item 2 of line 1 of tRead["ranges"] into tTo
+   TestDiagnostic the number of chars of tRead["text"] && tTo
+   TestAssert "not all of it", tRead["ok"] is true and tTo < 2002 and the number of chars of tRead["text"] < the number of chars of tScript
+   TestAssert "it says where to go on", tRead["text"] contains ("It goes on to line 2002: read on with from_line" && tTo + 1)
+end TestALongHandlerIsReadInParts
+
 on TestSearchingScripts
    local tStack, tFound, tPattern
    put TestStackWith(TestLines("on mouseUp|  doThing 1|end mouseUp||on doThing|end doThing")) into tStack

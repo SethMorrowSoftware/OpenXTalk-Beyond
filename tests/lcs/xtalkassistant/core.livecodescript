@@ -776,6 +776,58 @@ on TestCheckScriptCompileErrors
    TestAssert "an end that does not match", tCheck["ok"] is false
 end TestCheckScriptCompileErrors
 
+-- A name, a path or code in a question to the user is somebody else's, and
+-- cannot pass for the question's own words
+on TestWhatIsShownInAQuestion
+   local tMark, tCode, tText, tPath
+   put numToCodepoint(65533) into tMark
+   put "a" & return & "b" & tab & "c" into tText
+   TestAssert "returns and tabs stay", xtaShownText(tText) is tText
+   repeat for each item tCode in "11,12,13,27,133,8232,8233,8206,8207,8234,8238,8294,8297"
+      TestAssert "character" && tCode && "is seen", xtaShownText("ab" & numToCodepoint(tCode) & "cd") is ("ab" & tMark & "cd")
+   end repeat
+   put numToCodepoint(233) & numToCodepoint(26085) & numToCodepoint(128512) into tText
+   TestAssert "letters of any script stay", xtaShownText(tText) is tText
+   TestAssert "a path is on one line", xtaShownPath("/a/b" & return & "Yes, open it") is ("/a/b" & tMark & "Yes, open it")
+   put "/start" into tPath
+   repeat 100 times
+      put "/a long folder name" after tPath
+   end repeat
+   put "/end.livecode" after tPath
+   put xtaShownPath(tPath) into tText
+   TestAssert "a very long one has its beginning and its end", the number of chars of tText < 420 and tText begins with "/start/" and tText ends with "/end.livecode" and tText contains " [...] "
+end TestWhatIsShownInAQuestion
+
+-- What is written in a text over several lines (OXT-Beyond's three quotes)
+-- is no code: its lines are made empty, and no other
+on TestTheTextsOfAScriptAreNoCode
+   local tCode, tOut
+   put "on one|  put ```|on two /* |end one|  ``` & ```|text|``` into x|end one|-- ```|on three|end three" into tCode
+   replace "|" with return in tCode
+   replace "`" with quote in tCode
+   put xtaWithoutTexts(tCode) into tOut
+   TestDiagnostic tOut
+   TestAssert "its lines stay as many", the number of lines of tOut is the number of lines of tCode
+   TestAssert "what is in the texts is gone", line 3 of tOut is empty and line 4 of tOut is empty and line 6 of tOut is empty
+   TestAssert "the code is not", line 1 of tOut is "on one" and line 8 of tOut is "end one" and line 9 to 11 of tOut is line 9 to 11 of tCode
+   TestAssert "a script without any is the same", xtaWithoutTexts("on one" & return & "end one") is ("on one" & return & "end one")
+end TestTheTextsOfAScriptAreNoCode
+
+-- For who compares two scripts: whether it compiles, how many statements
+-- are outside any handler, and what is declared there, by line
+on TestACheckSaysWhatIsOutsideTheHandlers
+   local tScript, tCheck
+   put "local sOne, sTwo|constant kC = 1||on one|  local tX|  put sOne into tX|end one||put 1 into x|global gD" into tScript
+   replace "|" with return in tScript
+   put xtaCheckScript(tScript, empty) into tCheck
+   TestDiagnostic tCheck["topLines"]
+   TestAssert "it compiles", tCheck["compiles"] is true
+   TestAssert "one statement", tCheck["statements"] is 1
+   TestAssert "the names and their lines", word 1 to -1 of tCheck["topLines"] is ("sOne" & tab & 1 & return & "sTwo" & tab & 1 & return & "kC" & tab & 2 & return & "gD" & tab & 10)
+   put xtaCheckScript("on one" & return & "put" & return & "end one", empty) into tCheck
+   TestAssert "one that does not", tCheck["compiles"] is false
+end TestACheckSaysWhatIsOutsideTheHandlers
+
 on TestCheckScriptWhatTheEngineDoesNotSay
    local tCheck
    put xtaCheckScript("on a" & return & "end a" & return & "put 1 into tX" & return & "on b" & return & "end b", empty) into tCheck

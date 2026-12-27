@@ -94,7 +94,8 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --    xtaStackOutline(pStack), xtaObjectText(pObject, pLean)
 --                                          the user's stack, for the model
 --    xtaIsPlainId(pId), xtaSubstacks(pStack), xtaSubstacksLeftOut(pStack),
---    xtaLeftOutText(pStack), xtaReadableStack(pName), xtaBehaviorOf(pObject)
+--    xtaLeftOutText(pStack), xtaReadableStack(pName), xtaBehaviorOf(pObject),
+--    xtaShownText(pText), xtaShownPath(pPath)
 --                                          the stacks and behaviors that a
 --                                          tool can name (see "Names that do
 --                                          not read back")
@@ -108,6 +109,7 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --    xtaGuideForHost(pText), xtaHostLine(), xtaPlatformName(pPlatform)
 --                                          the guide as this IDE's model reads it
 --    xtaDeclaredNames(pScript)             what a script declares at its top
+--    xtaWithoutTexts(pCode)                a script without its multi-line texts
 --    xtaScriptCounts(pCode)                its handlers and its statements
 --    xtaCheckScript(pCode, pDeclared), xtaCheckBlocks(pBlocks, pDeclared),
 --    xtaCheckCleanup                       compile checks (see "Checking code")
@@ -3012,8 +3014,11 @@ end xtaSystemPrompt
 -- at its top) count as declared.
 
 -- The problems of one block of code, an array: "ok" (true when there are
--- none) and "issues" (one per line, "line N: what").
-function xtaCheckScript pCode, pDeclared
+-- none) and "issues" (one per line, "line N: what"); and for who compares
+-- two scripts, "compiles", "statements" and "topLines" (xtaScanScript's).
+-- pStack is the stack that the code is for, when it is known
+-- (xtaCompileError).
+function xtaCheckScript pCode, pDeclared, pStack
    local tResult, tScan, tScript, tOffset, tError, tIssues, tName, tNames, tPrefix, tLine
    replace crlf with return in pCode
    replace numToChar(13) with return in pCode
@@ -3025,6 +3030,8 @@ function xtaCheckScript pCode, pDeclared
    end if
    put xtaScanScript(pCode) into tScan
    put tScan["issues"] into tIssues
+   put tScan["statements"] into tResult["statements"]
+   put tScan["topLines"] into tResult["topLines"]
    -- One issue per line: the scan's come without a last return, and what
    -- follows is put after them
    if tIssues is not empty then
@@ -3041,7 +3048,8 @@ function xtaCheckScript pCode, pDeclared
       end repeat
    end if
 
-   put xtaCompileError(tScript, false) into tError
+   put xtaCompileError(tScript, false, pStack) into tError
+   put (tError is empty) into tResult["compiles"]
    if tError is not empty then
       put xtaCompileIssue(tError, tOffset, false) & return after tIssues
    else if tScan["handlers"] > 0 then
@@ -3056,7 +3064,7 @@ function xtaCheckScript pCode, pDeclared
       if tNames is not empty then
          put "local" && tNames & return into tPrefix
       end if
-      put xtaCompileError(tPrefix & tScript, true) into tError
+      put xtaCompileError(tPrefix & tScript, true, pStack) into tError
       if tError is not empty then
          put xtaCompileIssue(tError, tOffset + the number of lines of tPrefix, true) & return after tIssues
       end if
@@ -3076,12 +3084,13 @@ end xtaCheckScript
 -- in a file, which the MCP Bridge's set_script_from_file sets):
 -- xtaCheckScript, which is for code a model has just written, would refuse
 -- its names that are not declared and its lines outside a handler, which
--- old scripts have and the engine allows. Nothing is run.
-function xtaCompileProblem pScript
+-- old scripts have and the engine allows. Nothing is run. pStack is the
+-- stack that it is for, when that is known (xtaCompileError).
+function xtaCompileProblem pScript, pStack
    local tError
    replace crlf with return in pScript
    replace numToChar(13) with return in pScript
-   put xtaCompileError(pScript, false) into tError
+   put xtaCompileError(pScript, false, pStack) into tError
    if tError is empty then
       return empty
    end if
@@ -3091,10 +3100,26 @@ end xtaCompileProblem
 -- The first line of the result of compiling pScript (empty when it
 -- compiles), with the explicitVariables as pExplicit. Both global settings
 -- are put back, and the button is left with no script, as the Script
--- Editor leaves its own.
-private function xtaCompileError pScript, pExplicit
-   local tButton, tOldExplicit, tError, tThrown
+-- Editor leaves its own. In a stack whose hyperTalkCompatible is true (one
+-- imported from HyperCard) a handler may have the name of a command (on
+-- doMenu): for the script of such a stack, pStack, so may it here.
+private function xtaCompileError pScript, pExplicit, pStack
+   local tButton, tOldExplicit, tError, tThrown, tHyperTalk
    put xtaCheckButton() into tButton
+   put false into tHyperTalk
+   if pStack is not empty and xtaIsPlainId(pStack) then
+      try
+         put (the hyperTalkCompatible of pStack) is true into tHyperTalk
+      catch tThrown
+         put false into tHyperTalk
+      end try
+   end if
+   try
+      -- (an engine that has no such property keeps it as a custom one)
+      set the hyperTalkCompatible of stack kCheckStack to tHyperTalk
+   catch tThrown
+   end try
+   put empty into tThrown
    put the explicitVariables into tOldExplicit
    lock messages
    try
@@ -3259,6 +3284,52 @@ function xtaDeclaredNames pScript
    return tScan["topDeclared"]
 end xtaDeclaredNames
 
+-- pCode with the lines of its multi-line texts (OXT-Beyond's three quotes,
+-- as xtaScanScript reads them) made empty, so that what is written in them
+-- is not read as code; the number of lines stays
+function xtaWithoutTexts pCode
+   local tQuotes, tLines, tCount, tLineNo, tEnd, tInComment, tCode
+   put quote & quote & quote into tQuotes
+   if not (pCode contains tQuotes) then
+      return pCode
+   end if
+   put pCode into tLines
+   split tLines by return
+   put the number of elements of tLines into tCount
+   put false into tInComment
+   put 1 into tLineNo
+   repeat while tLineNo <= tCount
+      put 0 into tEnd
+      if xtaOpensText(tLines[tLineNo], tInComment) then
+         repeat with tEnd = tLineNo + 1 to tCount
+            if matchText(tLines[tEnd], "^[ \t]*" & tQuotes) then
+               exit repeat
+            end if
+         end repeat
+         if tEnd > tCount then
+            put 0 into tEnd
+         end if
+      end if
+      get xtaCodePart(tLines[tLineNo], tInComment)
+      if tEnd is 0 then
+         add 1 to tLineNo
+         next repeat
+      end if
+      repeat with tLineNo = tLineNo + 1 to tEnd - 1
+         put empty into tLines[tLineNo]
+      end repeat
+      -- (the line that closes it may open another)
+      put char offset(tQuotes, tLines[tEnd]) + 3 to -1 of tLines[tEnd] into tLines[tEnd]
+      put tEnd into tLineNo
+   end repeat
+   -- (combine takes the lines in the order of their numbers as text)
+   repeat with tLineNo = 1 to tCount
+      put tLines[tLineNo] & return after tCode
+   end repeat
+   delete the last char of tCode
+   return tCode
+end xtaWithoutTexts
+
 -- Reads a script line by line, comments and the text of strings left out.
 -- Returns an array:
 --    handlers        how many handlers it defines
@@ -3266,6 +3337,8 @@ end xtaDeclaredNames
 --    statementLines  their line numbers, as items (the first three)
 --    declared        every name declared anywhere, parameters too, one per line
 --    topDeclared     the names declared outside any handler, one per line
+--    topLines        the same, each with a tab and its line number (the
+--                    engine takes it as declared from there on, not above)
 --    issues          what is wrong that the engine does not say, one per line
 -- OXT-Beyond: the lines of a multi-line text (three quotes at a line's end,
 -- to a line that starts with three quotes) are text, not code; the code
@@ -3273,7 +3346,7 @@ end xtaDeclaredNames
 private function xtaScanScript pCode
    local tScan, tLineNo, tLine, tCode, tInComment, tHandler, tKind, tNameWord
    local tName, tKey, tSeen, tContinued, tDeclaring, tTopLevel
-   local tTextLines, tTextLineCount, tInText, tOpensText, tQuotes, tCloserComment
+   local tTextLines, tTextLineCount, tInText, tOpensText, tQuotes, tCloserComment, tParameters
    put 0 into tScan["handlers"]
    put 0 into tScan["statements"]
    put false into tInComment
@@ -3327,7 +3400,7 @@ private function xtaScanScript pCode
          if tDeclaring is "parameters" then
             xtaAddParameters tScan, tCode
          else if tDeclaring is not empty then
-            xtaAddDeclaredNames tScan, tCode, (tDeclaring is "top")
+            xtaAddDeclaredNames tScan, tCode, (tDeclaring is "top"), tLineNo
          end if
          next repeat
       end if
@@ -3342,7 +3415,13 @@ private function xtaScanScript pCode
       put (tHandler is empty) into tTopLevel
 
       if tTopLevel and tKind is among the items of "on,command,function,getprop,setprop,before,after" then
-         put word tNameWord of tCode into tName
+         -- (the name ends where a word of code does: getProp cItem[pKey],
+         -- on one; beep; end one)
+         put word tNameWord to -1 of tCode into tParameters
+         if not matchText(tParameters, "^([^\s(\[;,\\]+)(.*)$", tName, tParameters) then
+            put word tNameWord of tCode into tName
+            put empty into tParameters
+         end if
          put tName into tHandler
          add 1 to tScan["handlers"]
          -- "on" and "command" handlers answer the same calls
@@ -3357,13 +3436,16 @@ private function xtaScanScript pCode
             put tLineNo into tSeen[tKey]
          end if
          -- Its parameters are declared
-         xtaAddParameters tScan, word tNameWord + 1 to -1 of tCode
+         xtaAddParameters tScan, tParameters
          put "parameters" into tDeclaring
+         if tParameters contains ";" and xtaCodeEnds(tParameters, tHandler) then
+            put empty into tHandler
+         end if
          next repeat
       end if
       if tKind is among the items of "local,global,constant" then
          put word 2 to -1 of tCode into tCode
-         xtaAddDeclaredNames tScan, tCode, tTopLevel
+         xtaAddDeclaredNames tScan, tCode, tTopLevel, tLineNo
          if tTopLevel then
             put "top" into tDeclaring
          else
@@ -3379,7 +3461,7 @@ private function xtaScanScript pCode
             end if
             put tLineNo after tScan["statementLines"]
          end if
-      else if tKind is "end" and toLower(word 2 of tCode) is toLower(tHandler) then
+      else if (tKind is "end" or tCode contains ";") and xtaCodeEnds(tCode, tHandler) then
          put empty into tHandler
       end if
    end repeat
@@ -3389,9 +3471,26 @@ private function xtaScanScript pCode
    return tScan
 end xtaScanScript
 
+-- True when pCode, a line without its comments and the text of its strings,
+-- ends the handler pName: "end" and its name, as a statement of it
+private function xtaCodeEnds pCode, pName
+   local tPart, tEnd
+   set the itemDelimiter to ";"
+   repeat for each item tPart in pCode
+      if word 1 of tPart is "end" then
+         put empty into tEnd
+         get matchText(word 2 of tPart, "^([^(\[,\\]+)", tEnd)
+         if tEnd is pName then
+            return true
+         end if
+      end if
+   end repeat
+   return false
+end xtaCodeEnds
+
 -- Adds the names of a declaration (what follows local, global or
 -- constant, the text of its strings left out) to xScan
-private command xtaAddDeclaredNames @xScan, pText, pTopLevel
+private command xtaAddDeclaredNames @xScan, pText, pTopLevel, pLineNo
    local tPart, tName, tAt
    if the last char of pText is "\" then
       delete the last char of pText
@@ -3409,6 +3508,7 @@ private command xtaAddDeclaredNames @xScan, pText, pTopLevel
       put tName & return after xScan["declared"]
       if pTopLevel then
          put tName & return after xScan["topDeclared"]
+         put tName & tab & pLineNo & return after xScan["topLines"]
       end if
    end repeat
 end xtaAddDeclaredNames
@@ -3419,6 +3519,13 @@ private command xtaAddParameters @xScan, pText
    if the last char of pText is "\" then
       delete the last char of pText
    end if
+   if pText contains ";" then
+      -- (what comes after them on the line)
+      delete char offset(";", pText) to -1 of pText
+   end if
+   -- (getProp cItem[pKey]: the key is one)
+   replace "[" with space in pText
+   replace "]" with comma in pText
    repeat for each item tPart in pText
       put word 1 of tPart into tName
       if char 1 of tName is "@" then
@@ -4954,6 +5061,11 @@ end xtaScriptExcerpt
 -- by xtaSubstacks, which leaves such a one out. (Naming a stack by a
 -- variable that holds its name, stack tName, reads nothing.)
 
+-- The characters that xtaShownText shows as a mark: controls but tab and
+-- return, the other ends of a line, and those that set the direction of
+-- the text
+constant kNotSeen = "1,2,3,4,5,6,7,8,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,127,133,1564,8206,8207,8232,8233,8234,8235,8236,8237,8238,8294,8295,8296,8297"
+
 -- True when pId, the long id of a stack or of an object in one, reads back
 -- as that object: no stack's name in it, and no file's path, has a
 -- quotation mark or a line break of its own
@@ -5048,6 +5160,34 @@ function xtaReadableStack pName
    end if
    return empty
 end xtaReadableStack
+
+-- pText as a question shows it to the user: a name, a path or code that
+-- somebody else wrote cannot pass for the question's own words. Characters
+-- that begin a new line or turn the order of the letters around without
+-- being seen (a vertical tab, U+202E) are shown as one that is
+-- (U+FFFD); returns and tabs stay.
+function xtaShownText pText
+   local tMark, tCode
+   put numToCodepoint(65533) into tMark
+   if tMark is empty then
+      put "?" into tMark
+   end if
+   repeat for each item tCode in kNotSeen
+      replace numToCodepoint(tCode) with tMark in pText
+   end repeat
+   return pText
+end xtaShownText
+
+-- The path pPath as a question shows it: on one line, and of a very long
+-- one its beginning and its end, so that what the question says after it
+-- is seen
+function xtaShownPath pPath
+   replace return with numToCodepoint(65533) in pPath
+   if the number of chars of pPath > 400 then
+      put char 1 to 200 of pPath & " [...] " & char -190 to -1 of pPath into pPath
+   end if
+   return xtaShownText(pPath)
+end xtaShownPath
 
 -- The long id of the behavior of pObject, or empty when it has none, or
 -- one whose stack's name does not read back: a file keeps that name as
