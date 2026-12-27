@@ -1985,7 +1985,7 @@ on xtaAnswerSoFar pSoFar
          put "Writing" & sLive["round"] into tPhase
          break
       case "tool"
-         put "Writing a call to" && pSoFar["tool"] into tPhase
+         put xtaWritingCall(pSoFar["tool"]) into tPhase
          break
       case "thinking"
          put "wait" into tKind
@@ -1997,6 +1997,20 @@ on xtaAnswerSoFar pSoFar
    end if
    xtaShowLive
 end xtaAnswerSoFar
+
+-- What the activity row says while the model writes a call to the tool
+-- pTool: in plain words for the two whose calls take the longest to write
+private function xtaWritingCall pTool
+   switch pTool
+      case empty
+         return "Writing"
+      case "make_changes"
+         return "Writing the changes to make"
+      case "run_code"
+         return "Writing the code to run"
+   end switch
+   return "Writing a call to" && pTool
+end xtaWritingCall
 
 -- Shows the answer that is being written as it is now. Only the lines that
 -- are not as they were are set again, and words that only go on at the end

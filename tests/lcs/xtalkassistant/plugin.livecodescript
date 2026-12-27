@@ -7446,6 +7446,19 @@ on TestAnAnswerAskedForAgainStartsOver
    TestAssert "the second is shown", field "Conversation" of stack kWindow contains "I looked."
 end TestAnAnswerAskedForAgainStartsOver
 
+-- What the row says while a call to one of the other tools is written
+on xtaTestOtherCalls
+   local tSoFar, tTool
+   put "tool" into tSoFar["doing"]
+   put "Let me look." into tSoFar["text"]
+   -- (the empty one is a call whose tool the server has not named yet)
+   repeat for each item tTool in "make_changes,,run_code"
+      put tTool into tSoFar["tool"]
+      dispatch "xtaAnswerSoFar" to stack kMain with tSoFar
+      put field "Activity" of stack kWindow & return after sStep["calls"]
+   end repeat
+end xtaTestOtherCalls
+
 -- The activity row and the pill say what the model is doing: thinking,
 -- writing, or writing a call to a tool, and in which round of corrections
 on TestTheActivityRowSaysWhatIsWritten
@@ -7455,7 +7468,7 @@ on TestTheActivityRowSaysWhatIsWritten
    put TestStartStream() into tPort
    TestSend 1, TestThinks("Hm."), "Hm."
    TestSend 1, TestMoreOf(0, "signature", "c2ln") & TestBlockEnds(0) & TestBlockBegins(1, TestTextBlock(empty)) & TestMoreOf(1, "text", "Let me look."), "Let me look."
-   TestSend 1, TestBlockEnds(1) & TestCallBegins(2, "last_error", "{"), "Writing a call to"
+   TestSend 1, TestBlockEnds(1) & TestCallBegins(2, "last_error", "{"), "Writing a call to", "xtaTestOtherCalls"
    TestSend 1, TestMoreOf(2, "partial_json", "}") & TestBlockEnds(2) & TestAnswerEnds("tool_use")
    TestSend 2, TestTextBegins(tBad), "inot"
    TestSend 2, TestTextEnds()
@@ -7469,6 +7482,9 @@ on TestTheActivityRowSaysWhatIsWritten
    TestAssert "it writes", sSeen[1][2]["activity"] is "Writing" and sSeen[1][2]["pill"] is "Writing"
    TestAssert "it writes a call to a tool, which is carried out", sSeen[1][3]["activity"] is "Writing a call to last_error" and sSeen[1][3]["pill"] is "Writing" \
          and sStreamCount is 3 and TestBodyOf(sStreamAsked[2]) contains TestQ("tool_result")
+   TestDiagnostic sStep["calls"]
+   TestAssert "in plain words for those that take the longest", sStep["calls"] is \
+         ("Writing the changes to make" & return & "Writing" & return & "Writing the code to run" & return)
    TestAssert "it goes on, and writes", sSeen[2][1]["activity"] is "Writing"
    TestAssert "it writes the code again", sSeen[3][1]["activity"] is "Writing (round 1 of 5)"
    TestAssert "and all of it is in the conversation, once", TestCount(field "Conversation" of stack kWindow, "Let me look.") is 1 \
@@ -7503,7 +7519,7 @@ end xtaTestGoToThePrompt
 -- again, not the whole conversation each time.
 on TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
    local tPort, tLong, tMore, tIndex, tPart
-   repeat with tIndex = 1 to 60
+   repeat with tIndex = 1 to 80
       put "Paragraph" && tIndex && "of a long answer." & return & return after tLong
    end repeat
    repeat with tIndex = 1 to 12
@@ -7734,3 +7750,49 @@ on TestTheSettingsTurnItOff
    TestAskIt "Hi again"
    TestAssert "turned on again, it is asked for so again", TestRequestBody() contains (TestQ("stream") & ":true")
 end TestTheSettingsTurnItOff
+
+-- An answer of a server on OpenAI's API, as a local model writes it, its
+-- thinking between tags in the text: that is not shown as words of the
+-- answer. The tokens are counted as they are for an answer in one piece.
+on TestALocalModelsAnswerShowsAsItIsWritten
+   local tPort, tFirst, tBody
+   put TestStartStream() into tPort
+   put "HTTP/1.1 200 OK" & crlf & "Content-Type: text/event-stream" & crlf & "Connection: close" & crlf & crlf into tFirst
+   put tFirst & TestPiece("<think>They want", empty) into sStreams[1]["parts"][1]["bytes"]
+   put "Thinking" into sStreams[1]["parts"][1]["shows"]
+   put TestPiece(" a field.</think>" & return & return & "Use **a", empty) into sStreams[1]["parts"][2]["bytes"]
+   put "Use a" into sStreams[1]["parts"][2]["shows"]
+   put TestPiece(" field**.", empty) into sStreams[1]["parts"][3]["bytes"]
+   put "Use a field." into sStreams[1]["parts"][3]["shows"]
+   put TestPiece(empty, "stop") & "data: {" & TestQ("choices") & ":[]," & TestQ("usage") & ":{" & TestQ("prompt_tokens") & ":1234," & \
+         TestQ("completion_tokens") & ":56}}" & lf & lf & "data: [DONE]" & lf & lf into sStreams[1]["parts"][4]["bytes"]
+   revIDESetPreference "cXTalkAssistant,enabled", true
+   revIDESetPreference "cXTalkAssistant,provider", "openai"
+   revIDESetPreference "cXTalkAssistant,model,openai", "qwen-local"
+   revIDESetPreference "cXTalkAssistant,baseUrl,openai", "http://127.0.0.1:" & tPort & "/v1"
+   dispatch "xtalkAssistantMenuPick" to stack kMain
+   TestAskIt "How?"
+   put TestBodyOf(sStreamAsked[1]) into tBody
+   TestDiagnostic line 1 of sStreamAsked[1] && "/" && sSeen[1][1]["activity"] && "/" && sSeen[1][2]["activity"] && "/" && field "Status" of stack kWindow
+   TestDiagnostic sSeen[1][1]["conversation"]
+   TestDiagnostic field "Conversation" of stack kWindow
+   TestAssert "asked once, for the answer as it is written and its tokens", sStreamCount is 1 and tBody contains (TestQ("stream") & ":true") \
+         and tBody contains TestQ("stream_options")
+   TestAssert "what it thinks is not shown as its answer", not (sSeen[1][1]["conversation"] contains "think") and not (sSeen[1][1]["conversation"] contains "They want")
+   TestAssert "its answer shows as it is written", sSeen[1][2]["conversation"] contains "Use a" and not (sSeen[1][2]["conversation"] contains "field") \
+         and sSeen[1][2]["activity"] is "Writing"
+   TestAssert "to its end", "Use a field." is among the lines of field "Conversation" of stack kWindow and not (field "Conversation" of stack kWindow contains "think>")
+   TestAssert "with its tokens", field "Status" of stack kWindow contains "1234 tokens in, 56 out"
+end TestALocalModelsAnswerShowsAsItIsWritten
+
+-- A piece of an answer on OpenAI's API: pText, or, when it is the last,
+-- why it ends (pFinish)
+private function TestPiece pText, pFinish
+   if pFinish is empty then
+      put "null" into pFinish
+   else
+      put TestQ(pFinish) into pFinish
+   end if
+   return "data: {" & TestQ("choices") & ":[{" & TestQ("index") & ":0," & TestQ("delta") & ":{" & TestQ("content") & ":" & TestQ(pText) & "}," & \
+         TestQ("finish_reason") & ":" & pFinish & "}]}" & lf & lf
+end TestPiece
