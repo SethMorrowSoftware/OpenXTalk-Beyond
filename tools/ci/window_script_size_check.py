@@ -41,7 +41,7 @@ Up to 0.2.10 (and in LiveCode) two things went wrong there:
 
 (engine/src/lnxstack.cpp, view_device_setgeom and view_device_raised)
 
-Needs Xvfb, xdotool and the window managers. Exit status 0 when every
+Needs Xvfb, xdotool, xprop and the window managers. Exit status 0 when every
 check passed, 1 otherwise (0 with --report-only, which reports what
 failed: a release's run). Only the Python 3 standard library is used.
 """
@@ -56,7 +56,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from hidpi_check import start_xvfb  # noqa: E402
+from hidpi_check import start_window_manager, start_xvfb  # noqa: E402
 from window_size_limits_check import WMS, log, parse_size, rect_size, x  # noqa: E402
 
 SCRIPT = os.path.join(HERE, 'window-script-size-check.livecodescript')
@@ -135,9 +135,7 @@ class Run:
         self.env = dict(os.environ, DISPLAY=display, OXT_WSS_DIR=self.dir)
         self.env.pop('GDK_SCALE', None)
         try:
-            self.procs.append(subprocess.Popen(WMS[self.wm], env=self.env, stdout=subprocess.DEVNULL,
-                                               stderr=subprocess.DEVNULL))
-            time.sleep(3)
+            self.procs.append(start_window_manager(WMS[self.wm], self.env))
             with open(os.path.join(self.dir, 'engine-output.txt'), 'w') as output:
                 self.procs.append(subprocess.Popen([self.engine, SCRIPT], cwd=self.dir, env=self.env,
                                                    stdout=output, stderr=subprocess.STDOUT))
@@ -173,7 +171,7 @@ def main(argv=None):
         log('The window script size check is for Linux only')
         return 0
     engine = os.path.abspath(args.engine)
-    missing = [t for t in ('Xvfb', 'xdotool') if shutil.which(t) is None]
+    missing = [t for t in ('Xvfb', 'xdotool', 'xprop') if shutil.which(t) is None]
     wms = [w.strip() for w in args.wm.split(',') if w.strip()]
     missing += [w for w in wms if w not in WMS or shutil.which(WMS[w][0]) is None]
     if missing:

@@ -25,12 +25,15 @@ widget and revBrowser, with a script that makes the one it is told to.
 
 import os
 import sys
+import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CI = os.path.dirname(HERE)
 sys.path.insert(0, CI)
 import browser_wm_check as check  # noqa: E402
+import hidpi_check  # noqa: E402
 
 RUN = ['READY 1', 'PAGE WMCheckA xyz', 'FIELD 1 abcdef', 'CLOSE WMCheckA', 'CLOSED WMCheckA', 'READY 2', 'READY 3',
        'FIELD 3 ghi', 'READY 4', 'DONE']
@@ -113,6 +116,49 @@ class WhereASuspendCame(unittest.TestCase):
         self.assertEqual(check.around(lines, 1),
                          'INFO platform=Linux / >> EVENT suspend: WMKeeper')
         self.assertEqual(check.around(['EVENT suspend: WMCheckB'], 0), '>> EVENT suspend: WMCheckB')
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'the stand-ins are shell scripts')
+class TheWindowManager(unittest.TestCase):
+    """The engine starts once the window manager says that it is there: a
+    later one takes the keyboard from the windows for a moment, and the check
+    then saw a suspend that nothing in the engine or the browser had made."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        # xprop, which has an answer once the file "ready" is there
+        self.stand_in('xprop', 'if [ -f "%s/ready" ]; then echo "$2(WINDOW): window id # 0x200122"; '
+                               'else echo "$2:  no such atom on any window."; fi' % self.folder)
+        self.env = dict(os.environ, PATH=self.folder + os.pathsep + os.environ['PATH'])
+
+    def stand_in(self, name, command):
+        path = os.path.join(self.folder, name)
+        with open(path, 'w') as f:
+            f.write('#!/bin/sh\n%s\n' % command)
+        os.chmod(path, 0o755)
+        return path
+
+    def test_a_slow_one_is_waited_for(self):
+        slow = self.stand_in('slow-wm', 'sleep 2; : > "%s/ready"; exec sleep 60' % self.folder)
+        start = time.time()
+        proc = hidpi_check.start_window_manager([slow], self.env)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertGreater(time.time() - start, 2)
+        self.assertIsNone(proc.poll())
+
+    def test_one_that_ends_is_said_so(self):
+        with self.assertRaisesRegex(RuntimeError, 'did not start'):
+            hidpi_check.start_window_manager([self.stand_in('no-wm', 'exit 1')], self.env)
+
+    def test_both_checks_start_it_so(self):
+        for name in ('browser_wm_check.py', 'window_script_size_check.py'):
+            with open(os.path.join(CI, name), encoding='utf-8') as f:
+                text = f.read()
+            self.assertIn('start_window_manager(WMS[self.wm], self.env)', text, name)
+            self.assertNotIn('Popen(WMS', text, name)
 
 
 if __name__ == '__main__':

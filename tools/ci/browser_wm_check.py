@@ -70,7 +70,7 @@ server refused it. With the CEF of 0.2.8-dp.1 and before (LiveCode's) the
 program ended. It is made in a window with the screen's visual now, and
 moved into the stack's (revbrowser/src/cefbrowser_lnx.cpp).
 
-Needs Xvfb, xdotool, xwininfo and ImageMagick's import, and the window
+Needs Xvfb, xdotool, xwininfo, xprop and ImageMagick's import, and the window
 managers. Exit status 0 when every check passed, 1 otherwise. Only the
 Python 3 standard library is used.
 """
@@ -94,7 +94,7 @@ sys.path.insert(0, HERE)
 import package  # noqa: E402
 import run_livecode_check as rlc  # noqa: E402
 import media_check  # noqa: E402
-from hidpi_check import start_xvfb  # noqa: E402
+from hidpi_check import start_window_manager, start_xvfb  # noqa: E402
 
 SCRIPT = os.path.join(HERE, 'browser-wm-check.livecodescript')
 COLOUR = (255, 0, 255)
@@ -247,9 +247,7 @@ class Run(object):
         if self.scale != 1:
             self.env['GDK_SCALE'] = str(self.scale)
         try:
-            self.procs.append(subprocess.Popen(WMS[self.wm], env=self.env, stdout=subprocess.DEVNULL,
-                                               stderr=subprocess.DEVNULL))
-            time.sleep(2)
+            self.procs.append(start_window_manager(WMS[self.wm], self.env))
             self.engine_proc = subprocess.Popen([self.engine, SCRIPT], cwd=self.dir, env=self.env,
                                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             self.procs.append(self.engine_proc)
@@ -305,7 +303,7 @@ class Run(object):
                 self.browser_shown('WMCheckB', 'a stack at a scaleFactor of 2', 2)
                 self.go(4)
             self.wait_line('DONE', 30)
-        except (rlc.CheckError, OSError, subprocess.SubprocessError) as e:
+        except (rlc.CheckError, RuntimeError, OSError, subprocess.SubprocessError) as e:
             self.problems.append('%s: %s' % (self.name, e))
             self.shot('error')
         finally:
@@ -385,7 +383,7 @@ def main(argv=None):
     p = package.PLATFORMS[args.platform]
     lines, problems, temp_dirs, server = [], [], [], None
     try:
-        for tool in ('Xvfb', 'xdotool', 'xwininfo', 'import'):
+        for tool in ('Xvfb', 'xdotool', 'xwininfo', 'xprop', 'import'):
             if not shutil.which(tool):
                 raise rlc.CheckError('%s is not installed' % tool)
         base = os.environ.get('RUNNER_TEMP') or tempfile.gettempdir()
