@@ -6837,3 +6837,51 @@ on TestShowOfAStackNotReadNamesNothingInIt
    delete tStack
    unlock messages
 end TestShowOfAStackNotReadNamesNothingInIt
+
+-- And of a stack that was opened without a question, which the user has not
+-- let the model read either, the "brief" answer says that it is open and
+-- how, and nothing of what is in it
+on TestAStackNotReadOpensWithNothingToldOfIt
+   local tFolder, tFile, tStack, tOpened, tBriefs, tKey, tTold, tScriptFile
+   put TestShowFolder() into tFolder
+   put TestStackWithMarks("xtaTestBrief") into tStack
+   create invisible stack "xtaTestInner"
+   set the mainStack of stack "xtaTestInner" to "xtaTestBrief"
+   put TestFileOf(tStack, tFolder & "/xtaTestBrief.livecode") into tFile
+   xtaBuildAllowStackFile tFile
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tOpened
+   put tOpened["brief"] into tBriefs["opened"]
+   TestAssert "the whole answer has it all", tOpened["ok"] is true and tOpened["text"] contains tFile and tOpened["text"] contains "2 cards" \
+         and tOpened["text"] contains (quote & "Main" & quote) and tOpened["text"] contains (quote & "xtaTestInner" & quote)
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tOpened
+   put tOpened["brief"] into tBriefs["open already"]
+   repeat for each key tKey in tBriefs
+      TestDiagnostic tKey & ":" && tBriefs[tKey]
+      TestAssert tKey & ": the stack by its name", tBriefs[tKey] contains ("stack" && quote & "xtaTestBrief" & quote)
+      TestAssert tKey & ": how the model goes on", tBriefs[tKey] contains "read_stack gives its outline, once the user lets you read it. The other tools work on it when no stack is named."
+      repeat for each item tTold in tFile & "," & quote & "Main" & quote & "," & quote & "Other" & quote & ",xtaTestInner,2 cards,on the card,pixels,substack"
+         TestAssert tKey & ": not told:" && tTold, not (tBriefs[tKey] contains tTold)
+      end repeat
+   end repeat
+   TestAssert "the one says that none of the handlers ran", tBriefs["opened"] begins with ("Opened the stack" && quote & "xtaTestBrief" & quote && "in an editable window. Messages were locked as it opened, so none of its own handlers (")
+   TestAssert "the other that it was not opened again", tBriefs["open already"] begins with ("The stack" && quote & "xtaTestBrief" & quote && "was open already, and is in front now. It was not opened again, so none of its handlers ran.")
+
+   -- A script-only stack: what it is, and where its script opened
+   TestStartShowStandIn
+   put tFolder & "/xtaTestBriefScript.livecodescript" into tScriptFile
+   put "script" && quote & "xtaTestBriefScript" & quote & return & "on xtaTestLine" & return & "end xtaTestLine" & return into url ("file:" & tScriptFile)
+   xtaBuildAllowStackFile tScriptFile
+   put xtaOpenStackFile(xtaOpenStackPlan(tScriptFile, empty), false) into tOpened
+   wait 200 milliseconds with messages
+   TestDiagnostic tOpened["brief"]
+   TestAssert "a script-only stack is said to be one", tOpened["ok"] is true and tOpened["brief"] contains "It is a script-only stack: a script, and no window to look at." \
+         and tOpened["brief"] contains "The IDE opens its script in the Script Editor."
+   put xtaOpenStackFile(xtaOpenStackPlan(tFolder, empty), false) into tOpened
+   TestAssert "one that did not open has only the answer that says why", tOpened["ok"] is false and tOpened["brief"] is empty and tOpened["text"] contains "is a folder"
+   xtaBuildTestOnlyStackFileRule empty
+   lock messages
+   delete stack "xtaTestBrief"
+   delete stack "xtaTestBriefScript"
+   unlock messages
+   TestDeleteFolder tFolder
+end TestAStackNotReadOpensWithNothingToldOfIt

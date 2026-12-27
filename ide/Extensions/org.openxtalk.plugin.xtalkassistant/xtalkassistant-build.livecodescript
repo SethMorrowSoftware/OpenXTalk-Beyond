@@ -1053,11 +1053,13 @@ end xtbNoStackFile
 -- stack's own handlers run as it opens (preOpenStack, openStack,
 -- openCard): that is code from a file, and the caller asks the user about
 -- it every time. Returns an array: "ok", true when the stack is open now;
--- "text", what was done, or why nothing was, for the model; "summary", the
--- same as a line for the user; "stack", its long id, when it is open;
--- "loaded", true when it came into memory with this; and "kind",
--- "hypercard" for a file that is a HyperCard stack, which is imported, not
--- opened. A stack that is refused does not stay in memory.
+-- "text", what was done, or why nothing was, for the model; "brief", when
+-- it is open, the same for a model that the user has not let read that
+-- stack: with nothing of what is in it; "summary", a line for the user;
+-- "stack", its long id, when it is open; "loaded", true when it came into
+-- memory with this; and "kind", "hypercard" for a file that is a HyperCard
+-- stack, which is imported, not opened. A stack that is refused does not
+-- stay in memory.
 function xtaOpenStackFile pPlan, pRunHandlers
    local tResult, tLoaded, tOldLock, tOldDefault, tError, tFailed
    put the lockMessages into tOldLock
@@ -1080,6 +1082,7 @@ function xtaOpenStackFile pPlan, pRunHandlers
    end if
    if tResult["ok"] is true and xtbOpenScriptOnly(tResult["stack"]) then
       put return & "The IDE opens its script in the Script Editor." after tResult["text"]
+      put return & "The IDE opens its script in the Script Editor." after tResult["brief"]
    end if
    return tResult
 end xtaOpenStackFile
@@ -1175,7 +1178,8 @@ private function xtbOpenPlanned pPlan, pRun, @xLoaded
    put true into tResult["ok"]
    put true into tResult["opened"]
    put tStack into tResult["stack"]
-   put xtbOpenedText(tStack, pRun, tHow, tShared) into tResult["text"]
+   put xtbOpenedText(tStack, pRun, tHow, tShared, false) into tResult["text"]
+   put xtbOpenedText(tStack, pRun, tHow, tShared, true) into tResult["brief"]
    put "Opened the stack" && quote & the short name of tStack & quote into tResult["summary"]
    if pRun then
       put " with its own handlers" after tResult["summary"]
@@ -1401,17 +1405,19 @@ end xtbHowItRan
 -- The answer for the stack pStack, which has a window already: it comes to
 -- the front as it is
 private function xtbOpenAlready pStack
-   local tResult
+   local tResult, tHow
    if the mode of pStack is among the items of "1,2,3,4,12" then
       xtbToFront pStack
    end if
    put true into tResult["ok"]
    put pStack into tResult["stack"]
-   put "The stack" && xtbNameAndFile(pStack) && "was open already" into tResult["text"]
+   put "was open already" into tHow
    if the visible of pStack then
-      put ", and is in front now" after tResult["text"]
+      put ", and is in front now" after tHow
    end if
-   put ". It was not opened again, so none of its handlers ran." & return & xtbStackFacts(pStack, empty) after tResult["text"]
+   put ". It was not opened again, so none of its handlers ran." & return after tHow
+   put "The stack" && xtbNameAndFile(pStack) && tHow & xtbStackFacts(pStack, empty, false) into tResult["text"]
+   put "The stack" && quote & the short name of pStack & quote && tHow & xtbStackFacts(pStack, empty, true) into tResult["brief"]
    put "The stack" && quote & the short name of pStack & quote && "was open already" into tResult["summary"]
    return tResult
 end xtbOpenAlready
@@ -1446,10 +1452,14 @@ private command xtbToFront pStack, pCard
 end xtbToFront
 
 -- The answer's text for pStack, just opened: with its own handlers when
--- pRun is true, of which pHow says how they ran
-private function xtbOpenedText pStack, pRun, pHow, pShared
+-- pRun is true, of which pHow says how they ran (pBrief is xtbStackFacts')
+private function xtbOpenedText pStack, pRun, pHow, pShared, pBrief
    local tText
-   put "Opened the stack" && xtbNameAndFile(pStack) into tText
+   if pBrief then
+      put "Opened the stack" && quote & the short name of pStack & quote into tText
+   else
+      put "Opened the stack" && xtbNameAndFile(pStack) into tText
+   end if
    if the visible of pStack and the mode of pStack is 1 then
       put " in an editable window" after tText
    end if
@@ -1461,7 +1471,7 @@ private function xtbOpenedText pStack, pRun, pHow, pShared
    if the last char of tText is not return then
       put return after tText
    end if
-   return tText & xtbStackFacts(pStack, pShared)
+   return tText & xtbStackFacts(pStack, pShared, pBrief)
 end xtbOpenedText
 
 -- pStack for an answer: its name in quotes, then its file, and for a
@@ -1481,15 +1491,16 @@ end xtbNameAndFile
 
 -- What the model is told of a stack that is open: its cards and their
 -- size, its substacks, and what keeps the other tools or the user from
--- working in it. pShared is xtbSharedNames'.
-private function xtbStackFacts pStack, pShared
+-- working in it. pShared is xtbSharedNames'. With pBrief true, nothing of
+-- what is in it: the user has not let the model read it.
+private function xtbStackFacts pStack, pShared, pBrief
    local tText, tMain, tCount, tProtected
    put xtbMainStackOf(pStack) into tMain
    put xtbIsProtected(pStack) into tProtected
    put the number of cards of pStack into tCount
    if the scriptOnly of tMain is true then
       put "It is a script-only stack: a script, and no window to look at." into tText
-   else
+   else if not pBrief then
       if tCount is 1 then
          put "It has 1 card," into tText
       else
@@ -1502,10 +1513,10 @@ private function xtbStackFacts pStack, pShared
          put ", and is on" && xtbNamed(xtbCurrentCard(pStack)) & "." after tText
       end if
    end if
-   if pStack is tMain and the substacks of pStack is not empty then
+   if pStack is tMain and the substacks of pStack is not empty and not pBrief then
       put return & "Its substacks:" && xtbNamesInText(the substacks of pStack) & "." after tText
    end if
-   if pShared is not empty then
+   if pShared is not empty and not pBrief then
       put return & "Another stack in memory has this name too:" && xtbNamesInText(pShared) & ". Name such a substack with its main stack, as" && \
             quote & "Sub of Main" & quote & "." after tText
    end if
@@ -1516,14 +1527,23 @@ private function xtbStackFacts pStack, pShared
       put return & "Its cantModify is true: the user cannot select or edit what is in it until that is off." after tText
    end if
    if tProtected then
-      return tText & return & "It is password-protected, so the other tools do not read or change it."
+      put return & "It is password-protected, so the other tools do not read or change it." after tText
+   else
+      put return & "read_stack gives its outline" after tText
+      if pBrief then
+         put ", once the user lets you read it" after tText
+      end if
+      if pStack is tMain then
+         put ". The other tools work on it when no stack is named." after tText
+      else
+         -- (the tools' own stack is always a main stack)
+         put ". In the other tools, name it as" && quote & the short name of pStack && "of" && the short name of tMain & quote & "." after tText
+      end if
    end if
-   put return & "read_stack gives its outline." after tText
-   if pStack is tMain then
-      return tText && "The other tools work on it when no stack is named."
+   if char 1 of tText is return then
+      delete char 1 of tText
    end if
-   -- (the tools' own stack is always a main stack)
-   return tText && "In the other tools, name it as" && quote & the short name of pStack && "of" && the short name of tMain & quote & "."
+   return tText
 end xtbStackFacts
 
 -- Tells the IDE of the stack pStack, which opened just now, what its own
