@@ -941,7 +941,10 @@ end xtbStackFileAllowed
 -- locked, so that no handler of it runs; it opens with its own handlers
 -- only when the user said yes to just that. What the engine or the IDE
 -- would put a dialog up about is looked for before it can, and told in
--- words: a dialog holds the tool until the user answers it.
+-- words: a dialog holds the tool until the user answers it. (The engine
+-- sends resumeStack to a stack whose window gets the focus. One that comes
+-- to the front gets it a moment later, as when the user clicks it, so what
+-- is said is that its handlers for opening and for a card do not run.)
 --
 -- And it opens in an editable window, whatever its style is. "go" opens a
 -- stack as its style says, and one whose style is modal would hold the
@@ -1594,10 +1597,13 @@ end xtaShowInput
 -- "card", a card's id; "select", the ids of controls, one per line;
 -- "script_of", an id, or "stack" for the stack's own script; and "line", a
 -- number, or "handler", a name, in that script. All of it is looked up
--- before anything moves, so that nothing is half shown. Returns an array:
--- "ok", "text" and "summary", as xtaOpenStackFile's.
+-- before anything moves, so that nothing is half shown. And "unread", true
+-- when the text goes to a model that the user has not let read that stack:
+-- it then names what is in the stack by the ids alone, and tells nothing of
+-- a script. Returns an array: "ok", "text" and "summary", as
+-- xtaOpenStackFile's (the summary, a line for the user, has the names).
 function xtaShowInIDE pWhat, pDefault
-   local tShow, tResult, tStack, tText, tDone, tOldLock, tOldDefault, tError, tFailed
+   local tShow, tResult, tStack, tText, tDone, tOldLock, tOldDefault, tError, tFailed, tUnread
    put xtbShowPlan(pWhat, pDefault) into tShow
    if tShow["problem"] is not empty then
       put false into tResult["ok"]
@@ -1607,12 +1613,13 @@ function xtaShowInIDE pWhat, pDefault
    end if
    put tShow["stack"] into tStack
    put true into tResult["ok"]
+   put (pWhat["unread"] is true) into tUnread
    if tShow["window"] is true then
       put the lockMessages into tOldLock
       put the defaultStack into tOldDefault
       lock messages
       try
-         put xtbShowWindow(tStack, tShow["card"]) into tDone
+         put xtbShowWindow(tStack, tShow["card"], tUnread) into tDone
       catch tError
          put true into tFailed
       end try
@@ -1631,7 +1638,7 @@ function xtaShowInIDE pWhat, pDefault
       end if
    end if
    if tShow["ids"] is not empty then
-      put xtbShowSelected(tShow["ids"], xtbCurrentCard(tStack)) into tDone
+      put xtbShowSelected(tShow["ids"], xtbCurrentCard(tStack), tUnread) into tDone
       put tDone["text"] & return after tText
       if tDone["ok"] is not true then
          put false into tResult["ok"]
@@ -1640,7 +1647,7 @@ function xtaShowInIDE pWhat, pDefault
       end if
    end if
    if tShow["script of"] is not empty then
-      put xtbShowScript(tShow["script of"], tShow["line"], tShow["handler"]) into tDone
+      put xtbShowScript(tShow["script of"], tShow["line"], tShow["handler"], tUnread) into tDone
       put tDone["text"] & return after tText
       if tDone["ok"] is not true then
          put false into tResult["ok"]
@@ -1659,14 +1666,15 @@ end xtaShowInIDE
 -- What xtaShowInIDE is to show, looked up: an array with "problem", or
 -- "stack"; "window", true when the stack's window comes to the front;
 -- "card", when a card of it is to be shown; "ids", the controls', one per
--- line; "script of", an object, and "line" and "handler" in its script.
--- Nothing is changed, and no file is loaded.
+-- line; "script of", an object, and "line" and "handler" in its script;
+-- and "unread", pWhat's. Nothing is changed, and no file is loaded.
 private function xtbShowPlan pWhat, pDefault
    local tShow, tPlan, tStack, tName, tId, tIds, tScriptOf
    put word 1 to -1 of pWhat["stack"] into tName
    put word 1 to -1 of pWhat["card"] into tId
    put word 1 to -1 of pWhat["select"] into tIds
    put word 1 to -1 of pWhat["script_of"] into tScriptOf
+   put (pWhat["unread"] is true) into tShow["unread"]
    if tName is empty then
       if pDefault is empty or there is not a pDefault then
          put "The user has no stack of their own open. Name one that is in memory, or open one with open_stack." into tShow["problem"]
@@ -1822,7 +1830,7 @@ private command xtbShowPlanSelect pIds, @xShow
    repeat for each line tId in tIds
       if xtbOnCard(tId, tCard) is empty then
          put xtbCardOf(the long id of control id tId of tStack) into tOther
-         put "The control with the id" && tId && "is on" && xtbNamed(tOther) & ", not on" && xtbNamed(tCard) & \
+         put "The control with the id" && tId && "is on" && xtbTold(tOther, xShow["unread"]) & ", not on" && xtbTold(tCard, xShow["unread"]) & \
                ". What is selected at once is on one card." into xShow["problem"]
          exit xtbShowPlanSelect
       end if
@@ -1888,7 +1896,11 @@ private command xtbShowPlanScript pScriptOf, pLine, pHandler, @xShow
          exit xtbShowPlanScript
       end if
       if pLine > tCount then
-         put "The script of" && xtbNamed(tObject) && "ends at line" && tCount & ", so it has no line" && pLine & "." into xShow["problem"]
+         if xShow["unread"] is true then
+            put "The script of" && xtbTold(tObject, true) && "has no line" && pLine & "." into xShow["problem"]
+         else
+            put "The script of" && xtbNamed(tObject) && "ends at line" && tCount & ", so it has no line" && pLine & "." into xShow["problem"]
+         end if
          exit xtbShowPlanScript
       end if
    end if
@@ -1897,8 +1909,8 @@ private command xtbShowPlanScript pScriptOf, pLine, pHandler, @xShow
       put the last word of pHandler into pHandler
       put xtbHandlerLine(tObject, tScript, pHandler, tNames) into pLine
       if pLine is empty then
-         put "The script of" && xtbNamed(tObject) && "has no handler" && quote & xtbShort(pHandler) & quote & "." into xShow["problem"]
-         if tNames is not empty then
+         put "The script of" && xtbTold(tObject, xShow["unread"]) && "has no handler" && quote & xtbShort(pHandler) & quote & "." into xShow["problem"]
+         if tNames is not empty and xShow["unread"] is not true then
             put " It has" && xtbSomeNames(tNames) & "." after xShow["problem"]
          end if
          exit xtbShowPlanScript
@@ -1949,8 +1961,8 @@ private function xtbHandlerLineIn pScript, pName, @xNames
 end xtbHandlerLineIn
 
 -- Brings the window of pStack to the front, on the card pCard when one is
--- given, and says so ("text")
-private function xtbShowWindow pStack, pCard
+-- given, and says so ("text"; pUnread is xtbTold's)
+private function xtbShowWindow pStack, pCard, pUnread
    local tDone, tWasOn
    put xtbCurrentCard(pStack) into tWasOn
    if pCard is empty or pCard is tWasOn then
@@ -1963,7 +1975,7 @@ private function xtbShowWindow pStack, pCard
       put "." after tDone["text"]
       return tDone
    end if
-   put ", on" && xtbNamed(xtbCurrentCard(pStack)) & "." after tDone["text"]
+   put ", on" && xtbTold(xtbCurrentCard(pStack), pUnread) & "." after tDone["text"]
    if xtbCurrentCard(pStack) is not tWasOn then
       put " It went to that card with messages locked, so none of its own handlers (closeCard, openCard) ran." after tDone["text"]
    end if
@@ -1972,13 +1984,14 @@ end xtbShowWindow
 
 -- Selects the controls with the ids pIds (one per line) of the card pCard,
 -- which is shown, as the IDE does when the user clicks them: they get
--- handles, and the Inspector follows. An array: "ok", "text" and "count".
-private function xtbShowSelected pIds, pCard
+-- handles, and the Inspector follows. An array: "ok", "text" (pUnread is
+-- xtbTold's) and "count".
+private function xtbShowSelected pIds, pCard, pUnread
    local tDone, tId, tControl, tControls, tNames, tNoIDE, tOldLock, tError
    repeat for each line tId in pIds
       put xtbOnCard(tId, pCard) into tControl
       put tControl & return after tControls
-      put xtbNamed(tControl) & ", " after tNames
+      put xtbTold(tControl, pUnread) & ", " after tNames
    end repeat
    delete the last char of tControls
    delete char -2 to -1 of tNames
@@ -2085,12 +2098,12 @@ end xtbHasOutsideEditor
 -- Opens the script of pObject in the Script Editor, at its line pLine when
 -- that is given (where its handler pHandler begins, when that is): in the
 -- window the user has open for scripts, where the IDE does so. An array:
--- "ok" and "text". What the user has typed there and not applied stays: the
--- editor keeps the text of each script it holds.
-private function xtbShowScript pObject, pLine, pHandler
+-- "ok" and "text" (pUnread is xtbTold's). What the user has typed there and
+-- not applied stays: the editor keeps the text of each script it holds.
+private function xtbShowScript pObject, pLine, pHandler, pUnread
    local tDone, tWhat, tEditor, tUntil, tError, tFailed, tUnapplied, tText, tFound, tNames, tMark
    put false into tDone["ok"]
-   put "the script of" && xtbNamed(pObject) into tWhat
+   put "the script of" && xtbTold(pObject, pUnread) into tWhat
    try
       revIDEEditScriptOfObject pObject
    catch tError
@@ -2137,7 +2150,10 @@ private function xtbShowScript pObject, pLine, pHandler
       if tFailed is true then
          put ", but did not go to line" && pLine after tDone["text"]
       else if pHandler is not empty then
-         put ", at its handler" && pHandler && "(line" && pLine & ")" after tDone["text"]
+         put ", at its handler" && pHandler after tDone["text"]
+         if pUnread is not true then
+            put " (line" && pLine & ")" after tDone["text"]
+         end if
       else
          put ", at line" && pLine after tDone["text"]
       end if
@@ -2189,6 +2205,21 @@ private function xtbIsUnapplied pEditor, pObject
    end try
    return false
 end xtbIsUnapplied
+
+-- An object as the model is told of it: as xtbNamed has it, or, with
+-- pUnread true (the user has not let the model read its stack), by its id
+-- alone: the control with the id 1004. A stack keeps its name.
+private function xtbTold pObject, pUnread
+   local tId
+   put the long id of pObject into tId
+   if pUnread is not true or word 1 of tId is "stack" then
+      return xtbNamed(pObject)
+   end if
+   if word 1 of tId is "card" then
+      return "the card with the id" && the short id of pObject
+   end if
+   return "the control with the id" && the short id of pObject
+end xtbTold
 
 -- An object as the user would name it, with its id: the button "Go" (id
 -- 1004), or, with pNoId true, without it. (A stack imported from HyperCard

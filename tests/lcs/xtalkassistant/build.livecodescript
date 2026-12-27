@@ -6789,3 +6789,51 @@ on TestASubstackOpensByItsName
    unlock messages
    TestDeleteFolder tFolder
 end TestASubstackOpensByItsName
+
+-- The assistant sends what is said here to a model. Of a stack that the
+-- user has not let it read ("unread"), the answer names what is in it by
+-- the ids alone, and tells nothing of a script; the line for the user has
+-- the names.
+on TestShowOfAStackNotReadNamesNothingInIt
+   local tStack, tUser, tMain, tOther, tGo, tNotes, tFar, tCase, tCall, tExpect, tShown, tName
+   put TestUserStack() into tUser
+   put TestStackWithMarks("xtaTestShown") into tStack
+   TestStartShowStandIn
+   put the short id of card "Main" of tStack into tMain
+   put the short id of card "Other" of tStack into tOther
+   put the short id of button "Go" of card "Main" of tStack into tGo
+   put the short id of field "Notes" of card "Main" of tStack into tNotes
+   put the short id of button "Far" of card "Other" of tStack into tFar
+   lock messages
+   toplevel tStack
+   unlock messages
+   repeat for each line tCase in \
+         ("card=" & tOther & tab & "on the card with the id" && tOther & ".") & return & \
+         ("select=" & tGo && tNotes & tab & "Selected for the user: the control with the id" && tGo & ", the control with the id" && tNotes & ".") & return & \
+         ("select=" & tGo && tFar & tab & "is on the card with the id" && tMain & ", not on the card with the id" && tOther & ".") & return & \
+         ("script_of=" & tGo & ";line=1" & tab & "The Script Editor shows the script of the control with the id" && tGo & ", at line 1.") & return & \
+         ("script_of=" & tGo & ";line=8" & tab & "The script of the control with the id" && tGo && "has no line 8.") & return & \
+         ("script_of=" & tGo & ";handler=mouseUp" & tab & "The Script Editor shows the script of the control with the id" && tGo & ", at its handler mouseUp.") & return & \
+         ("script_of=" & tOther & ";handler=mouseUp" & tab & "The script of the card with the id" && tOther && "has no handler" && quote & "mouseUp" & quote & ".") & return & \
+         ("script_of=" & tGo & ";handler=mouseDown" & tab & "The script of the control with the id" && tGo && "has no handler" && quote & "mouseDown" & quote & ".")
+      set the itemDelimiter to tab
+      put item 1 of tCase into tCall
+      put item 2 of tCase into tExpect
+      put TestShow("stack=xtaTestShown;unread=true;" & tCall, tUser) into tShown
+      TestDiagnostic tCall & ":" && tShown["text"]
+      TestAssert "by the ids alone:" && tCall, tShown["text"] contains tExpect
+      repeat for each word tName in "Main Other Go Notes Far xtaTestSecond"
+         if tName is among the words of tCall then
+            next repeat
+         end if
+         TestAssert "and without the name" && tName, not (tShown["text"] contains (quote & tName & quote)) and tName is not among the words of tShown["text"]
+      end repeat
+   end repeat
+   put TestShow("stack=xtaTestShown;unread=true;card=" & tMain, tUser) into tShown
+   TestAssert "the line for the user has the names", tShown["ok"] is true and tShown["summary"] is ("Showed the card" && quote & "Main" & quote && "of the stack" && quote & "xtaTestShown" & quote)
+   put TestShow("stack=xtaTestShown;unread=true;select=" & tNotes, tUser) into tShown
+   TestAssert "of controls too", tShown["ok"] is true and tShown["summary"] is ("Selected 1 control on the card" && quote & "Main" & quote && "of the stack" && quote & "xtaTestShown" & quote)
+   lock messages
+   delete tStack
+   unlock messages
+end TestShowOfAStackNotReadNamesNothingInIt
