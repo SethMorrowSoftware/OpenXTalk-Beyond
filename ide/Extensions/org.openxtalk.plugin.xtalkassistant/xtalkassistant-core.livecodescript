@@ -79,7 +79,8 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --    xtaRequestWait(pTimeout, pMaxTokens)  how long a request may go
 --                                          without data, in seconds
 --    xtaAsk(pSettings, pSystem, pTurns, pTools)  one round trip, as
---                                          xtaParseReply
+--                                          xtaParseReply; as a stream when
+--                                          the settings ask for one
 --    xtaDictionaryText(pTerm, pEntries)    a Dictionary entry, for the model
 --    xtaDictionaryLookup(pTerm, pSearch, pType, pLibrary, pNewOnly)
 --                                          the Dictionary tool: an entry of
@@ -2325,9 +2326,20 @@ end xtaHttpAnswerHead
 -- libURL was asked to; false when no request is waiting, or libURL has no
 -- way to end one (Stop then takes effect when the answer has come, as
 -- before). Asked while the connection is still being made, libURL does
--- nothing yet: it can be asked again.
+-- nothing yet: it can be asked again. A request whose answer comes as a
+-- stream is not libURL's, and is always ended at once.
 function xtaHttpCancel
-   local tError
+   local tError, tEnded
+   put false into tEnded
+   try
+      put xtaStreamCancel() into tEnded
+   catch tError
+      -- (no such library: xtaAskStreamed)
+   end try
+   if tEnded is true then
+      put true into sHttpStopAsked
+      return true
+   end if
    if sHttpUrl is empty then
       return false
    end if
@@ -2446,7 +2458,9 @@ end xtaHttpForgetWaiting
 -- How many seconds a request may go without data: pTimeout when the user
 -- set it; otherwise kRequestTimeoutMilliseconds, or longer for a request
 -- that gives its answer pMaxTokens of room, since a (non-streamed) answer
--- arrives whole when the model is done (kTokensAnHour), up to an hour
+-- arrives whole when the model is done (kTokensAnHour), up to an hour. (A
+-- streamed one may be as long without a word: some servers say nothing
+-- while the model thinks.)
 function xtaRequestWait pTimeout, pMaxTokens
    local tWait
    if pTimeout is an integer and pTimeout > 0 then
@@ -2466,8 +2480,14 @@ end xtaRequestWait
 -- (xtaRequestBody). With a context length, a server of the user's own
 -- that speaks LM Studio's API first loads the model with at least that
 -- much (xtaEnsureContext); without one, nothing is asked but the request.
+-- With "stream" true, the answer is asked for as it is written, where that
+-- can be done (xtaAskStreamed), and "tell" says who is told what there is
+-- of it (as xtaStreamPost's pTell). An answer that ended before it was
+-- whole then leaves what was written: beside the "error", "written" is its
+-- text, "thinking" the summary of the thinking before it, and "lost" is
+-- true when the connection ended first.
 function xtaAsk pSettings, pSystem, pTurns, pTools
-   local tProvider, tHeaders, tBody, tAnswer, tReply, tError, tTokensName, tContext
+   local tProvider, tHeaders, tBody, tAnswer, tReply, tError, tTokensName, tContext, tUrl, tWait
    put pSettings["provider"] into tProvider
    put false into sHttpStopAsked
    put xtaEnsureContext(pSettings) into tContext
@@ -2491,24 +2511,35 @@ function xtaAsk pSettings, pSystem, pTurns, pTools
       put xtaPlainError(tError) into tReply["error"]
       return tReply
    end try
-   put xtaHttpPost(xtaRequestUrl(tProvider, pSettings["baseUrl"]), tHeaders, tBody, \
-         xtaRequestWait(pSettings["timeout"], xtaMaxTokens(tProvider, pSettings["maxTokens"]))) into tAnswer
+   put xtaRequestUrl(tProvider, pSettings["baseUrl"]) into tUrl
+   put xtaRequestWait(pSettings["timeout"], xtaMaxTokens(tProvider, pSettings["maxTokens"])) into tWait
+   put xtaAskStreamed(pSettings, tUrl, tHeaders, tBody, tWait) into tAnswer
+   if tAnswer is empty then
+      put xtaHttpPost(tUrl, tHeaders, tBody, tWait) into tAnswer
+   end if
    put empty into tHeaders
    if tAnswer["status"] is empty then
       put false into tReply["ok"]
       put tAnswer["error"] into tReply["error"]
       if tAnswer["stopped"] is true then
          put true into tReply["stopped"]
+         xtaKeepWritten tReply, tAnswer
          return tReply
       end if
    else
       put xtaParseReply(tProvider, tAnswer["status"], tAnswer["body"]) into tReply
+      if tAnswer["changed"] is true then
+         -- (not to the letter what the provider sent: it goes back as its
+         -- text and calls)
+         delete variable tReply["blocks"]
+      end if
    end if
    if tReply["ok"] is not true then
       -- Whether asking again in a moment may help, and how long the
       -- provider says to wait (xtaRetryWait)
       put xtaRetryable(tAnswer["status"], tAnswer["headers"], tAnswer["body"]) into tReply["retry"]
       put xtaRetryAfter(tAnswer["headers"]) into tReply["retryAfter"]
+      xtaKeepWritten tReply, tAnswer
       if tReply["retry"] is true and tReply["retryAfter"] is a number and tReply["retryAfter"] > kRetryLongestSeconds then
          put return & "The provider says to wait" && xtaRetrySeconds(tReply["retryAfter"]) && "seconds before the next request." after tReply["error"]
       end if
@@ -2527,6 +2558,96 @@ function xtaAsk pSettings, pSystem, pTurns, pTools
    end if
    return tReply
 end xtaAsk
+
+-- The answer to a request as xtaHttpPost gives it, asked for as a stream
+-- (xtaStreamPost of xtalkassistant-stream.livecodescript, which says what
+-- else comes with it). Empty when it is to be asked for as always: the
+-- settings ask for no stream, there is no such library (the xTalk MCP
+-- Bridge has this core without it), the server would not stream this
+-- model, or the request needs what only libURL can do, and nothing of it
+-- was sent. A server that refuses to stream, or to count the tokens of a
+-- stream, is asked again without that, and is not asked for it again until
+-- the assistant is turned off.
+private function xtaAskStreamed pSettings, pUrl, pHeaders, pBody, pWait
+   local tProvider, tModel, tRefused, tWhat, tAnswer, tError
+   if pSettings["stream"] is not true then
+      return empty
+   end if
+   put pSettings["provider"] into tProvider
+   put word 1 to -1 of pSettings["model"] into tModel
+   repeat forever
+      try
+         put xtaStreamRefused(pUrl, tModel) into tRefused
+      catch tError
+         return empty
+      end try
+      if tRefused is "stream" then
+         return empty
+      end if
+      put xtaStreamPost(tProvider, pUrl, pHeaders, xtaStreamBody(tProvider, pBody, tRefused), pWait, pSettings["tell"]) into tAnswer
+      if tAnswer["unsent"] is true then
+         return empty
+      end if
+      put xtaStreamRefusedBy(tProvider, tAnswer, tRefused) into tWhat
+      if tWhat is empty then
+         return tAnswer
+      end if
+      xtaStreamRefuse pUrl, tModel, tWhat
+   end repeat
+end xtaAskStreamed
+
+-- The JSON of a request (pBody, from xtaRequestBody) that asks for its
+-- answer as a stream; on OpenAI's API with the count of its tokens, which
+-- a stream has only when asked for it, unless pRefused is "usage"
+private function xtaStreamBody pProvider, pBody, pRefused
+   local tMore
+   put xtaJsonPair("stream", "true") & comma into tMore
+   if pProvider is "openai" and pRefused is not "usage" then
+      put xtaJsonPair("stream_options", "{" & xtaJsonPair("include_usage", "true") & "}") & comma after tMore
+   end if
+   put tMore after char 1 of pBody
+   return pBody
+end xtaStreamBody
+
+-- What the server would not take of a request for a stream, by its answer
+-- pAnswer: "usage", to count its tokens; "stream", to stream at all; empty
+-- when it does not say so. An error that only happens to have the word in
+-- it comes again when the request is asked as always, and nothing is
+-- charged for the one that was refused.
+private function xtaStreamRefusedBy pProvider, pAnswer, pRefused
+   local tSaid
+   if pAnswer["written"] is not empty or pAnswer["status"] is not among the items of "400,403,404,405,415,422,500,501" then
+      return empty
+   end if
+   put char 1 to 20000 of pAnswer["body"] into tSaid
+   if pAnswer["status"] is 500 and not matchText(tSaid, "(?i)(not |un|n't )(support|implement|allow)|cannot|can't") then
+      -- (an error of its own, which is tried again: xtaRetryable)
+      return empty
+   end if
+   -- What it says over again of the request is not what it says of it
+   put replaceText(tSaid, "\\?[\x22']stream\\?[\x22']\s*:\s*[Tt]rue", empty) into tSaid
+   put replaceText(tSaid, "\\?[\x22']stream_options\\?[\x22']\s*:\s*\{[^}]*\}", empty) into tSaid
+   if pProvider is "openai" and pRefused is not "usage" and (tSaid contains "stream_options" or tSaid contains "include_usage") then
+      return "usage"
+   end if
+   if matchText(tSaid, "(?i)(^|[^a-z])stream(s|ed|ing)?([^a-z]|$)") then
+      return "stream"
+   end if
+   return empty
+end xtaStreamRefusedBy
+
+-- What was written of an answer that ended before it was whole (pAnswer,
+-- from xtaStreamPost) goes with xReply. Its request is not asked again by
+-- itself, as the provider charges for what it wrote.
+private command xtaKeepWritten @xReply, pAnswer
+   if word 1 to -1 of pAnswer["written"] is empty then
+      exit xtaKeepWritten
+   end if
+   put pAnswer["written"] into xReply["written"]
+   put pAnswer["thinking"] into xReply["thinking"]
+   put (pAnswer["lost"] is true) into xReply["lost"]
+   put false into xReply["retry"]
+end xtaKeepWritten
 
 -- Whether a request that was answered with pStatus may be asked again in a
 -- moment: when the provider had too many requests (429), had an error of
