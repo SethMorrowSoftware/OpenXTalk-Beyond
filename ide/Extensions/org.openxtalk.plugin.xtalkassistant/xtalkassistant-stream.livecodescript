@@ -72,6 +72,9 @@ constant kTellMilliseconds = 150
 -- An answer that has given its reason to stop is taken as whole when
 -- nothing more came for this long (a server that does not end its stream)
 constant kLastWordMilliseconds = 5000
+-- How long a socket that is not open any more may still have messages to
+-- come (xtsIsGone)
+constant kGoneMilliseconds = 400
 -- Whether the handler that waits for an answer is still there is looked
 -- at this often
 constant kBeatMilliseconds = 500
@@ -170,7 +173,7 @@ end xtaStreamForget
 -- that are waiting leaves out the innermost: see xtsWaiting.)
 private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
    local tParts, tFirst, tWhole, tState, tFrom, tLength, tBlocks, tPiece
-   local tTries, tWhy, tNow, tThen, tSilent, tTold, tNext, tEnd
+   local tTries, tWhy, tNow, tThen, tSilent, tTold, tNext, tEnd, tGone
    put xtsUrlParts(pUrl) into tParts
    if tParts is empty or pBody is empty or the platform is "HTML5" or not xtsDirect(pUrl, tParts["host"]) then
       return xtsUnsent()
@@ -299,9 +302,7 @@ private function xtsPost pProvider, pUrl, pHeaders, pBody, pWait, pTell, @xSent
          put "done" into tEnd
          exit repeat
       end if
-      if tSilent >= 1000 and sSocket is not among the lines of the openSockets and sCame is empty then
-         -- (closed by another script: "resetAll" of libURL's closes them
-         -- all, and says so to nobody)
+      if tSilent >= 1000 and sCame is empty and xtsIsGone(tGone) then
          put "closed" into tEnd
          exit repeat
       end if
@@ -388,7 +389,7 @@ end xtsConnected
 -- (pWrites is 0) or that many writes are done; false when it was not to
 -- be: the time was up, the connection ended or Stop was pressed
 private function xtsAwait pWrites, pSeconds
-   local tUntil, tSilent, tThen, tNow
+   local tUntil, tSilent, tThen, tNow, tGone
    put 0 into tSilent
    put the milliseconds into tThen
    repeat forever
@@ -408,13 +409,35 @@ private function xtsAwait pWrites, pSeconds
       if tSilent >= pSeconds * 1000 then
          return false
       end if
-      if tSilent >= 1000 and sSocket is not among the lines of the openSockets then
+      if tSilent >= 1000 and xtsIsGone(tGone) then
          return false
       end if
       put tNow + 250 into tUntil
       wait until sNews is true or the milliseconds >= tUntil with messages
    end repeat
 end xtsAwait
+
+-- True when the socket was closed by another script ("resetAll" of
+-- libURL's closes them all, and says so to nobody). A socket that the
+-- server closed is not among the openSockets either, from the moment the
+-- engine has read its last bytes, and the messages that bring those, and
+-- say that it closed, are still to come: so it counts as gone only when it
+-- has been for a while with none (xSince is since when; the caller keeps
+-- it). Before, an answer that came whole after a second or more of
+-- silence, from a server that closed the connection after it, was now and
+-- then lost.
+private function xtsIsGone @xSince
+   local tNow
+   if sSocket is among the lines of the openSockets then
+      put empty into xSince
+      return false
+   end if
+   put the milliseconds into tNow
+   if xSince is empty or tNow < xSince then
+      put tNow into xSince
+   end if
+   return tNow - xSince >= kGoneMilliseconds
+end xtsIsGone
 
 -- What xtaStreamPost returns when libURL is to do it; or, when Stop was
 -- pressed meanwhile, that nothing more is to be done

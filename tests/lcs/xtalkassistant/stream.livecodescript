@@ -673,6 +673,10 @@ on xtaTestSend pSocket, pNumber, pPart
       if sAnswers[pNumber]["end"] is not "hold" then
          close socket pSocket
       end if
+      if sAnswers[pNumber]["end"] is "stand still" then
+         -- (the engine reads what was written, and says so later)
+         wait 800 milliseconds
+      end if
       exit xtaTestSend
    end if
    write sAnswers[pNumber]["parts"][pPart] to socket pSocket
@@ -924,8 +928,46 @@ on TestStreamSilence
    TestAnswer 1, TestStream(TestClaudeSays("At last")), empty, empty, empty, 1500
    put xtaStreamPost("anthropic", TestUrl(tPort), TestHeaders(), "{}", 30) into tAnswer
    set the socketTimeoutInterval to tInterval
+   TestDiagnostic tAnswer["status"] && tAnswer["error"] && sCount && "requests"
    TestAssert "nor does it end the wait", tAnswer["status"] is 200 and tAnswer["body"] contains "At last"
 end TestStreamSilence
+
+-- The server is silent for a while, then gives its answer and closes the
+-- connection, and the engine tells of both later than it has read them (the
+-- IDE is busy): the socket is not open any more, and the answer is still
+-- to come. It was now and then taken for lost.
+on TestStreamAnswerAndClosedAtOnce
+   local tPort, tAnswer
+   put TestServe() into tPort
+   TestAnswer 1, TestStream(TestClaudeSays("At last")), empty, empty, "stand still", 1700
+   put xtaStreamPost("anthropic", TestUrl(tPort), TestHeaders(), "{}", 30) into tAnswer
+   TestDiagnostic tAnswer["status"] && tAnswer["error"] && sCount
+   TestAssert "the answer is there", tAnswer["status"] is 200 and tAnswer["body"] contains "At last"
+   TestAssert "asked once", sCount is 1
+end TestStreamAnswerAndClosedAtOnce
+
+-- Another script closes the connection, and nobody says so (libURL's
+-- resetAll does): it is found out, and soon
+on TestStreamClosedByAnotherScript
+   local tPort, tAnswer, tStart
+   put TestServe() into tPort
+   TestAnswer 1, TestStream(TestClaudeBegins("Half an answer")), empty, empty, "hold"
+   send "xtaTestCloseThemAll" to me in 500 milliseconds
+   put the milliseconds into tStart
+   put xtaStreamPost("anthropic", TestUrl(tPort), TestHeaders(), "{}", 30) into tAnswer
+   TestDiagnostic the milliseconds - tStart && "ms:" && tAnswer["error"]
+   TestAssert "it ends", tAnswer["status"] is empty and tAnswer["written"] is "Half an answer"
+   TestAssert "long before the limit", the milliseconds - tStart < 10000
+end TestStreamClosedByAnotherScript
+
+on xtaTestCloseThemAll
+   local tSocket
+   repeat for each line tSocket in the openSockets
+      if tSocket contains "xtaStream" then
+         close socket tSocket
+      end if
+   end repeat
+end xtaTestCloseThemAll
 
 on TestStreamConnectionLost
    local tPort, tAnswer
