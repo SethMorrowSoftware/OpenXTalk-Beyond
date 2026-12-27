@@ -303,6 +303,7 @@ public:
 		AppendDeviceScaleFactor(p_command_line);
 		AppendLinuxUiToolkit(p_command_line);
 		AppendLinuxOzonePlatform(p_command_line);
+		AppendLinuxPasswordStore(p_command_line);
 #endif
 	}
 	
@@ -338,6 +339,23 @@ public:
 		static const char kOzonePlatform[] = "ozone-platform";
 		if (!p_command_line->HasSwitch(kOzonePlatform))
 			p_command_line->AppendSwitchWithValue(kOzonePlatform, "x11");
+	}
+	
+	// OXT-Beyond: [[ CEF 156 ]] Chromium encrypts its cookies with a key that
+	// it keeps in the desktop's key store (GNOME's keyring, KDE's wallet), and
+	// asks the store for it as the first browser is made. Where the store is
+	// locked or was never set up (a computer that logs its user in by itself,
+	// a light desktop), the desktop then asked its user for a password as soon
+	// as a stack had a browser, the Dictionary's too: "An application wants to
+	// create a new keyring". The key has no use here. What a browser stores is
+	// in a temporary folder of this program (s_temp_cache) and is removed as it
+	// quits. So Chromium takes the key that is built into it, and the store is
+	// not asked. A password-store already given is kept.
+	static void AppendLinuxPasswordStore(CefRefPtr<CefCommandLine> p_command_line)
+	{
+		static const char kPasswordStore[] = "password-store";
+		if (!p_command_line->HasSwitch(kPasswordStore))
+			p_command_line->AppendSwitchWithValue(kPasswordStore, "basic");
 	}
 	
 	// OXT-Beyond: [[ HiDPI ]] CEF on Linux takes no scale from the desktop (a

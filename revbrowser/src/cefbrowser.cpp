@@ -276,6 +276,9 @@ static CefMainArgs MCCefLinuxMainArgs(void)
 // browser the child of a stack's X window: Chromium, which takes Wayland
 // for its own windows where XDG_SESSION_TYPE is "wayland", is told X11
 // (libbrowser_cef.cpp's AppendLinuxOzonePlatform says more).
+//
+// And Chromium asks the desktop's key store for no key, which would make some
+// desktops ask their user for a password (AppendLinuxPasswordStore there).
 class MCRevBrowserCefApp : public CefApp
 {
 public:
@@ -288,6 +291,10 @@ public:
 		static const char kOzonePlatform[] = "ozone-platform";
 		if (!p_command_line->HasSwitch(kOzonePlatform))
 			p_command_line->AppendSwitchWithValue(kOzonePlatform, "x11");
+		
+		static const char kPasswordStore[] = "password-store";
+		if (!p_command_line->HasSwitch(kPasswordStore))
+			p_command_line->AppendSwitchWithValue(kPasswordStore, "basic");
 	}
 	
 	IMPLEMENT_REFCOUNTING(MCRevBrowserCefApp);
