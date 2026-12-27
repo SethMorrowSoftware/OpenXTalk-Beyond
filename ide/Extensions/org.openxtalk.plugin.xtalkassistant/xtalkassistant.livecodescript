@@ -86,6 +86,7 @@ constant kWindow = "revXTalkAssistant"
 constant kTitle = "xTalk Assistant"
 constant kCore = "org.openxtalk.plugin.xtalkassistant-core"
 constant kBuild = "org.openxtalk.plugin.xtalkassistant-build"
+constant kScripts = "org.openxtalk.plugin.xtalkassistant-scripts"
 constant kStream = "org.openxtalk.plugin.xtalkassistant-stream"
 constant kWindowBehavior = "org.openxtalk.plugin.xtalkassistant-window"
 constant kErrorHook = "org.openxtalk.plugin.xtalkassistant-errors"
@@ -482,6 +483,9 @@ private command xtaShutDown
    if xtaBridgeOn() then
       exit xtaShutDown
    end if
+   if there is a stack kScripts and the long id of stack kScripts is among the lines of xtaStacksInUse() then
+      stop using stack kScripts
+   end if
    if there is a stack kBuild and the long id of stack kBuild is among the lines of xtaStacksInUse() then
       xtaBuildCleanup
       stop using stack kBuild
@@ -516,9 +520,9 @@ private function xtaStacksInUse
    return tList
 end xtaStacksInUse
 
--- Loads the core, the libraries that build and run and that read an
--- answer as it is written, and the windows' behaviors from this stack's
--- folder.
+-- Loads the core, the libraries that build and run, that read and change
+-- scripts in parts and that read an answer as it is written, and the
+-- windows' behaviors from this stack's folder.
 private command xtaLoadParts
    local tFolder
    put xtaPluginFolder() into tFolder
@@ -535,6 +539,13 @@ private command xtaLoadParts
       start using stack kBuild
    end if
    set the _ideoverride of stack kBuild to true
+   if there is not a stack kScripts then
+      get the short name of stack (tFolder & "/xtalkassistant-scripts.livecodescript")
+   end if
+   if the long id of stack kScripts is not among the lines of xtaStacksInUse() then
+      start using stack kScripts
+   end if
+   set the _ideoverride of stack kScripts to true
    if there is not a stack kStream then
       get the short name of stack (tFolder & "/xtalkassistant-stream.livecodescript")
    end if

@@ -148,7 +148,8 @@ class PluginPackages(unittest.TestCase):
     def test_bridge_carries_the_assistant(self):
         zf = zipfile.ZipFile(io.BytesIO(self.read('org.openxtalk.plugin.mcpbridge')))
         names = zf.namelist()
-        for name in ('xtalkassistant-core.livecodescript', 'xtalkassistant-build.livecodescript', 'xtalk-guide.md'):
+        for name in ('xtalkassistant-core.livecodescript', 'xtalkassistant-build.livecodescript',
+                     'xtalkassistant-scripts.livecodescript', 'xtalk-guide.md'):
             self.assertIn('xtalkassistant/' + name, names)
         bridge = text_of(zf, 'mcpbridge.livecodescript')
         self.assertIn('constant kBundledAssistantFolder = "xtalkassistant"', bridge)

@@ -142,6 +142,7 @@ constant kProtocol = 1
 -- The assistant's libraries, by their stack names
 constant kCore = "org.openxtalk.plugin.xtalkassistant-core"
 constant kBuild = "org.openxtalk.plugin.xtalkassistant-build"
+constant kScripts = "org.openxtalk.plugin.xtalkassistant-scripts"
 constant kGuideFile = "xtalk-guide.md"
 -- The longest request line read, in bytes: a batch of 100 changes with
 -- their scripts fits many times over
@@ -225,9 +226,6 @@ constant kReadingTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stac
 constant kAnswerDialogs = "Answer Dialog,Ask Dialog"
 -- The most characters of a dialog's text that the status gives
 constant kDialogTextChars = 600
--- The most text of a script read_script gives at once (read_stack gives
--- 24,000 characters of a script, then says how many lines it left out)
-constant kScriptReadChars = 20000
 -- What the assistant's core puts after a text it cut (xtaCut): a script
 -- sent back with it was copied from a cut one
 constant kCutMark = "more lines left out)"
@@ -239,11 +237,8 @@ constant kGuideSections = "<!-- the xTalk Assistant's guide, sections 2 to 5 -->
 constant kErrorHook = "org.openxtalk.plugin.mcpbridge-errors"
 -- The stack a picture with the controls' ids is drawn in, deleted after
 constant kOverlayStack = "org.openxtalk.plugin.mcpbridge-overlay"
--- The most objects read_stack reads at once, and matches search_scripts gives
+-- The most objects read_stack reads at once
 constant kMaxReadIds = 20
-constant kMaxSearchMatches = 100
--- The most characters of a line search_scripts shows
-constant kSearchLineChars = 160
 -- set_script_from_file: the most bytes of a file (as a request's), and
 -- how much of its text the question shows where the question is answer's
 -- (OXT-Beyond's panel shows kMaxAskLongChars)
@@ -450,6 +445,9 @@ private command mcbStopParts
    mcbStopErrorHook
    put empty into sAsker
    if not mcbAssistantOn() then
+      if there is a stack kScripts and mcbInUse(kScripts) then
+         stop using stack kScripts
+      end if
       if there is a stack kBuild and mcbInUse(kBuild) then
          try
             xtaBuildCleanup
@@ -1535,9 +1533,9 @@ end mcbSameName
 --------------------------------------------------------------------------------
 -- The assistant's libraries
 
--- Loads the assistant's core and build library from its folder when they
--- are not in use: the assistant unloads them when it is turned off, while
--- the bridge may still be on
+-- Loads the assistant's core and its libraries for changes and for scripts
+-- from its folder when they are not in use: the assistant unloads them when
+-- it is turned off, while the bridge may still be on
 command mcbEnsureParts
    if not mcbInUse(kCore) then
       if there is not a stack kCore then
@@ -1560,6 +1558,16 @@ command mcbEnsureParts
       start using stack kBuild
       set the _ideoverride of stack kBuild to true
       put true into sLoadedBuild
+   end if
+   if not mcbInUse(kScripts) then
+      if there is not a stack kScripts then
+         if sAssistantFolder is empty or there is not a file (sAssistantFolder & "/xtalkassistant-scripts.livecodescript") then
+            throw "the xTalk Assistant's files are not in" && sAssistantFolder
+         end if
+         get the short name of stack (sAssistantFolder & "/xtalkassistant-scripts.livecodescript")
+      end if
+      start using stack kScripts
+      set the _ideoverride of stack kScripts to true
    end if
 end mcbEnsureParts
 
@@ -2177,7 +2185,7 @@ private function mcbToolContext
          put the long id of tTop into tTop
          -- (a stack with no window on the screen is in front of nothing)
          if not mcbIsIDEStack(tTop) and the visible of tTop is true then
-            put return & "In front:" && mcbObjectLabel(tTop) & ", on" && mcbObjectLabel(the long id of this card of tTop) & "." after tText
+            put return & "In front:" && xtaObjectLabel(tTop) & ", on" && xtaObjectLabel(the long id of this card of tTop) & "." after tText
          end if
       end if
    end if
@@ -2191,7 +2199,7 @@ private function mcbToolContext
          if mcbIsIDEStack(mcbStackOfObject(tObject)) then
             next repeat
          end if
-         put "- " & mcbObjectLabel(tObject) && "of stack" && quote & the short name of mcbStackOfObject(tObject) & quote & return after tList
+         put "- " & xtaObjectLabel(tObject) && "of stack" && quote & the short name of mcbStackOfObject(tObject) & quote & return after tList
       catch tError
       end try
    end repeat
@@ -2207,7 +2215,7 @@ private function mcbToolContext
    else if mcbIsIDEStack(mcbStackOfObject(tEditor["object"])) then
       put return & "The Script Editor shows a script of the IDE's own." after tText
    else
-      put return & "The Script Editor shows the script of" && mcbObjectLabel(tEditor["object"]) && "of stack" && \
+      put return & "The Script Editor shows the script of" && xtaObjectLabel(tEditor["object"]) && "of stack" && \
             quote & the short name of mcbStackOfObject(tEditor["object"]) & quote after tText
       if tEditor["line"] is an integer then
          put ", with the caret on line" && tEditor["line"] after tText
@@ -2493,7 +2501,7 @@ private function mcbMessageBoxText
       put tObject into tFrom
       try
          if tObject is not empty and there is a tObject then
-            put mcbObjectLabel(tObject) into tFrom
+            put xtaObjectLabel(tObject) into tFrom
             if word 1 of tObject is not "stack" then
                put " of stack" && quote & the short name of mcbStackOfObject(tObject) & quote after tFrom
             end if
@@ -2569,7 +2577,7 @@ private function mcbLastError
          "seconds ago), as the engine reported it:" & return & xtaErrorText(tErrors[tIndex]["trace"]) into tText
    if tStack is not empty and tWhere["line"] is not empty then
       try
-         put mcbScriptOf(tObject) into tScript
+         put xtaScriptOf(tObject) into tScript
       catch tError
          put empty into tScript
       end try
@@ -2810,7 +2818,7 @@ private function mcbToolLookAtCard pArguments
          return mcbResult("The stack" && quote & the short name of tStack & quote && "has no control with the id" && tId & ".", true)
       end if
       put the long id of control id tId of tStack into tObject
-      put mcbObjectLabel(tObject) into tLabel
+      put xtaObjectLabel(tObject) into tLabel
       put the width of tObject into tWidth
       put the height of tObject into tHeight
    else
@@ -2972,35 +2980,19 @@ end mcbToolDebugState
 -- edit_script changes one handler, or a range of lines that must still
 -- read as Claude read them, then sets the whole script through a batch
 -- like any other (checked, compiled, journaled, undone by undo_changes).
+-- What they do is in the library that the xTalk Assistant's tools use too
+-- (xtalkassistant-scripts.livecodescript).
 
 -- The object a tool names in pStackName: pId empty or "stack" for that
 -- stack, else the id of a card or control of it. An array with "object"
--- (a long id) and "label", or "problem".
+-- (a long id), "stack" and "label", or "problem".
 private function mcbScriptObject pStackName, pId
-   local tTarget, tStack, tResult
-   put mcbTarget(pStackName) into tTarget
-   if tTarget["problem"] is not empty then
-      put tTarget["problem"] && "list_stacks names the user's stacks." into tResult["problem"]
-      return tResult
+   local tFound
+   put xtaScriptObject(pStackName, pId, mcbWorkStack()) into tFound
+   if tFound["noStack"] is true then
+      put " list_stacks names the user's stacks." after tFound["problem"]
    end if
-   put tTarget["stack"] into tStack
-   put word 1 to -1 of pId into pId
-   if pId is empty or pId is "stack" then
-      put tStack into tResult["object"]
-   else if not mcbIsAnId(pId) then
-      put "An id is a whole number from 1, as read_stack gives it (or stack, for the stack's own script)." into tResult["problem"]
-      return tResult
-   else if there is a card id pId of tStack then
-      put the long id of card id pId of tStack into tResult["object"]
-   else if there is a control id pId of tStack then
-      put the long id of control id pId of tStack into tResult["object"]
-   else
-      put "The stack" && quote & the short name of tStack & quote && "has no card or control with the id" && pId & \
-            ". Ids repeat from stack to stack: name the substack it is in as stack." into tResult["problem"]
-      return tResult
-   end if
-   put mcbObjectLabel(tResult["object"]) into tResult["label"]
-   return tResult
+   return tFound
 end mcbScriptObject
 
 -- True when pValue can be an object's id: a whole number from 1 to the
@@ -3011,262 +3003,24 @@ private function mcbIsAnId pValue
    return pValue is an integer and pValue >= 1 and pValue <= 4294967295
 end mcbIsAnId
 
--- An object as the user would name it: its type, name and id. A stack
--- whose hcAddressing is true (every stack imported from HyperCard) names
--- its controls as HyperCard did, "card button" or "bkgnd field": the
--- type is then the second word, and a background's control is called so
-private function mcbObjectLabel pObject
-   local tName, tType
-   put the name of pObject into tName
-   put word 1 of tName into tType
-   if tType is "stack" then
-      return "the stack" && quote & the short name of pObject & quote
-   end if
-   if tType is among the items of "card,bkgnd,background" and char 1 of word 2 of tName is not quote and word 2 of tName is not "id" then
-      if tType is "card" then
-         put word 2 of tName into tType
-      else
-         put "background" && word 2 of tName into tType
-      end if
-   else if tType is "bkgnd" then
-      put "background" into tType
-   end if
-   return "the" && tType && quote & the short name of pObject & quote && "(id" && the short id of pObject & ")"
-end mcbObjectLabel
-
--- The script of pObject, or throws (a password-protected stack's cannot
--- be read)
-private function mcbScriptOf pObject
-   local tScript
-   put the script of pObject into tScript
-   replace crlf with return in tScript
-   replace numToChar(13) with return in tScript
-   return tScript
-end mcbScriptOf
-
--- The handlers of a script, one per line: kind (on, command, function,
--- getprop, setprop, before, after; "private" before it), tab, name, tab,
--- first line, tab, last line. Read from the text, so that a script that
--- does not compile has them too: a handler begins at a line whose first
--- word is its kind and ends at "end" and its name. What is inside a block
--- comment (/* to */, over as many lines as it likes) is not code: a line
--- of a header that begins "on Windows" is no handler, and neither is one
--- that was commented out.
-private function mcbHandlers pScript
-   local tLineNo, tLine, tKind, tName, tStart, tList, tWords, tInComment
-   put 0 into tLineNo
-   put false into tInComment
-   repeat for each line tLine in pScript
-      add 1 to tLineNo
-      -- Only a line that a block comment touches is read sign by sign
-      if tInComment or tLine contains "/*" then
-         put mcbLineCode(tLine, tInComment) into tLine
-      end if
-      put word 1 to -1 of tLine into tWords
-      if tName is empty then
-         if matchText(tWords, "(?i)^((?:private\s+)?(?:on|command|function|getprop|setprop|before|after))\s+([^\s(]+)", tKind, tName) then
-            put tLineNo into tStart
-            put toLower(tKind) into tKind
-            replace tab with space in tKind
-         end if
-      else if toLower(word 1 of tWords) is "end" and toLower(word 2 of tWords) is toLower(tName) then
-         put tKind & tab & tName & tab & tStart & tab & tLineNo & return after tList
-         put empty into tName
-      end if
-   end repeat
-   if tName is not empty then
-      -- Never ended: to the end of the script
-      put tKind & tab & tName & tab & tStart & tab & tLineNo & return after tList
-   end if
-   if tList is not empty then
-      delete the last char of tList
-   end if
-   return tList
-end mcbHandlers
-
--- The code of one line of a script: the line without its block comments,
--- a space where each was. xInComment says whether the line begins inside
--- one, and comes back saying whether it ends inside one. As the engine
--- reads a script: a /* inside a quoted literal opens nothing, and neither
--- does one after --, # or //, where the rest of the line is a comment
--- already, or after the backslash that carries a statement on to the next
--- line; the comment ends at the first */ after its opening slash (so /*/
--- is a whole comment), and can end on the line it began on.
-private function mcbLineCode pLine, @xInComment
-   local tOut, tAt, tLength, tChar, tPair, tEnd
-   put the number of chars of pLine into tLength
-   put 1 into tAt
-   repeat while tAt <= tLength
-      if xInComment then
-         put offset("*/", pLine, tAt - 1) into tEnd
-         if tEnd is 0 then
-            -- The rest of the line is comment
-            return tOut
-         end if
-         put false into xInComment
-         put space after tOut
-         add tEnd + 1 to tAt
-         next repeat
-      end if
-      put char tAt of pLine into tChar
-      if tChar is quote then
-         -- A literal, to its closing quote or the end of the line
-         put offset(quote, pLine, tAt) into tEnd
-         if tEnd is 0 then
-            return tOut & char tAt to -1 of pLine
-         end if
-         put char tAt to tAt + tEnd of pLine after tOut
-         add tEnd + 1 to tAt
-         next repeat
-      end if
-      put char tAt to tAt + 1 of pLine into tPair
-      if tChar is "#" or tChar is backslash or tPair is "--" or tPair is "//" then
-         return tOut
-      end if
-      if tPair is "/*" then
-         -- (its star may be the one that closes it)
-         put true into xInComment
-         add 1 to tAt
-         next repeat
-      end if
-      put tChar after tOut
-      add 1 to tAt
-   end repeat
-   return tOut
-end mcbLineCode
-
--- The lines of pHandlers named pName (any kind), one per line
-private function mcbHandlersNamed pHandlers, pName
-   local tLine, tFound
-   set the itemDelimiter to tab
-   repeat for each line tLine in pHandlers
-      if toLower(item 2 of tLine) is toLower(pName) then
-         put tLine & return after tFound
-      end if
-   end repeat
-   if tFound is not empty then
-      delete the last char of tFound
-   end if
-   return tFound
-end mcbHandlersNamed
-
--- Lines pFrom to pTo of pScript, each after its number
-private function mcbNumbered pScript, pFrom, pTo
-   local tOut, tLineNo
-   repeat with tLineNo = pFrom to pTo
-      put tLineNo & ":" && line tLineNo of pScript & return after tOut
-   end repeat
-   return tOut
-end mcbNumbered
-
 private function mcbToolReadScript pArguments
-   local tFound, tObject, tScript, tError, tHandlers, tTotal, tFrom, tTo, tName, tMatches, tLine, tText, tChars, tLineNo, tKinds
+   local tFound, tRead
    put mcbScriptObject(mcbArg(pArguments, "stack"), mcbArg(pArguments, "id")) into tFound
    if tFound["problem"] is not empty then
       return mcbResult(tFound["problem"], true)
    end if
-   put tFound["object"] into tObject
-   try
-      put mcbScriptOf(tObject) into tScript
-   catch tError
-      return mcbResult("The script of" && tFound["label"] && "cannot be read (its stack is password-protected).", true)
-   end try
-   if tScript is empty then
-      return mcbResult(tFound["label"] && "has no script.", false)
-   end if
-   put the number of lines of tScript into tTotal
-   put mcbHandlers(tScript) into tHandlers
-   set the itemDelimiter to tab
-   put word 1 to -1 of mcbArg(pArguments, "handler") into tName
-   if tName is not empty then
-      put mcbHandlersNamed(tHandlers, tName) into tMatches
-      if tMatches is empty then
-         return mcbResult("The script of" && tFound["label"] && "has no handler named" && quote & tName & quote & ". Its handlers:" & return & \
-               mcbHandlerIndex(tHandlers), true)
-      end if
-      put "The script of" && tFound["label"] & "," && tTotal && "lines; the handler" && tName & ":" & return into tText
-      repeat for each line tLine in tMatches
-         put mcbNumbered(tScript, item 3 of tLine, item 4 of tLine) after tText
-      end repeat
-      delete the last char of tText
-      return mcbResult(tText, false)
-   end if
-   put mcbArg(pArguments, "from_line") into tFrom
-   put mcbArg(pArguments, "to_line") into tTo
-   if tFrom is empty then
-      put 1 into tFrom
-   end if
-   if tTo is empty then
-      put tTotal into tTo
-   end if
-   if tFrom is not an integer or tTo is not an integer or tFrom < 1 or tTo < tFrom then
-      return mcbResult("from_line and to_line are line numbers, from 1, with to_line not before from_line.", true)
-   end if
-   if tFrom > tTotal then
-      return mcbResult("The script of" && tFound["label"] && "has" && tTotal && "lines.", true)
-   end if
-   put min(tTo, tTotal) into tTo
-   -- At most kScriptReadChars at once, whole lines (one line at least)
-   put 0 into tChars
-   repeat with tLineNo = tFrom to tTo
-      add the number of chars of line tLineNo of tScript + 8 to tChars
-      if tChars > kScriptReadChars and tLineNo > tFrom then
-         put tLineNo - 1 into tTo
-         exit repeat
-      end if
-   end repeat
-   put "The script of" && tFound["label"] & "," && tTotal && "lines." into tText
-   if tFrom is 1 and tHandlers is not empty then
-      put return & "Its handlers:" & return & mcbHandlerIndex(tHandlers) after tText
-   end if
-   put return & "Lines" && tFrom && "to" && tTo & ":" & return & mcbNumbered(tScript, tFrom, tTo) after tText
-   delete the last char of tText
-   if tTo < tTotal then
-      put return & "(" & tTotal - tTo && "more lines: read on with from_line" && tTo + 1 & ".)" after tText
-   end if
-   return mcbResult(tText, false)
+   put xtaReadScript(tFound, pArguments) into tRead
+   return mcbResult(tRead["text"], tRead["ok"] is not true)
 end mcbToolReadScript
-
--- The handlers, one per line, for Claude: "on mouseUp, lines 3 to 9"
-private function mcbHandlerIndex pHandlers
-   local tLine, tOut
-   set the itemDelimiter to tab
-   repeat for each line tLine in pHandlers
-      put "- " & item 1 of tLine && item 2 of tLine & ", lines" && item 3 of tLine && "to" && item 4 of tLine & return after tOut
-   end repeat
-   if tOut is empty then
-      return "(none)"
-   end if
-   delete the last char of tOut
-   return tOut
-end mcbHandlerIndex
 
 -- Finds pArguments' text (or with regex, a pattern) in the scripts of the
 -- user's stacks: that stack's main stack and its substacks, or every
--- stack of the user's open when none is named. Each line found with its
--- object, line number and the handler it is in; case is ignored.
+-- stack of the user's open when none is named
 private function mcbToolSearchScripts pArguments
-   local tText, tRegex, tTarget, tStacks, tStack, tName, tObjects, tObject, tSeen, tList, tError, tLine, \
-         tFound, tCount, tShown, tOut, tLocked, tCard, tCtl
-   put mcbArg(pArguments, "text") into tText
-   if tText is empty then
-      return mcbResult("Give the text to find.", true)
-   end if
-   put mcbArg(pArguments, "regex") is "true" into tRegex
-   if tRegex then
-      -- Case is ignored, as the tool says, unless the pattern begins by
-      -- setting flags of its own ((?i), (?-i), (?s), (?m-i:...)). Any
-      -- other pattern that begins "(?", such as (?:a|b), was left as it
-      -- was, and so took the case into account without a word.
-      if not matchText(tText, "^\(\?[imsxUXJ-]+[):]") then
-         put "(?i)" & tText into tText
-      end if
-      try
-         get matchText("", tText)
-      catch tError
-         return mcbResult("The text is not a regular expression that can be read: look for a bracket that is not closed, or a sign such as ( [ * + ? that needs a backslash before it. " & \
-               "To find the text just as it is written, leave regex out.", true)
-      end try
+   local tPattern, tTarget, tStacks, tName, tFound
+   put xtaSearchPattern(pArguments) into tPattern
+   if tPattern["problem"] is not empty then
+      return mcbResult(tPattern["problem"], true)
    end if
    if word 1 to -1 of mcbArg(pArguments, "stack") is empty then
       repeat for each line tName in the mainStacks
@@ -3286,110 +3040,9 @@ private function mcbToolSearchScripts pArguments
       end if
       put mcbMainStackOf(tTarget["stack"]) & return into tStacks
    end if
-   -- Every object with a script: each stack, its cards, their controls
-   repeat for each line tStack in tStacks
-      put tStack & return after tObjects
-      repeat for each line tName in the substacks of tStack
-         put the long id of stack tName of tStack & return after tObjects
-      end repeat
-   end repeat
-   put 0 into tCount
-   put 0 into tShown
-   repeat for each line tStack in tObjects
-      if word 1 of tStack is not "stack" then
-         next repeat
-      end if
-      put tStack & return into tList
-      repeat with tCard = 1 to the number of cards of tStack
-         put the long id of card tCard of tStack & return after tList
-         repeat with tCtl = 1 to the number of controls of card tCard of tStack
-            put the long id of control tCtl of card tCard of tStack & return after tList
-         end repeat
-      end repeat
-      repeat for each line tObject in tList
-         if tSeen[tObject] is true then
-            next repeat
-         end if
-         put true into tSeen[tObject]
-         try
-            put mcbScriptSearched(tObject, tText, tRegex) into tFound
-         catch tError
-            put quote & the short name of tStack & quote & ", " after tLocked
-            exit repeat
-         end try
-         repeat for each line tLine in tFound
-            add 1 to tCount
-            if tShown < kMaxSearchMatches then
-               add 1 to tShown
-               put "- " & mcbObjectLabel(tObject) after tOut
-               if word 1 of tObject is not "stack" then
-                  put " of stack" && quote & the short name of mcbStackOfObject(tObject) & quote after tOut
-               end if
-               put ", " & tLine & return after tOut
-            end if
-         end repeat
-      end repeat
-   end repeat
-   if tCount is 0 then
-      put "No script contains" && quote & mcbArg(pArguments, "text") & quote & "." into tOut
-   else
-      put "Found in" && tCount && "lines (the handler each is in after its number):" & return before tOut
-      delete the last char of tOut
-      if tCount > tShown then
-         put return & "(" & tCount - tShown && "more lines found: search for something narrower.)" after tOut
-      end if
-   end if
-   if tLocked is not empty then
-      put return & "Not searched (password-protected):" && char 1 to -3 of tLocked & "." after tOut
-   end if
-   return mcbResult(tOut, false)
+   put xtaSearchScripts(tPattern, tStacks) into tFound
+   return mcbResult(tFound["text"], false)
 end mcbToolSearchScripts
-
--- The lines of pObject's script holding pText (a regular expression when
--- pRegex), one per line: "line N (in on mouseUp): the line"; a line
--- that begins the handler named pText says "defines it". Throws for a
--- password-protected stack.
-private function mcbScriptSearched pObject, pText, pRegex
-   local tScript, tHandlers, tLineNo, tLine, tOut, tHandler, tIn, tHit
-   put mcbScriptOf(pObject) into tScript
-   if tScript is empty then
-      return empty
-   end if
-   if not pRegex and not (pText is in tScript) then
-      return empty
-   end if
-   put mcbHandlers(tScript) into tHandlers
-   set the itemDelimiter to tab
-   put 0 into tLineNo
-   repeat for each line tLine in tScript
-      add 1 to tLineNo
-      if pRegex then
-         put matchText(tLine, pText) into tHit
-      else
-         put pText is in tLine into tHit
-      end if
-      if not tHit then
-         next repeat
-      end if
-      put empty into tIn
-      repeat for each line tHandler in tHandlers
-         if tLineNo >= item 3 of tHandler and tLineNo <= item 4 of tHandler then
-            put " (in" && item 1 of tHandler && item 2 of tHandler into tIn
-            if tLineNo is item 3 of tHandler and toLower(item 2 of tHandler) is toLower(word 1 to -1 of pText) then
-               put ", defines it" after tIn
-            end if
-            put ")" after tIn
-            exit repeat
-         end if
-      end repeat
-      put word 1 to -1 of tLine into tLine
-      if the number of chars of tLine > kSearchLineChars then
-         put char 1 to kSearchLineChars of tLine & "..." into tLine
-      end if
-      put "line" && tLineNo & tIn & ":" && tLine & return after tOut
-   end repeat
-   return tOut
-end mcbScriptSearched
 
 -- Changes part of a script: the handler named (replaced by code, which is
 -- that handler whole; added at the end when the script has none of that
@@ -3397,127 +3050,16 @@ end mcbScriptSearched
 -- by code, when they still read as old_text). The whole script is then
 -- set by a batch of one change, as make_changes sets one.
 private function mcbToolEditScript pArguments
-   local tFound, tObject, tScript, tError, tHandlers, tName, tMatches, tCode, tDelete, tFrom, tTo, tOld, tNew, tTotal, tCodeHandlers
-   local tWhat, tBatch, tPlan, tApplied, tId, tCurrent
+   local tFound, tEdit, tPlan, tApplied
    put mcbScriptObject(mcbArg(pArguments, "stack"), mcbArg(pArguments, "id")) into tFound
    if tFound["problem"] is not empty then
       return mcbResult("Nothing was changed:" && tFound["problem"], true)
    end if
-   put tFound["object"] into tObject
-   try
-      put mcbScriptOf(tObject) into tScript
-   catch tError
-      return mcbResult("Nothing was changed: the script of" && tFound["label"] && "cannot be read (its stack is password-protected).", true)
-   end try
-   put the number of lines of tScript into tTotal
-   put xtaJsonText(xtaJsonMember(pArguments, "code")) into tCode
-   replace crlf with return in tCode
-   replace numToChar(13) with return in tCode
-   if the last char of tCode is return then
-      delete the last char of tCode
+   put xtaScriptEditPlan(tFound, pArguments) into tEdit
+   if tEdit["ok"] is not true then
+      return mcbResult("Nothing was changed:" && tEdit["problem"], true)
    end if
-   put (mcbArg(pArguments, "delete") is true) into tDelete
-   put word 1 to -1 of mcbArg(pArguments, "handler") into tName
-   set the itemDelimiter to tab
-   if tName is not empty then
-      put mcbHandlers(tScript) into tHandlers
-      put mcbHandlersNamed(tHandlers, tName) into tMatches
-      if the number of lines of tMatches > 1 then
-         return mcbResult("Nothing was changed: the script of" && tFound["label"] && "has more than one handler named" && quote & tName & quote & \
-               " (" & mcbHandlerIndex(tMatches) & "). Change one by its lines: from_line, to_line and old_text.", true)
-      end if
-      if tDelete then
-         if tMatches is empty then
-            return mcbResult("Nothing was changed: the script of" && tFound["label"] && "has no handler named" && quote & tName & quote & ".", true)
-         end if
-         put item 3 of tMatches into tFrom
-         put item 4 of tMatches into tTo
-         -- An empty line after it goes with it
-         if tTo < tTotal and word 1 to -1 of line tTo + 1 of tScript is empty then
-            add 1 to tTo
-         end if
-         put mcbScriptWithout(tScript, tFrom, tTo) into tNew
-         put "Deleted the handler" && tName && "from the script of" && tFound["label"] into tWhat
-      else
-         if word 1 to -1 of tCode is empty then
-            return mcbResult("Nothing was changed: give the handler's new text as code (the whole handler, from its first line to its end line), " & \
-                  "or delete: true to delete it.", true)
-         end if
-         put mcbHandlers(tCode) into tCodeHandlers
-         if the number of lines of tCodeHandlers is not 1 or toLower(item 2 of tCodeHandlers) is not toLower(tName) \
-               or item 3 of tCodeHandlers is not 1 or item 4 of tCodeHandlers is not the number of lines of tCode then
-            return mcbResult("Nothing was changed: code must be the one handler" && tName & ", whole, from its first line to its end line, and nothing else. " & \
-                  "To add other handlers, edit them one at a time; to change other lines, use from_line, to_line and old_text.", true)
-         end if
-         if tMatches is empty then
-            if tScript is empty then
-               put tCode into tNew
-            else
-               put tScript into tNew
-               if word 1 to -1 of line -1 of tNew is not empty then
-                  put return after tNew
-               end if
-               put return & tCode after tNew
-            end if
-            put "Added the handler" && tName && "to the script of" && tFound["label"] into tWhat
-         else
-            put mcbScriptReplacing(tScript, item 3 of tMatches, item 4 of tMatches, tCode) into tNew
-            put "Replaced the handler" && tName && "in the script of" && tFound["label"] into tWhat
-         end if
-      end if
-   else
-      put mcbArg(pArguments, "from_line") into tFrom
-      put mcbArg(pArguments, "to_line") into tTo
-      if tFrom is empty and tTo is empty then
-         return mcbResult("Nothing was changed: name the handler, or give from_line, to_line and old_text.", true)
-      end if
-      if tFrom is not an integer or tTo is not an integer or tFrom < 1 or tTo < tFrom or tTo > tTotal then
-         return mcbResult("Nothing was changed: from_line and to_line are line numbers of the script (it has" && tTotal && \
-               "lines), with to_line not before from_line.", true)
-      end if
-      if xtaJsonType(xtaJsonMember(pArguments, "old_text")) is not "string" then
-         return mcbResult("Nothing was changed: give old_text, lines" && tFrom && "to" && tTo && "as you read them (without their numbers), " & \
-               "so that a script changed since is not changed in the wrong place.", true)
-      end if
-      put xtaJsonText(xtaJsonMember(pArguments, "old_text")) into tOld
-      replace crlf with return in tOld
-      replace numToChar(13) with return in tOld
-      if the last char of tOld is return then
-         delete the last char of tOld
-      end if
-      put line tFrom to tTo of tScript into tCurrent
-      if not mcbSameText(tOld, tCurrent) then
-         return mcbResult("Nothing was changed: lines" && tFrom && "to" && tTo && "of the script of" && tFound["label"] && \
-               "do not read as old_text (the script changed, or the lines are not those). They read:" & return & \
-               mcbNumbered(tScript, tFrom, tTo) & "Read the script again (read_script) and send the edit again.", true)
-      end if
-      if tDelete or xtaJsonType(xtaJsonMember(pArguments, "code")) is not "string" then
-         if not tDelete then
-            return mcbResult("Nothing was changed: give the new lines as code (an empty string deletes the lines), or delete: true.", true)
-         end if
-         put empty into tCode
-      end if
-      if tCode is empty then
-         put mcbScriptWithout(tScript, tFrom, tTo) into tNew
-         put "Deleted lines" && tFrom && "to" && tTo && "of the script of" && tFound["label"] into tWhat
-      else
-         put mcbScriptReplacing(tScript, tFrom, tTo, tCode) into tNew
-         put "Replaced lines" && tFrom && "to" && tTo && "of the script of" && tFound["label"] && "with" && \
-               the number of lines of tCode && "line(s)" into tWhat
-      end if
-   end if
-
-   -- The whole script, set by a batch of one change: checked and compiled
-   -- first, then made and journaled as make_changes makes a change
-   if word 1 of the name of tObject is "stack" then
-      put mcbJsonString("stack") into tId
-   else
-      put the short id of tObject into tId
-   end if
-   put "{" & mcbJsonString("stack") & ":" & mcbJsonString(mcbArg(pArguments, "stack")) & "," & \
-         mcbJsonString("changes") & ":[{" & mcbJsonString("action") & ":" & mcbJsonString("set") & "," & \
-         mcbJsonString("object") & ":" & tId & "," & mcbJsonString("script") & ":" & mcbJsonString(tNew) & "}]}" into tBatch
-   put xtaBuildPlan(xtaJsonParse(tBatch), mcbWorkStack()) into tPlan
+   put xtaBuildPlan(tEdit["batch"], tEdit["stack"]) into tPlan
    if tPlan["ok"] is not true then
       return mcbResult("Nothing was changed: with this edit, the script would have mistakes (line numbers are those of the whole script after the edit):" & \
             return & tPlan["problems"], true)
@@ -3526,61 +3068,9 @@ private function mcbToolEditScript pArguments
    if tApplied["ok"] is not true then
       return mcbResult(tApplied["error"], true)
    end if
-   return mcbResult(tWhat & ". The script now has" && the number of lines of tNew && "lines (line numbers after the edit have moved: read again before another edit by lines)." & \
+   return mcbResult(tEdit["what"] & ". The script now has" && the number of lines of tEdit["new"] && "lines (line numbers after the edit have moved: read again before another edit by lines)." & \
          return & mcbHowToUndo(tApplied["entry"], "it back"), false)
 end mcbToolEditScript
-
--- pScript without lines pFrom to pTo
-private function mcbScriptWithout pScript, pFrom, pTo
-   local tBefore, tAfter
-   if pFrom > 1 then
-      put line 1 to pFrom - 1 of pScript into tBefore
-   end if
-   if pTo < the number of lines of pScript then
-      put line pTo + 1 to -1 of pScript into tAfter
-   end if
-   if tBefore is empty then
-      return tAfter
-   end if
-   if tAfter is empty then
-      return tBefore
-   end if
-   return tBefore & return & tAfter
-end mcbScriptWithout
-
--- pScript with lines pFrom to pTo replaced by pCode
-private function mcbScriptReplacing pScript, pFrom, pTo, pCode
-   local tOut
-   if pFrom > 1 then
-      put line 1 to pFrom - 1 of pScript & return into tOut
-   end if
-   put pCode after tOut
-   if pTo < the number of lines of pScript then
-      put return & line pTo + 1 to -1 of pScript after tOut
-   end if
-   return tOut
-end mcbScriptReplacing
-
--- Two texts the same, line for line, but for spaces at the ends of lines,
--- and with case counted
-private function mcbSameText pA, pB
-   local tLine, tA, tB
-   set the caseSensitive to true
-   repeat for each line tLine in pA
-      put mcbTrimEnd(tLine) & return after tA
-   end repeat
-   repeat for each line tLine in pB
-      put mcbTrimEnd(tLine) & return after tB
-   end repeat
-   return ("t" & tA) is ("t" & tB)
-end mcbSameText
-
-private function mcbTrimEnd pLine
-   repeat while the number of chars of pLine > 0 and (the last char of pLine is space or the last char of pLine is tab)
-      delete the last char of pLine
-   end repeat
-   return pLine
-end mcbTrimEnd
 
 --------------------------------------------------------------------------------
 -- The tools that change, run and save
@@ -4587,7 +4077,7 @@ private function mcbToolSetScriptFromFile pArguments
    end if
    put tFound["object"] into tObject
    try
-      put mcbScriptOf(tObject) into tOld
+      put xtaScriptOf(tObject) into tOld
    catch tError
       return mcbResult("Nothing was changed: the script of" && tFound["label"] && "cannot be read (its stack is password-protected).", true)
    end try
@@ -4811,7 +4301,7 @@ private function mcbWaitLook pStackName, pId, pMode, pNeedle, pProperty
          put "the card or control with the id" && pId && "of stack" && quote & the short name of tStack & quote into tNamed
       end if
       if tObject is not empty then
-         put mcbObjectLabel(tObject) into tNamed
+         put xtaObjectLabel(tObject) into tNamed
          if pId is not empty then
             put " of stack" && quote & the short name of tStack & quote after tNamed
          end if
@@ -5240,13 +4730,13 @@ private function mcbPausedText
          "in" && mcbLabelOf(tState["object"]) & "."
 end mcbPausedText
 
--- mcbObjectLabel of an object that may be gone (then its reference as it
+-- xtaObjectLabel of an object that may be gone (then its reference as it
 -- was given)
 private function mcbLabelOf pObject
    local tError
    try
       if pObject is not empty and there is a pObject then
-         return mcbObjectLabel(the long id of pObject)
+         return xtaObjectLabel(the long id of pObject)
       end if
    catch tError
    end try
@@ -5314,7 +4804,7 @@ private function mcbDialogCaller
    put false into tResult["user"]
    try
       if tContext["object"] is not empty and there is a tContext["object"] then
-         put tContext["handler"] && "in" && mcbObjectLabel(the long id of tContext["object"]) into tResult["label"]
+         put tContext["handler"] && "in" && xtaObjectLabel(the long id of tContext["object"]) into tResult["label"]
          put not mcbIsIDEStack(mcbStackOfObject(the long id of tContext["object"])) into tResult["user"]
       end if
    catch tError

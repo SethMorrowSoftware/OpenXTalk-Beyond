@@ -1,0 +1,333 @@
+script "TestXTalkAssistantScripts"
+-- OXT-Beyond: tests of the library that reads, searches and changes scripts
+-- in parts, for the xTalk Assistant and the xTalk MCP Bridge
+-- (ide/Extensions/org.openxtalk.plugin.xtalkassistant/xtalkassistant-scripts.livecodescript),
+-- loaded with the core and the build library as the plugins load it. What
+-- the bridge's tools say with it is tested in tests/lcs/mcpbridge/tools,
+-- and what the assistant's do in plugin, beside this file. Here: that a
+-- part of a script is what was asked for, that an edit changes the lines it
+-- names and no other, and that what is different between two scripts is
+-- told whole, in order and with the lines' numbers.
+
+constant kUserStack = "xtaTestScripts"
+
+on TestSetup
+   local tFolder
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.xtalkassistant" into tFolder
+   start using stack (tFolder & "/xtalkassistant-core.livecodescript")
+   start using stack (tFolder & "/xtalkassistant-build.livecodescript")
+   start using stack (tFolder & "/xtalkassistant-scripts.livecodescript")
+end TestSetup
+
+on TestTeardown
+   if there is a stack kUserStack then
+      delete stack kUserStack
+   end if
+end TestTeardown
+
+-- A stack with a button "Go", whose script is pScript
+private function TestStackWith pScript
+   lock messages
+   create invisible stack kUserStack
+   create button "Go" in card 1 of stack kUserStack
+   unlock messages
+   set the script of button "Go" of card 1 of stack kUserStack to pScript
+   return the long id of stack kUserStack
+end TestStackWith
+
+-- The script of the button "Go" of pStack, without the return the engine
+-- ends a script with
+private function TestScriptOf pStack
+   local tScript
+   put the script of button "Go" of pStack into tScript
+   if the last char of tScript is return then
+      delete the last char of tScript
+   end if
+   return tScript
+end TestScriptOf
+
+-- What a tool is given for the button "Go" of pStack
+private function TestFound pStack
+   return xtaScriptObject("", the short id of button "Go" of pStack, pStack)
+end TestFound
+
+-- A call's input: pText with quotes for its backquotes
+private function TestInput pText
+   replace "`" with quote in pText
+   return xtaJsonParse(pText)
+end TestInput
+
+-- pText with a new line wherever it has a bar
+private function TestLines pText
+   replace "|" with return in pText
+   return pText
+end TestLines
+
+-- What xtaScriptDiff finds, as text: a line for each entry, with its kind,
+-- the two numbers and the text
+private function TestDiffText pOld, pNew, pContext
+   local tDiff, tIndex, tText
+   put xtaScriptDiff(TestLines(pOld), TestLines(pNew), pContext) into tDiff
+   repeat with tIndex = 1 to tDiff["count"]
+      put tDiff["lines"][tIndex]["kind"] & tDiff["lines"][tIndex]["old"] & slash & tDiff["lines"][tIndex]["new"] & ":" & \
+            tDiff["lines"][tIndex]["text"] & "|" after tText
+   end repeat
+   return "+" & tDiff["added"] && "-" & tDiff["removed"] && tText
+end TestDiffText
+
+private function TestSame pA, pB
+   set the caseSensitive to true
+   return ("t" & pA) is ("t" & pB)
+end TestSame
+
+--------------------------------------------------------------------------------
+-- The object, and reading
+
+on TestTheObjectAToolNames
+   local tStack, tFound
+   put TestStackWith(TestLines("on mouseUp|end mouseUp")) into tStack
+   put TestFound(tStack) into tFound
+   TestAssert "a control by its id", tFound["object"] is the long id of button "Go" of tStack and tFound["stack"] is tStack \
+         and tFound["label"] begins with ("the button" && quote & "Go" & quote) and tFound["problem"] is empty
+   put xtaScriptObject(kUserStack, "stack", empty) into tFound
+   TestAssert "the stack itself", tFound["object"] is tStack and tFound["label"] is ("the stack" && quote & kUserStack & quote)
+   put xtaScriptObject("", 0, tStack) into tFound
+   TestAssert "no object has the id 0", tFound["object"] is empty and tFound["problem"] contains "whole number from 1" and tFound["noStack"] is not true
+   put xtaScriptObject("", 98765, tStack) into tFound
+   TestAssert "an id that is not there", tFound["object"] is empty and tFound["problem"] contains "no card or control with the id 98765"
+   put xtaScriptObject("xtaTestNoSuchStack", "", tStack) into tFound
+   TestAssert "a stack that is not there is said to be the problem", tFound["noStack"] is true and tFound["problem"] is not empty
+end TestTheObjectAToolNames
+
+on TestReadingPartOfAScript
+   local tStack, tRead
+   put TestStackWith(TestLines("local sA||on mouseUp|  beep|end mouseUp||function two|  return 2|end two|")) into tStack
+   put xtaReadScript(TestFound(tStack), TestInput("{`handler`:`TWO`}")) into tRead
+   TestDiagnostic tRead["text"]
+   TestAssert "a handler by its name", tRead["ok"] is true and tRead["text"] contains TestLines("7: function two|8:   return 2|9: end two")
+   TestAssert "and nothing else of the script", not (tRead["text"] contains "beep")
+   TestAssert "with the lines it is", tRead["ranges"] is ("7,9" & return)
+   put xtaReadScript(TestFound(tStack), TestInput("{`from_line`:2,`to_line`:4}")) into tRead
+   TestAssert "lines, the empty one at the start too", tRead["ok"] is true and tRead["text"] contains TestLines("Lines 2 to 4:|2: |3: on mouseUp|4:   beep")
+   TestAssert "it says there is more", tRead["text"] contains "read on with from_line 5"
+   put xtaReadScript(TestFound(tStack), TestInput("{`from_line`:5,`to_line`:6}")) into tRead
+   TestAssert "an empty line at the end of the part is there", tRead["text"] contains TestLines("5: end mouseUp|6: |(3 more lines")
+   put xtaReadScript(TestFound(tStack), TestInput("{}")) into tRead
+   TestAssert "the whole, with its handlers first", tRead["text"] contains TestLines("Its handlers:|- on mouseUp, lines 3 to 5|- function two, lines 7 to 9|Lines 1 to 9:|1: local sA")
+   put xtaReadScript(TestFound(tStack), TestInput("{`handler`:`three`}")) into tRead
+   TestAssert "a handler that is not there: those that are", tRead["ok"] is false and tRead["text"] contains "- on mouseUp, lines 3 to 5"
+   put xtaReadScript(TestFound(tStack), TestInput("{`from_line`:40}")) into tRead
+   TestAssert "past the end", tRead["ok"] is false and tRead["text"] contains "has 9 lines"
+end TestReadingPartOfAScript
+
+on TestALongScriptIsReadInWholeLines
+   local tStack, tScript, tIndex, tRead, tNext, tAll, tLine, tParts
+   repeat with tIndex = 1 to 1200
+      put "on number" & tIndex & return & "  -- " & tIndex & " of a script that is too long for one answer" & return & "end number" & tIndex & return after tScript
+   end repeat
+   put TestStackWith(tScript) into tStack
+   put 1 into tNext
+   put 0 into tParts
+   repeat while tNext is not empty and tParts < 40
+      add 1 to tParts
+      put xtaReadScript(TestFound(tStack), TestInput("{`from_line`:" & tNext & "}")) into tRead
+      repeat for each line tLine in tRead["text"]
+         if word 1 of tLine is (tNext & ":") then
+            put char (offset(":", tLine) + 2) to -1 of tLine & return after tAll
+            add 1 to tNext
+         end if
+      end repeat
+      if tNext is not tRead["to"] + 1 then
+         exit repeat
+      end if
+      if tRead["to"] is 3600 then
+         put empty into tNext
+      end if
+   end repeat
+   TestAssert "its parts follow on from each other", tNext is empty and tParts > 3
+   TestAssert "and are the script", TestSame(tAll, tScript)
+end TestALongScriptIsReadInWholeLines
+
+--------------------------------------------------------------------------------
+-- An edit
+
+on TestAnEditOfAHandler
+   local tStack, tScript, tEdit, tPlan
+   put TestLines("local sA||on mouseUp|  beep|end mouseUp||function two|  return 2|end two") into tScript
+   put TestStackWith(tScript) into tStack
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`mouseUp`,`code`:`on mouseUp pButton\n  put pButton\nend mouseUp\n`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "a handler in place of the one of its name", tEdit["ok"] is true and \
+         TestSame(tEdit["new"], TestLines("local sA||on mouseUp pButton|  put pButton|end mouseUp||function two|  return 2|end two"))
+   TestAssert "what the script was, and the handler", TestSame(line 1 to -1 of tEdit["old"], tScript) and tEdit["handler"] is "mouseUp" \
+         and TestSame(tEdit["was"], TestLines("on mouseUp|  beep|end mouseUp"))
+   TestAssert "as a question asks it, and as it is told", tEdit["ask"] begins with "Change the handler mouseUp in the script of the button" \
+         and tEdit["what"] begins with "Replaced the handler mouseUp in the script of the button"
+   -- Nothing is changed until the batch is applied
+   TestAssert "nothing is changed yet", TestSame(TestScriptOf(tStack), tScript)
+   put xtaBuildPlan(tEdit["batch"], tEdit["stack"]) into tPlan
+   TestDiagnostic tPlan["problems"]
+   get xtaBuildApply(tPlan)
+   TestAssert "the batch sets the script", tPlan["ok"] is true and TestSame(TestScriptOf(tStack), tEdit["new"])
+
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`three`,`code`:`on three\nend three`}")) into tEdit
+   TestAssert "one the script has not goes to its end", tEdit["ok"] is true and tEdit["new"] ends with TestLines("end two||on three|end three") \
+         and tEdit["was"] is empty and tEdit["ask"] begins with "Add the handler three to the script of"
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`mouseUp`,`delete`:true}")) into tEdit
+   TestAssert "one deleted goes with the empty line after it", TestSame(tEdit["new"], TestLines("local sA||function two|  return 2|end two")) \
+         and tEdit["ask"] begins with "Delete the handler mouseUp from the script of"
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`mouseUp`,`code`:`on mouseUp\nend mouseUp\non more\nend more`}")) into tEdit
+   TestAssert "code with two handlers is refused", tEdit["ok"] is false and tEdit["problem"] contains "code must be the one handler mouseUp" and tEdit["batch"] is empty
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`mouseUp`}")) into tEdit
+   TestAssert "and none at all", tEdit["ok"] is false and tEdit["problem"] contains "give the handler's new text as code"
+   xtaBuildCleanup
+end TestAnEditOfAHandler
+
+on TestAnEditOfLines
+   local tStack, tScript, tEdit
+   put TestLines("local sA||on mouseUp|  beep|end mouseUp") into tScript
+   put TestStackWith(tScript) into tStack
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:1,`old_text`:`local sA  `,`code`:`local sA, sB`}")) into tEdit
+   TestAssert "lines that read as told, but for spaces at their ends", tEdit["ok"] is true \
+         and TestSame(tEdit["new"], TestLines("local sA, sB||on mouseUp|  beep|end mouseUp")) and tEdit["handler"] is empty
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:1,`old_text`:`local SA`,`code`:`local sB`}")) into tEdit
+   TestAssert "lines that read otherwise, even in their case, are left", tEdit["ok"] is false and tEdit["problem"] contains "1: local sA"
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:2,`old_text`:`local sA\n`,`code`:``}")) into tEdit
+   TestAssert "an empty code deletes them", tEdit["ok"] is true and TestSame(tEdit["new"], TestLines("on mouseUp|  beep|end mouseUp"))
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:1,`code`:`x`}")) into tEdit
+   TestAssert "no old_text, no edit", tEdit["ok"] is false and tEdit["problem"] contains "give old_text"
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:4,`to_line`:9,`old_text`:`x`,`code`:`x`}")) into tEdit
+   TestAssert "past the end", tEdit["ok"] is false and tEdit["problem"] contains "it has 5 lines"
+end TestAnEditOfLines
+
+on TestSearchingScripts
+   local tStack, tFound, tPattern
+   put TestStackWith(TestLines("on mouseUp|  doThing 1|end mouseUp||on doThing|end doThing")) into tStack
+   put xtaSearchPattern(TestInput("{`text`:`DOTHING`}")) into tPattern
+   put xtaSearchScripts(tPattern, tStack) into tFound
+   TestDiagnostic tFound["text"]
+   TestAssert "each line, with where it is", tFound["count"] is 3 and tFound["text"] contains "line 2 (in on mouseUp): doThing 1" \
+         and tFound["text"] contains "line 5 (in on doThing, defines it)"
+   put xtaSearchPattern(TestInput("{`text`:``}")) into tPattern
+   TestAssert "nothing to find", tPattern["problem"] is "Give the text to find."
+   put xtaSearchPattern(TestInput("{`text`:`(`,`regex`:true}")) into tPattern
+   TestAssert "a pattern that cannot be read", tPattern["problem"] contains "not a regular expression"
+end TestSearchingScripts
+
+--------------------------------------------------------------------------------
+-- What is different
+
+on TestWhatIsDifferent
+   TestAssert "nothing", TestDiffText("a|b", "a|b") is "+0 -0 "
+   TestAssert "nothing, twice nothing", TestDiffText("", "") is "+0 -0 "
+   TestAssert "a line for another", TestDiffText("a|b|c", "a|x|c") is "+1 -1  1/1:a|-2/:b|+/2:x| 3/3:c|"
+   TestAssert "a line put in", TestDiffText("a|c", "a|b|c") is "+1 -0  1/1:a|+/2:b| 2/3:c|"
+   TestAssert "a line taken out", TestDiffText("a|b|c", "a|c") is "+0 -1  1/1:a|-2/:b| 3/2:c|"
+   TestAssert "a new script", TestDiffText("", "a||b") is "+3 -0 +/1:a|+/2:|+/3:b|"
+   TestAssert "a script emptied", TestDiffText("a|b", "") is "+0 -2 -1/:a|-2/:b|"
+   -- All that is taken out of one place comes before what is put in there
+   TestAssert "the old lines first, then the new", TestDiffText("a|b|c|d", "a|x|y|d") is "+2 -2  1/1:a|-2/:b|-3/:c|+/2:x|+/3:y| 4/4:d|"
+end TestWhatIsDifferent
+
+on TestLinesAreComparedAsText
+   TestAssert "a case is a difference", TestDiffText("put 1 into tA", "put 1 into ta") begins with "+1 -1"
+   TestAssert "so is how a number is written", TestDiffText("1.0", "1") begins with "+1 -1"
+   TestAssert "and the spaces before a line", TestDiffText("  beep", "   beep") begins with "+1 -1"
+   TestAssert "a tab is not lost", TestDiffText("a", "a" & tab & "b") is ("+1 -1 -1/:a|+/1:a" & tab & "b|")
+end TestLinesAreComparedAsText
+
+on TestAChangeIsShownWithTheLinesAroundIt
+   local tOld, tNew, tText
+   put "on a|  1|  2|  3|  4|  5|  6|  7|  8|  9|end a||on b|  10|end b" into tOld
+   put tOld into tNew
+   replace "  8" with "  80" in tNew
+   put TestDiffText(tOld, tNew) into tText
+   TestDiagnostic tText
+   TestAssert "three lines before and after, and where they are", \
+         tText is "+1 -1 @6/6:Line 6, in on a| 6/6:  5| 7/7:  6| 8/8:  7|-9/:  8|+/9:  80| 10/10:  9| 11/11:end a| 12/12:|"
+   TestAssert "one line, when that is asked", TestDiffText(tOld, tNew, 1) is "+1 -1 @8/8:Line 8, in on a| 8/8:  7|-9/:  8|+/9:  80| 10/10:  9|"
+   -- Two changes far apart, the second in no handler
+   put "local sX||" before tNew
+   put tNew & "||local sY" into tNew
+   put TestDiffText(tOld, tNew, 1) into tText
+   TestDiagnostic tText
+   TestAssert "each part with its place", tText is "+5 -1 +/1:local sX|+/2:| 1/3:on a|@8/10:Line 10, in on a| 8/10:  7|-9/:  8|+/11:  80| 10/12:  9|@15/17:Line 17, in on b| 15/17:end b|+/18:|+/19:local sY|"
+end TestAChangeIsShownWithTheLinesAroundIt
+
+-- A handler is compared with itself: one put in before others that are
+-- alike is not told as changes in each of them
+on TestAHandlerPutInIsOneChange
+   local tOld, tNew
+   put "on a|  beep|  exit to top|end a||on b|  beep|  exit to top|end b" into tOld
+   put "on a|  beep|  exit to top|end a||on x|  beep|  exit to top|end x||on b|  beep|  exit to top|end b" into tNew
+   TestAssert "five lines put in, none taken out", TestDiffText(tOld, tNew, 0) is "+5 -0 @/6:Line 6|+/6:on x|+/7:  beep|+/8:  exit to top|+/9:end x|+/10:|"
+end TestAHandlerPutInIsOneChange
+
+-- Whatever two scripts are, both can be read back from what is told
+on TestBothScriptsComeBackFromWhatIsDifferent
+   local tRound, tOld, tNew, tLine, tDiff, tIndex, tA, tB, tBad, tWrong
+   set the randomSeed to 20261227
+   put 0 into tBad
+   put 0 into tWrong
+   repeat with tRound = 1 to 400
+      put empty into tOld
+      put "z" & return into tNew
+      repeat random(9) times
+         put any item of "a,b,c,A, ,  a,1,1.0" & return after tOld
+      end repeat
+      repeat for each line tLine in tOld
+         switch random(5)
+            case 1
+               break
+            case 2
+               put tLine & return & any item of "a,b,c,A, ,  a,1,1.0" & return after tNew
+               break
+            default
+               put tLine & return after tNew
+         end switch
+      end repeat
+      put xtaScriptDiff(tOld, tNew, 100) into tDiff
+      put empty into tA
+      put empty into tB
+      repeat with tIndex = 1 to tDiff["count"]
+         put tDiff["lines"][tIndex] into tLine
+         if tLine["kind"] is not "+" then
+            put tLine["text"] & return after tA
+            if tLine["old"] is not the number of lines of tA then
+               add 1 to tWrong
+            end if
+         end if
+         if tLine["kind"] is not "-" then
+            put tLine["text"] & return after tB
+            if tLine["new"] is not the number of lines of tB then
+               add 1 to tWrong
+            end if
+         end if
+      end repeat
+      if not (TestSame(tA, tOld) and TestSame(tB, tNew)) or \
+            the number of lines of tNew - the number of lines of tOld is not tDiff["added"] - tDiff["removed"] then
+         add 1 to tBad
+      end if
+   end repeat
+   TestAssert "both scripts, 400 times", tBad is 0
+   TestAssert "each line by its own number", tWrong is 0
+end TestBothScriptsComeBackFromWhatIsDifferent
+
+-- Two long parts with nothing in common are not compared line with line
+on TestLongScriptsAreComparedSoonEnough
+   local tOld, tNew, tIndex, tStart, tDiff, tMore
+   repeat with tIndex = 1 to 2500
+      put "x" & tIndex & return after tOld
+      put "y" & tIndex & return after tNew
+   end repeat
+   repeat with tIndex = 1 to 1000
+      put "on h" & tIndex & return & "  beep" & return & "end h" & tIndex & return after tMore
+   end repeat
+   put the milliseconds into tStart
+   put xtaScriptDiff(tOld & tMore, tNew & tMore) into tDiff
+   put the milliseconds - tStart into tStart
+   TestDiagnostic tStart && "ms"
+   TestAssert "all of one for all of the other", tDiff["added"] is 2500 and tDiff["removed"] is 2500 and tDiff["count"] is 5003
+   -- (about a tenth of a second here; a machine that is busy takes longer)
+   TestAssert "in a few seconds at most", tStart < 8000
+end TestLongScriptsAreComparedSoonEnough
