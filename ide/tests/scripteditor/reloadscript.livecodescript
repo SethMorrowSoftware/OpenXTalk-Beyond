@@ -105,6 +105,80 @@ on TestTheScriptInFront
    TestAssert "the tab is as it was", TestAsk("revSEGetCurrentObject") is revRuggedId(TestObject("One"))
 end TestTheScriptInFront
 
+-- Where what is selected in a script goes when the script becomes another
+private function TestMoved pFrom, pTo, pOld, pNew
+   dispatch function "scriptSelectionMoved" to group "Editor" of sEditor with pFrom & comma & pTo, pOld, pNew
+   return the result
+end TestMoved
+
+on TestWhereASelectionGoes
+   -- (a caret is the char after it and the char before it)
+   TestAssert "the same script leaves it", TestMoved(3, 5, "abcdef", "abcdef") is "3,5"
+   TestAssert "before the change it stays", TestMoved(3, 2, "abcdef", "abcdXXef") is "3,2"
+   TestAssert "after the change it moves on", TestMoved(6, 5, "abcdef", "abcdXXef") is "8,7"
+   TestAssert "and back", TestMoved(8, 7, "abcdXXef", "abcdef") is "6,5"
+   TestAssert "at the end it stays at the end", TestMoved(7, 6, "abcdef", "abcdXXef") is "9,8"
+   TestAssert "in what is gone it goes to where that was", TestMoved(6, 5, "abcdXXef", "abcdef") is "5,4"
+   TestAssert "what is selected on both sides of the change stays selected", TestMoved(2, 6, "abcdef", "abcdXXef") is "2,8"
+   TestAssert "upper and lower case are not the same", TestMoved(6, 5, "abcdef", "aBCDDef") is "7,6"
+   TestAssert "an empty script has one place", TestMoved(6, 5, "abcdef", empty) is "1,0"
+   TestAssert "from an empty script", TestMoved(1, 0, empty, "abcdef") is "1,0"
+end TestWhereASelectionGoes
+
+-- The line and the char of it that the caret of the editor is at, and
+-- whether the editor has the keyboard. (Setting the text took the caret to
+-- the end of the script, where the next key went.)
+private function TestCaret
+   local tEditorField, tEnd
+   put the long id of field "Script" of group "Editor" of sEditor into tEditorField
+   if the focusedObject is not tEditorField then
+      return "no keyboard"
+   end if
+   put word 4 of the selectedChunk into tEnd
+   return the number of lines of (char 1 to tEnd of TestShown()) && the number of chars of the last line of (char 1 to tEnd of TestShown())
+end TestCaret
+
+on TestTheCaretStays
+   local tNew, tEditorField
+   put the long id of field "Script" of group "Editor" of sEditor into tEditorField
+   focus on tEditorField
+   select after char 5 of line 20 of tEditorField
+   wait 100 milliseconds with messages
+   if TestCaret() is not "20 5" then
+      TestSkip "the caret of an open script", "nothing has the keyboard here"
+      exit TestTheCaretStays
+   end if
+
+   put TestScript("one") into tNew
+   replace "-- line 100" with "-- line 100 is changed" in tNew
+   set the script of button "One" of stack kStack to tNew
+   get TestReload("One")
+   TestAssert "a change below it leaves it", TestCaret() is "20 5"
+
+   put "-- a" & return & "-- b" & return before tNew
+   set the script of button "One" of stack kStack to tNew
+   get TestReload("One")
+   TestAssert "a change above it takes it along with its line", TestCaret() is "22 5"
+
+   -- the keyboard is in another window, as when Apply is clicked
+   create stack "ScriptEditorReloadOther"
+   set the defaultStack to "ScriptEditorReloadOther"
+   create field "Typing"
+   put "some words" into field "Typing" of stack "ScriptEditorReloadOther"
+   select after char 4 of field "Typing" of stack "ScriptEditorReloadOther"
+   wait 100 milliseconds with messages
+   put "-- c" & return before tNew
+   set the script of button "One" of stack kStack to tNew
+   get TestReload("One")
+   TestAssert "the keyboard stays where it is", \
+         the selectedChunk is "char 5 to 4 of field 1" and the short name of the focusedObject is "Typing"
+   delete stack "ScriptEditorReloadOther"
+   focus on tEditorField
+   wait 100 milliseconds with messages
+   TestAssert "the caret is at its text when the editor has the keyboard again", TestCaret() is "23 5"
+   set the defaultStack to sDefaultStack
+end TestTheCaretStays
+
 on TestTheListOfHandlers
    set the script of button "One" of stack kStack to TestScript("one") & return & "on afterwards" & return & "end afterwards"
    get TestReload("One")
