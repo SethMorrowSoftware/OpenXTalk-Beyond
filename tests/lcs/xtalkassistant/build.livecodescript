@@ -7233,7 +7233,7 @@ on TestAFileThatTheStackFilesTurnElsewhereIsNotOpened
    unlock messages
 
    -- One reached by another path, through a link, is the same file
-   if the platform is not "Win32" then
+   if the platform is among the items of "Linux,MacOS" then
       get shell("ln -s" && quote & tFile & quote && quote & tFolder & "/link.livecode" & quote)
       put xtaOpenStackFile(xtaOpenStackPlan(tFolder & "/link.livecode", empty), false) into tDone
       TestDiagnostic tDone["text"]
