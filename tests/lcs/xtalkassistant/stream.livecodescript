@@ -21,6 +21,8 @@ local sAnswers
 -- What it read: how many requests, and the head and the body of each; and
 -- which connections are open, so that a request that was given up is seen
 local sCount, sHeads, sBodies, sGone
+-- Which of them (1, 2 ...) each connection has brought
+local sBroughtBy
 -- The ports of the test servers, one per line, for TestTearDown
 local sServers
 -- What the library told (xtaTestTold), by number, when, and what to do
@@ -648,6 +650,7 @@ private function TestServe
    delete variable sHeads
    delete variable sBodies
    put empty into sGone
+   delete variable sBroughtBy
    TestSkipIfNot "sockets"
    accept connections on port 0 with message "xtaTestAccept"
    put it into tPort
@@ -675,7 +678,10 @@ private command TestAnswer pNumber, pBytes, pPiece, pPause, pEnd, pLate
    put pLate into sAnswers[pNumber]["late"]
 end TestAnswer
 
+-- (Windows gives a connection the name of one that has just ended: what is
+-- still to be sent on that one, or its end, is not for the new one)
 on xtaTestAccept pSocket
+   put empty into sBroughtBy[pSocket]
    read from socket pSocket until crlf & crlf with message "xtaTestHead"
 end xtaTestAccept
 
@@ -699,21 +705,23 @@ end xtaTestHead
 on xtaTestBody pSocket, pData
    local tNumber
    put pData into sBodies[sCount]
+   put sCount into sBroughtBy[pSocket]
    put min(sCount, the number of elements of sAnswers) into tNumber
    -- (hears it when the other end goes)
    read from socket pSocket with message "xtaTestMore"
    if sAnswers[tNumber]["late"] is a number then
-      send "xtaTestSend pSocket, tNumber, 1" to me in sAnswers[tNumber]["late"] milliseconds
+      send "xtaTestSend pSocket, tNumber, 1, sCount" to me in sAnswers[tNumber]["late"] milliseconds
    else
-      xtaTestSend pSocket, tNumber, 1
+      xtaTestSend pSocket, tNumber, 1, sCount
    end if
 end xtaTestBody
 
 on xtaTestMore pSocket, pData
 end xtaTestMore
 
-on xtaTestSend pSocket, pNumber, pPart
-   if pSocket is not among the lines of the openSockets then
+-- Sends part pPart of answer pNumber to the request pRequest
+on xtaTestSend pSocket, pNumber, pPart, pRequest
+   if pSocket is not among the lines of the openSockets or sBroughtBy[pSocket] is not pRequest then
       exit xtaTestSend
    end if
    if pPart > the number of elements of sAnswers[pNumber]["parts"] then
@@ -728,9 +736,9 @@ on xtaTestSend pSocket, pNumber, pPart
    end if
    write sAnswers[pNumber]["parts"][pPart] to socket pSocket
    if sAnswers[pNumber]["pause"] is a number then
-      send "xtaTestSend pSocket, pNumber, pPart + 1" to me in sAnswers[pNumber]["pause"] milliseconds
+      send "xtaTestSend pSocket, pNumber, pPart + 1, pRequest" to me in sAnswers[pNumber]["pause"] milliseconds
    else
-      xtaTestSend pSocket, pNumber, pPart + 1
+      xtaTestSend pSocket, pNumber, pPart + 1, pRequest
    end if
 end xtaTestSend
 

@@ -37,18 +37,8 @@ on TestSetup
    set the defaultStack to sDefaultStack
    edit the script of button "Two" of stack kStack
    edit the script of button "One" of stack kStack
-   -- (the editor's window opens in messages of its own: on a busy computer
-   -- not in the same moment)
-   put empty into sEditor
-   repeat 100 times
-      wait 50 milliseconds with messages
-      if sEditor is empty then
-         put line 1 of revListScriptEditors() into sEditor
-      end if
-      if sEditor is not empty and the number of lines of TestAsk("revSEGetTargetObjects") is 2 then
-         exit repeat
-      end if
-   end repeat
+   TestWaitForTheEditor
+   put line 1 of revListScriptEditors() into sEditor
    if sEditor is not empty then
       dispatch "revSESetCurrentObject" to sEditor with revRuggedId(TestObject("One"))
    end if
@@ -59,10 +49,31 @@ on TestTeardown
    repeat for each line tEditor in revListScriptEditors()
       close tEditor
    end repeat
-   wait 100 milliseconds with messages
+   TestWaitForTheEditor
    delete stack kStack
+   TestWaitForTheEditor
    set the defaultStack to sDefaultStack
 end TestTeardown
+
+-- The IDE opens an editor's window, gives it its script and takes a closed
+-- one out of memory in messages of their own. On a busy computer they come
+-- late: the one that opens a window when it was closed already, and the one
+-- that deletes it when the next test has made another of the same name.
+-- Waits until none is on its way, 10 seconds at most.
+private command TestWaitForTheEditor
+   local tStart
+   put the milliseconds into tStart
+   repeat
+      wait 50 milliseconds with messages
+      if the milliseconds - tStart > 10000 then
+         exit repeat
+      end if
+      if not (the pendingMessages contains "revGoScriptEditor") and not (the pendingMessages contains "revSESetCurrentObject") \
+            and not (the pendingMessages contains "revSEDeleteSubstack") then
+         exit repeat
+      end if
+   end repeat
+end TestWaitForTheEditor
 
 private function TestScript pWord
    local tScript, tLine

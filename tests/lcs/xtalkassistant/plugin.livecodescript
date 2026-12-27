@@ -49,7 +49,7 @@ local sAnswers, sAsked, sAnswerer, sAskedAt
 -- "asked", "escaped" and "answered": TestNoteTheWindow); how long the
 -- server waits before it answers, the answers it holds meanwhile, and
 -- whether it presses Escape in the window when a request comes
-local sDuring, sDelay, sPending, sPressEscape
+local sDuring, sDelay, sPending, sHeldFor, sPressEscape
 -- The angles the spinner was seen at (xtaTestSample)
 local sAngles
 -- The request at which the server turns the pictures switch off, as the
@@ -1906,7 +1906,8 @@ on xtaTestServerBody pSocket, pData
    end if
    if sDelay > 0 then
       put tAnswer into sPending[pSocket]
-      send "xtaTestServerWrite" && quote & pSocket & quote to me in sDelay milliseconds
+      put sServed into sHeldFor[pSocket]
+      send "xtaTestServerWrite pSocket, sServed" to me in sDelay milliseconds
       exit xtaTestServerBody
    end if
    write tAnswer to socket pSocket
@@ -1926,12 +1927,18 @@ on xtaTestSample
    end if
 end xtaTestSample
 
--- The answer the server held back (sDelay), as a model takes its time
-on xtaTestServerWrite pSocket
+-- The answer the server held back (sDelay), as a model takes its time. (A
+-- connection that was given up may have left its name to a later one: that
+-- one has an answer of its own to come.)
+on xtaTestServerWrite pSocket, pServed
+   if sHeldFor[pSocket] is not pServed then
+      exit xtaTestServerWrite
+   end if
    TestNoteTheWindow "answered"
    write sPending[pSocket] to socket pSocket
    close socket pSocket
    delete variable sPending[pSocket]
+   delete variable sHeldFor[pSocket]
 end xtaTestServerWrite
 
 -- What the window shows as the request sServed is on its way, kept in
@@ -6966,13 +6973,14 @@ end TestARunThatWasStoppedIsAskedAboutNextTime
 -- What the window showed after each part, by request and part; what was
 -- asked, by request, and how many requests came; the connections that have
 -- ended (as this end of them heard it); and what a step of a test notes
-local sStreams, sSeen, sStreamAsked, sStreamCount, sStreamGone, sStep
+local sStreams, sSeen, sStreamAsked, sStreamCount, sStreamGone, sStep, sStreamOf
 
 private function TestStartStream
    delete variable sStreams
    delete variable sSeen
    delete variable sStreamAsked
    delete variable sStep
+   delete variable sStreamOf
    put 0 into sStreamCount
    put empty into sStreamGone
    TestSkipIfNot "sockets"
@@ -6983,7 +6991,11 @@ private function TestStartStream
    return it
 end TestStartStream
 
+-- (Windows gives a connection the name of one that has just ended: what is
+-- still to be sent on that one, or its end, is not for the new one. So
+-- which request a connection has brought is kept: sStreamOf.)
 on xtaTestStreamAccept pSocket
+   put empty into sStreamOf[pSocket]
    read from socket pSocket until crlf & crlf with message "xtaTestStreamHead"
 end xtaTestStreamAccept
 
@@ -7000,6 +7012,7 @@ end xtaTestStreamHead
 
 on xtaTestStreamBody pSocket, pData
    put pData after sStreamAsked[sStreamCount]
+   put sStreamCount into sStreamOf[pSocket]
    -- (hears it when the window ends the connection)
    read from socket pSocket with message "xtaTestStreamMore"
    xtaTestStreamSend pSocket, sStreamCount, 1
@@ -7018,7 +7031,7 @@ end socketError
 
 -- Sends part pPart of the answer to request pRequest
 on xtaTestStreamSend pSocket, pRequest, pPart
-   if pSocket is not among the lines of the openSockets then
+   if pSocket is not among the lines of the openSockets or sStreamOf[pSocket] is not pRequest then
       exit xtaTestStreamSend
    end if
    if sStep["wait"] is true then
