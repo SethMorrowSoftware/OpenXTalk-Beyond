@@ -2502,8 +2502,9 @@ jobs:
       # screen in a new stack, a stack opened again, a second stack and that
       # stack at a scaleFactor of 2, it is drawn at the desktop's scale, a
       # click into it lets its text box be typed into, and otherwise the
-      # keys go to a field of the stack, not on to the browser
-      # (tools/ci/browser_wm_check.py)
+      # keys go to a field of the stack, not on to the browser. Then the same
+      # for revBrowser, at 1x: up to 0.2.10 its window stayed empty where the
+      # desktop composites its windows (tools/ci/browser_wm_check.py)
       - name: Browser window manager check
         if: ${{ !cancelled() && env.OXT_ROOT != '' && matrix.arch == 'x86_64' && contains(matrix.checks, ' system ') }}
         timeout-minutes: 15

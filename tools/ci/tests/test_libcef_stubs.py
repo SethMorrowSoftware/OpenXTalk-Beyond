@@ -229,10 +229,28 @@ class RendererMessages(unittest.TestCase):
             handler = re.search(r'bool MCCefSendHandlerMessage\(.*?\n\}\n', text, re.S).group(0)
             self.assertIn('MCCefSendProcessMessageFromScript(CefV8Context::GetCurrentContext(), PID_BROWSER, t_message);',
                           handler, path)
-        lib = read(os.path.join(REPO, 'libbrowser', 'src', 'libbrowser_cefprocess.cpp'))
-        focus = re.search(r'class MCCefTakeFocusHandler.*?IMPLEMENT_REFCOUNTING', lib, re.S).group(0)
+        focus = read(os.path.join(REPO, 'libbrowser', 'src', 'libbrowser_cef_take_focus_lnx.h'))
+        focus = re.search(r'class MCCefTakeFocusHandler.*?IMPLEMENT_REFCOUNTING', focus, re.S).group(0)
         self.assertIn('MCCefSendProcessMessageFromScript(t_context, PID_BROWSER, t_message);', focus)
         self.assertNotIn('MCCefSendProcessMessage(t_browser', focus)
+
+    def test_a_click_into_a_page_gives_its_browser_the_keyboard(self):
+        # (on Linux, where Chromium takes it itself only under some window
+        # managers), in the browser widget and in revBrowser
+        for process, browser, linux in (
+                ('libbrowser/src/libbrowser_cefprocess.cpp', 'libbrowser/src/libbrowser_cef.cpp',
+                 'defined(TARGET_PLATFORM_LINUX)'),
+                ('revbrowser/src/cefprocess.cpp', 'revbrowser/src/cefbrowser.cpp', 'defined(__linux__)')):
+            text = read(os.path.join(REPO, *process.split('/')))
+            self.assertIn('#if %s\n#include "libbrowser_cef_take_focus_lnx.h"\n#endif\n' % linux, text, process)
+            created = text[text.index('virtual void OnContextCreated('):]
+            created = created[:created.index('\n\t}\n')]
+            # each frame of the page, so before anything looks at which one it is
+            self.assertIn('MCCefAddTakeFocusListener(p_context);', created, process)
+            self.assertNotIn('return', created[:created.index('MCCefAddTakeFocusListener(p_context);')], process)
+            text = read(os.path.join(REPO, *browser.split('/')))
+            asked = text[text.index('t_message_name == MC_CEFMSG_TAKE_FOCUS'):]
+            self.assertIn('p_browser->GetHost()->SetFocus(true);', asked[:asked.index('return true;')], browser)
 
 
 class SourceKey(unittest.TestCase):

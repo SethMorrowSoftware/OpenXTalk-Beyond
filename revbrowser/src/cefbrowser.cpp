@@ -799,6 +799,15 @@ public:
 
 			return true;
 		}
+#if defined(__linux__)
+		else if (t_message_name == MC_CEFMSG_TAKE_FOCUS)
+		{
+			// The page was clicked (libbrowser_cef_take_focus_lnx.h)
+			if (m_owner != nil && p_browser != nil)
+				p_browser->GetHost()->SetFocus(true);
+			return true;
+		}
+#endif
 
 		return CefClient::OnProcessMessageReceived(p_browser, p_frame, p_source_process, p_message);
 	}
