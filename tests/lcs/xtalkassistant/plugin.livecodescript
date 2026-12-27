@@ -6974,6 +6974,8 @@ private function TestStartStream
    put 0 into sStreamCount
    put empty into sStreamGone
    TestSkipIfNot "sockets"
+   -- (the assistant is part of the IDE, which runs on no phone)
+   TestSkipIf "mobile"
    accept connections on port 0 with message "xtaTestStreamAccept"
    put it & return after sServers
    return it
@@ -7541,12 +7543,12 @@ on TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
    TestAssert "it goes on to the end of what is written", sSeen[1][1]["end"] > 300 and sSeen[1][1]["scroll"] is sSeen[1][1]["end"] \
          and sSeen[1][2]["end"] > sSeen[1][1]["end"] and sSeen[1][2]["scroll"] is sSeen[1][2]["end"]
    TestAssert "it stays where the user reads", sStep["up"]["scroll"] is 40 and sSeen[1][3]["end"] > sSeen[1][2]["end"] and sSeen[1][3]["scroll"] is 40
-   TestAssert "with what the user selected there", sSeen[1][3]["selected"] is sStep["up"]["selected"] \
-         and (sStep["up"]["selected"] begins with "char 13 to 21" or the environment is "mobile")
+   TestAssert "with what the user selected there", sStep["up"]["selected"] begins with "char 13 to 21" \
+         and sSeen[1][3]["selected"] is sStep["up"]["selected"]
    TestAssert "the rest of the conversation is not drawn again", sStep["mark"] is "1,2,3"
    TestAssert "back at its end, it goes on to the end again", sSeen[1][4]["end"] > sSeen[1][3]["end"] and sSeen[1][4]["scroll"] is sSeen[1][4]["end"]
    TestAssert "the prompt keeps what is typed and selected in it", field "Prompt" of stack kWindow is "Next question" \
-         and sSeen[1][5]["caret"] is sStep["prompt"]["caret"] and (sStep["prompt"]["caret"] begins with "char 1 to 4" or the environment is "mobile")
+         and sStep["prompt"]["caret"] begins with "char 1 to 4" and sSeen[1][5]["caret"] is sStep["prompt"]["caret"]
    TestAssert "whole, it is shown at its end", the vScroll of field "Conversation" of stack kWindow is TestConversationEnd()
 end TestTheConversationStaysWhereItIsReadAsAnAnswerIsWritten
 
@@ -7699,6 +7701,7 @@ end TestCodeThatIsBeingWrittenIsCopiedOnceItIsWhole
 -- piece, as before; the request is the same but for that.
 on TestTheSettingsTurnItOff
    local tPort, tPrefs, tOn, tOff
+   TestNeedsLibURL
    put TestStartServer("200 OK", TestAnswer("Hello.")) into tPort
    TestOpenTheWindow "http://127.0.0.1:" & tPort
    dispatch "xtaSettingsPrepare" to stack kMain with empty
