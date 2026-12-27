@@ -283,6 +283,7 @@ bool MCScreenDC::getkeysdown(MCListRef& r_list)
 }
 
 extern HANDLE g_notify_wakeup;
+extern HWND sockethwnd;
 Boolean MCScreenDC::handle(real8 sleep, Boolean dispatch, Boolean anyevent,
                            Boolean &abort, Boolean &reset)
 {
@@ -605,6 +606,15 @@ LRESULT CALLBACK MCWindowProc(HWND hwnd, UINT msg, WPARAM wParam,
 
 	if (curinfo == NULL)
 		curinfo = &dummycurinfo;
+
+	// OXT-Beyond: something can be done with a socket. Each one has a message of
+	// its own (MCSocket::askfor), and WM_USER below does what is to be done.
+	UINT t_socket_message = 0;
+	if (hwnd == sockethwnd && msg >= MCSocket::kFirstWindowMessage && msg < WM_APP)
+	{
+		t_socket_message = msg;
+		msg = WM_USER;
+	}
 
 	switch (msg)
 	{
@@ -1486,6 +1496,10 @@ LRESULT CALLBACK MCWindowProc(HWND hwnd, UINT msg, WPARAM wParam,
 			{
 				if (MCsockets[i]->fd == 0)
 					MCsockets[i]->readsome();
+				// OXT-Beyond: what Windows still had to say about a socket that was
+				// closed is let go, though another one may have its descriptor by now
+				if (t_socket_message != 0 && t_socket_message != MCsockets[i]->windowmessage())
+					continue;
 				if (wParam == MCsockets[i]->fd && !MCsockets[i]->shared)
 					break;
 			}
