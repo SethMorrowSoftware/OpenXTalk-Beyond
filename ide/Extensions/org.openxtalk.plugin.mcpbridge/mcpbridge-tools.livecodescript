@@ -3059,10 +3059,9 @@ private function mcbToolEditScript pArguments
    if tEdit["ok"] is not true then
       return mcbResult("Nothing was changed:" && tEdit["problem"], true)
    end if
-   put xtaBuildPlan(tEdit["batch"], tEdit["stack"]) into tPlan
+   put xtaBuildPlan(tEdit["batch"], tEdit["stack"], true) into tPlan
    if tPlan["ok"] is not true then
-      return mcbResult("Nothing was changed: with this edit, the script would have mistakes (line numbers are those of the whole script after the edit):" & \
-            return & tPlan["problems"], true)
+      return mcbResult("Nothing was changed:" & return & tPlan["problems"], true)
    end if
    put xtaBuildApply(tPlan) into tApplied
    if tApplied["ok"] is not true then

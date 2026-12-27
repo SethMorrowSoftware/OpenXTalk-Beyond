@@ -187,9 +187,10 @@ on TestAnEditOfLines
    local tStack, tScript, tEdit
    put TestLines("local sA||on mouseUp|  beep|end mouseUp") into tScript
    put TestStackWith(tScript) into tStack
-   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:1,`old_text`:`local sA  `,`code`:`local sA, sB`}")) into tEdit
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:1,`old_text`:`local sA  `,`code`:`local sA, sC`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
    TestAssert "lines that read as told, but for spaces at their ends", tEdit["ok"] is true \
-         and TestSame(tEdit["new"], TestLines("local sA, sB||on mouseUp|  beep|end mouseUp")) and tEdit["handler"] is empty
+         and TestSame(tEdit["new"], TestLines("local sA, sC||on mouseUp|  beep|end mouseUp")) and tEdit["handler"] is empty
    put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:1,`old_text`:`local SA`,`code`:`local sB`}")) into tEdit
    TestAssert "lines that read otherwise, even in their case, are left", tEdit["ok"] is false and tEdit["problem"] contains "1: local sA"
    put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:2,`old_text`:`local sA\n`,`code`:``}")) into tEdit
@@ -199,6 +200,43 @@ on TestAnEditOfLines
    put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:4,`to_line`:9,`old_text`:`x`,`code`:`x`}")) into tEdit
    TestAssert "past the end", tEdit["ok"] is false and tEdit["problem"] contains "it has 5 lines"
 end TestAnEditOfLines
+
+-- An old script uses variables it does not declare, has lines outside its
+-- handlers and a handler twice, and the engine takes it. An edit is held
+-- to what it brings itself.
+on TestAnEditOfAnOldScript
+   local tStack, tScript, tEdit, tPlan
+   put TestLines("put 1 into x||on mouseUp|  put 1 into tOne|  doIt|end mouseUp||on doIt|  beep|end doIt||on doIt|  beep 2|end doIt||on last|  beep|end last") into tScript
+   put TestStackWith(tScript) into tStack
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`last`,`code`:`on last\n  beep 3\nend last`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "another handler of it is changed", tEdit["ok"] is true and TestSame(line -2 of tEdit["new"], "  beep 3")
+   put xtaBuildPlan(tEdit["batch"], tEdit["stack"], true) into tPlan
+   get xtaBuildApply(tPlan)
+   TestAssert "and set", tPlan["ok"] is true and TestSame(TestScriptOf(tStack), tEdit["new"])
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:1,`to_line`:1,`old_text`:`put 1 into x`,`delete`:true}")) into tEdit
+   TestAssert "lines that move the rest are no new mistakes", tEdit["ok"] is true
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`last`,`code`:`on last\n  put 3 into tThree\nend last`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "a variable that the new code does not declare is one, by its line in the whole script", tEdit["ok"] is false \
+         and tEdit["problem"] contains "line 17," and tEdit["problem"] contains "tThree" and not (tEdit["problem"] contains "tOne")
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:4,`to_line`:4,`old_text`:`  put 1 into tOne`,`code`:`  put 2 into tOne`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "in a handler that had such a variable before, it is let be", tEdit["ok"] is true
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`from_line`:15,`to_line`:15,`old_text`:``,`code`:`put 2 into y`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "one more line outside the handlers is a mistake", tEdit["ok"] is false and tEdit["problem"] contains "line 15:" and not (tEdit["problem"] contains "line 1:")
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`last`,`code`:`on last\n  repeat 3 times\nend last`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "and so is what does not compile", tEdit["ok"] is false and tEdit["problem"] contains "with this edit, the script would have mistakes"
+
+   -- What the script declares outside its handlers is declared
+   put TestStackWith(TestLines("local sOne|constant kTwo = 2||on mouseUp|  put 1 into tOne|end mouseUp||on last|  beep|end last")) into tStack
+   put xtaScriptEditPlan(TestFound(tStack), TestInput("{`handler`:`last`,`code`:`on last\n  put kTwo into sOne\nend last`}")) into tEdit
+   TestDiagnostic tEdit["problem"]
+   TestAssert "the script's own variables and constants are known", tEdit["ok"] is true
+   xtaBuildCleanup
+end TestAnEditOfAnOldScript
 
 on TestSearchingScripts
    local tStack, tFound, tPattern

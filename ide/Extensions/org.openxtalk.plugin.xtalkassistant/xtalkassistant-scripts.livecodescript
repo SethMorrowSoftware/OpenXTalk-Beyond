@@ -39,6 +39,9 @@ constant kSearchLineChars = 160
 -- compared line against line when they have this many pairs of lines at
 -- most. A larger part is given as taken out and put in whole.
 constant kMaxPairs = 20000
+-- What tells an issue of xtaCheckScript's about a name that is not declared
+-- from its others (xtaCompileIssue in the core)
+constant kUndeclaredMark = "(explicitVariables)"
 
 --------------------------------------------------------------------------------
 -- The object a tool names
@@ -531,8 +534,10 @@ end xtrSearched
 --    "old", "new"   the whole script, before and after
 --    "handler", "was"   for a handler, its name, and its text now (empty
 --                for one that is added); "from" and "to", its lines
---    "batch", "stack"   the change for xtaBuildPlan: what it reads of a
---                call's input, and the stack that is in
+--    "batch", "stack"   the change for xtaBuildPlan, whose scripts are only
+--                compiled (its pCompileOnly: what is wrong with the edit was
+--                looked for here): what it reads of a call's input, and the
+--                stack that is in
 function xtaScriptEditPlan pFound, pInput
    local tScript, tError, tHandlers, tName, tMatches, tCode, tDelete, tFrom, tTo, tOld, tNew, tTotal, tCodeHandlers
    local tId, tCurrent, tEdit, tLabel, tLines
@@ -656,10 +661,16 @@ function xtaScriptEditPlan pFound, pInput
    put tTo into tEdit["to"]
    put tScript into tEdit["old"]
    put tNew into tEdit["new"]
+   put xtrEditProblems(tScript, tNew) into tLines
+   if tLines is not empty then
+      replace return with return & "  - " in tLines
+      put "with this edit, the script would have mistakes (line numbers are those of the whole script after the edit):" & \
+            return & "  - " & tLines into tEdit["problem"]
+      return tEdit
+   end if
 
-   -- The whole script, set by a batch of one change: checked and compiled
-   -- first, then made and kept in the journal as make_changes makes a
-   -- change. The batch is parsed with no script, and the script put into it
+   -- The whole script, set by a batch of one change, made and kept in the
+   -- journal as make_changes makes a change. The batch is parsed with no script, and the script put into it
    -- after: a long script is not written as JSON and read back.
    if word 1 of the name of pFound["object"] is "stack" then
       put xtaJsonString("stack") into tId
@@ -673,6 +684,98 @@ function xtaScriptEditPlan pFound, pInput
    put true into tEdit["ok"]
    return tEdit
 end xtaScriptEditPlan
+
+-- What is wrong with the script pNew that was not wrong with it before the
+-- edit, when it was pOld: one per line, "line N: what", or empty. The whole
+-- has to compile; the rest that is looked for in code of a model's (a
+-- variable that is not declared, a line outside any handler, a handler
+-- defined twice) is asked of what the edit put there alone. Old scripts
+-- have such things, and the engine allows them: up to 0.2.10 one variable
+-- not declared, anywhere in a script, kept edit_script from changing any
+-- other handler of it. In a handler that had undeclared variables before
+-- the edit, they are let be: the model was not asked to clean it up.
+private function xtrEditProblems pOld, pNew
+   local tNow, tBefore, tIssue, tText, tKnown, tOut, tHandlers, tHandler, tOlds, tOldHandlers, tKey, tDeclared, tOldDeclared, tLineNo
+   put xtaCheckScript(pNew, empty) into tNow
+   if tNow["ok"] is true or word 1 to -1 of pNew is empty then
+      return empty
+   end if
+   if xtaCompileProblem(pNew) is not empty then
+      return tNow["issues"]
+   end if
+   -- What the scan finds: what there was as often before is left out
+   put xtaCheckScript(pOld, empty) into tBefore
+   repeat for each line tIssue in tBefore["issues"]
+      add 1 to tKnown[xtrIssueText(tIssue)]
+   end repeat
+   repeat for each line tIssue in tNow["issues"]
+      if tIssue contains kUndeclaredMark then
+         next repeat
+      end if
+      put xtrIssueText(tIssue) into tText
+      if tKnown[tText] > 0 then
+         subtract 1 from tKnown[tText]
+         next repeat
+      end if
+      put tIssue & return after tOut
+   end repeat
+   -- What is not declared: the compiler names the first in the script and
+   -- no other, so the handlers that the edit changed are looked at one by
+   -- one, with what the script declares outside its handlers
+   set the itemDelimiter to tab
+   put xtaHandlers(pOld) into tOldHandlers
+   repeat for each line tHandler in tOldHandlers
+      put xtaHandlerText(pOld, tHandler) into tOlds[toLower(item 1 of tHandler && item 2 of tHandler)]
+   end repeat
+   put xtaDeclaredNames(pNew) into tDeclared
+   put xtaDeclaredNames(pOld) into tOldDeclared
+   put xtaHandlers(pNew) into tHandlers
+   repeat for each line tHandler in tHandlers
+      put toLower(item 1 of tHandler && item 2 of tHandler) into tKey
+      put xtaHandlerText(pNew, tHandler) into tText
+      if xtrSameText(tText, tOlds[tKey]) then
+         next repeat
+      end if
+      put xtrUndeclaredIn(tText, tDeclared) into tIssue
+      if tIssue is empty then
+         next repeat
+      end if
+      if tOlds[tKey] is not empty and xtrUndeclaredIn(tOlds[tKey], tOldDeclared) is not empty then
+         next repeat
+      end if
+      -- (its line is counted in the handler)
+      if matchText(tIssue, "^line ([0-9]+)", tLineNo) then
+         delete char 1 to the number of chars of ("line " & tLineNo) of tIssue
+         put "line" && tLineNo + item 3 of tHandler - 1 before tIssue
+      end if
+      put tIssue & return after tOut
+   end repeat
+   delete the last char of tOut
+   return tOut
+end xtrEditProblems
+
+-- An issue of xtaCheckScript's without its "line N:", to compare it with
+-- those of a script whose lines have moved
+private function xtrIssueText pIssue
+   if pIssue begins with "line " then
+      delete char 1 to offset(":", pIssue) of pIssue
+   end if
+   -- (a handler defined twice: "also at line 12")
+   return replaceText(pIssue, "at line [0-9]+", "at line")
+end xtrIssueText
+
+-- The issue of xtaCheckScript's that says that the handler pHandler uses a
+-- name that is not declared (pDeclared are declared outside it), or empty
+private function xtrUndeclaredIn pHandler, pDeclared
+   local tCheck, tIssue
+   put xtaCheckScript(pHandler, pDeclared) into tCheck
+   repeat for each line tIssue in tCheck["issues"]
+      if tIssue contains kUndeclaredMark then
+         return tIssue
+      end if
+   end repeat
+   return empty
+end xtrUndeclaredIn
 
 -- The lines that the call's pInput gives as pName, with the engine's line
 -- ends and without the one that may end the last line
