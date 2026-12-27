@@ -7102,7 +7102,7 @@ on TestOpenStackOpensAFileOnceTheUserSaysYes
    TestAssert "the bar asks about the file, by its name", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked is tAsk
    put item 2 of line 1 of sAsked into tText
    TestAssert "with its folder, and what comes of it", tText contains ("It is in the folder" && sPrefsFolder) \
-         and tText contains "with messages locked; so that none of its own handlers runs as it opens. This is asked once for each file."
+         and tText contains "It opens in a window; and none of its own handlers runs as it opens. This is asked once for each file."
    TestAssert "and what the model is told", tText contains "The model is told its file; its size; and the names of its substacks and of the card it opens on."
    TestAssert "with no button to allow it for the session", item 3 of line 1 of sAsked is false
    TestAssert "Don't Open: the model is told that the user said no", TestLastIsError(sServed) and TestLastResult(sServed, 1) is \

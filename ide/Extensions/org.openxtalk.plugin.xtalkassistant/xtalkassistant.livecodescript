@@ -5625,11 +5625,12 @@ private function xtaToolOpenStack pInput
       put "The model is told its file, its size, the names of its substacks and of the card it opens on, and any error in its handlers." into tTold
    else if tPlan["ask"] is true then
       put "Open" && tWhat & "?" into tTitle
-      put "It opens in a window with messages locked, so that none of its own handlers runs as it opens. This is asked once for each file." into tDetail
+      put "It opens in a window, and none of its own handlers runs as it opens. This is asked once for each file." into tDetail
       put "The model is told its file, its size, and the names of its substacks and of the card it opens on." into tTold
    end if
    if tTitle is not empty then
-      put xtaAskUser("open", tTitle, tWhere & return & return & tDetail & return & return & tTold && \
+      -- (one paragraph: the bar shows six lines before it scrolls)
+      put xtaAskUser("open", tTitle, tWhere & return & return & tDetail && tTold && \
             "The assistant asks as usual before it reads or changes it.", "Open", empty, "Don't Open") into tAnswer
    else if not xtaWindowIsOpen() then
       -- (the user closed the assistant's window while the model answered:
