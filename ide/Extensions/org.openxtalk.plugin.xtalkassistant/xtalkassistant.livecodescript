@@ -4136,7 +4136,7 @@ end xtaQuestionStack
 private function xtaQuestionStackGone pTool, pInput, @xResult
    local tChanges, tFirst
    if sBusy is not true or sQuestionStack is empty or sQuestionStack is among the lines of the mainStacks \
-         or pTool is not among the items of "read_stack,look_at_card,make_changes,run_code,save_stack" \
+         or pTool is not among the items of "read_stack,look_at_card,make_changes,run_code,save_stack,show_in_ide" \
          or word 1 to -1 of xtaJsonText(xtaJsonMember(pInput, "stack")) is not empty then
       return false
    end if
@@ -4573,7 +4573,10 @@ end xtaMemoryNotesField
 -- batch of changes to a stack, which the user applies or not, every time;
 -- and run_code, code to run in a sandbox or on the user's stack, which the
 -- user can allow for the session, except code that reaches files, the
--- network or other programs, which is asked about every time.
+-- network or other programs, which is asked about every time. And two are
+-- about what the user has in front of them: open_stack, which opens a stack
+-- file once the user says yes, and show_in_ide, which shows a stack, a
+-- card, controls or a script.
 
 -- The tools as xtaRequestBody takes them. A backquote in a schema stands
 -- for a double quote.
@@ -4681,6 +4684,31 @@ private function xtaTools
          "takes back what you changed in the open stack, but the file keeps what was saved until it is saved again." into tTools[9]["description"]
    put "{`type`:`object`,`properties`:{`stack`:{`type`:`string`,`description`:`The stack to save, by name; empty for the one the user is working on`}}}" \
          into tTools[9]["schema"]
+   put "open_stack" into tTools[10]["name"]
+   put "Opens a stack file of the user's in a window of the IDE, to start from a project they have; one open already comes to the front. " & \
+         "Messages are locked as it opens, so none of its own handlers runs. The user is asked once for each file. From then on the other " & \
+         "tools work on it when no stack is named. A HyperCard stack is not opened: the user imports it." into tTools[10]["description"]
+   put "{`type`:`object`,`properties`:{" & \
+         "`path`:{`type`:`string`,`description`:`The full path of the stack file, or the name of a stack in memory that has no window`}" into tTools[10]["schema"]
+   if xtaBuildOn() then
+      -- (what it runs is code, which the Settings let the model do or not)
+      put " With run_handlers its own preOpenStack, openStack and openCard run, as when the user opens it: that is code from the file, so " & \
+            "the user is asked every time." after tTools[10]["description"]
+      put ",`run_handlers`:{`type`:`boolean`,`description`:`Also run the stack's own opening handlers`}" after tTools[10]["schema"]
+   end if
+   put "},`required`:[`path`]}" after tTools[10]["schema"]
+   put "show_in_ide" into tTools[11]["name"]
+   put "Shows the user something in the IDE: brings a stack to the front, goes to a card, selects controls, or opens a script in the Script " & \
+         "Editor, at a line or a handler. Use it to show where something is, rather than telling the user how to get there. Nothing in the " & \
+         "stack is changed and the user is not asked. All ids are checked first: when one is wrong, nothing is shown. It opens no stack " & \
+         "file (open_stack does)." into tTools[11]["description"]
+   put "{`type`:`object`,`properties`:{" & \
+         "`stack`:{`type`:`string`,`description`:`The stack or substack, by name; empty for the one the user is working on`}," & \
+         "`card`:{`type`:`integer`,`description`:`The id of the card to go to`}," & \
+         "`select`:{`type`:`array`,`items`:{`type`:`integer`},`description`:`The ids of the controls to select, all of one card, which is shown`}," & \
+         "`script_of`:{`description`:`Whose script to open: the id of a card or a control, or the word stack for the stack's own`}," & \
+         "`line`:{`type`:`integer`,`description`:`With script_of: the line to go to`}," & \
+         "`handler`:{`type`:`string`,`description`:`With script_of: the handler to go to, by name, instead of a line`}}}" into tTools[11]["schema"]
    repeat with tIndex = 1 to the number of elements of tTools
       replace "`" with quote in tTools[tIndex]["schema"]
    end repeat
@@ -4837,6 +4865,10 @@ private function xtaRunTool pCall, pDeclared, pProvider
             return xtaToolSaveStack(xtaJsonText(xtaJsonMember(tInput, "stack")))
          end if
          return xtaToolRunCode(tInput)
+      case "open_stack"
+         return xtaToolOpenStack(tInput)
+      case "show_in_ide"
+         return xtaToolShowInIDE(tInput)
    end switch
    put "There is no tool named" && quote & pCall["name"] & quote & "." into tResult["text"]
    put true into tResult["error"]
@@ -5546,6 +5578,156 @@ private function xtaToolLookAtCard pStackName, pCardId, pProvider
    put "Looked at" && tLabel && "of the stack" && quote & the short name of tStack & quote into tResult["summary"]
    return tResult
 end xtaToolLookAtCard
+
+-- open_stack: opens a stack file, or a stack in memory that has no window,
+-- in a window (xtaOpenStackFile, the build library's), with messages locked,
+-- so that none of its own handlers runs. The user is asked in the window's
+-- bar about a file, once, as before any tool loads one
+-- (xtaStackFileRefused). With run_handlers its own handlers run, which are
+-- code that came with it: that is asked about every time, and only while
+-- the Settings let the model run code. Then the question goes on with that
+-- stack (xtaQuestionStack).
+private function xtaToolOpenStack pInput
+   local tWork, tPlan, tRun, tShort, tWhat, tWhere, tTitle, tDetail, tTold, tAnswer, tDone, tMain, tOldLock, tError, tResult
+   put xtaWorkStack() into tWork
+   put xtaOpenStackPlan(xtaJsonText(xtaJsonMember(pInput, "path")), tWork["stack"]) into tPlan
+   put true into tResult["error"]
+   if tPlan["problem"] is not empty then
+      put "Nothing was opened:" && tPlan["problem"] into tResult["text"]
+      put "Found no stack to open" into tResult["summary"]
+      return tResult
+   end if
+   -- (one that has a window is not opened again, and none of it runs)
+   put (xtaJsonText(xtaJsonMember(pInput, "run_handlers")) is "true" and tPlan["open"] is not true) into tRun
+   if tRun and not xtaBuildOn() then
+      put "Nothing was opened: run_handlers runs the code of the stack, and the user has not let the assistant run code (in its Settings). " & \
+            "Without it, open_stack opens the stack and runs none of its handlers." into tResult["text"]
+      put "Did not open the stack with its own handlers: running code is turned off in the Settings" into tResult["summary"]
+      return tResult
+   end if
+   if tPlan["file"] is empty then
+      put the short name of tPlan["stack"] into tShort
+      put "the stack" && quote & tShort & quote into tWhat
+      put "It is in memory, with no window." into tWhere
+   else
+      set the itemDelimiter to slash
+      put item -1 of tPlan["file"] into tShort
+      put "the stack file" && quote & tShort & quote into tWhat
+      put "It is in the folder" && item 1 to -2 of tPlan["file"] into tWhere
+      if the number of items of tPlan["file"] is 2 then
+         put slash after tWhere
+      end if
+   end if
+   if tRun then
+      put "Open" && tWhat && "and run its handlers?" into tTitle
+      put "Its own handlers (preOpenStack, openStack, openCard) run as it opens, as when you open it yourself. That is code that came with it, " & \
+            "and it can do anything " & xtaHostName() & " can: open it so only if you know where it is from. This is asked every time." into tDetail
+      put "The model is told its file, its size, the names of its substacks and of the card it opens on, and any error in its handlers." into tTold
+   else if tPlan["ask"] is true then
+      put "Open" && tWhat & "?" into tTitle
+      put "It opens in a window with messages locked, so that none of its own handlers runs as it opens. This is asked once for each file." into tDetail
+      put "The model is told its file, its size, and the names of its substacks and of the card it opens on." into tTold
+   end if
+   if tTitle is not empty then
+      put xtaAskUser("open", tTitle, tWhere & return & return & tDetail & return & return & tTold && \
+            "The assistant asks as usual before it reads or changes it.", "Open", empty, "Don't Open") into tAnswer
+   else if not xtaWindowIsOpen() then
+      -- (the user closed the assistant's window while the model answered:
+      -- no other window comes up in its place)
+      put "stop" into tAnswer
+   end if
+   if tAnswer is "stop" then
+      put "Nothing was opened:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
+      put "Did not open" && tWhat & ":" && xtaWhyNotAsked("you") into tResult["summary"]
+      return tResult
+   end if
+   if tTitle is not empty then
+      if tAnswer is not "yes" then
+         if tRun then
+            put "Nothing was opened: the user did not let" && tWhat && "open with its own handlers. Ask them what they would like instead." into tResult["text"]
+         else
+            put "Nothing was opened: the user said no to" && tWhat & ". Do not ask again unless they ask you to." into tResult["text"]
+         end if
+         put "You chose not to open" && tWhat into tResult["summary"]
+         return tResult
+      end if
+      if tPlan["file"] is not empty then
+         xtaBuildAllowStackFile tPlan["file"]
+      end if
+   end if
+   if tRun then
+      xtaPhase "tool", "Opening" && tWhat && "(" & xtaInterruptKeys() && "stops its handlers)"
+   else
+      xtaPhase "tool", "Opening" && tWhat
+   end if
+   put xtaOpenStackFile(tPlan, tRun) into tDone
+   put tDone["text"] into tResult["text"]
+   put tDone["summary"] into tResult["summary"]
+   if tDone["ok"] is not true then
+      if tDone["kind"] is "hypercard" then
+         put " Ask the user to import it" after tResult["text"]
+         if xtaHostName() is "OXT-Beyond" then
+            put ", with File > Import Stack > HyperCard Stack.." after tResult["text"]
+         end if
+         put "." after tResult["text"]
+         put "Did not open" && tWhat & ": a HyperCard stack is imported, not opened" into tResult["summary"]
+      end if
+      return tResult
+   end if
+   put false into tResult["error"]
+   put xtaMainStackOf(tDone["stack"]) into tMain
+   if sBusy is true then
+      put the short name of tMain into sQuestionStack
+   end if
+   if tDone["opened"] is true and the visible of tDone["stack"] is true and the scriptOnly of tMain is not true then
+      -- (not under the assistant's own window, as a new stack is not)
+      put the lockMessages into tOldLock
+      lock messages
+      try
+         get xtaPlaceBeside(tDone["stack"])
+      catch tError
+      end try
+      set the lockMessages to tOldLock
+   end if
+   if tAnswer is empty and sReadAllowed[tMain] is not true then
+      -- The user was not asked just now, and has not let the assistant read
+      -- this stack: nothing of what is in it goes to the provider
+      put tDone["brief"] into tResult["text"]
+   end if
+   return tResult
+end xtaToolOpenStack
+
+-- show_in_ide: shows the user a stack, a card, controls or a script
+-- (xtaShowInIDE, the build library's). It asks nothing, as it changes only
+-- what the user sees. What it says of a stack goes to the provider: of one
+-- that the user has not let the assistant read (xtaReadAllowed), it names
+-- what is in it by the ids alone.
+private function xtaToolShowInIDE pInput
+   local tWork, tWhat, tPlan, tStack, tDone, tResult
+   if not xtaWindowIsOpen() then
+      -- (closed while the model answered, as in xtaToolOpenStack)
+      put "Nothing was shown:" && xtaWhyNotAsked("the user") & "." into tResult["text"]
+      put true into tResult["error"]
+      put "Showed nothing:" && xtaWhyNotAsked("you") into tResult["summary"]
+      return tResult
+   end if
+   put xtaWorkStack() into tWork
+   put xtaShowInput(pInput) into tWhat
+   put tWork["stack"] into tStack
+   if tWhat["stack"] is not empty then
+      put xtaOpenStackPlan(tWhat["stack"], tWork["stack"]) into tPlan
+      put tPlan["stack"] into tStack
+   end if
+   if tStack is not empty then
+      put (sReadAllowed[xtaMainStackOf(tStack)] is not true) into tWhat["unread"]
+   end if
+   xtaPhase "tool", "Showing it in the IDE"
+   put xtaShowInIDE(tWhat, tWork["stack"]) into tDone
+   put tDone["text"] into tResult["text"]
+   put (tDone["ok"] is not true) into tResult["error"]
+   put tDone["summary"] into tResult["summary"]
+   return tResult
+end xtaToolShowInIDE
 
 -- save_stack: the stack (its main stack, with its substacks) is saved as
 -- File > Save saves it, by the IDE's own handler, which asks where for a
