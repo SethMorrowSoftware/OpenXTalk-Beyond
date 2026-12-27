@@ -84,6 +84,11 @@ script "org.openxtalk.plugin.mcpbridge-tools"
 -- set_quiet turns the engine's sounds off and back on; restart_ide quits
 -- this IDE and starts it again.
 --
+-- And two that the assistant has too, by the same handlers of its build
+-- library: open_stack opens a stack file in a window, with messages locked
+-- unless the user lets its own handlers run, and show_in_ide shows the user
+-- a stack, a card, controls or a script.
+--
 -- What keeps a slow answer from doing harm. Each call's line carries
 -- "until", the time (the milliseconds, by this computer's clock) after
 -- which the server no longer waits for it: a call read after that (the
@@ -170,7 +175,7 @@ constant kMaxUnaskedLogChars = 2000000
 constant kMaxAskLongChars = 20000
 -- The tools, in the order the MCP server lists them (mcp/server.js has
 -- their descriptions and schemas)
-constant kTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,make_changes,edit_script,run_code,save_stack,list_changes,undo_changes,debug_state,stop_paused_script,answer_dialog,import_hypercard,set_asking,close_stack,set_script_from_file,wait_until,set_quiet,restart_ide"
+constant kTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,make_changes,edit_script,run_code,save_stack,list_changes,undo_changes,debug_state,stop_paused_script,answer_dialog,import_hypercard,set_asking,close_stack,set_script_from_file,wait_until,set_quiet,restart_ide,open_stack,show_in_ide"
 -- The tools that answer while another call is still being carried out
 -- (sBusy): they are for what holds that call up, a script paused in the
 -- debugger or a dialog a stack opened, so they never wait for it. They
@@ -208,9 +213,13 @@ constant kUnblockingTools = "stop_paused_script,answer_dialog"
 --    restart_ide            quits the IDE
 -- And why these only read: look_at_card draws its picture with ids in a
 -- hidden stack of the bridge's own; check_code compiles and never runs;
--- wait_until reads one property with the messages locked; the others
--- give back what is already there.
-constant kReadingTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,list_changes,debug_state,wait_until"
+-- wait_until reads one property with the messages locked; open_stack loads
+-- a file that the user said yes to, as the others do when they are given a
+-- path, and opens its window with none of its handlers run (with
+-- run_handlers it runs code, and is refused where run_code is:
+-- mcbToolOpenStack); show_in_ide changes what the user looks at, and no
+-- stack; the others give back what is already there.
+constant kReadingTools = "xtalk_guide,list_stacks,ide_context,ide_info,read_stack,read_script,search_scripts,look_at_card,lookup_dictionary,check_code,list_changes,debug_state,wait_until,open_stack,show_in_ide"
 -- The dialogs answer_dialog answers that are the IDE's own stacks: those
 -- answer and ask open for a script of the user's
 constant kAnswerDialogs = "Answer Dialog,Ask Dialog"
@@ -308,6 +317,13 @@ local sUnasked
 -- make_changes, made by a run, imported), by name, while the bridge is on:
 -- close_stack closes one never saved without asking
 local sMadeStacks
+-- The stacks that open_stack brought in from their files with none of
+-- their handlers run, by long id: "print", a digest of how each was then,
+-- and "window", its windowId (close_stack: mcbIsAsOpened)
+local sOpenedPrints
+-- The stack open_stack opened last, for the tools that are given none, and
+-- what was in front then (mcbOpenedLast)
+local sOpenedLast
 -- What the loudness was before set_quiet put it to 0 ("play", "beep");
 -- empty while the bridge has not quieted the engine
 local sQuiet
@@ -426,6 +442,8 @@ private command mcbStopParts
    mcbQuietOff
    put false into sUnasked
    put empty into sMadeStacks
+   put empty into sOpenedPrints
+   put empty into sOpenedLast
    put false into sBusy
    put empty into sBusyTool
    put empty into sWaiting
@@ -1372,6 +1390,10 @@ function mcbCallTool pTool, pArguments
             return mcbToolSetQuiet(mcbArg(pArguments, "quiet"))
          case "restart_ide"
             return mcbToolRestart()
+         case "open_stack"
+            return mcbToolOpenStack(pArguments)
+         case "show_in_ide"
+            return mcbToolShowInIDE(pArguments)
       end switch
    catch tError
       return mcbFailed(tError)
@@ -1794,9 +1816,14 @@ end mcbEditorStack
 -- Script Editor says nothing of the user's stack, so the stack in front is
 -- looked for then too (it was not, and the user's stack, in front of them,
 -- read as "no stack of their own open"). And a stack with no window on
--- the screen is not the one in front, though it may be the topStack.
+-- the screen is not the one in front, though it may be the topStack. One
+-- that open_stack opened comes first, until the user turns to another.
 private function mcbWorkStack
    local tStack, tName
+   put mcbOpenedLast() into tStack
+   if tStack is not empty then
+      return tStack
+   end if
    put mcbEditorStack() into tStack
    if tStack is not empty and mcbIsIDEStack(tStack) then
       put empty into tStack
@@ -1825,6 +1852,28 @@ private function mcbWorkStack
    end if
    return mcbMainStackOf(the long id of tStack)
 end mcbWorkStack
+
+-- The main stack that open_stack opened last, a long id, while the user has
+-- turned to no other stack and no other script since: then the tools that
+-- are given no stack work on it, also where a script of another stack is
+-- open in the Script Editor, or its own window is hidden. Else empty.
+private function mcbOpenedLast
+   if sOpenedLast["stack"] is empty then
+      return empty
+   end if
+   if sOpenedLast["stack"] is among the lines of mcbOpenLongIds() and mcbInFrontNow() is sOpenedLast["front"] then
+      return sOpenedLast["stack"]
+   end if
+   put empty into sOpenedLast
+   return empty
+end mcbOpenedLast
+
+-- What the user has in front of them, to tell whether they turned to
+-- something else since: the stack in front, and that of the script open in
+-- the Script Editor
+private function mcbInFrontNow
+   return "front" && the topStack & return & "script" && mcbEditorStack()
+end mcbInFrontNow
 
 -- As the assistant's build library has it (its xtaBuildIsIDEStack, the one
 -- rule, which also knows the IDE's stacks by the folders their files are
@@ -1889,6 +1938,10 @@ end mcbTarget
 -- is then its answer. The file is not read to find this out.
 private function mcbStackFileRefused pTool, pArguments, @xResult
    local tName, tTarget, tFile, tDetail
+   -- (one opens no file, the other asks in words of its own, about its path)
+   if pTool is among the items of "open_stack,show_in_ide" then
+      return false
+   end if
    put mcbArg(pArguments, "stack") into tName
    if word 1 to -1 of tName is empty then
       return false
@@ -4025,14 +4078,41 @@ private function mcbUnsavedState pStack
    return "saved"
 end mcbUnsavedState
 
+-- True when the main stack pStack (a long id) is one that open_stack
+-- brought in from its file, and nothing would be lost with it: the IDE has
+-- it as saved, all that it and its substacks hold is as it was when it
+-- opened (its scripts, texts and properties: the IDE does not mark every
+-- change, one typed into a field for one), the Script Editor holds no
+-- change to a script of it, and nothing uses it as a library. One that the
+-- user closed and opened again since is theirs (it has another window).
+-- Where one of these cannot be told, it is the user's.
+private function mcbIsAsOpened pStack
+   local tPrint, tError
+   put sOpenedPrints[pStack]["print"] into tPrint
+   if tPrint is empty or mcbUnsavedState(pStack) is not "saved" or the windowId of pStack is not sOpenedPrints[pStack]["window"] then
+      return false
+   end if
+   if the short name of pStack is among the lines of the stacksInUse or pStack is among the lines of the stacksInUse then
+      return false
+   end if
+   set the caseSensitive to true
+   try
+      return ("d" & xtaStackPrint(pStack)) is ("d" & tPrint) and xtaHasUnappliedScripts(pStack) is false
+   catch tError
+      return false
+   end try
+end mcbIsAsOpened
+
 -- Closes a main stack of the user's (with its substacks) and takes it out
 -- of memory, with messages locked so that none of its handlers runs (a
 -- closeStack that asks to save, for one). One that Claude's calls brought
 -- in and that was never saved goes without a question, with a copy kept in
--- the temporary folder; any other is asked about (and, when it has changes
+-- the temporary folder; one that open_stack brought in from its file goes
+-- without a question while nothing in it was changed since, as nothing is
+-- lost (mcbIsAsOpened); any other is asked about (and, when it has changes
 -- not saved, always, even with asking off: they are lost)
 private function mcbToolCloseStack pStackName
-   local tTarget, tMain, tName, tFile, tMade, tDetail, tLoses, tCopy, tError, tAllowed, tStacks
+   local tTarget, tMain, tName, tFile, tMade, tAsOpened, tDetail, tLoses, tCopy, tError, tAllowed, tStacks
    if pStackName is empty then
       return mcbResult("Nothing was closed: name the stack to close (list_stacks names them).", true)
    end if
@@ -4049,7 +4129,8 @@ private function mcbToolCloseStack pStackName
    end if
    put the effective filename of tMain into tFile
    put (mcbIsMade(tName) and tFile is empty) into tMade
-   if not tMade then
+   put mcbIsAsOpened(tMain) into tAsOpened
+   if not tMade and not tAsOpened then
       put mcbHasUnsavedChanges(tMain) into tLoses
       if tFile is empty then
          put "It has never been saved, so all of it is lost." into tDetail
@@ -4067,7 +4148,7 @@ private function mcbToolCloseStack pStackName
       if not tAllowed then
          return mcbResult("The user chose to keep the stack" && quote & tName & quote && "open. Do not ask again unless they ask you to.", true)
       end if
-   else
+   else if tMade then
       -- A copy, in case the user wanted it after all
       put specialFolderPath("temporary") & "/oxt-mcp-closed-" & the seconds & "-" & random(100000) & ".oxtstack" into tCopy
       try
@@ -4100,6 +4181,10 @@ private function mcbToolCloseStack pStackName
    xtaBuildStackGone tName
    if sMadeStacks[tName] is true then
       delete variable sMadeStacks[tName]
+   end if
+   delete variable sOpenedPrints[tMain]
+   if tAsOpened then
+      return mcbResult("Closed the stack" && quote & tName & quote & ", which open_stack opened. Nothing in it was changed since, and its file stays as it is:" && tFile, false)
    end if
    if tMade then
       if tCopy is not empty and there is a file tCopy then
@@ -5554,6 +5639,89 @@ private function mcbIsHyperCardFile pFile
    end if
    return "BinHex" is in tHeader
 end mcbIsHyperCardFile
+
+--------------------------------------------------------------------------------
+-- Opening a stack, and showing one
+
+-- Opens a stack file, or a stack in memory that has no window, in the IDE
+-- (path), with messages locked, so that none of its own handlers runs; the
+-- user is asked about a file once, as when another tool is given its path.
+-- With run_handlers its own opening handlers run, as when the user opens
+-- it: that is code from the file, so it is refused where run_code is, and
+-- asked about each time, as a run is. The work is the assistant's build
+-- library's (xtaOpenStackFile), and what it did is its text.
+private function mcbToolOpenStack pArguments
+   local tPlan, tRun, tDone, tWhat, tDetail, tMain
+   put xtaOpenStackPlan(mcbArg(pArguments, "path"), mcbWorkStack()) into tPlan
+   if tPlan["problem"] is not empty then
+      return mcbResult("Nothing was opened:" && tPlan["problem"], true)
+   end if
+   -- (one that has a window is not opened again, and none of it runs)
+   put (mcbArg(pArguments, "run_handlers") is "true" and tPlan["open"] is not true) into tRun
+   if tRun then
+      if mcbSwitchedOff("run_code") is not empty then
+         return mcbResult(mcbSwitchedOff("run_code") && "run_handlers runs the code of a stack, so it is refused too. " & \
+               "Without it, open_stack opens the stack and runs none of its handlers.", true)
+      end if
+      if tPlan["stack"] is not empty then
+         put "The stack" && quote & the short name of tPlan["stack"] & quote && "is in memory, with no window." into tWhat
+         if the effective filename of tPlan["stack"] is not empty then
+            put return & the effective filename of tPlan["stack"] after tWhat
+         end if
+      else
+         put "The file is not open in " & mcbHostName() & ":" & return & tPlan["file"] into tWhat
+      end if
+      put tWhat & return & return & "Its own handlers (preOpenStack, openStack, openCard) run as it opens, as when you open it yourself. " & \
+            "That is code that came with the stack, and it can do anything " & mcbHostName() & " can: say yes only if you know where the stack is from." \
+            into tDetail
+      if mcbPausedText() is not empty then
+         put return & return & "Note:" && mcbPausedText() after tDetail
+      end if
+      if not mcbAllow("Claude asks to open a stack and run its handlers.", tDetail, "Open and Run") then
+         return mcbResult("Nothing was opened: the user did not let the stack open with its own handlers. Ask them what they would like instead.", true)
+      end if
+   else if tPlan["ask"] is true then
+      put "The file is not open in " & mcbHostName() & ":" & return & tPlan["file"] & return & return & \
+            "It opens in a window with messages locked, so that none of its own handlers runs, and Claude's tools can read it and work on it. " & \
+            "Claude asks once for each file." into tDetail
+      if not mcbAllow("Claude asks to open a stack file.", tDetail, "Open") then
+         return mcbResult("The stack file" && tPlan["file"] && "was not opened: the user did not allow it. Do not ask again unless they ask you to.", true)
+      end if
+   end if
+   if tPlan["file"] is not empty then
+      xtaBuildAllowStackFile tPlan["file"]
+   end if
+   put xtaOpenStackFile(tPlan, tRun) into tDone
+   if tDone["ok"] is not true then
+      if tDone["kind"] is "hypercard" then
+         put " import_hypercard brings it in." after tDone["text"]
+      end if
+      return mcbResult(tDone["text"], true)
+   end if
+   put mcbMainStackOf(tDone["stack"]) into tMain
+   if tDone["opened"] is true then
+      -- (kept of an earlier opening of it, since when it was closed)
+      delete variable sOpenedPrints[tMain]
+   end if
+   -- (not one whose own handlers ran: what they keep in their variables
+   -- is in no digest, so close_stack asks about it)
+   if tDone["loaded"] is true and not tRun then
+      put xtaStackPrint(tMain) into sOpenedPrints[tMain]["print"]
+      put the windowId of tMain into sOpenedPrints[tMain]["window"]
+   end if
+   put tMain into sOpenedLast["stack"]
+   put mcbInFrontNow() into sOpenedLast["front"]
+   return mcbResult(tDone["text"], false)
+end mcbToolOpenStack
+
+-- Shows the user a stack, a card of it, controls or a script
+-- (xtaShowInIDE, the assistant's build library's). It changes what the user
+-- looks at and nothing else, so it asks nothing.
+private function mcbToolShowInIDE pArguments
+   local tDone
+   put xtaShowInIDE(xtaShowInput(pArguments), mcbWorkStack()) into tDone
+   return mcbResult(tDone["text"], tDone["ok"] is not true)
+end mcbToolShowInIDE
 
 -- The IDE's name, where the user or the model reads it: "OXT-Beyond", or,
 -- in a package of the plugin installed in another xTalk's IDE, the name

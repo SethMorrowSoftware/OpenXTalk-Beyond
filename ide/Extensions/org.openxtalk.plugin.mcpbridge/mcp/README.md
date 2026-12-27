@@ -132,6 +132,15 @@ Claude can do the same things the xTalk Assistant's tools do:
   widget), check that code compiles, and read a script that is
   paused in the debugger. A long script is read in parts, with line
   numbers and where each handler is.
+- **Open and show:** open a stack file of yours in a window, to start
+  from a project you have (`open_stack`), and show you what it means:
+  bring a stack to the front, go to a card, select controls, or open a
+  script in the Script Editor at a line or a handler (`show_in_ide`).
+  Messages are locked while a stack opens and while it goes to a card, so
+  none of the stack's own handlers runs. What you have typed in the
+  Script Editor and not applied stays as it is. Claude can ask to let a
+  stack's own opening handlers run too; OXT-Beyond then asks you every
+  time.
 - **Build:** create, change and delete controls, cards and new stacks,
   and change one handler, or a few lines, of a script while leaving the
   rest of it as it is. Each request is checked first and is made
@@ -141,8 +150,10 @@ Claude can do the same things the xTalk Assistant's tools do:
   (never over another file), giving a stack never saved its name as it
   is saved. Close a stack when Claude is done with it: one Claude made
   and never saved closes at once, with a copy kept in the temporary
-  folder, unless you have added a card or a control to it since; any
-  other is closed only after you say yes.
+  folder, unless you have added a card or a control to it since; one
+  that Claude opened from its file closes at once too, while nothing in
+  it was changed since and none of its opening handlers ran; any other
+  is closed only after you say yes.
 - **When OXT-Beyond is held up:** say what a call waits for (a question
   of OXT-Beyond's behind other windows, a script paused in the debugger,
   a dialog open in front of you), stop a paused script as Stop in the
@@ -187,10 +198,13 @@ itself in these cases:
   so read it before you press **Run**;
 - before saving a stack;
 - before opening a stack file that is not open in OXT-Beyond, when
-  Claude names a stack by the path of its file (once for each file);
+  Claude opens it or names a stack by the path of its file
+  (once for each file);
+- before a stack opens with its own handlers running, which are code that
+  came with it (every time);
 - before setting a script from a file, and before restarting OXT-Beyond;
-- before closing a stack, but for one Claude made and never saved (see
-  above);
+- before closing a stack, but for one Claude made and never saved, or
+  opened and left as it was (see above);
 - before undoing something that you have changed since Claude changed it.
 
 **Stop Asking...** in the bridge's menu turns these questions off, until
@@ -213,12 +227,14 @@ the bridge is on) has two switches, both off to begin with:
 
 - **Read Only** lets Claude go on reading and looking: your stacks and
   their scripts, pictures of cards, the Dictionary, a script paused in
-  the debugger. It refuses every tool that changes something or acts
-  for you: `make_changes`, `edit_script`, `set_script_from_file`,
-  `run_code`, `save_stack`, `undo_changes`, `close_stack`,
-  `import_hypercard`, `stop_paused_script`, `answer_dialog`,
-  `set_asking`, `set_quiet` and `restart_ide`. **Allow Changes**, in
-  the same place, turns it off again.
+  the debugger. It can also still open a stack file you say yes to, with
+  none of its handlers run, and show you a card or a script. Every tool
+  that changes something or acts for you is refused: `make_changes`,
+  `edit_script`, `set_script_from_file`, `run_code`, `save_stack`,
+  `undo_changes`, `close_stack`, `import_hypercard`,
+  `stop_paused_script`, `answer_dialog`, `set_asking`, `set_quiet` and
+  `restart_ide`. **Allow Changes**, in the same place, turns it off
+  again.
 - **Tools...** opens a window with a tick for each tool. A tool without
   its tick is refused.
 
@@ -236,8 +252,9 @@ variable `OXTBEYOND_MCP_BRIDGE` to `off`.
 `check_code`, `make_changes`, `edit_script`, `run_code`, `save_stack`,
 `list_changes`, `undo_changes`, `debug_state`, `stop_paused_script`,
 `answer_dialog`, `import_hypercard`, `set_asking`, `close_stack`,
-`set_script_from_file`, `wait_until`, `set_quiet`, `restart_ide`, and
-`pending_result`, which the server answers itself.
+`set_script_from_file`, `wait_until`, `set_quiet`, `restart_ide`,
+`open_stack`, `show_in_ide`, and `pending_result`, which the server
+answers itself.
 
 A parameter is taken by the name it has in another tool too, when its
 own name is not given and the value can be what that name stands for:
@@ -253,6 +270,8 @@ own name is not given and the value can be what that name stands for:
 - `handler` for `handlers` in `run_code`: the text of whole handlers, for
   a run in the sandbox.
 - `entry` for `request` in `pending_result`: the number of a call.
+- `stack` or `file` for `path` in `open_stack`: a path or a name, as text.
+- `ids` for `select` in `show_in_ide`: a list of ids.
 
 Any other parameter, and one of these with another value, is not used. It
 does not stop the call: the answer ends with a note that names it and the
