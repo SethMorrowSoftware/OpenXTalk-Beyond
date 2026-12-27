@@ -1814,6 +1814,7 @@ void MCField::pastetext(MCParagraph *newtext, Boolean dodel)
 			MCundos->savestate(this, us);
 		}
 		us->type = UT_TYPE_TEXT;
+		us->ud.text.undone = false;
 		us->ud.text.newchars = 0;
 		MCParagraph *tpgptr = newtext;
 		do
@@ -1897,6 +1898,7 @@ void MCField::deletetext(findex_t si, findex_t ei)
 	us->ud.text.index=si;
 	us->ud.text.data = t_deleted_text;
 	us->ud.text.newline = False;
+	us->ud.text.newchars = 0;
 	MCundos->savestate(this, us);
 	settextindex(0, si, ei, kMCEmptyString, True);
 }

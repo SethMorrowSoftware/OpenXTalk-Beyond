@@ -1,0 +1,3 @@
+- Linux: emoji are in their own colours and as large as the text that they are in, in fields, buttons, menus, widgets and snapshots. They were grey, as large as their font has them (136 pixels for Noto Color Emoji) and cut off. The width of a text is what it was, so every line still breaks where it did (#849)
+- Linux: a field whose own font is one of emoji, such as Noto Color Emoji, has lines as high as its textSize asks for. They were 128 pixels high at every size, or the text was above the top of the field (#849)
+- Linux: emoji that their font has as shapes instead of pictures, as those of Fedora 43 and later, show on computers with cairo 1.18 or later. Their place was empty (#849)
