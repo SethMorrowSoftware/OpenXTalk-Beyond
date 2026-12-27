@@ -1733,10 +1733,18 @@ end mcbNoteUnasked
 -- pDetail in its parts, for an asker that shows them apart (OXT-Beyond's
 -- shows the code in colour): "prose", "code" and "handlers"
 private function mcbAsk pTitle, pDetail, pYes, pParts
-   local tAnswer, tError, tOuter
+   local tAnswer, tError, tOuter, tPart
    if sAsker is empty or there is not a sAsker then
       return false
    end if
+   -- (a stack's name, a file's or code cannot pass for the question's words)
+   put xtaShownText(pTitle) into pTitle
+   put xtaShownText(pDetail) into pDetail
+   repeat for each key tPart in pParts
+      if pParts[tPart] is not an array then
+         put xtaShownText(pParts[tPart]) into pParts[tPart]
+      end if
+   end repeat
    if the number of chars of pDetail > kMaxAskChars then
       put char 1 to kMaxAskChars of pDetail & return & "... (" & the number of chars of pDetail - kMaxAskChars && \
             "more characters, not shown here)" into pDetail
@@ -1968,7 +1976,7 @@ private function mcbStackFileRefused pTool, pArguments, @xResult
    if tFile is empty then
       return false
    end if
-   put "The file is not open in " & mcbHostName() & ":" & return & tFile & return & return & \
+   put "The file is not open in " & mcbHostName() & ":" & return & xtaShownPath(tFile) & return & return & \
          "Opening it loads the stack, so that Claude's tools can read it and work on it. Claude asks once for each file." into tDetail
    if mcbAllow("Claude asks to open a stack file.", tDetail, "Open") then
       xtaBuildAllowStackFile tFile
@@ -3586,7 +3594,8 @@ end mcbUnsavedState
 -- brought in from its file, and nothing would be lost with it: the IDE has
 -- it as saved, all that it and its substacks hold is as it was when it
 -- opened (its scripts, texts and properties: the IDE does not mark every
--- change, one typed into a field for one), the Script Editor holds no
+-- change, one typed into a field for one), its windows have the size they
+-- had (which is no part of that print), the Script Editor holds no
 -- change to a script of it, and nothing uses it as a library. One that the
 -- user closed and opened again since is theirs (it has another window), and
 -- so is one with a script that the Script Editor showed: the editor keeps
@@ -3603,11 +3612,22 @@ private function mcbIsAsOpened pStack
    end if
    set the caseSensitive to true
    try
-      return ("d" & xtaStackPrint(pStack)) is ("d" & tPrint) and xtaHasUnappliedScripts(pStack) is false
+      return ("d" & xtaStackPrint(pStack)) is ("d" & tPrint) and mcbStackSizes(pStack) is sOpenedPrints[pStack]["sizes"] and \
+            xtaHasUnappliedScripts(pStack) is false
    catch tError
       return false
    end try
 end mcbIsAsOpened
+
+-- The width and height of the main stack pStack and of each of its
+-- substacks, one per line
+private function mcbStackSizes pStack
+   local tStack, tSizes
+   repeat for each line tStack in (pStack & return & xtaSubstacks(pStack))
+      put the width of tStack & comma & the height of tStack & return after tSizes
+   end repeat
+   return tSizes
+end mcbStackSizes
 
 -- Closes a main stack of the user's (with its substacks) and takes it out
 -- of memory, with messages locked so that none of its handlers runs (a
@@ -5161,7 +5181,9 @@ end mcbIsHyperCardFile
 -- Opening a stack, and showing one
 
 -- Opens a stack file, or a stack in memory that has no window, in the IDE
--- (path), with messages locked, so that none of its own handlers runs; the
+-- (path), with messages locked, so that its opening handlers do not run,
+-- and with the pointer tool, to be edited. (Its other handlers can run once
+-- it is open, as when the user opens it, and the question says so.) The
 -- user is asked about a file once, as when another tool is given its path.
 -- With run_handlers its own opening handlers run, as when the user opens
 -- it: that is code from the file, so it is refused where run_code is, and
@@ -5178,18 +5200,18 @@ private function mcbToolOpenStack pArguments
    if tRun then
       if mcbSwitchedOff("run_code") is not empty then
          return mcbResult(mcbSwitchedOff("run_code") && "run_handlers runs the code of a stack, so it is refused too. " & \
-               "Without it, open_stack opens the stack and runs none of its handlers.", true)
+               "Without it, open_stack opens the stack and its opening handlers do not run.", true)
       end if
       if tPlan["stack"] is not empty then
          put "The stack" && quote & the short name of tPlan["stack"] & quote && "is in memory, with no window." into tWhat
          if the effective filename of tPlan["stack"] is not empty then
-            put return & the effective filename of tPlan["stack"] after tWhat
+            put return & xtaShownPath(the effective filename of tPlan["stack"]) after tWhat
          end if
       else
-         put "The file is not open in " & mcbHostName() & ":" & return & tPlan["file"] into tWhat
+         put "The file is not open in " & mcbHostName() & ":" & return & xtaShownPath(tPlan["file"]) into tWhat
       end if
-      put tWhat & return & return & "Its own handlers (preOpenStack, openStack, openCard) run as it opens, as when you open it yourself. " & \
-            "That is code that came with the stack, and it can do anything " & mcbHostName() & " can: say yes only if you know where the stack is from." \
+      put tWhat & return & return & "Its own handlers (preOpenStack, openStack, openCard) run as it opens, as when you open it yourself, and so does native code " & \
+            "that it brings (its externals). That is code that came with the stack, and it can do anything " & mcbHostName() & " can: say yes only if you know where the stack is from." \
             into tDetail
       if mcbPausedText() is not empty then
          put return & return & "Note:" && mcbPausedText() after tDetail
@@ -5198,9 +5220,10 @@ private function mcbToolOpenStack pArguments
          return mcbResult("Nothing was opened: the user did not let the stack open with its own handlers. Ask them what they would like instead.", true)
       end if
    else if tPlan["ask"] is true then
-      put "The file is not open in " & mcbHostName() & ":" & return & tPlan["file"] & return & return & \
-            "It opens in a window with messages locked, so that none of its own handlers runs as it opens, and Claude's tools can read it and work on it. " & \
-            "Claude asks once for each file." into tDetail
+      put "The file is not open in " & mcbHostName() & ":" & return & xtaShownPath(tPlan["file"]) & return & return & \
+            "It opens in a window to be edited, so that Claude's tools can read it and work on it. Its opening handlers (preOpenStack, openStack, openCard) " & \
+            "do not run. Once it is open its other handlers can, as when you open it yourself (when the mouse is over it, say), so say yes only if you know " & \
+            "where the stack is from. Claude asks once for each file." into tDetail
       if not mcbAllow("Claude asks to open a stack file.", tDetail, "Open") then
          return mcbResult("The stack file" && tPlan["file"] && "was not opened: the user did not allow it. Do not ask again unless they ask you to.", true)
       end if
@@ -5225,6 +5248,7 @@ private function mcbToolOpenStack pArguments
    if tDone["loaded"] is true and not tRun then
       put xtaStackPrint(tMain) into sOpenedPrints[tMain]["print"]
       put the windowId of tMain into sOpenedPrints[tMain]["window"]
+      put mcbStackSizes(tMain) into sOpenedPrints[tMain]["sizes"]
    end if
    put tMain into sOpenedLast["stack"]
    put mcbInFrontNow() into sOpenedLast["front"]

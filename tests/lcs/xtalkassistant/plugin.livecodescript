@@ -32,6 +32,7 @@ constant kMain = "org.openxtalk.plugin.xtalkassistant"
 constant kWindow = "revXTalkAssistant"
 constant kCore = "org.openxtalk.plugin.xtalkassistant-core"
 constant kErrorHook = "org.openxtalk.plugin.xtalkassistant-errors"
+constant kStream = "org.openxtalk.plugin.xtalkassistant-stream"
 constant kSettings = "revXTalkAssistantSettings"
 
 -- The test server's answers (keys 1 to N, one for each request, the last
@@ -7364,6 +7365,32 @@ on TestStopKeepsWhatWasWritten
          and not (xtaJsonRaw(tBody, xtaJsonMember(tDoc, "messages")) contains "signature")
 end TestStopKeepsWhatWasWritten
 
+-- The keys that stop a script do as Stop does. (The engine's error for
+-- them is thrown here where the answer is told of.)
+on TestTheInterruptKeysKeepWhatWasWritten
+   local tPort, tConversation, tScript, tWas
+   put TestStartStream() into tPort
+   TestSend 1, TestTextBegins("Use a field. It ha"), "It ha"
+   put "hold" into sStreams[1]["end"]
+   TestSendWhole 2, TestAnswer("s a border.")
+   TestOpenTheWindow "http://127.0.0.1:" & tPort
+   TestCatchDialogs "OK"
+   put the script of stack kStream into tWas
+   put tWas into tScript
+   replace "xtsTell pTell, xState" & return with "xtsTell pTell, xState" & return & "if xState[`text`] contains `It ha` then" & return & "throw `624,323,1`" & return & "end if" & return in tScript
+   replace "`" with quote in tScript
+   TestAssert "(the script is changed)", tScript is not tWas
+   set the script of stack kStream to tScript
+   TestAskIt "How?"
+   set the script of stack kStream to tWas
+   put field "Conversation" of stack kWindow into tConversation
+   TestDiagnostic tConversation & return & field "Status" of stack kWindow
+   TestAssert "what was written stays, as after Stop", tConversation contains ("Use a field. It ha" & return & "Stopped here: you pressed Stop." & return & "Go on")
+   TestAssert "the question is not back in the prompt", field "Prompt" of stack kWindow is empty and the label of button "Send" of stack kWindow is "Send"
+   TestAssert "no dialog", TestDialogs() is empty
+   TestAssert "the connection was ended", TestTheConnectionEnded() and sStreamCount is 1
+end TestTheInterruptKeysKeepWhatWasWritten
+
 -- Stop before the answer has any words: there is nothing to keep, and the
 -- question goes back into the prompt, as it always did. What the model
 -- thought until then, which the window showed, goes.
@@ -7973,7 +8000,8 @@ on TestOpenStackOpensAFileOnceTheUserSaysYes
    TestAssert "the bar asks about the file, by its name", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked is tAsk
    put item 2 of line 1 of sAsked into tText
    TestAssert "with its folder, and what comes of it", tText contains ("It is in the folder" && sPrefsFolder) \
-         and tText contains "It opens in a window; and none of its own handlers runs as it opens. This is asked once for each file."
+         and tText contains "It opens in a window to be edited; and its opening handlers do not run. Once it is open its other handlers can; as when you open it yourself" \
+         and tText contains "open it only if you know where it is from. This is asked once for each file."
    TestAssert "and what the model is told", tText contains "The model is told its file; its size; and the names of its substacks and of the card it opens on."
    TestAssert "with no button to allow it for the session", item 3 of line 1 of sAsked is false
    TestAssert "Don't Open: the model is told that the user said no", TestLastIsError(sServed) and TestLastResult(sServed, 1) is \
@@ -7988,7 +8016,7 @@ on TestOpenStackOpensAFileOnceTheUserSaysYes
    wait 100 milliseconds with messages
    TestAssert "none of its handlers ran" && gXtaTestOpened, gXtaTestOpened is empty
    TestAssert "the model is told so", not TestLastIsError(sServed) and tText begins with ("Opened the stack" && quote & "xtaTestMarks" & quote && "(" & tFile & ") in an editable window. " & \
-         "Messages were locked as it opened, so none of its own handlers")
+         "Messages were locked as it opened, so its opening handlers (preOpenStack, openStack, openCard) did not run. Now that it is open, its other handlers can")
    TestAssert "and what the user was told it would be", tText contains "It has 2 cards" and tText contains ("is on the card" && quote & "Front" & quote)
    TestAssert "one line in the conversation", TestConversationLine("Opened the stack") is ("Opened the stack" && quote & "xtaTestMarks" & quote)
    TestAssert "nothing is left locked", the lockMessages is false and the short name of the defaultStack is not "xtaTestMarks"
@@ -8084,7 +8112,8 @@ on TestOpenStackRunsHandlersOnlyWhenTheUserSaysSo
    TestAskToOpen tFile, true, "no"
    put item 2 of line 1 of sAsked into tText
    TestAssert "the bar asks about its handlers", the number of lines of sAsked is 1 and item 1 of line 1 of sAsked is tAsk
-   TestAssert "and says what that is", tText contains "Its own handlers (preOpenStack; openStack; openCard) run as it opens; as when you open it yourself. That is code that came with it; and it can do anything OXT-Beyond can" \
+   TestAssert "and says what that is", tText contains "Its own handlers (preOpenStack; openStack; openCard) run as it opens; as when you open it yourself; and so does native code that it brings (its externals)." \
+         and tText contains "That is code that came with it; and it can do anything OXT-Beyond can" \
          and tText contains "This is asked every time." and tText contains "and any error in its handlers."
    TestAssert "Don't Open: nothing is opened, and nothing ran", TestStacksNow() is tBefore and gXtaTestOpened is empty and TestLastIsError(sServed)
    TestAssert "the model is told", TestLastResult(sServed, 1) is ("Nothing was opened: the user did not let the stack file" && quote & "xtaTestMarks.livecode" & quote && \
@@ -8721,6 +8750,15 @@ on TestABatchShowsWhatChangesInItsScripts
    put TestLinkTurn() into tIndex
    dispatch "xtaConversationLink" to stack kMain with "diff," & tIndex & ",1,1"
    TestAssert "and with Show All, all of them", TestShown("+    put 30 into tLine")
+
+   -- The view stays where it was as the lines come under what was clicked,
+   -- and as they go
+   set the vScroll of field "Conversation" of stack kWindow to 40
+   dispatch "xtaConversationLink" to stack kMain with "diff," & tIndex & ",1,1"
+   TestDiagnostic the vScroll of field "Conversation" of stack kWindow
+   TestAssert "Show Less keeps the view", the vScroll of field "Conversation" of stack kWindow is 40 and not TestShown("+    put 30 into tLine")
+   dispatch "xtaConversationLink" to stack kMain with "diff," & tIndex & ",1,1"
+   TestAssert "and so does Show All", the vScroll of field "Conversation" of stack kWindow is 40 and TestShown("+    put 30 into tLine")
    TestDeleteStacks "xtaTestWork"
 end TestABatchShowsWhatChangesInItsScripts
 
@@ -8742,7 +8780,7 @@ end TestLinkTurn
 -- undo_changes asks every time, says what goes, and takes back that change
 -- and those after it
 on TestUndoChangesAsksFirst
-   local tId, tText, tDetail
+   local tId, tText, tDetail, tEntry
    put TestStartToEdit(TestThreeHandlers()) into tId
    TestAskForACall "Undo it", "undo_changes", "{}", empty
    TestAssert "with nothing to undo, nothing is asked", sAsked is empty and TestLastIsError(sServed) and TestLastResult(sServed, 1) is "Nothing was undone: there is no change of yours that is still applied."
@@ -8773,6 +8811,30 @@ on TestUndoChangesAsksFirst
    TestAskForACall "Undo it", "undo_changes", "{" & TestQ("entry") & ":1}", empty
    TestAssert "once undone, it is not asked about again", sAsked is empty and TestLastIsError(sServed)
 
+   -- A change of the xTalk MCP Bridge's, which makes them with the same
+   -- library, is not the assistant's: it is told of, and goes only by its
+   -- number
+   put TestApplyAsTheServer(tId, "on mouseUp" & return & "   beep 7" & return & "end mouseUp") into tEntry
+   TestAssert "(the server changed the script)", TestTheScript() contains "beep 7"
+   TestAskForACall "Undo it", "undo_changes", "{}", empty
+   put TestLastResult(sServed, 1) into tText
+   TestDiagnostic tText
+   TestAssert "without its number nobody is asked and nothing goes", sAsked is empty and TestLastIsError(sServed) and TestTheScript() contains "beep 7"
+   TestAssert "the model is told whose it is, and its number", tText begins with "Nothing was undone: there is no change of yours that is still applied. The newest change is not yours (the xTalk MCP Bridge made it): change" && tEntry & "," \
+         and tText ends with "give its number as entry."
+   TestAskForACall "Undo that", "undo_changes", "{" & TestQ("entry") & ":" & tEntry & "}", "yes"
+   TestAssert "with its number, it is asked about and goes", the number of lines of sAsked is 1 and TestTheScript() begins with TestThreeHandlers()
+   get TestApplyAsTheServer(tId, "-- seven" & return & TestThreeHandlers())
+   TestAskForACall "Two", "edit_script", TestInputOf("id" & return & tId & return & "handler" & return & "doIt" & return & "code" & return & "command doIt\n   beep 2\nend doIt"), "yes"
+   get TestApplyAsTheServer(tId, "on mouseUp" & return & "   beep 8" & return & "end mouseUp")
+   TestAskForACall "Undo it", "undo_changes", "{}", "no"
+   TestDiagnostic item 1 to 2 of line 1 of sAsked
+   TestAssert "a newer one of the server's goes with it, which the bar says", item 1 of line 1 of sAsked begins with "Undo these 2 changes" \
+         and TestCount(item 2 of line 1 of sAsked, "(made through the xTalk MCP Bridge)") is 1
+   TestAskForACall "Undo it", "undo_changes", "{}", "yes"
+   TestAssert "and only those two", TestTheScript() begins with ("-- seven" & return & TestThreeHandlers())
+   set the script of button "One" of stack "xtaTestWork" to TestThreeHandlers()
+
    -- What the user changed since is named first
    TestAskForACall "Two", "edit_script", TestInputOf("id" & return & tId & return & "handler" & return & "doIt" & return & "code" & return & "command doIt\n   beep 2\nend doIt"), "yes"
    set the script of button "One" of stack "xtaTestWork" to "on mouseUp" & return & "   beep 9" & return & "end mouseUp"
@@ -8783,6 +8845,16 @@ on TestUndoChangesAsksFirst
    TestAssert "and stays with Don't Undo", TestTheScript() contains "beep 9"
    TestDeleteStacks "xtaTestWork"
 end TestUndoChangesAsksFirst
+
+-- What the server does: puts pScript on the object pId of xtaTestWork, with
+-- the library the two share. The number of the change
+private function TestApplyAsTheServer pId, pScript
+   local tPlan, tDone
+   put xtaBuildPlan(xtaJsonParse(TestQuoted("{`changes`:[{`action`:`set`,`object`:" & pId & ",`script`:" & TestQ(pScript) & "}]}")), the long id of stack "xtaTestWork", true) into tPlan
+   put xtaBuildApply(tPlan) into tDone
+   TestDiagnostic tDone["ok"] && line 1 of tDone["text"]
+   return tDone["entry"]
+end TestApplyAsTheServer
 
 -- With changing stacks turned off, the two that change are not carried out
 on TestEditScriptIsOffWithTheOthers
@@ -8897,6 +8969,20 @@ on TestTheBarIsAsTallAsWhatItAsks
    TestAssert "one line: as tall as it was", tShort is 172
    TestAssert "eighteen: taller", tMiddle > tShort
    TestAssert "hundreds: not all of the room", tLong > tMiddle and the height of graphic "ConversationPanel" of stack kWindow > 150
+   -- A question that names what has a long name has as many lines as it
+   -- takes, to three times the height, and the details come under it
+   set the text of field "AskDetail" of stack kWindow to "One line"
+   put field "AskTitle" of stack kWindow into tText
+   set the text of field "AskTitle" of stack kWindow to "Apply this change to the script of the button" && quote & "A button with a name that goes on and on, as names in old stacks do now and then" & quote & "?"
+   set the width of stack kWindow to the minWidth of stack kWindow
+   dispatch "xtawRelayout" to stack kWindow
+   TestDiagnostic "long question:" && the height of field "AskTitle" of stack kWindow && the formattedHeight of field "AskTitle" of stack kWindow && the height of graphic "AskPanel" of stack kWindow
+   TestAssert "all of a long question shows", the formattedHeight of field "AskTitle" of stack kWindow <= the height of field "AskTitle" of stack kWindow
+   TestAssert "and the details are under it, in a taller bar", the bottom of field "AskTitle" of stack kWindow <= the top of field "AskDetail" of stack kWindow \
+         and the height of graphic "AskPanel" of stack kWindow > tShort
+   set the text of field "AskTitle" of stack kWindow to tText
+   dispatch "xtawRelayout" to stack kWindow
+   TestAssert "a short one takes no more than it did", the height of graphic "AskPanel" of stack kWindow is tShort
    set the height of stack kWindow to the minHeight of stack kWindow
    dispatch "xtawRelayout" to stack kWindow
    put the height of graphic "ConversationPanel" of stack kWindow into tRoom

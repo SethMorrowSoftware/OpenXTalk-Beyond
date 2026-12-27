@@ -55,7 +55,7 @@
     { "name": "set_quiet", "description": "Turns the sounds OXT-Beyond's engine plays off, and back on" },
     { "name": "restart_ide", "description": "Quits OXT-Beyond and starts it again, after the user says yes in OXT-Beyond (unless they turned asking off)" },
     { "name": "pending_result", "description": "The result of a call answered while it was still running, or while the user was still asked about it" },
-    { "name": "open_stack", "description": "Opens a stack file, after the user says yes, with none of its handlers run unless the user allows that too" },
+    { "name": "open_stack", "description": "Opens a stack file, after the user says yes, to be edited: its opening handlers do not run unless the user allows that too" },
     { "name": "show_in_ide", "description": "Shows the user a stack, a card, controls or a script, at a line or a handler" }
   ],
   "tools_generated": true,

@@ -846,9 +846,34 @@ private function xtbLoadStackFile pFile, pReal, @xWhy
          put ". Name that stack to work on it, or ask the user to close it first" after xWhy
          return empty
       end if
+   else if not xtbIsIDEStack(tStack) then
+      -- (the engine looks a path up in the stackFiles of the stacks in
+      -- memory too, by its last item, and loads the file it finds there: one
+      -- that nobody was asked about)
+      put the filename of tStack into tOwn
+      if tOwn is not empty and not xtbIsSameFile(tOwn, pReal) then
+         xtbForgetLoaded tStack
+         put "was not opened: a stack in memory has another file for that name in its stackFiles (" & tOwn & "), and the engine loads that one" into xWhy
+         return empty
+      end if
    end if
    return tStack
 end xtbLoadStackFile
+
+-- True when the file pFile is the one whose real path is pReal, by its own
+-- real path or, where that is written in another way, by what is in it
+private function xtbIsSameFile pFile, pReal
+   local tSame, tError
+   if xtbIsSamePath(xtbRealPath(pFile), pReal) then
+      return true
+   end if
+   try
+      put (md5Digest(url ("binfile:" & pFile)) is md5Digest(url ("binfile:" & pReal))) into tSame
+   catch tError
+      put false into tSame
+   end try
+   return tSame
+end xtbIsSameFile
 
 private function xtbTargetStack pName, pDefault
    local tResult, tMain, tStack, tSub, tRule, tFile, tReal, tListed, tBare, tWhy
@@ -1147,7 +1172,9 @@ end xtbNoStackFile
 -- Opens what pPlan (xtaOpenStackPlan's, once the user has been asked)
 -- names, in an editable window clear of the IDE's menu bar and Tools
 -- palette, and tells the IDE as it hears of any stack that opens. A stack
--- that has a window already comes to the front. With pRunHandlers true the
+-- that has a window already comes to the front. It opens to be edited, with
+-- the pointer tool; and one that brings native code (its externals) opens
+-- only with pRunHandlers. With that true the
 -- stack's own handlers run as it opens (preOpenStack, openStack,
 -- openCard): that is code from a file, and the caller asks the user about
 -- it every time. Returns an array: "ok", true when the stack is open now;
@@ -1176,6 +1203,10 @@ function xtaOpenStackFile pPlan, pRunHandlers
    end if
    set the lockMessages to tOldLock
    xtbRestoreDefaultStack tOldDefault
+   if tResult["tool"] is true then
+      -- (its Tools palette shows which one is chosen)
+      xtbTellIDE "ideToolChanged"
+   end if
    if tResult["opened"] is true then
       xtbTellIDEOfOpen tResult["stack"]
    end if
@@ -1216,7 +1247,7 @@ end xtbNotOpened
 -- handlers run. xLoaded is the main stack it loaded, a long id, while that
 -- is to go again when nothing comes of the opening.
 private function xtbOpenPlanned pPlan, pRun, @xLoaded
-   local tResult, tStack, tMain, tName, tShared, tRan, tHow
+   local tResult, tStack, tMain, tName, tShared, tRan, tHow, tPlace, tTool
    put false into tResult["ok"]
    if pPlan["problem"] is not empty then
       return xtbNotOpened(pPlan["problem"])
@@ -1278,6 +1309,14 @@ private function xtbOpenPlanned pPlan, pRun, @xLoaded
             "is also the name of another stack in memory, and the IDE would show the user a warning about it while the stack's own handlers run. " & \
             "Open it without run_handlers, or ask the user to close the other stack first.")
    end if
+   -- The engine loads the libraries a stack lists in its externals as its
+   -- window opens, and they run, with messages locked too. (Its substacks'
+   -- load as theirs do, which the user may open next.)
+   if not pRun and xtbNativeCode(tMain) is not empty then
+      return xtbNotOpened("The stack" && quote & tName & quote && "brings native code (its externals:" && xtbNamesInText(xtbNativeCode(tMain)) & \
+            "), which the engine loads and runs as the window opens. With run_handlers it opens as it is, once the user has said yes to that.")
+   end if
+   put the topLeft of tStack into tPlace
    xtbPlaceWindow tStack
    if pRun then
       unlock messages
@@ -1299,6 +1338,14 @@ private function xtbOpenPlanned pPlan, pRun, @xLoaded
       end if
    else
       xtbScaleAsIDE tStack
+      -- With the browse tool the stack is in use as soon as it is open: the
+      -- engine puts the caret into a field and sends idle, and its handlers
+      -- run. It opens to be edited, with the tool for that.
+      put the tool into tTool
+      if tTool begins with "browse" then
+         choose pointer tool
+         put true into tResult["tool"]
+      end if
       toplevel tStack
       if the mode of tStack is 0 then
          return xtbNotOpened("The engine did not open a window for the stack" && quote & tName & quote & ".")
@@ -1311,6 +1358,12 @@ private function xtbOpenPlanned pPlan, pRun, @xLoaded
    put true into tResult["ok"]
    put true into tResult["opened"]
    put tStack into tResult["stack"]
+   if tResult["tool"] is true then
+      put " The pointer tool (Edit) is chosen now, so that it can be edited: to use it, the user chooses the browse tool (Run)." into tHow
+   end if
+   if not pRun and the topLeft of tStack is not tPlace then
+      put " Its window was moved clear of the IDE's own." after tHow
+   end if
    put xtbOpenedText(tStack, pRun, tHow, tShared, false) into tResult["text"]
    put xtbOpenedText(tStack, pRun, tHow, tShared, true) into tResult["brief"]
    put "Opened the stack" && quote & the short name of tStack & quote into tResult["summary"]
@@ -1412,6 +1465,21 @@ private command xtbForgetLoaded pStack
    end try
    set the lockMessages to tOldLock
 end xtbForgetLoaded
+
+-- The native libraries that the main stack pStack and its substacks list
+-- in their externals, one per line
+private function xtbNativeCode pStack
+   local tStack, tLine, tCode
+   repeat for each line tStack in (pStack & return & xtaSubstacks(pStack))
+      repeat for each line tLine in the externals of tStack
+         if word 1 to -1 of tLine is not empty and tLine is not among the lines of tCode then
+            put tLine & return after tCode
+         end if
+      end repeat
+   end repeat
+   delete the last char of tCode
+   return tCode
+end xtbNativeCode
 
 -- The names that the main stack pStack and its substacks have in common
 -- with another main stack in memory or its substacks, one per line
@@ -1599,7 +1667,8 @@ private function xtbOpenedText pStack, pRun, pHow, pShared, pBrief
    if pRun then
       put ", and let its own handlers (preOpenStack, openStack, openCard) run as it opened." & pHow after tText
    else
-      put ". Messages were locked as it opened, so none of its own handlers (preOpenStack, openStack, openCard) ran." after tText
+      put ". Messages were locked as it opened, so its opening handlers (preOpenStack, openStack, openCard) did not run. Now that it is open, " & \
+            "its other handlers can, as when the user opens it." & pHow after tText
    end if
    if the last char of tText is not return then
       put return after tText
@@ -2583,7 +2652,7 @@ private command xtbPlanCreate pNode, pIndex, @xPlan, @xRefs, @xChange
       put tRect into xChange["rect"]
    end if
 
-   xtbPlanValues pNode, tType, xChange
+   xtbPlanValues pNode, tType, xChange, xPlan
    if xChange["problem"] is not empty then
       exit xtbPlanCreate
    end if
@@ -2663,8 +2732,9 @@ end xtbPlanContainer
 -- library reads them, so they are no properties of the engine's.
 constant kTableProperties = "basicTableObject,cellEdit,cellFormat,maxColumnCount"
 
--- The properties, custom properties and script of a change, checked
-private command xtbPlanValues pNode, pType, @xChange
+-- The properties, custom properties and script of a change of the batch
+-- pPlan, checked
+private command xtbPlanValues pNode, pType, @xChange, pPlan
    local tNames, tNode, tIndex, tRawName, tName, tCount, tScript, tCounts, tCheck, tLine
    local tTable, tOwn, tProblem
    put the propertyNames into tNames
@@ -2727,6 +2797,12 @@ private command xtbPlanValues pNode, pType, @xChange
                exit xtbPlanValues
             end if
          end if
+         if tName is among the items of "behavior,parentScript" then
+            put xtbBehaviorProblem(xtbValue(tNode["members"][tRawName])) into xChange["problem"]
+            if xChange["problem"] is not empty then
+               exit xtbPlanValues
+            end if
+         end if
          add 1 to tCount
          put tName into xChange["properties"][tCount]["name"]
          put xtbValue(tNode["members"][tRawName]) into xChange["properties"][tCount]["value"]
@@ -2772,7 +2848,7 @@ private command xtbPlanValues pNode, pType, @xChange
       replace numToChar(13) with return in tScript
       if sCompileOnly is true then
          -- A script from a file of the user's: taken when the engine takes it
-         put xtaCompileProblem(tScript) into tLine
+         put xtaCompileProblem(tScript, pPlan["stack"]) into tLine
          if tLine is not empty then
             put "its script does not compile:" & return & "  - " & tLine into xChange["problem"]
             exit xtbPlanValues
@@ -2784,7 +2860,7 @@ private command xtbPlanValues pNode, pType, @xChange
                   into xChange["problem"]
             exit xtbPlanValues
          end if
-         put xtaCheckScript(tScript, empty) into tCheck
+         put xtaCheckScript(tScript, empty, pPlan["stack"]) into tCheck
          if tCheck["ok"] is not true then
             put "its script does not compile:" into xChange["problem"]
             repeat for each line tLine in tCheck["issues"]
@@ -2863,7 +2939,7 @@ private command xtbPlanSet pNode, @xPlan, @xRefs, @xChange
       put "there is nothing to set: give properties, custom_properties or script" into xChange["problem"]
       exit xtbPlanSet
    end if
-   xtbPlanValues pNode, xChange["objectType"], xChange
+   xtbPlanValues pNode, xChange["objectType"], xChange, xPlan
    if xChange["problem"] is not empty then
       exit xtbPlanSet
    end if
@@ -4181,6 +4257,33 @@ private command xtbSetValues pObject, pChange, pStack, pRefs
    end if
 end xtbSetValues
 
+-- What is wrong with pValue as a behavior, or empty. The engine reads the
+-- text as a reference, and works out what is in it: stack the value of "f()"
+-- calls f. A model may have it from a stack that somebody else made. So it
+-- is a reference with nothing to work out, of the kinds of objects, their
+-- ids, numbers and names in quotes, or none; and its stack is in memory: the
+-- engine would load the file of one that is not, which the user is asked
+-- about.
+private function xtbBehaviorProblem pValue
+   local tKind, tPart, tStack, tText
+   if pValue is an array or word 1 to -1 of pValue is empty then
+      return empty
+   end if
+   put "(?:(?:card|cd|background|bkgnd|bg)\s+)?(?:stack|card|cd|background|bkgnd|bg|group|grp|button|btn)" into tKind
+   put "(?:" & tKind & "\s+(?:id\s+)?(?:[0-9]+|" & quote & "[^\r\n" & quote & "]*" & quote & ")|(?:this|the current)\s+(?:stack|card|cd))" into tPart
+   if not matchText(pValue, "(?i)^\s*" & tPart & "(?:\s+(?:of|in)\s+" & tPart & ")*\s*\z") then
+      return "the behavior" && quote & xtbShort(pValue) & quote && "is not a reference to an object that these tools take. Give the long id of a button or a stack, as " & \
+            "read_stack does (button id 1003 of card id 1002 of stack" && quote & "Name" & quote & "), or an object with ref (one made earlier in the batch) or id (one in the stack)"
+   end if
+   if matchText(pValue, "(?i)stack\s+(" & quote & "[^" & quote & "]*" & quote & ")\s*\z", tStack) then
+      put char 2 to -2 of tStack into tText
+      if tText is not empty and xtbStackInMemory(tText) is empty and xtbStackOfFile(xtbRealPath(tText)) is empty then
+         return "the stack" && tStack && "of the behavior is not in memory: open it first (open_stack), then set the behavior; an object made in the same batch is given with ref"
+      end if
+   end if
+   return empty
+end xtbBehaviorProblem
+
 -- True for a behavior given as an object, {"ref": "b"} or {"id": 1010},
 -- and not as text: it names an object of the batch or of the stack, as a
 -- change names the object it is about. (A ref as plain text, "b", was
@@ -5303,7 +5406,7 @@ end xtbSnapshot
 -- that changed with them. pExtras: what the change set that a snapshot
 -- does not hold (xtbKeepExtras), as it was before, by name
 private command xtbRestore pObject, pSnap, pNames, pExtras, pWindow
-   local tIndex, tName, tNow, tOldRelayer, tSet, tError, tIsControl, tScriptKept, tIsStack, tWindowNow
+   local tIndex, tName, tNow, tOldRelayer, tSet, tError, tIsControl, tScriptKept, tIsStack, tWindowNow, tBehaviorKept
    set the caseSensitive to true
    -- (before anything else of the stack is put back: its minWidth, for
    -- one, would resize the window)
@@ -5354,6 +5457,9 @@ private command xtbRestore pObject, pSnap, pNames, pExtras, pWindow
          next repeat
       end if
       if tName is among the keys of pSnap["properties"] then
+         if xtbIsOddBehavior(tName, pSnap["properties"][tName]) then
+            next repeat
+         end if
          try
             if tName is "layer" and tIsControl then
                xtbSetLayer pObject, pSnap["properties"][tName], pSnap["group"]
@@ -5384,6 +5490,10 @@ private command xtbRestore pObject, pSnap, pNames, pExtras, pWindow
          next repeat
       end if
       if xtbValueText(tNow[tName]) is not xtbValueText(pSnap["properties"][tName]) then
+         if xtbIsOddBehavior(tName, pSnap["properties"][tName]) then
+            put true into tBehaviorKept
+            next repeat
+         end if
          try
             if tName is "layer" and tIsControl then
                xtbSetLayer pObject, pSnap["properties"][tName], pSnap["group"]
@@ -5401,7 +5511,19 @@ private command xtbRestore pObject, pSnap, pNames, pExtras, pWindow
    if tScriptKept then
       throw "the script of" && xtbLabel(pObject) && "is running, so it was not put back (the rest of that change was): stop it, then undo again"
    end if
+   if tBehaviorKept is true then
+      throw "the behavior of" && xtbLabel(pObject) && "was not put back (the rest of that change was): the name of the stack it is in has a quotation mark or " & \
+            "a line break in it, and the engine would run what comes after it"
+   end if
 end xtbRestore
+
+-- True when pValue is a behavior, as the property pName keeps it, whose
+-- text names something else than it seems to (the core's xtaIsPlainId): it
+-- is not set, since the engine reads it as it does
+private function xtbIsOddBehavior pName, pValue
+   set the caseSensitive to false
+   return pName is among the items of "behavior,parentScript" and pValue is not empty and not xtaIsPlainId(pValue)
+end xtbIsOddBehavior
 
 -- Puts the window of pStack back where it was before a batch, and to its
 -- size then (pBefore, its rect). The window is the user's to move and

@@ -5586,7 +5586,8 @@ on TestOpenStackOpensAFileWithNoneOfItsHandlers
    TestDiagnostic TestText(tReply)
    TestDiagnostic mcbTestAskedDetails()
    TestAssert "the user is asked, and shown the path", mcbTestAsked() is ("Claude asks to open a stack file." & return) and mcbTestAskedDetails() contains tFile \
-         and mcbTestAskedDetails() contains "none of its own handlers runs"
+         and mcbTestAskedDetails() contains "Its opening handlers (preOpenStack, openStack, openCard) do not run. Once it is open its other handlers can" \
+         and mcbTestAskedDetails() contains "say yes only if you know where the stack is from"
    TestAssert "a no is told to Claude", TestIsError(tReply) and TestText(tReply) contains "was not opened" and TestText(tReply) contains tFile
    TestAssert "and nothing is loaded or changed", TestShownNow() is tBefore and gMcbTestMarks is empty
 
@@ -5599,7 +5600,7 @@ on TestOpenStackOpensAFileWithNoneOfItsHandlers
    TestAssert "a yes opens it, to be edited", not TestIsError(tReply) and "mcbTestProject" is among the lines of the openStacks and the mode of stack "mcbTestProject" is 1
    TestAssert "with none of its handlers run" && gMcbTestMarks, gMcbTestMarks is empty and the lockMessages is false
    TestAssert "the answer says so, and what it is", tText begins with ("Opened the stack" && quote & "mcbTestProject" & quote && "(" & tFile & ")") \
-         and tText contains "Messages were locked as it opened, so none of its own handlers" and tText contains "2 cards" and tText contains "read_stack gives its outline"
+         and tText contains "Messages were locked as it opened, so its opening handlers (preOpenStack, openStack, openCard) did not run." and tText contains "2 cards" and tText contains "read_stack gives its outline"
    TestAssert "the defaultStack is the user's", the short name of the defaultStack is kUserStack
 
    -- The stack the other tools work on, though a script of another one is
@@ -5832,7 +5833,7 @@ on TestCloseStackClosesWhatOpenStackOpened
    put TestFileWithMarks("mcbTestProject", tFolder & "/Documents") into tFile
    put url ("binfile:" & tFile) into tKept
    put "nothing edited" into gMcbTestEdited
-   repeat for each item tCase in "as it was,scrolled away,typed,edited,unapplied,being written,library,changed by Claude,no IDE,its handlers,in memory"
+   repeat for each item tCase in "as it was,scrolled away,resized,typed,edited,unapplied,being written,library,changed by Claude,no IDE,its handlers,in memory"
       dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
       if tCase is "in memory" then
          put TestCall("read_stack", "{`stack`:`" & tFile & "`}") into tReply
@@ -5847,6 +5848,11 @@ on TestCloseStackClosesWhatOpenStackOpened
             lock messages
             go tCard
             set the loc of tStack to "320,330"
+            unlock messages
+            break
+         case "resized"
+            lock messages
+            set the width of tStack to the width of tStack + 40
             unlock messages
             break
          case "typed"
@@ -5919,6 +5925,66 @@ on TestCloseStackClosesWhatOpenStackOpened
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestCloseStackClosesWhatOpenStackOpened
+
+-- The plugin asks the Script Editor which object's script it shows. The id
+-- of one in a stack whose name has a call in it would make that call: such
+-- an object is taken for none.
+on TestTheScriptEditorsObjectCallsNothing
+   global gMcbTestShown, gMcbTestCalled
+   local tPlugin, tCase, tShown, tGo
+   TestStart
+   get TestUserStack()
+   create button "Shown" in card 1 of stack kUserStack
+   put the long id of button "Shown" of card 1 of stack kUserStack into tGo
+   create invisible stack "revMcbTestEditor"
+   set the script of stack "revMcbTestEditor" to "command revSEGetCurrentObject" & return & "global gMcbTestShown" & return & "return gMcbTestShown" & return & "end revSEGetCurrentObject" & return & \
+         "command revSEGetModifiedObjects" & return & "global gMcbTestShown" & return & "return gMcbTestShown" & return & "end revSEGetModifiedObjects" & return & \
+         "function revSEGetLastSelectedLine" & return & "return 3" & return & "end revSEGetLastSelectedLine"
+   create invisible stack "mcbTestEditors"
+   set the script of stack "mcbTestEditors" to "function revTopMostScriptEditor" & return & "return the long id of stack" && quote & "revMcbTestEditor" & quote & return & "end revTopMostScriptEditor" & return & \
+         "function revIDEStackOfObject pObject" & return & "return the short name of the owner of the owner of pObject" & return & "end revIDEStackOfObject" & return & \
+         "function mcbTestCall" & return & "global gMcbTestCalled" & return & "add 1 to gMcbTestCalled" & return & "return" && quote & kUserStack & quote & return & "end mcbTestCall"
+   start using stack "mcbTestEditors"
+   put TestGetIDERepositoryPath() & "/Extensions/org.openxtalk.plugin.mcpbridge/mcpbridge.livecodescript" into tPlugin
+
+   put 0 into gMcbTestCalled
+   put tGo into gMcbTestShown
+   dispatch function "mcbEditorStack" to stack tPlugin
+   TestAssert "the stack of the script that is shown" && the result, the result is kUserStack
+   dispatch function "mcbEditorContext" to stack tPlugin
+   put the result into tShown
+   TestAssert "and its object, line and state", tShown["object"] is tGo and tShown["line"] is 3 and tShown["unapplied"] is true
+
+   repeat for each line tCase in "button id 1003 of stack `a` of stack the value of `mcbTestCall()`" & return & "stack the value of `mcbTestCall()`"
+      put tCase into gMcbTestShown
+      replace "`" with quote in gMcbTestShown
+      dispatch function "mcbEditorStack" to stack tPlugin
+      TestAssert "none for" && tCase, the result is empty
+      dispatch function "mcbEditorContext" to stack tPlugin
+      TestAssert "and no context", the result is empty
+   end repeat
+   TestAssert "nothing was called" && gMcbTestCalled, gMcbTestCalled is 0
+   stop using stack "mcbTestEditors"
+   delete stack "mcbTestEditors"
+   delete stack "revMcbTestEditor"
+end TestTheScriptEditorsObjectCallsNothing
+
+-- What is shown in a question may be somebody else's words: a character
+-- that turns the letters around, or begins a new line without being seen,
+-- is shown as one that is
+on TestAQuestionShowsWhatCannotBeSeen
+   local tReply, tCode, tMark, tTurn
+   TestStart
+   put numToCodepoint(8238) into tTurn
+   put numToCodepoint(65533) into tMark
+   put "put 1 into tOne -- " & tTurn & "abc" & numToCodepoint(8232) & "def" into tCode
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with false
+   put TestCall("run_code", "{`code`:`" & tCode & "`}") into tReply
+   TestDiagnostic mcbTestAskedDetails()
+   TestAssert "the user is asked", TestIsError(tReply) and mcbTestAsked() is not empty
+   TestAssert "and sees where they are", mcbTestAskedDetails() contains ("-- " & tMark & "abc" & tMark & "def")
+   TestAssert "none of them is left", not (mcbTestAskedDetails() contains tTurn) and not (mcbTestAskedDetails() contains numToCodepoint(8232))
+end TestAQuestionShowsWhatCannotBeSeen
 
 -- show_in_ide shows the user a stack, a card and controls with no question
 -- and none of the stack's handlers run, also with Read Only on. A wrong id

@@ -3353,7 +3353,7 @@ class McpBridgeServerDescriptionsTest(unittest.TestCase):
     #: JSON.stringify(TOOLS) before the list was gone through. A tool or a
     #: fact added later may need more: raise it then, knowing what it costs.
     #: (The second number: open_stack and show_in_ide.)
-    WAS = 30009 + 2800
+    WAS = 30009 + 3100
 
     @classmethod
     def setUpClass(cls):
@@ -4445,7 +4445,8 @@ class McpBridgeServerOpenAndShowTest(McpBridgeServerBase):
         self.initialize()
         reply = self.request('tools/list')
         said = {t['name']: t['description'] for t in reply['result']['tools']}
-        for words in ('Messages are locked as it opens', 'none of its own handlers runs', 'asked once for each file', 'turned that asking off',
+        for words in ('Messages are locked as it opens', 'its opening handlers do not run (its others can once it is open',
+                      'with the pointer tool', 'asked once for each file', 'turned that asking off',
                       'when no stack is named', 'import_hypercard', 'asked every time', 'refused where run_code is'):
             self.assertIn(words, said['open_stack'])
         for words in ('with messages locked', 'the user is not asked', 'not applied in the Script Editor stays', 'nothing is shown',

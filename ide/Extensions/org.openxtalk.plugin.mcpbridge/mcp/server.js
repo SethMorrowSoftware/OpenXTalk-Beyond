@@ -740,17 +740,19 @@ const TOOLS = [
     name: 'open_stack',
     title: 'Open a stack',
     description: 'Opens a stack file of the user\'s in a window, to start from a project they have; one open already comes to ' +
-      'the front. Messages are locked as it opens, so none of its own handlers runs, and it opens to be edited, whatever its ' +
+      'the front. Messages are locked as it opens, so its opening handlers do not run (its others can once it is open, as when ' +
+      'the user opens it), and it opens to be edited, with the pointer tool, whatever its ' +
       'style. The user is asked once for each file first (unless they turned that asking off). From then on the other tools ' +
       'work on it when no stack is named, until the user turns to another. The result gives its file, size, cards and ' +
       'substacks, or says why it cannot be opened (a HyperCard stack: import_hypercard; one of the IDE\'s own; one whose name ' +
-      'another stack in memory has). With run_handlers true its own preOpenStack, openStack and openCard run: that is code ' +
-      'from the file, so the user is asked every time, as before a run, and it is refused where run_code is.',
+      'another stack in memory has; one that brings native code, its externals, without run_handlers). With run_handlers true ' +
+      'its own preOpenStack, openStack and openCard run: that is code from the file, so the user is asked every time (unless ' +
+      'they turned that asking off), as before a run, and it is refused where run_code is.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'The full path of the stack file, on this computer, or the name of a stack in memory that has no window' },
-        run_handlers: { type: 'boolean', description: 'Also run the stack\'s own opening handlers; without it, none of them runs' }
+        run_handlers: { type: 'boolean', description: 'Also run the stack\'s own opening handlers, and native code it brings; without it, neither runs' }
       },
       required: ['path']
     },

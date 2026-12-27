@@ -23,6 +23,8 @@ constant kBand = 44
 constant kPromptHeight = 72
 constant kSendWidth = 80
 constant kAskHeight = 172
+-- and its question's two lines
+constant kAskTitleHeight = 34
 constant kPillWidth = 92
 constant kActivityHeight = 26
 -- How near its end the conversation is taken to be shown at it (as in the
@@ -57,7 +59,7 @@ on closeStack
 end closeStack
 
 private command xtawLayout pWidth, pHeight
-   local tLeft, tRight, tTop, tBottom, tX, tPanelTop, tAtEnd, tAsk
+   local tLeft, tRight, tTop, tBottom, tX, tPanelTop, tAtEnd, tAsk, tTitle
    put kEdge into tLeft
    put pWidth - kEdge into tRight
    lock screen
@@ -101,8 +103,9 @@ private command xtawLayout pWidth, pHeight
       put xtawAskHeight(tRight - tLeft, tBottom - tPanelTop) into tAsk
       set the rect of graphic "AskPanel" of me to tLeft, tBottom - tAsk, tRight, tBottom
       put tBottom - tAsk into tTop
-      set the rect of field "AskTitle" of me to tLeft + 12, tTop + 10, tRight - 12, tTop + 44
-      set the rect of field "AskDetail" of me to tLeft + 12, tTop + 48, tRight - 12, tBottom - 12 - kRowHeight - kGap
+      put xtawAskTitleHeight(tRight - tLeft) into tTitle
+      set the rect of field "AskTitle" of me to tLeft + 12, tTop + 10, tRight - 12, tTop + 10 + tTitle
+      set the rect of field "AskDetail" of me to tLeft + 12, tTop + 14 + tTitle, tRight - 12, tBottom - 12 - kRowHeight - kGap
       put tRight - 12 into tX
       set the rect of button "AskYes" of me to tX - 90, tBottom - 12 - kRowHeight, tX, tBottom - 12
       put tX - 90 - kGap into tX
@@ -147,16 +150,30 @@ end xtawLayout
 -- two thirds of the room (what led to it is above), and never less than
 -- kAskHeight.
 private function xtawAskHeight pWidth, pRoom
-   local tHeight, tOld
+   local tHeight, tOld, tTitle
    lock messages
    put the width of field "AskDetail" of me into tOld
    if tOld is not pWidth - 24 then
       set the width of field "AskDetail" of me to pWidth - 24
    end if
-   put the formattedHeight of field "AskDetail" of me + 48 + 12 + kRowHeight + kGap + 2 into tHeight
+   put xtawAskTitleHeight(pWidth) into tTitle
+   put the formattedHeight of field "AskDetail" of me + 14 + tTitle + 12 + kRowHeight + kGap + 2 into tHeight
    unlock messages
-   return max(kAskHeight, min(tHeight, pRoom * 2 div 3))
+   return max(kAskHeight + tTitle - kAskTitleHeight, min(tHeight, pRoom * 2 div 3))
 end xtawAskHeight
+
+-- How tall the bar's question is, in a bar pWidth wide: one that names a
+-- script or a file takes two or three lines, and all of it is to be read
+private function xtawAskTitleHeight pWidth
+   local tHeight
+   lock messages
+   if the width of field "AskTitle" of me is not pWidth - 24 then
+      set the width of field "AskTitle" of me to pWidth - 24
+   end if
+   put the formattedHeight of field "AskTitle" of me into tHeight
+   unlock messages
+   return max(kAskTitleHeight, min(tHeight, 3 * kAskTitleHeight))
+end xtawAskTitleHeight
 
 -- Scrolls the conversation to its end, and returns its scroll there: the
 -- engine keeps a field's vScroll within what there is to scroll

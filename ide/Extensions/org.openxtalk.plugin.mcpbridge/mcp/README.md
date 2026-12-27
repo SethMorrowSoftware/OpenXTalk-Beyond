@@ -137,10 +137,13 @@ Claude can do the same things the xTalk Assistant's tools do:
   bring a stack to the front, go to a card, select controls, or open a
   script in the Script Editor at a line or a handler (`show_in_ide`).
   Messages are locked while a stack opens and while it goes to a card, so
-  its own handlers for opening and for cards do not run. What you have
+  its own handlers for opening and for cards do not run. It opens to be
+  edited, with the pointer tool. Once it is open its other handlers can
+  run, as when you open it yourself (when the mouse is over it, say), so
+  only let Claude open a file you know. What you have
   typed in the Script Editor and not applied stays as it is. Claude can
-  ask to let a stack's own opening handlers run too; OXT-Beyond then asks
-  you every time.
+  ask to let a stack's own opening handlers run too, and native code that
+  the stack brings; OXT-Beyond then asks you every time.
 - **Build:** create, change and delete controls, cards and new stacks,
   and change one handler, or a few lines, of a script while leaving the
   rest of it as it is. Each request is checked first and is made
@@ -201,8 +204,8 @@ itself in these cases:
 - before opening a stack file that is not open in OXT-Beyond, when
   Claude opens it or names a stack by the path of its file
   (once for each file);
-- before a stack opens with its own handlers running, which are code that
-  came with it (every time);
+- before a stack opens with its own opening handlers running, and native
+  code that it brings: that is code that came with it (every time);
 - before setting a script from a file, and before restarting OXT-Beyond;
 - before closing a stack, but for one Claude made and never saved, or
   opened and left as it was (see above);

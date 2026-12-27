@@ -6038,7 +6038,8 @@ on TestAStackFileOpensWithMessagesLocked
    TestAssert "its long id is given", tOpened["stack"] is the long id of stack "xtaTestOpened"
    wait 150 milliseconds with messages
    TestAssert "none of its handlers ran" && gXtaTestMarks, gXtaTestMarks is empty
-   TestAssert "the answer says so", tOpened["text"] contains "Messages were locked as it opened, so none of its own handlers"
+   TestAssert "the answer says so", tOpened["text"] contains "Messages were locked as it opened, so its opening handlers (preOpenStack, openStack, openCard) did not run." \
+         and tOpened["text"] contains "Now that it is open, its other handlers can, as when the user opens it."
    TestAssert "and what the stack is", tOpened["text"] begins with ("Opened the stack" && quote & "xtaTestOpened" & quote && "(" & tFile & ")") \
          and tOpened["text"] contains "2 cards" and tOpened["text"] contains "400 by 300 pixels" and tOpened["text"] contains ("Its substacks:" && quote & "xtaTestOpenedSub" & quote) \
          and tOpened["text"] contains "read_stack gives its outline"
@@ -6973,7 +6974,7 @@ on TestAStackNotReadOpensWithNothingToldOfIt
          TestAssert tKey & ": not told:" && tTold, not (tBriefs[tKey] contains tTold)
       end repeat
    end repeat
-   TestAssert "the one says that none of the handlers ran", tBriefs["opened"] begins with ("Opened the stack" && quote & "xtaTestBrief" & quote && "in an editable window. Messages were locked as it opened, so none of its own handlers (")
+   TestAssert "the one says that none of the handlers ran", tBriefs["opened"] begins with ("Opened the stack" && quote & "xtaTestBrief" & quote && "in an editable window. Messages were locked as it opened, so its opening handlers (")
    TestAssert "the other that it was not opened again", tBriefs["open already"] begins with ("The stack" && quote & "xtaTestBrief" & quote && "was open already, and is in front now. It was not opened again, so none of its handlers ran.")
 
    -- A script-only stack: what it is, and where its script opened
@@ -7168,6 +7169,238 @@ on TestAStackWhoseNameWouldRunIsNotOpened
    xtaBuildTestOnlyStackFileRule empty
    TestDeleteFolder tFolder
 end TestAStackWhoseNameWouldRunIsNotOpened
+
+-- The engine loads the libraries in a stack's externals as its window
+-- opens, with messages locked too, and what is in them runs then. So a file
+-- with any, also in a substack, opens only with its handlers, which the
+-- user is asked about in those words.
+on TestAStackWithNativeCodeOpensOnlyWithItsHandlers
+   local tFolder, tFile, tStack, tCase, tDone, tBefore
+   put TestShowFolder() into tFolder
+   TestStartShowStandIn
+   repeat for each item tCase in "xtaTestNative,xtaTestNativeSub"
+      put TestStackWithMarks("xtaTestNative") into tStack
+      create invisible stack "xtaTestNativeSub"
+      set the mainStack of stack "xtaTestNativeSub" to "xtaTestNative"
+      -- (a library that is not there: nothing is to be loaded here)
+      set the externals of stack tCase to "xtaTestNone.so"
+      put TestFileOf(tStack, tFolder & slash & tCase & ".livecode") into tFile
+      xtaBuildAllowStackFile tFile
+      put TestStateNow() into tBefore
+      put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tDone
+      TestDiagnostic tDone["text"]
+      TestAssert "externals of" && tCase & ": it is not opened", tDone["ok"] is false and tDone["text"] begins with "Nothing was opened:" \
+            and tDone["text"] contains ("brings native code (its externals:" && quote & "xtaTestNone.so" & quote & ")") and tDone["text"] contains "With run_handlers"
+      TestAssertSame "and nothing of it stays", TestStateNow(), tBefore
+      put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), true) into tDone
+      TestDiagnostic tDone["text"]
+      TestAssert "with its handlers it opens" && gXtaTestMarks, tDone["ok"] is true and "openStack" is among the words of gXtaTestMarks
+      lock messages
+      delete stack "xtaTestNative"
+      unlock messages
+   end repeat
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAStackWithNativeCodeOpensOnlyWithItsHandlers
+
+-- The engine looks the path of a file up in the stackFiles of the stacks in
+-- memory, and loads the file that is given there. The user was asked about
+-- another one: it is not opened.
+on TestAFileThatTheStackFilesTurnElsewhereIsNotOpened
+   local tFolder, tFile, tOther, tPlan, tDone, tBefore
+   put TestShowFolder() into tFolder
+   TestStartShowStandIn
+   put TestFileOf(TestStackWithMarks("xtaTestAsked"), tFolder & "/xtaTestAsked.livecode") into tFile
+   put TestFileOf(TestStackWithMarks("xtaTestTurned"), tFolder & "/xtaTestTurned.livecode") into tOther
+   create invisible stack "xtaTestLister"
+   set the stackFiles of stack "xtaTestLister" to "xtaTestLib," & tFile & return & tFile & comma & tOther
+   xtaBuildAllowStackFile tFile
+   put xtaOpenStackPlan(tFile, empty) into tPlan
+   TestAssert "(named by its path, the user is asked about the one that is loaded)", tPlan["file"] is tOther and tPlan["ask"] is true
+   put TestStateNow() into tBefore
+   put xtaOpenStackPlan("xtaTestLib", empty) into tPlan
+   TestAssert "a name in the stackFiles is asked about by its file", tPlan["file"] is tFile
+   put xtaOpenStackFile(tPlan, true) into tDone
+   TestDiagnostic tDone["text"]
+   TestAssert "the file that the engine loads instead is not opened", tDone["ok"] is false and tDone["text"] contains "in its stackFiles" and tDone["text"] contains tOther
+   TestAssertSame "it does not stay in memory", TestStateNow(), tBefore
+   TestAssert "and nothing of it ran" && gXtaTestMarks, gXtaTestMarks is empty
+   delete stack "xtaTestLister"
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tDone
+   TestAssert "without that stack, the file opens", tDone["ok"] is true and tDone["stack"] contains "xtaTestAsked"
+   lock messages
+   delete stack "xtaTestAsked"
+   unlock messages
+
+   -- One reached by another path, through a link, is the same file
+   if the platform is not "Win32" then
+      get shell("ln -s" && quote & tFile & quote && quote & tFolder & "/link.livecode" & quote)
+      put xtaOpenStackFile(xtaOpenStackPlan(tFolder & "/link.livecode", empty), false) into tDone
+      TestDiagnostic tDone["text"]
+      TestAssert "a link to it opens it", tDone["ok"] is true and there is a stack "xtaTestAsked"
+      if there is a stack "xtaTestAsked" then
+         lock messages
+         delete stack "xtaTestAsked"
+         unlock messages
+      end if
+   end if
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAFileThatTheStackFilesTurnElsewhereIsNotOpened
+
+-- With the browse tool, a stack's handlers run as soon as it is open (the
+-- first field gets the caret; idle is sent). It opens to be edited, with the
+-- pointer tool; one whose handlers are to run opens to be used.
+on TestAStackOpensToBeEditedWithThePointerTool
+   local tFolder, tFile, tDone, tTool
+   put the tool into tTool
+   put TestShowFolder() into tFolder
+   TestStartShowStandIn
+   put TestFileOf(TestStackWithMarks("xtaTestTool"), tFolder & "/xtaTestTool.livecode") into tFile
+   xtaBuildAllowStackFile tFile
+
+   choose browse tool
+   xtaTestForget
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tDone
+   TestDiagnostic tDone["text"]
+   TestAssert "the pointer tool is chosen", the tool is "pointer tool"
+   TestAssert "the answer says so", tDone["text"] contains "The pointer tool (Edit) is chosen now"
+   TestAssert "and the IDE hears of it", xtaTestTold() contains "ideToolChanged"
+   lock messages
+   delete stack "xtaTestTool"
+   unlock messages
+
+   xtaTestForget
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tDone
+   TestAssert "chosen already, nothing is said of it", the tool is "pointer tool" and not (tDone["text"] contains "pointer tool") and not (xtaTestTold() contains "ideToolChanged")
+   lock messages
+   delete stack "xtaTestTool"
+   unlock messages
+
+   choose browse tool
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), true) into tDone
+   TestAssert "with its handlers run, the tool stays", tDone["ok"] is true and the tool is "browse tool" and not (tDone["text"] contains "pointer tool")
+   lock messages
+   delete stack "xtaTestTool"
+   unlock messages
+   choose tTool
+   xtaBuildTestOnlyStackFileRule empty
+   TestDeleteFolder tFolder
+end TestAStackOpensToBeEditedWithThePointerTool
+
+-- A stack in use that counts the calls of its function xtaTestCall, which
+-- gives the name of a stack: what the engine calls when it reads a text
+-- with it in as the name of an object
+private command TestStartCounting
+   create invisible stack "xtaTestCalled"
+   TestSetScript the long id of stack "xtaTestCalled", "global gXtaTestCalled" & return & "function xtaTestCall" & return & \
+         "add 1 to gXtaTestCalled" & return & "return `" & kUserStack & "`" & return & "end xtaTestCall"
+   start using stack "xtaTestCalled"
+   put 0 into gXtaTestCalled
+end TestStartCounting
+
+-- A behavior given as text is read by the engine as the name of an object,
+-- and a call in it is made: when the batch is checked, too. It is taken when
+-- it is a plain reference, to a stack in memory.
+on TestABehaviorGivenAsTextCallsNothing
+   local tStack, tPlan, tCase, tGo, tInner, tText, tDone, tUndone
+   put TestUserStack() into tStack
+   TestStartCounting
+   put the id of button "Go" of card 1 of tStack into tGo
+   put the long id of button "Inner" of card 1 of tStack into tInner
+   repeat for each line tCase in "stack the value of `xtaTestCall()`" & return & "button id 3 of stack the value of `xtaTestCall()`" & return & \
+         "button id 3 of stack `a` of stack the value of `xtaTestCall()`" & return & "stack (xtaTestCall())" & return & "xtaTestCall()" & return & \
+         "button id 3 of stack `xtaTestNotThere`" & return & "stack `/tmp/xtaTestNotThere.livecode`"
+      put tCase into tText
+      replace "`" with "\" & quote in tText
+      put TestPlan("{`changes`:[{`action`:`set`,`object`:" & tGo & ",`properties`:{`behavior`:`" & tText & "`}}]}", tStack) into tPlan
+      TestDiagnostic tPlan["problems"]
+      TestAssert "refused:" && tCase, tPlan["ok"] is false and tPlan["problems"] contains "behavior"
+      put TestPlan("{`changes`:[{`action`:`create`,`kind`:`button`,`name`:`New`,`properties`:{`behavior`:`" & tText & "`}}]}", tStack) into tPlan
+      TestAssert "for a new object, too", tPlan["ok"] is false
+   end repeat
+   TestAssert "and nothing was called" && gXtaTestCalled, gXtaTestCalled is 0
+
+   put tInner into tText
+   replace quote with "\" & quote in tText
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tGo & ",`properties`:{`behavior`:`" & tText & "`}}]}", tStack)) into tDone
+   TestDiagnostic tDone["error"]
+   TestAssert "a long id is taken", tDone["ok"] is true and word 1 to 3 of the behavior of control id tGo of card 1 of tStack is word 1 to 3 of tInner
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & tGo & ",`properties`:{`behavior`:``}}]}", tStack)) into tUndone
+   TestAssert "none takes it away", tUndone["ok"] is true and the behavior of control id tGo of card 1 of tStack is empty
+end TestABehaviorGivenAsTextCallsNothing
+
+-- A file keeps the behavior of an object as text, and the name of its
+-- stack can be anything. Set again as it reads, a call in it is made. No
+-- tool makes it, and Undo says what it did not put back.
+on TestABehaviorOfAnOddStackCallsNothing
+   local tFolder, tFile, tStack, tHeld, tCalls, tBytes, tGo, tOther, tWas, tDone, tUndone, tRun, tError
+   put TestShowFolder() into tFolder
+   TestStartShowStandIn
+   TestStartCounting
+   put "a` of stack the value of `xtaTestCall()" into tCalls
+   replace "`" with quote in tCalls
+   put "Z" into tHeld
+   repeat the number of chars of tCalls - 1 times
+      put "z" after tHeld
+   end repeat
+   create invisible stack tHeld
+   create button "Behave" in card 1 of stack tHeld
+   put it into tOther
+   put TestStackWithMarks("xtaTestBehaved") into tStack
+   set the behavior of button "Go" of card "Main" of tStack to tOther
+   put TestFileOf(tStack, tFolder & "/xtaTestBehaved.livecode") into tFile
+   delete stack tHeld
+   put url ("binfile:" & tFile) into tBytes
+   replace tHeld with tCalls in tBytes
+   put tBytes into url ("binfile:" & tFile)
+
+   xtaBuildAllowStackFile tFile
+   put xtaOpenStackFile(xtaOpenStackPlan(tFile, empty), false) into tDone
+   TestDiagnostic tDone["text"]
+   TestAssert "the stack opens", tDone["ok"] is true and there is a stack "xtaTestBehaved"
+   put the long id of stack "xtaTestBehaved" into tStack
+   put the long id of button "Go" of card "Main" of tStack into tGo
+   put the behavior of tGo into tWas
+   TestDiagnostic tWas
+   try
+      get the long id of tWas
+   catch tError
+   end try
+   TestAssert "(its button's behavior does make the call)", gXtaTestCalled > 0
+   put 0 into gXtaTestCalled
+
+   TestAssert "it is taken for none", xtaBehaviorOf(tGo) is empty
+   get xtaStackOutline(tStack)
+   get xtaObjectText(tGo)
+   put xtaRunPlan(xtaJsonParse(TestJson("{`where`:`stack`,`code`:`send \`mouseUp\` to button \`Go\``}")), tStack) into tRun
+   get xtaRunCode(tRun)
+   TestAssert "reading and running call nothing" && gXtaTestCalled, gXtaTestCalled is 0
+
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tGo & ",`properties`:{`label`:`New`}}]}", tStack)) into tDone
+   put xtaBuildUndo(tDone["entry"], false) into tUndone
+   TestAssert "a change beside it is made and undone", tDone["ok"] is true and tUndone["ok"] is true and the label of tGo is not "New" and the behavior of tGo is tWas
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of button "Far" of card "Other" of tStack & "}]}", tStack)) into tDone
+   put xtaBuildUndo(tDone["entry"], false) into tUndone
+   TestAssert "so is another object deleted", tDone["ok"] is true and tUndone["ok"] is true and there is a button "Far" of card "Other" of tStack
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`delete`,`object`:" & the id of tGo & "}]}", tStack)) into tDone
+   put xtaBuildUndo(tDone["entry"], false) into tUndone
+   TestAssert "and itself, with its behavior", tDone["ok"] is true and tUndone["ok"] is true and there is a tGo and the behavior of tGo is tWas
+   TestAssert "none of that called anything" && gXtaTestCalled, gXtaTestCalled is 0
+
+   put xtaBuildApply(TestPlan("{`changes`:[{`action`:`set`,`object`:" & the id of tGo & ",`properties`:{`label`:`New`,`behavior`:``}}]}", tStack)) into tDone
+   TestAssert "it can be taken away", tDone["ok"] is true and the behavior of tGo is empty
+   put xtaBuildUndo(tDone["entry"], false) into tUndone
+   TestDiagnostic tUndone["error"]
+   TestAssert "Undo says that it was not put back", tUndone["error"] contains "the behavior of" and tUndone["error"] contains "was not put back"
+   TestAssert "and puts the rest back", the label of tGo is not "New" and the behavior of tGo is empty
+   TestAssert "nothing was called" && gXtaTestCalled, gXtaTestCalled is 0
+   xtaBuildTestOnlyStackFileRule empty
+   lock messages
+   delete stack "xtaTestBehaved"
+   unlock messages
+   TestDeleteFolder tFolder
+end TestABehaviorOfAnOddStackCallsNothing
 
 -- The engine takes the name of a substack that is a number for its place
 -- among the substacks. A file with one opens all the same, and what cannot
