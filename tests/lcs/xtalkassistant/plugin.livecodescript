@@ -63,6 +63,13 @@ local sServers
 
 on TestSetup
    local tLibUrl, tStub
+   -- On a phone the keyboard comes to a stack as an event that waits its
+   -- turn, and makes that stack the topStack. When the stacks of the test
+   -- before this one went, it came to the app's own: in the middle of this
+   -- test that one would be in front, and a question be about it
+   if the environment is "mobile" then
+      wait 50 milliseconds with messages
+   end if
    put TestRealTemporary() & "/xta-test-prefs-" & the milliseconds into sPrefsFolder
    create folder sPrefsFolder
    if not TestIsInStandalone() then
@@ -6169,6 +6176,11 @@ private command TestAskForACall pPrompt, pName, pInput, pAnswers
    TestQueueAnswer "200 OK", TestToolAnswer(tCalls)
    TestQueueAnswer "200 OK", TestAnswer("Done.")
    put pPrompt into field "Prompt" of stack kWindow
+   -- (see TestSetup: the question is about the stack in front as it is sent)
+   if the environment is "mobile" and there is a stack "xtaTestWork" and not (the short name of the topStack begins with "xtaTest") then
+      TestDiagnostic "in front was" && the short name of the topStack
+      go stack "xtaTestWork"
+   end if
    TestAnswerAsks pAnswers
    dispatch "xtaSendPrompt" to stack kMain
    TestDiagnostic sAsked
