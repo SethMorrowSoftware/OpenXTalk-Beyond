@@ -36,6 +36,11 @@ Side by side
   Google's start page. So no window may come up that is not one of the
   programs' (looked at on Linux).
 
+  On Linux the widget and one revBrowser have a folder for temporary files with
+  a long path. Chromium has a socket among them, whose path may have 107
+  characters, and with a longer one it ended the program
+  (libbrowser_cef_temp_lnx.h). A script must still see the folder's name.
+
 Calls
   Each program is told that the way to the internet is a proxy, which this
   check runs: it lets nobody through, and writes down who is asked for. (The
@@ -221,16 +226,16 @@ def is_shown(window, env):
 class Program:
     """One of the three: a standalone with one browser."""
 
-    def __init__(self, name, browser, rect, types, about):
+    def __init__(self, name, browser, rect, types, about, long_temp=False):
         self.name, self.browser, self.rect, self.types, self.about = name, browser, rect, types, about
+        self.long_temp = long_temp
         self.proxy = self.proc = None
         self.dir = self.temp = self.log = None
 
-    def begin(self, engine, work, env, proxy=None, temp=None):
-        """Starts it. Without a proxy or a folder for temporary files it has
-        one of its own."""
-        self.dir = os.path.join(work, self.name)
-        self.temp = temp or os.path.join(self.dir, 'temp')
+    def begin(self, engine, work, env, temp, proxy=None):
+        """Starts it, with the folder temp for temporary files. Without a proxy
+        it has one of its own."""
+        self.dir, self.temp = os.path.join(work, self.name), temp
         for folder in (self.dir, self.temp):
             os.makedirs(folder, exist_ok=True)
         self.log = os.path.join(self.dir, 'log.txt')
@@ -261,6 +266,17 @@ class Program:
                 return False
             time.sleep(0.1)
         return False
+
+    def temp_as_seen(self):
+        """What a script sees as TMPDIR once a page is shown, or None."""
+        return next((x[5:] for x in reversed(self.lines()) if x.startswith('TEMP ')), None)
+
+    def sockets(self):
+        """The folders of the sockets that Chromium has now (its folder for the
+        program has a link to it)."""
+        return [os.path.dirname(os.readlink(os.path.join(self.temp, x, 'SingletonSocket')))
+                for x in sorted(os.listdir(self.temp))
+                if os.path.islink(os.path.join(self.temp, x, 'SingletonSocket'))]
 
     def trouble(self):
         """What the program says went wrong."""
@@ -312,10 +328,19 @@ def left_in_home(home):
 
 def programs():
     return [
-        Program('OXTCallsWidget', 'widget', (0, 0, 420, 300), True, 'browser widget'),
+        Program('OXTCallsWidget', 'widget', (0, 0, 420, 300), True, 'browser widget', long_temp=True),
         Program('OXTCallsRevBrowser1', 'revbrowser', (430, 0, 850, 300), True, 'revBrowser'),
-        Program('OXTCallsRevBrowser2', 'revbrowser', (0, 310, 420, 610), False, 'revBrowser in a second program'),
+        Program('OXTCallsRevBrowser2', 'revbrowser', (0, 310, 420, 610), False, 'revBrowser in a second program',
+                long_temp=True),
     ]
+
+
+def temp_folder(work, number, long_temp):
+    """A program's folder for temporary files on Linux: with a path that leaves
+    room for the name of a socket, also where GitHub's machines have their
+    files, or with one that doesn't."""
+    name = 'a-folder-for-temporary-files-with-a-path-too-long-for-a-socket' if long_temp else 't'
+    return os.path.join(work, '%s%d' % (name, number))
 
 
 def calls_result(about, before, after, types):
@@ -388,14 +413,15 @@ def main(argv=None):
             env['HOME'] = os.path.join(work, 'home')
             os.makedirs(env['HOME'])
         with contextlib.ExitStack() as stack:
-            temp = None
+            temp = os.path.join(work, 'temp')
             if p.family == 'windows':
                 # (there is one proxy for all that the user runs)
-                common, temp = Proxy(), os.path.join(work, 'temp')
+                common = Proxy()
                 stack.enter_context(windows_proxy(common.address))
 
             def begin(program):
-                program.begin(engine, work, env, common, temp)
+                own = temp_folder(work, len(all_programs), program.long_temp)
+                program.begin(engine, work, env, temp if p.family == 'windows' else own, common)
                 all_programs.append(program)
                 shown = program.shows('/index.html', 40)
                 lines.append('PASS %s: it shows its page' % program.about if shown
@@ -422,7 +448,16 @@ def main(argv=None):
                                          % program.about)
             time.sleep(max(0, start + args.seconds - time.time()))
 
+            sockets = {}
             if p.family == 'linux':
+                for program in all_programs:
+                    sockets[program] = program.sockets()
+                    seen = program.temp_as_seen()
+                    if program.long_temp and seen is not None:
+                        lines.append('PASS %s: TMPDIR has a long path, and a script sees it as it was' % program.about
+                                     if seen == program.temp else
+                                     'FAIL %s: a script sees another TMPDIR once there is a browser: %s, not %s'
+                                     % (program.about, seen, program.temp))
                 others = [name for window, name in foreign_windows(media_check.x_window_tree(env),
                                                                    [x.name for x in all_programs])
                           if is_shown(window, env)]
@@ -453,7 +488,7 @@ def main(argv=None):
                          else 'PASS the next program takes away what those before it left')
         else:
             for program in all_programs:
-                left = sorted(os.listdir(program.temp))
+                left = sorted(os.listdir(program.temp)) + [x for x in sockets[program] if os.path.exists(x)]
                 lines.append('FAIL %s: temporary files stay behind when the program has quit: %s'
                              % (program.about, ', '.join(left))
                              if left else 'PASS %s: no temporary files stay behind when the program has quit'

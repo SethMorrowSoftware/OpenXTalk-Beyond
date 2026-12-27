@@ -26,10 +26,13 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 #include "libbrowser_cef_window_lnx.h"
 
 #include <X11/Xlib.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <ftw.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <string>
@@ -285,10 +288,69 @@ static int MCCefLinuxRemoveEntry(const char *p_path, const struct stat *, int, s
 	return 0;
 }
 
+// Ends the processes that Chromium has started for the program with p_folder,
+// which all have its name on their command line. Whether there still were any.
+static bool MCCefLinuxEndProcesses(const char *p_folder)
+{
+	DIR *t_processes;
+	t_processes = opendir("/proc");
+	if (t_processes == nil)
+		return false;
+	
+	std::string t_option;
+	t_option = std::string("--user-data-dir=") + p_folder;
+	
+	bool t_found;
+	t_found = false;
+	while (struct dirent *t_entry = readdir(t_processes))
+	{
+		pid_t t_process;
+		t_process = atoi(t_entry->d_name);
+		if (t_process <= 0 || t_process == getpid())
+			continue;
+		
+		FILE *t_file;
+		t_file = fopen((std::string("/proc/") + t_entry->d_name + "/cmdline").c_str(), "r");
+		if (t_file == nil)
+			continue;
+		
+		std::string t_command;
+		char t_part[4096];
+		size_t t_length;
+		while ((t_length = fread(t_part, 1, sizeof(t_part), t_file)) > 0)
+			t_command.append(t_part, t_length);
+		fclose(t_file);
+		
+		// (one that has ended and that nobody has asked about has no command
+		// line any more)
+		size_t t_at;
+		t_at = t_command.find(t_option);
+		if (t_at == std::string::npos)
+			continue;
+		
+		// (with a space or a null after it, or it is the name of another)
+		t_at += t_option.size();
+		if (t_at < t_command.size() && t_command[t_at] != ' ' && t_command[t_at] != '\0')
+			continue;
+		
+		if (kill(t_process, SIGKILL) == 0)
+			t_found = true;
+	}
+	closedir(t_processes);
+	
+	return t_found;
+}
+
 // (CefDeleteFile does nothing on this thread, which is the one of Chromium's
 // windows)
 void MCCefPlatformRemoveFolder(const char *p_folder)
 {
+	// Chromium's network is in a process of its own. When this program is gone
+	// that one writes what it has into the folder, and makes the folder again
+	// for it. (CefShutdown would end it before.) So it ends first.
+	for (int i = 0; i < 100 && MCCefLinuxEndProcesses(p_folder); i++)
+		usleep(10000);
+	
 	// The socket by which Chromium knows that the folder is in use is in one
 	// more folder for temporary files, and this one has a link to it.
 	// (CefShutdown would take that away.)
@@ -304,8 +366,10 @@ void MCCefPlatformRemoveFolder(const char *p_folder)
 		/* UNCHECKED */ rmdir(t_socket_folder.c_str());
 	}
 	
-	// What is in a folder comes before it, and links are not followed
-	/* UNCHECKED */ nftw(p_folder, MCCefLinuxRemoveEntry, 16, FTW_DEPTH | FTW_PHYS);
+	// What is in a folder comes before it, and links are not followed. (Once
+	// more where a thread of Chromium's put something into it meanwhile.)
+	for (int i = 0; i < 10 && access(p_folder, F_OK) == 0; i++)
+		/* UNCHECKED */ nftw(p_folder, MCCefLinuxRemoveEntry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
 void MCCefPlatformRemoveOldFolders(const CefString &p_parent, const char *p_prefix)

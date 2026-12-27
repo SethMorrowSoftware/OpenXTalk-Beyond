@@ -23,8 +23,9 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 -- three times at once: a stack with one browser, which shows a page until the
 -- check has seen enough. Environment:
 --    OXT_CALLS_DIR         a folder: the script appends its lines (BROWSER,
---                          PAGE and the page's address, ERROR ..., DONE) to
---                          log.txt there, and quits once "quit" is there
+--                          for each page TEMP and what $TMPDIR is then, and
+--                          PAGE and its address, ERROR ..., DONE) to log.txt
+--                          there, and quits once "quit" is there
 --    OXT_CALLS_NAME        the name of the stack, and of its window
 --    OXT_CALLS_RECT        where the stack is on the screen
 --    OXT_CALLS_URL         the page
@@ -39,6 +40,7 @@ end logLine
 
 -- Called by the stack's script
 command callsPage pUrl
+   logLine "TEMP " & $TMPDIR
    logLine "PAGE " & pUrl
 end callsPage
 

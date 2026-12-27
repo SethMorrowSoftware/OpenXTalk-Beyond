@@ -29,6 +29,7 @@
 #include "libbrowser_cef_source.h"
 #if defined(__linux__)
 #include "libbrowser_cef_desktop_lnx.h"
+#include "libbrowser_cef_temp_lnx.h"
 #endif
 
 #include <include/cef_app.h>
@@ -675,6 +676,9 @@ bool MCCefInitialise(void)
 			// with no name, or on GNOME and its like it loads GTK 3 into
 			// this GTK 2 process and ends it (libbrowser_cef_desktop_lnx.h)
 			MCCefLinuxDesktopNameHider t_no_desktop_name;
+			// and it ends the program where the path of the folder for
+			// temporary files is long (libbrowser_cef_temp_lnx.h)
+			MCCefLinuxShortTempFolder t_short_temp_folder;
 			t_success = CefInitialize(t_args, t_settings, t_app, nil);
 		}
 #else

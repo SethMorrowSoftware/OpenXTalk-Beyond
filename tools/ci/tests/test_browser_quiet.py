@@ -281,6 +281,19 @@ class RevBrowserFolder(unittest.TestCase):
                          [('rmdir', 't_socket_folder'), ('nftw', 'p_folder')])
         self.assertIn('FTW_DEPTH | FTW_PHYS', body)
 
+    def test_linux_ends_the_processes_that_would_make_it_again(self):
+        # Chromium's network, a process of its own, writes the index of its
+        # cache when the program is gone, and makes the folder again for that
+        text = code(read('revbrowser', 'src', 'cefbrowser_lnx.cpp'))
+        body = method(text, 'void MCCefPlatformRemoveFolder(const char *p_folder)')
+        self.assertRegex(body, r'for \(int i = 0; i < \d+ && MCCefLinuxEndProcesses\(p_folder\); i\+\+\)\s+usleep\(')
+        self.assertLess(body.index('MCCefLinuxEndProcesses('), body.index('nftw('))
+        # only those of this program, by the name of its folder, and not itself
+        end = method(text, 'static bool MCCefLinuxEndProcesses(const char *p_folder)')
+        self.assertIn('t_option = std::string("--user-data-dir=") + p_folder;', end)
+        self.assertRegex(end, r'if \(t_process <= 0 \|\| t_process == getpid\(\)\)\s+continue;')
+        self.assertEqual(end.count('kill('), 1)
+
     def test_windows_takes_the_folders_of_programs_that_are_gone(self):
         text = code(read('revbrowser', 'src', 'cefbrowser_w32.cpp'))
         body = method(text, 'void MCCefPlatformRemoveOldFolders(const CefString &p_parent, const char *p_prefix)')
