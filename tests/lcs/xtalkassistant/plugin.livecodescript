@@ -8904,3 +8904,76 @@ on TestTheBarIsAsTallAsWhatItAsks
    TestAssert "in the smallest window the conversation stays", tRoom > 60
    TestShowTheBar false
 end TestTheBarIsAsTallAsWhatItAsks
+
+--------------------------------------------------------------------------------
+-- Names that do not read back (the core's xtaIsPlainId)
+
+global gXtaTestCalled
+
+-- A substack can have a name that calls a function wherever its long id is
+-- used: the engine takes the name to end at the first quotation mark, and
+-- reads on. No tool makes that call, and the rest of the stack is read,
+-- searched, changed and run on as any other, also with such a substack in
+-- front of the user.
+on TestNoToolRunsWhatASubstacksNameHolds
+   local tId, tCalls, tBig, tName, tCase, tText
+   put TestStartToEdit(TestThreeHandlers()) into tId
+   create invisible stack "xtaTestCalled"
+   set the script of stack "xtaTestCalled" to "function xtaTestCall" & return & "global gXtaTestCalled" & return & "add 1 to gXtaTestCalled" & return & \
+         "return " & quote & "xtaTestWork" & quote & return & "end xtaTestCall"
+   set the _ideoverride of stack "xtaTestCalled" to true
+   start using stack "xtaTestCalled"
+   put "a` of stack the value of `xtaTestCall()" into tCalls
+   replace "`" with quote in tCalls
+   put "The" && quote & "Big" & quote && "One" into tBig
+   repeat for each line tName in tBig & return & "2024" & return & "Plain One" & return & tCalls
+      create invisible stack "xtaTestSub"
+      set the mainStack of stack "xtaTestSub" to "xtaTestWork"
+      set the name of stack "xtaTestSub" of stack "xtaTestWork" to tName
+   end repeat
+   put 0 into gXtaTestCalled
+   repeat for each line tCase in "read_stack {}" & return & "search_scripts {'text':'doIt'}" & return & \
+         "read_script {'id':" & tId & "}" & return & \
+         "edit_script {'id':" & tId & ",'handler':'doIt','code':'command doIt\n   beep 2\nend doIt'}" & return & \
+         "make_changes {'changes':[{'action':'create','kind':'button','name':'Added'}]}" & return & \
+         "run_code {'where':'stack','code':'set the cRan of this stack to 1'}" & return & "look_at_card {}" & return & \
+         "undo_changes {}" & return & "in front read_stack {}"
+      if tCase begins with "in front " then
+         delete word 1 to 2 of tCase
+         go stack tCalls of stack "xtaTestWork"
+         show stack tCalls of stack "xtaTestWork"
+         put 0 into gXtaTestCalled
+      end if
+      put word 2 to -1 of tCase into tText
+      replace "'" with quote in tText
+      TestAskForACall "Do it", word 1 of tCase, tText, "yes"
+      put TestLastResult(sServed, 1) into tText
+      TestDiagnostic tCase & ":" && tText
+      TestAssert tCase & ": does its work", not TestLastIsError(sServed)
+      TestAssert tCase & ": and calls nothing", gXtaTestCalled is 0
+      put 0 into gXtaTestCalled
+      if word 1 of tCase is among the items of "read_stack,search_scripts" then
+         TestAssert "the ones not reached are named", tText contains ("(Not reached by these tools:" && quote & tBig & quote & "," && quote & "2024" & quote & ",")
+      end if
+      if word 1 of tCase is "read_stack" then
+         TestAssert "the others are read", tText contains ("Substack" && quote & "Plain One" & quote) and tText begins with ("Stack" && quote & "xtaTestWork" & quote)
+      end if
+   end repeat
+   TestAssert "what was changed is there", there is a button "Added" of stack "xtaTestWork" and TestTheScript() contains "beep 2"
+
+   repeat for each line tName in tCalls & return & tBig & return & "2024"
+      put tName into tText
+      replace quote with backslash & quote in tText
+      put "{" & TestQ("stack") & ":" & quote & tText & quote & "}" into tText
+      TestAskForACall "Read it", "read_stack", tText, empty
+      put TestLastResult(sServed, 1) into tText
+      TestDiagnostic tText
+      TestAssert "named," && tName && "is refused with the reason", TestLastIsError(sServed) and (tText contains "has a quotation mark or a line break in its name" \
+            or tText contains "a number, for the id of a stack")
+      TestAssert "and nothing is called or asked", gXtaTestCalled is 0 and sAsked is empty
+      put 0 into gXtaTestCalled
+   end repeat
+   lock messages
+   delete stack "xtaTestWork"
+   unlock messages
+end TestNoToolRunsWhatASubstacksNameHolds

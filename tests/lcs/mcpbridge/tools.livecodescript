@@ -6013,3 +6013,180 @@ on TestShowInIDEShowsAndAsksNothing
    xtaBuildTestOnlyIDEFolders empty
    TestDeleteFolder tFolder
 end TestShowInIDEShowsAndAsksNothing
+
+--------------------------------------------------------------------------------
+-- Names that do not read back (the core's xtaIsPlainId)
+
+global gMcbTestCalled
+
+-- In the main stack pStack (a long id), a substack for each line of
+-- pNames, with a button "In It" whose script holds "oddWord"
+private command TestAddSubstacks pStack, pNames
+   local tName, tMain
+   put the short name of pStack into tMain
+   repeat for each line tName in pNames
+      create invisible stack "mcbTestSub"
+      create button "In It" in card 1 of stack "mcbTestSub"
+      set the script of button "In It" of card 1 of stack "mcbTestSub" to "on mouseUp" & return & "   get " & quote & "oddWord" & quote & return & "end mouseUp"
+      set the mainStack of stack "mcbTestSub" to tMain
+      set the name of stack "mcbTestSub" of stack tMain to tName
+   end repeat
+end TestAddSubstacks
+
+-- The engine takes a stack's name in a long id to end at the first
+-- quotation mark and reads on, so a substack can have a name that calls a
+-- function wherever its long id is used. Up to 0.2.10 read_stack,
+-- search_scripts, make_changes and run_code made that call; and a name
+-- that only has quotation marks, or is a number, kept some of them from
+-- doing anything with the stack.
+on TestNoToolRunsWhatASubstacksNameHolds
+   local tStack, tReply, tText, tCalls, tBig, tName, tJson, tCase, tInput, tAsked, tId, tGo, tError
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   create invisible stack "mcbTestCalled"
+   set the script of stack "mcbTestCalled" to "function mcbTestCall" & return & "global gMcbTestCalled" & return & "add 1 to gMcbTestCalled" & return & \
+         "return " & quote & kUserStack & quote & return & "end mcbTestCall"
+   set the _ideoverride of stack "mcbTestCalled" to true
+   start using stack "mcbTestCalled"
+   put "a` of stack the value of `mcbTestCall()" into tCalls
+   replace "`" with quote in tCalls
+   put "The" && quote & "Big" & quote && "One" into tBig
+   put TestUserStack() into tStack
+   put the short id of button "Go" of tStack into tGo
+   TestAddSubstacks tStack, tCalls & return & tBig & return & "2024" & return & "Plain One"
+   put the long id of stack tCalls of tStack into tId
+   put 0 into gMcbTestCalled
+   try
+      get there is a tId
+   catch tError
+   end try
+   TestAssert "(its long id does make the call)", gMcbTestCalled > 0
+   put 0 into gMcbTestCalled
+
+   repeat for each line tCase in "list_stacks" & return & "ide_context" & return & \
+         "read_stack {}" & return & "read_stack {`details`:true}" & return & "read_stack {`stack`:`Plain One`,`details`:true}" & return & \
+         "read_script {}" & return & "search_scripts {`text`:`oddWord`}" & return & "search_scripts {`stack`:`" & kUserStack & "`,`text`:`oddWord`}" & return & \
+         "make_changes {`changes`:[{`action`:`create`,`kind`:`button`,`name`:`Added`}]}" & return & \
+         "edit_script {`id`:" & tGo & ",`handler`:`mouseUp`,`code`:`on mouseUp\n   beep\nend mouseUp`}" & return & \
+         "run_code {`where`:`stack`,`code`:`set the cRan of this stack to 1`}" & return & \
+         "run_code {`code`:`get the cRan of stack \`" & kUserStack & "\``}" & return & \
+         "list_changes" & return & "look_at_card {}" & return & "debug_state" & return & "undo_changes" & return & "undo_changes"
+      put word 1 of tCase into tName
+      put word 2 to -1 of tCase into tInput
+      put TestCall(tName, tInput) into tReply
+      put TestText(tReply) into tText
+      TestDiagnostic tCase & ":" && tText
+      TestAssert tCase & ": does its work", not TestIsError(tReply)
+      TestAssert tCase & ": and calls nothing", gMcbTestCalled is 0
+      put 0 into gMcbTestCalled
+      switch tName
+         case "list_stacks"
+            TestAssert "the ones not reached are named, with the reason", tText contains ("(Not reached by these tools:" && quote & tCalls & quote & "," && \
+                  quote & tBig & quote & "," && quote & "2024" & quote & ". A substack's name must not be a number")
+            break
+         case "read_stack"
+            if tInput is "{}" then
+               TestAssert "the outline has the others, and names those", tText contains ("Substack" && quote & "Plain One" & quote) \
+                     and tText contains "(Not reached by these tools:" and not (tText contains ("Substack" && quote & "2024"))
+            end if
+            break
+         case "search_scripts"
+            TestAssert "the text is found where it can be looked for", tText contains "Found in 1 lines" and tText contains ("of stack" && quote & "Plain One" & quote) \
+                  and tText contains "(Not reached by these tools:"
+            break
+         case "make_changes"
+            TestAssert "the button is there", there is a button "Added" of tStack
+            break
+         case "run_code"
+            TestAssert "the run was one", the cRan of tStack is 1
+            if not (tInput contains "where") then
+               TestAssert "whether the stack was changed is not claimed", tText contains ("(It may have changed nothing in" && quote & kUserStack & quote)
+            end if
+            break
+         case "look_at_card"
+            TestAssert "with a picture", xtaJsonText(xtaJsonMember(tReply, "image")) is not empty
+      end switch
+   end repeat
+
+   -- Named, each is refused with the reason, and nothing is asked
+   put mcbTestAsked() into tAsked
+   repeat for each line tName in tCalls & return & tBig & return & "2024"
+      put tName into tJson
+      replace quote with "\`" in tJson
+      repeat for each line tCase in "read_stack {`stack`:`NAME`}" & return & "read_stack {`stack`:`NAME of " & kUserStack & "`}" & return & \
+            "read_script {`stack`:`NAME`}" & return & "search_scripts {`stack`:`NAME`,`text`:`oddWord`}" & return & \
+            "look_at_card {`stack`:`NAME`}" & return & "make_changes {`stack`:`NAME`,`changes`:[{`action`:`create`,`kind`:`button`}]}" & return & \
+            "run_code {`where`:`stack`,`stack`:`NAME`,`code`:`beep`}" & return & "save_stack {`stack`:`NAME`}" & return & \
+            "close_stack {`stack`:`NAME`}" & return & "show_in_ide {`stack`:`NAME`}" & return & "open_stack {`path`:`NAME`}"
+         put word 2 to -1 of tCase into tInput
+         replace "NAME" with tJson in tInput
+         put TestCall(word 1 of tCase, tInput) into tReply
+         put TestText(tReply) into tText
+         TestDiagnostic tName & "," && tCase & ":" && tText
+         TestAssert "for" && tName & "," && tCase & ": refused with the reason", TestIsError(tReply) and (tText contains "has a quotation mark or a line break in its name" \
+               or tText contains "a number, for the id of a stack" or tText contains "The engine cannot find the stack")
+         TestAssert "for" && tName & "," && tCase & ": and calls nothing", gMcbTestCalled is 0
+         put 0 into gMcbTestCalled
+      end repeat
+   end repeat
+   TestAssert "nobody was asked about any of them", mcbTestAsked() is tAsked
+
+   -- Taken back to before a run, the stack has them all, and closed it is
+   -- closed with them
+   put TestCall("run_code", "{`where`:`stack`,`code`:`delete button \`Go\` of this card`}") into tReply
+   TestAssert "a run took a button away", there is not a button "Go" of tStack
+   put TestCall("undo_changes") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "undone", there is a button "Go" of tStack and the number of lines of the substacks of tStack is 4 and gMcbTestCalled is 0
+   put TestCall("close_stack", "{`stack`:`" & kUserStack & "`}") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "closed", not TestIsError(tReply) and there is not a stack kUserStack and gMcbTestCalled is 0
+end TestNoToolRunsWhatASubstacksNameHolds
+
+-- One such substack in front of the user, or a stack never saved whose own
+-- name is such a one
+on TestAStackInFrontWhoseNameWouldRun
+   local tStack, tReply, tText, tCalls, tTool
+   TestStart
+   dispatch "mcbTestSetAnswer" to stack "mcbTestIDE" with true
+   create invisible stack "mcbTestCalled"
+   set the script of stack "mcbTestCalled" to "function mcbTestCall" & return & "global gMcbTestCalled" & return & "add 1 to gMcbTestCalled" & return & \
+         "return " & quote & kUserStack & quote & return & "end mcbTestCall"
+   set the _ideoverride of stack "mcbTestCalled" to true
+   start using stack "mcbTestCalled"
+   put "a` of stack the value of `mcbTestCall()" into tCalls
+   replace "`" with quote in tCalls
+   put TestUserStack() into tStack
+   TestAddSubstacks tStack, tCalls
+   go stack tCalls of stack kUserStack
+   show stack tCalls of tStack
+   put 0 into gMcbTestCalled
+   put TestCall("read_stack") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "a substack in front: its main stack is worked on", not TestIsError(tReply) and TestText(tReply) begins with ("Stack" && quote & kUserStack & quote)
+   TestAssert "and nothing is called", gMcbTestCalled is 0
+   put TestCall("ide_context") into tReply
+   TestDiagnostic TestText(tReply)
+   TestAssert "ide_context says the same", TestText(tReply) begins with ("The user is working on the stack" && quote & kUserStack & quote) and gMcbTestCalled is 0
+   lock messages
+   delete stack kUserStack
+   unlock messages
+
+   create stack "mcbTestSub"
+   set the name of stack "mcbTestSub" to tCalls
+   go stack tCalls
+   put 0 into gMcbTestCalled
+   repeat for each word tTool in "list_stacks read_stack ide_context"
+      put TestCall(tTool) into tReply
+      put TestText(tReply) into tText
+      TestDiagnostic tTool & ":" && tText
+      TestAssert "a main stack of such a name," && tTool & ": nothing is called", gMcbTestCalled is 0
+      put 0 into gMcbTestCalled
+      if tTool is "list_stacks" then
+         TestAssert "it is listed, with why it is not used", tText contains ("- stack" && quote & tCalls & quote & ", which these tools do not work with")
+      end if
+   end repeat
+   lock messages
+   delete stack tCalls
+   unlock messages
+end TestAStackInFrontWhoseNameWouldRun

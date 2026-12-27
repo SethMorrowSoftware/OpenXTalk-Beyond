@@ -93,6 +93,11 @@ script "org.openxtalk.plugin.xtalkassistant-core"
 --                                          an error the user hit, for the model
 --    xtaStackOutline(pStack), xtaObjectText(pObject, pLean)
 --                                          the user's stack, for the model
+--    xtaIsPlainId(pId), xtaSubstacks(pStack), xtaSubstacksLeftOut(pStack),
+--    xtaLeftOutText(pStack), xtaReadableStack(pName), xtaBehaviorOf(pObject)
+--                                          the stacks and behaviors that a
+--                                          tool can name (see "Names that do
+--                                          not read back")
 --    xtaScriptShown(pObject), xtaCutAtLine(pText, pMax)
 --                                          how much of a long script it is given
 --    xtaNearest(pWord, pNames, pMax)       the names nearest a misspelt one
@@ -4936,21 +4941,142 @@ function xtaScriptExcerpt pScript, pLine
    return tText
 end xtaScriptExcerpt
 
+-- Names that do not read back
+--
+-- A tool keeps an object by its long id, and the engine reads that text
+-- again each time it is used as a reference. It takes a name in it to end
+-- at the first quotation mark and goes on reading: used so, the long id of
+-- a substack whose name is
+--    a" of stack the value of "f()
+-- calls f, with messages locked too. A stack somebody else made can hold
+-- such a name. So a long id is only used once xtaIsPlainId says that it
+-- names what it looks like, and the substacks of a stack are gone through
+-- by xtaSubstacks, which leaves such a one out. (Naming a stack by a
+-- variable that holds its name, stack tName, reads nothing.)
+
+-- True when pId, the long id of a stack or of an object in one, reads back
+-- as that object: no stack's name in it, and no file's path, has a
+-- quotation mark or a line break of its own
+function xtaIsPlainId pId
+   return matchText(pId, "^([A-Za-z ]+ id [0-9]+ of )*stack " & quote & "[^\r\n" & quote & "]*" & quote & \
+         "( of stack " & quote & "[^\r\n" & quote & "]*" & quote & ")?\z")
+end xtaIsPlainId
+
+-- The substacks of the main stack pStack (a long id) that a tool can work
+-- with: their long ids, one per line, in the stack's own order. Left out
+-- are those whose long id does not read back, and those named with a
+-- number, which the engine takes for the id of a stack.
+function xtaSubstacks pStack
+   local tLeft
+   return xtaSubstacksRead(pStack, tLeft)
+end xtaSubstacks
+
+-- The names of the substacks that xtaSubstacks leaves out, one per line
+-- (one with a line break in it takes several)
+function xtaSubstacksLeftOut pStack
+   local tLeft
+   get xtaSubstacksRead(pStack, tLeft)
+   return tLeft
+end xtaSubstacksLeftOut
+
+private function xtaSubstacksRead pStack, @rLeft
+   local tName, tId, tList, tError
+   put empty into rLeft
+   if not xtaIsPlainId(pStack) then
+      return empty
+   end if
+   repeat for each line tName in the substacks of pStack
+      put empty into tId
+      try
+         if quote is not in tName and there is a stack tName of pStack then
+            put the long id of stack tName of pStack into tId
+         end if
+      catch tError
+         put empty into tId
+      end try
+      -- (compared as text: a stack found by a number has another name)
+      if tId begins with ("stack" && quote & tName & quote && "of stack" && quote) and xtaIsPlainId(tId) then
+         put tId & return after tList
+      else if tName is not empty then
+         put tName & return after rLeft
+      end if
+   end repeat
+   delete the last char of tList
+   delete the last char of rLeft
+   return tList
+end xtaSubstacksRead
+
+-- What a tool's answer says of them, a sentence, or empty when there are
+-- none. The model tells the user why a substack that they see is missing.
+function xtaLeftOutText pStack
+   local tName, tLeft, tCount, tText
+   put xtaSubstacksLeftOut(pStack) into tLeft
+   if tLeft is empty then
+      return empty
+   end if
+   put 0 into tCount
+   repeat for each line tName in tLeft
+      add 1 to tCount
+      if tCount > 5 then
+         put "and more, " after tText
+         exit repeat
+      end if
+      if the number of chars of tName > 60 then
+         put char 1 to 57 of tName & "..." into tName
+      end if
+      put quote & tName & quote & ", " after tText
+   end repeat
+   delete char -2 to -1 of tText
+   return "(Not reached by these tools:" && tText & ". A substack's name must not be a number, nor have a quotation mark or a line break in it. The user can rename it.)"
+end xtaLeftOutText
+
+-- The long id of the stack named pName (a line of the openStacks), or of
+-- its main stack when its own does not read back; empty when neither does
+function xtaReadableStack pName
+   local tId, tMain, tError
+   try
+      put the long id of stack pName into tId
+      if not xtaIsPlainId(tId) then
+         put the mainStack of stack pName into tMain
+         put the long id of stack tMain into tId
+      end if
+   catch tError
+      put empty into tId
+   end try
+   if xtaIsPlainId(tId) then
+      return tId
+   end if
+   return empty
+end xtaReadableStack
+
+-- The long id of the behavior of pObject, or empty when it has none, or
+-- one whose stack's name does not read back: a file keeps that name as
+-- text
+function xtaBehaviorOf pObject
+   local tBehavior
+   put the behavior of pObject into tBehavior
+   if tBehavior is empty or not xtaIsPlainId(tBehavior) then
+      return empty
+   end if
+   return the long id of tBehavior
+end xtaBehaviorOf
+
 -- An outline of the main stack pStack and its substacks, for the model:
 -- each stack, its cards, and the controls on each (their type, name, id
 -- and rect, a group's controls under it), with how many lines each script
 -- has. A group on more than one card is listed under the first. The
--- outline stops at kReadMaxChars, and says so.
+-- outline stops at kReadMaxChars, and says so; and it names the substacks
+-- it leaves out (xtaSubstacks).
 function xtaStackOutline pStack
-   local tText, tSub, tSeen, tCut
+   local tText, tSub, tSeen, tCut, tLeft
    put the long id of pStack into pStack
    put xtaStackLines(pStack, tSeen) into tText
-   repeat for each line tSub in the substacks of pStack
+   repeat for each line tSub in xtaSubstacks(pStack)
       if the number of chars of tText > kReadMaxChars then
          exit repeat
       end if
       put empty into tSeen
-      put xtaStackLines(the long id of stack tSub of pStack, tSeen) after tText
+      put xtaStackLines(tSub, tSeen) after tText
    end repeat
    if the number of chars of tText > kReadMaxChars then
       put char 1 to kReadMaxChars of tText into tText
@@ -4959,6 +5085,10 @@ function xtaStackOutline pStack
       put "(The outline stops here, at its length limit. Ask for a card by its stack and id to see its controls.)" after tText
    else
       delete the last char of tText
+   end if
+   put xtaLeftOutText(pStack) into tLeft
+   if tLeft is not empty then
+      put return & tLeft after tText
    end if
    return tText
 end xtaStackOutline

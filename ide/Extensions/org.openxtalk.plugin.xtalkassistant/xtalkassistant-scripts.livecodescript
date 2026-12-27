@@ -412,13 +412,10 @@ end xtaSearchPattern
 -- handler it is in; case is ignored. An array with "text" and "count",
 -- how many lines were found.
 function xtaSearchScripts pPattern, pStacks
-   local tStack, tName, tObjects, tObject, tSeen, tList, tError, tLine, tFound, tCount, tShown, tOut, tLocked, tCard, tCtl, tResult
+   local tStack, tObjects, tObject, tSeen, tList, tError, tLine, tFound, tCount, tShown, tOut, tLocked, tLeft, tCard, tCtl, tResult
    -- Every object with a script: each stack, its cards, their controls
    repeat for each line tStack in pStacks
-      put tStack & return after tObjects
-      repeat for each line tName in the substacks of tStack
-         put the long id of stack tName of tStack & return after tObjects
-      end repeat
+      put tStack & return & xtaSubstacks(tStack) & return after tObjects
    end repeat
    put 0 into tCount
    put 0 into tShown
@@ -469,6 +466,12 @@ function xtaSearchScripts pPattern, pStacks
    if tLocked is not empty then
       put return & "Not searched (password-protected):" && char 1 to -3 of tLocked & "." after tOut
    end if
+   repeat for each line tStack in pStacks
+      put xtaLeftOutText(tStack) into tLeft
+      if tLeft is not empty then
+         put return & tLeft after tOut
+      end if
+   end repeat
    put tOut into tResult["text"]
    put tCount into tResult["count"]
    return tResult

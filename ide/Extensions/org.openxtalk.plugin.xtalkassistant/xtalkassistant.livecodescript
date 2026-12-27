@@ -4442,7 +4442,8 @@ private function xtaWorkStack
    if tStack is empty then
       put xtaStackInFront() into tStack
    end if
-   if tStack is empty or there is not a tStack then
+   -- (one whose long id does not read back is asked nothing by it)
+   if tStack is empty or not xtaIsPlainId(tStack) or there is not a tStack then
       return tWork
    end if
    if xtaIsIDEStack(tStack) then
@@ -4467,7 +4468,7 @@ end xtaWorkStack
 -- open in the Script Editor, or else the topmost stack that is not one of
 -- the IDE's
 private function xtaStackInFront
-   local tEditor, tObject, tStack, tName, tError
+   local tEditor, tObject, tStack, tName, tOpen, tError
    put xtaTopScriptEditor() into tEditor
    if tEditor is not empty then
       try
@@ -4477,6 +4478,9 @@ private function xtaStackInFront
          put empty into tObject
       end try
    end if
+   if tObject is not empty and not xtaIsPlainId(tObject) then
+      put empty into tObject
+   end if
    if tObject is not empty and there is a tObject then
       put revIDEStackOfObject(tObject) into tStack
    else
@@ -4485,12 +4489,16 @@ private function xtaStackInFront
       -- frontmost open stack that is not (the openStacks lists them from
       -- the front)
       put the topStack into tStack
+      if tStack is not empty and not xtaIsPlainId(tStack) then
+         put empty into tStack
+      end if
       if tStack is empty or there is not a tStack or xtaIsIDEStack(tStack) then
          put empty into tStack
          repeat for each line tName in the openStacks
             if there is a stack tName then
-               if the visible of stack tName and not xtaIsIDEStack(the long id of stack tName) then
-                  put the long id of stack tName into tStack
+               put xtaReadableStack(tName) into tOpen
+               if tOpen is not empty and the visible of stack tName and not xtaIsIDEStack(tOpen) then
+                  put tOpen into tStack
                   exit repeat
                end if
             end if
@@ -5484,7 +5492,7 @@ end xtaToolCheck
 -- user does not let it be read: xResult then says so, as the tool's
 -- result. The first time for a stack, the user is asked to allow it.
 private function xtaStackToRead pStackName, pProvider, @xResult
-   local tWork, tMain, tName, tPassword, tError, tSub, tOther, tProblem
+   local tWork, tMain, tName, tPassword, tError, tSub, tOther, tTarget, tProblem
    put xtaWorkStack() into tWork
    put tWork["stack"] into tMain
    put true into xResult["error"]
@@ -5528,7 +5536,13 @@ private function xtaStackToRead pStackName, pProvider, @xResult
    if tOther is empty and word 1 to -1 of pStackName is not empty and word 1 to -1 of pStackName is not tName then
       repeat for each line tSub in the substacks of tMain
          if tSub is word 1 to -1 of pStackName then
-            put the long id of stack tSub of tMain into tOther
+            put xtaTargetStack(tSub, tMain) into tTarget
+            if tTarget["problem"] is not empty then
+               put tTarget["problem"] into xResult["text"]
+               put "Found no stack to read" into xResult["summary"]
+               return empty
+            end if
+            put tTarget["stack"] into tOther
             exit repeat
          end if
       end repeat

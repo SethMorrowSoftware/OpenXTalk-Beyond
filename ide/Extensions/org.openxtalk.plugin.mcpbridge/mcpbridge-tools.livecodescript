@@ -1809,7 +1809,7 @@ private function mcbEditorStack
    catch tError
       put empty into tStack
    end try
-   if tStack is empty or there is not a tStack then
+   if tStack is empty or not xtaIsPlainId(tStack) or there is not a tStack then
       return empty
    end if
    return tStack
@@ -1827,7 +1827,7 @@ end mcbEditorStack
 -- the screen is not the one in front, though it may be the topStack. One
 -- that open_stack opened comes first, until the user turns to another.
 private function mcbWorkStack
-   local tStack, tName
+   local tStack, tName, tOpen
    put mcbOpenedLast() into tStack
    if tStack is not empty then
       return tStack
@@ -1838,6 +1838,10 @@ private function mcbWorkStack
    end if
    if tStack is empty then
       put the topStack into tStack
+      if tStack is not empty and not xtaIsPlainId(tStack) then
+         -- (its long id does not read back: its main stack, below, may)
+         put empty into tStack
+      end if
       if tStack is not empty and there is a tStack then
          if the visible of tStack is not true then
             put empty into tStack
@@ -1847,8 +1851,9 @@ private function mcbWorkStack
          put empty into tStack
          repeat for each line tName in the openStacks
             if there is a stack tName then
-               if the visible of stack tName and not mcbIsIDEStack(the long id of stack tName) then
-                  put the long id of stack tName into tStack
+               put xtaReadableStack(tName) into tOpen
+               if tOpen is not empty and the visible of stack tName and not mcbIsIDEStack(tOpen) then
+                  put tOpen into tStack
                   exit repeat
                end if
             end if
@@ -2083,6 +2088,12 @@ private function mcbToolListStacks
          next repeat
       end if
       put the long id of stack tName into tStack
+      if not xtaIsPlainId(tStack) then
+         add 1 to tCount
+         put "- stack" && quote & tName & quote & ", which these tools do not work with: its name, or the path of its file, has a quotation mark or a line break in it" & \
+               return after tText
+         next repeat
+      end if
       if mcbIsIDEStack(tStack) then
          next repeat
       end if
@@ -2134,6 +2145,9 @@ private function mcbToolListStacks
          delete char -2 to -1 of tSubs
          put ", substacks:" && tSubs after tLine
       end if
+      if xtaSubstacksLeftOut(tStack) is not empty then
+         put space & xtaLeftOutText(tStack) after tLine
+      end if
       put tLine & return after tText
    end repeat
    if tCount is 0 then
@@ -2181,7 +2195,7 @@ private function mcbToolContext
    else
       put "The user is working on the stack" && quote & the short name of tWork & quote & "." into tText
       put the topStack into tTop
-      if tTop is not empty and there is a tTop then
+      if tTop is not empty and xtaIsPlainId(tTop) and there is a tTop then
          put the long id of tTop into tTop
          -- (a stack with no window on the screen is in front of nothing)
          if not mcbIsIDEStack(tTop) and the visible of tTop is true then
@@ -2192,7 +2206,7 @@ private function mcbToolContext
 
    repeat for each line tLine in the selectedObjects
       try
-         if there is not a tLine then
+         if not xtaIsPlainId(tLine) or there is not a tLine then
             next repeat
          end if
          put the long id of tLine into tObject
@@ -2729,10 +2743,7 @@ end mcbToolReadStack
 -- line, or empty when there are none
 private function mcbClipsText pMain
    local tText, tStacks, tStack, tIndex
-   put pMain & return into tStacks
-   repeat for each line tStack in the substacks of pMain
-      put the long id of stack tStack of pMain & return after tStacks
-   end repeat
+   put pMain & return & xtaSubstacks(pMain) into tStacks
    repeat for each line tStack in tStacks
       repeat with tIndex = 1 to the number of audioClips of tStack
          put "- " & mcbClipLine(tStack, "audioClip", tIndex) & return after tText
@@ -3500,11 +3511,15 @@ end mcbIsMade
 -- are no part of it, so that what Claude's other tools do to a stack it
 -- made (a script edited, a picture taken) leaves the mark as it is.
 private function mcbMadeMark pStack
-   local tMark, tStacks, tStack, tSub, tName, tCardId, tCardCount, tControlCount, tIndex, tControl, tError
-   put the long id of pStack into tStacks
-   repeat for each line tSub in the substacks of pStack
-      put return & the long id of stack tSub of pStack after tStacks
-   end repeat
+   local tMark, tStacks, tStack, tName, tCardId, tCardCount, tControlCount, tIndex, tControl, tError
+   if not xtaIsPlainId(pStack) or xtaSubstacksLeftOut(pStack) is not empty then
+      -- (what it holds is not known: this mark is no other one's)
+      put "?" && the milliseconds & return into tMark
+   end if
+   if not xtaIsPlainId(pStack) then
+      return tMark
+   end if
+   put the long id of pStack & return & xtaSubstacks(pStack) into tStacks
    put 0 into tCardCount
    put 0 into tControlCount
    repeat for each line tStack in tStacks
@@ -4757,7 +4772,7 @@ private function mcbFrontDialog
          next repeat
       end if
       put the long id of stack tName into tStack
-      if the mode of tStack is among the items of "5,6" and the visible of tStack then
+      if the mode of stack tName is among the items of "5,6" and the visible of stack tName and xtaIsPlainId(tStack) then
          put tStack into tDialog["stack"]
          exit repeat
       end if
@@ -5094,6 +5109,10 @@ private function mcbToolImportHyperCard pArguments
          put "no new stack opened (a stack of that name may be open already)" into tError
       end if
       return mcbResult("Nothing was imported:" && tError, true)
+   end if
+   if not xtaIsPlainId(tStack) then
+      return mcbResult("Imported" && quote & tName & quote && "from" && tFile & ". Its name has a quotation mark or a line break in it, and these tools " & \
+            "do not work with such a stack: the user can rename it. It is open in " & mcbHostName() & ", not saved.", false)
    end if
    try
       put revHyperCardImportSummary(tStack, the hcImportStat) into tSummary
