@@ -52,12 +52,16 @@ build workflows do, and skip without one.
 """
 
 import os
-import pty
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+try:
+    import pty
+except ImportError:  # Windows, where these tests skip themselves
+    pty = None
 
 BIN = os.environ.get('OXT_BUILD_BIN', '')
 CAFE = 'caf\u00e9-\U0001f600'
