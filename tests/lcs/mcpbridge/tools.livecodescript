@@ -5660,7 +5660,7 @@ on TestOpenStackRunsHandlersAsRunCodeDoes
    put TestCall("open_stack", tPath) into tReply
    TestDiagnostic TestText(tReply)
    TestDiagnostic mcbTestAskedDetails()
-   TestAssert "the question says that its handlers run, and shows the path", mcbTestAsked() is ("Claude asks to open a stack and run its handlers." & return) \
+   TestAssert "the question says that its handlers run, and shows the path", mcbTestAsked() is ("Claude asks to open and run a stack." & return) \
          and mcbTestAskedDetails() contains tFile and mcbTestAskedDetails() contains "preOpenStack, openStack, openCard" and mcbTestAskedDetails() contains "can do anything"
    repeat for each item tMark in "preOpenStack,openStack,preOpenCard,openCard"
       TestAssert tMark && "ran", tMark is among the words of gMcbTestMarks
@@ -5675,7 +5675,7 @@ on TestOpenStackRunsHandlersAsRunCodeDoes
    put TestShownNow() into tBefore
    put TestCall("open_stack", tPath) into tReply
    TestDiagnostic TestText(tReply)
-   TestAssert "it is asked about again, and a no opens nothing", TestAskedSince(tAsked) is ("Claude asks to open a stack and run its handlers." & return) \
+   TestAssert "it is asked about again, and a no opens nothing", TestAskedSince(tAsked) is ("Claude asks to open and run a stack." & return) \
          and TestIsError(tReply) and TestText(tReply) begins with "Nothing was opened:" and TestShownNow() is tBefore and gMcbTestMarks is empty
 
    -- One in memory with no window: only its handlers are asked about
@@ -5719,7 +5719,7 @@ on TestOpenStackRunsHandlersAsRunCodeDoes
    put TestCall("open_stack", tPath) into tReply
    TestAssert "with asking off it goes ahead", not TestIsError(tReply) and mcbTestAsked() is tAsked and "openStack" is among the words of gMcbTestMarks
    put textDecode(url ("binfile:" & mcbUnaskedLogPath()), "UTF-8") into tText
-   TestAssert "and is noted in the log", tText contains "Claude asks to open a stack and run its handlers." and tText contains tFile
+   TestAssert "and is noted in the log", tText contains "Claude asks to open and run a stack." and tText contains tFile
    mcbSetUnasked false
    TestTakeAway "mcbTestProject"
    xtaBuildTestOnlyIDEFolders empty

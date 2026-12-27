@@ -4456,7 +4456,7 @@ class McpBridgeServerOpenAndShowTest(McpBridgeServerBase):
             self.assertNotIn('\u2014', said[name])
         # ... and OXT-Beyond's side has the words, the rule and the number
         bridge = self.text('mcpbridge-tools.livecodescript')
-        self.assertIn('mcbAllow("Claude asks to open a stack and run its handlers."', bridge)
+        self.assertIn('mcbAllow("Claude asks to open and run a stack."', bridge)
         self.assertIn('if mcbSwitchedOff("run_code") is not empty then', bridge)
         reading = re.search(r'(?m)^constant kReadingTools = "([^"]*)"$', bridge).group(1).split(',')
         self.assertEqual(reading[-2:], ['open_stack', 'show_in_ide'])

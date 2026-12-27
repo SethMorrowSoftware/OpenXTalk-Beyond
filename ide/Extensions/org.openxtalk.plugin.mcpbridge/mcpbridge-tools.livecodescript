@@ -5684,7 +5684,7 @@ private function mcbToolOpenStack pArguments
       if mcbPausedText() is not empty then
          put return & return & "Note:" && mcbPausedText() after tDetail
       end if
-      if not mcbAllow("Claude asks to open a stack and run its handlers.", tDetail, "Open and Run") then
+      if not mcbAllow("Claude asks to open and run a stack.", tDetail, "Open and Run") then
          return mcbResult("Nothing was opened: the user did not let the stack open with its own handlers. Ask them what they would like instead.", true)
       end if
    else if tPlan["ask"] is true then
