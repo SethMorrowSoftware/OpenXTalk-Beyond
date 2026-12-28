@@ -14,6 +14,10 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Seth Morrow (2026); its Git history and CHANGELOG.md say what changed. */
+
 #include "prefix.h"
 
 #include "globdefs.h"
@@ -902,8 +906,13 @@ static char *get_variable_ex(const char *arg1, const char *arg2,
     
     MCAutoStringRef t_string;
     /* UNCHECKED */ MCECptr -> ConvertToString(*t_value, &t_string);
-    char *t_result;
-    /* UNCHECKED */ MCStringNormalizeAndConvertToCString(*t_string, t_result);
+
+    // OXT-Beyond: (with its own length, as get_variable_ex_utf8 does it. That
+    // of the text is more where an accent that stood alone in it has become a
+    // part of its letter here, and bytes from behind this copy were taken)
+    char *t_result = nullptr;
+    uindex_t t_char_count = 0;
+    /* UNCHECKED */ convert_from_string(*t_string, false, t_result, t_char_count);
     
     /* Add the generated cstring to the pool that must be released when the
      * external call finishes as the caller isn't responsible for freeing it. */
@@ -912,7 +921,7 @@ static char *get_variable_ex(const char *arg1, const char *arg2,
     // SN-2014-04-07 [[ Bug 12118 ]] revExecuteSQL writes incomplete data into SQLite BLOB columns
     // arg3 is not a char* but rather a MCString; whence setting the length should not be forgotten,
     // in case '\0' are present in the value fetched.
-	value -> set(t_result, MCStringGetLength(*t_string));
+	value -> set(t_result, t_char_count);
 	return NULL;
 }
 

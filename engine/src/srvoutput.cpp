@@ -386,7 +386,17 @@ static void MCServerOutputUnicodeMarkup(const unichar_t *p_chars, uint32_t p_cha
 			else
 			{
 				for(uint32_t i = t_start; i < t_index; i++)
+				{
 					MCServerOutputCharEntity(p_chars[i], t_output, t_output_count);
+					
+					// OXT-Beyond: (a letter can have more accents than there is room for.
+					// That was looked at behind the whole letter only)
+					if (t_output_count >= kMCServerOutputBufferSize)
+					{
+						MCS_write(t_output, 1, t_output_count, IO_stdout);
+						t_output_count = 0;
+					}
+				}
 			}
 		}
 		
