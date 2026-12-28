@@ -2648,6 +2648,17 @@ Exec_stat MCStack::openrect(const MCRectangle &rel, Window_mode wm, MCStack *par
 			MCscreen->waitconfigure(window);
 			MCscreen->waitreparent(window);
 
+			// OXT-Beyond: not on Linux, where the window manager answers
+			//   later: what a script asked for in preOpenStack goes through
+			//   it, and neither wait above waits there. Asked now, the
+			//   window can still say the place and size it was made with,
+			//   and the stack took those back: "the rect" was wrong in
+			//   openStack, and there was a resizeStack to the old size and
+			//   one back. The stack keeps its rect now, and what the window
+			//   manager makes of it comes as its own event (GDK_CONFIGURE).
+#if defined(_LINUX_DESKTOP) && !defined(_SERVER)
+			if (window == NULL)
+#endif
 			// MW-2009-09-09: If this is a plugin window, then we need to send a resizeStack
 			//   as we have no control over the size of the window...
 			view_configure(window != NULL ? False : True);
@@ -2964,7 +2975,12 @@ void MCStack::dirtyall(void)
 {
 	// Make sure we are open and visible.
 	if (!opened || !getflag(F_VISIBLE))
+	{
+		// OXT-Beyond: a hidden stack that has a window is drawn too, so the
+		//   cached data are wiped before that (view_updatetilecache).
+		m_view_tilecache_card = nil;
 		return;
+	}
 
 	// Make sure we have a card.
 	if (curcard == nil)

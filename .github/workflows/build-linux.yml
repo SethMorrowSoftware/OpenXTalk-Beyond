@@ -2626,6 +2626,29 @@ jobs:
           python3 tools/ci/palette_above_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --log "$RUNNER_TEMP/logs/palette-above-check.log"
 
+      # A window opens at the place and size its stack asked for in
+      # preOpenStack, also when the window manager answers late (forum
+      # p27997). The check stands in for the window manager
+      # (tools/ci/slow_window_manager_check.py)
+      - name: Slow window manager check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
+          python3 tools/ci/slow_window_manager_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
+            --log "$RUNNER_TEMP/logs/slow-window-manager-check.log"
+
+      # A stack with acceleratedRendering that went to another card while it
+      # was hidden shows that card, and is drawn within its tile cache's map
+      # (forum p27994; tools/ci/hidden_card_check.py)
+      - name: Hidden card check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          case $ARCH in x86_64) folder=x86-64 ;; *) folder=$ARCH ;; esac
+          python3 tools/ci/hidden_card_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
+            --log "$RUNNER_TEMP/logs/hidden-card-check.log"
+
       # The IDE under Xfce's window manager, which gives the keyboard to a
       # window that is raised: with the Inspector, the Message Box and the
       # Script Editor open the IDE is idle and what is typed after a click
