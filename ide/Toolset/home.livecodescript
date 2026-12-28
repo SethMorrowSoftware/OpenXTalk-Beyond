@@ -2,11 +2,11 @@
 -- Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
 -- (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
 -- Seth Morrow (2026), Tom Perry (2023-2026), Emily-Elizabeth Howard (2026)
--- and Stam Kapetanakis (2026); its Git history and CHANGELOG.md say what
--- changed.
+-- Stam Kapetanakis (2026) and Brian Milby (2026); its Git history and
+-- CHANGELOG.md say what changed.
 
 constant kImportantTextColor = "#FF8B00"
-global tForkName
+global gForkName
 global IDEBootTimeInSeconds
 
 on startup
@@ -638,7 +638,7 @@ private command revInternal__SetupPaths
    -- that preferences and caches are separate. On Linux the folder is the
    -- lower-case dot folder ~/.oxt-beyond. Existing RunRev, xtalk and OpenXTalk
    -- Lite folders are left alone: nothing is copied from or written to them.
-   put kUserFolderName into tForkName
+   put kUserFolderName into gForkName
    --
    switch revEnvironmentPlatform()
       case "Linux"
@@ -652,10 +652,10 @@ private command revInternal__SetupPaths
          if there is no folder sOldPreferencesPath then
             put the folder & slash & ".runrev/revolution/media/preferences" into sOldPreferencesPath
          end if
-         put the folder & slash & "." & toLower(tForkName) & "/preferences" into sPreferencesPath
-         put the folder & slash & "." & toLower(tForkName) & "/cache" into sCachePath
-         put the folder & slash & "." & toLower(tForkName) & "/crashlogs" into sCrashLogPath
-         put the folder & slash & "." & toLower(tForkName) & "/documentationcache" into sUserDocsPath
+         put the folder & slash & "." & toLower(gForkName) & "/preferences" into sPreferencesPath
+         put the folder & slash & "." & toLower(gForkName) & "/cache" into sCachePath
+         put the folder & slash & "." & toLower(gForkName) & "/crashlogs" into sCrashLogPath
+         put the folder & slash & "." & toLower(gForkName) & "/documentationcache" into sUserDocsPath
          set the folder to tOldFolder
          -- MW-2013-06-13: Adjust the engine path for Linux
          put item 1 to -2 of tEnginePath into tEnginePath
@@ -668,10 +668,10 @@ private command revInternal__SetupPaths
          if there is no folder sOldPreferencesPath then
             put specialFolderPath("Preferences") & "/Runtime Revolution/Revolution Media" into sOldPreferencesPath
          end if
-         put specialFolderPath("Preferences") & "/" & tForkName into sPreferencesPath
-         put specialFolderPath("cusr") & "/Library/Application Support/" & tForkName & "/Cache" into sCachePath
-         put specialFolderPath("cusr") & "/Library/Application Support/" & tForkName & "/Crash Logs" into sCrashLogPath
-         put specialFolderPath("cusr") & "/Library/Application Support/" & tForkName & "/Documentation Cache" into sUserDocsPath
+         put specialFolderPath("Preferences") & "/" & gForkName into sPreferencesPath
+         put specialFolderPath("cusr") & "/Library/Application Support/" & gForkName & "/Cache" into sCachePath
+         put specialFolderPath("cusr") & "/Library/Application Support/" & gForkName & "/Crash Logs" into sCrashLogPath
+         put specialFolderPath("cusr") & "/Library/Application Support/" & gForkName & "/Documentation Cache" into sUserDocsPath
          -- MW-2013-06-13: Adjust the engine path for Mac
          put item 1 to -5 of tEnginePath into tEnginePath
          break
@@ -684,11 +684,11 @@ private command revInternal__SetupPaths
          if there is no folder sOldPreferencesPath then
             put specialFolderPath(0x001a) & "/Runtime Revolution/Revolution Media/Preferences" into sOldPreferencesPath
          end if
-         put specialFolderPath(0x001a) & "/" & tForkName & "/Preferences" into sPreferencesPath
+         put specialFolderPath(0x001a) & "/" & gForkName & "/Preferences" into sPreferencesPath
          -- We put everything else in the 'Local' AppData folder.
-         put specialFolderPath(0x001c) & "/" & tForkName & "/Cache" into sCachePath
-         put specialFolderPath(0x001c) & "/" & tForkName & "/Crash Logs" into sCrashLogPath
-         put specialFolderPath(0x001c) & "/" & tForkName & "/Documentation Cache" into sUserDocsPath
+         put specialFolderPath(0x001c) & "/" & gForkName & "/Cache" into sCachePath
+         put specialFolderPath(0x001c) & "/" & gForkName & "/Crash Logs" into sCrashLogPath
+         put specialFolderPath(0x001c) & "/" & gForkName & "/Documentation Cache" into sUserDocsPath
          -- MW-2013-06-13: Adjust the engine path for Windows
          put item 1 to -2 of tEnginePath into tEnginePath
          break
