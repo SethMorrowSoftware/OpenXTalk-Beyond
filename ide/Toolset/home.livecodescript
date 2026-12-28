@@ -290,8 +290,8 @@ on revInternal__openStack
    -- calling late inits
    revInternal__setSplashStatus "Finishing loading the IDE..."
    revInternal__Log "Leave", "revInternal__openStack"
-   -- OXT-Beyond: the log goes on until the splash closes (tCloseSplashFully):
-   -- the palettes open below and in tdelayClosingSplash, and a start-up
+   -- OXT-Beyond: the log goes on until the splash closes (revCloseSplashFully):
+   -- the palettes open below and in revDelayClosingSplash, and a start-up
    -- that stopped there said nothing in the log of where
    
    
@@ -416,13 +416,13 @@ on revInternal__openStack
    -- calling late inits
    revInternal__setSplashStatus "IDE loaded.."
    --
-   send "tdelayClosingSplash" to me in 3 ticks
+   send "revDelayClosingSplash" to me in 3 ticks
    -- OXT-Beyond: what is due when, for a start-up that never closes its
    -- splash (the IDE screenshots on macOS once waited in vain for it)
    revInternal__Log "Message", "Pending at" && the long seconds & ":" & return & the pendingMessages
 end revInternal__openStack
    
-on tdelayClosingSplash
+on revDelayClosingSplash
    local tStackName
    revInternal__Log "Message", "Closing the splash..."
    -- Now the home stack has loaded, we can allow interrupts..
@@ -453,10 +453,10 @@ on tdelayClosingSplash
    end if
    -- set the default cursor (27-4-24)
    send "tUpdBrowseCursors" to me in 3 seconds -- don't call too early (will crash!)
-   send "tCloseSplashFully" to me in 500 milliseconds
-end tdelayClosingSplash
+   send "revCloseSplashFully" to me in 500 milliseconds
+end revDelayClosingSplash
 
-on tCloseSplashFully
+on revCloseSplashFully
    revInternal__Log "Message", "Showing the palettes..."
    set the cREVLaunching of stack "Home" to false
    if there is a stack "revsplash" then
@@ -490,7 +490,7 @@ on tCloseSplashFully
    end if
    
    revInternal__Log "End"
-end tCloseSplashFully
+end revCloseSplashFully
 
 -- OXT-Beyond: the Tools palette, the menu bar and the Message Box open
 -- at a blendLevel of 99 while the IDE starts (their preOpenStack), so
@@ -504,7 +504,7 @@ end tCloseSplashFully
 -- it is.
 on revInternal__ShowStartupPalettes
    if there is a stack "revSplash" and the mode of stack "revSplash" is not 0 then
-      -- still starting: tCloseSplashFully has not run yet
+      -- still starting: revCloseSplashFully has not run yet
       send "revInternal__ShowStartupPalettes" to me in 1 second
       exit revInternal__ShowStartupPalettes
    end if
