@@ -2192,6 +2192,10 @@ void MCTileCacheRenderScenery(MCTileCacheRef self, MCTileCacheLayer& x_layer)
 	self -> scenery_renderers[self -> scenery_renderers_frontier] . context = x_layer . context;
 	
 	// Update the scenery mapping.
+	// OXT-Beyond: a number the last frame did not have is of a layer that is
+	//   new to it.
+	if (x_layer . id >= self -> scenery_map_capacity)
+		x_layer . id = 0;
 	if (x_layer . id != 0)
 		self -> scenery_map[x_layer . id] = t_layer_id;
 	
