@@ -51,12 +51,16 @@ end saw
 command openOne pMode, pAsked
    local tName, tScript
    put "oxtSlow" & pMode & pAsked into tName
-   -- a stack as it comes from its file: made, but with no window yet
+   -- a stack as it comes from its file: made, but not open yet
    lock messages
    create invisible stack tName
    close stack tName
    set the visible of stack tName to true
    set the rect of stack tName to 200,150,284,450
+   -- (what stays of a toplevel stack's window is asked to go there now: the
+   -- window manager answers that first, so that it isn't still on its way
+   -- when the stack opens)
+   wait 500 milliseconds with messages
    put "on preOpenStack" & return into tScript
    if pAsked is among the items of "a size,both" then
       put "set the rect of this stack to 200,150,312,450" & return after tScript

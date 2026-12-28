@@ -16,18 +16,20 @@
 # along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.
 
 
-"""Check on Linux that a stack which changed its card while it was hidden
-shows that card.
+"""Check on Linux that a stack which changed while it was hidden shows what
+it has now: another card, or another colour on its card.
 
   python tools/ci/hidden_card_check.py --engine FILE [--log FILE]
 
-A stack with acceleratedRendering that went to another card while it was
-hidden, and was drawn there as its size changed, went on showing the card
-before once it was shown. The layers of the new card were drawn with their
-numbers from an earlier frame too, which could be past the end of the tile
-cache's map: OXTB7, whose IDE draws every window this way on Linux, ended
-with a crash as the Property Inspector opened (LittleNemo on the forum,
-2026-12-28, p27994; engine/src/stackview.cpp, view_updatetilecache).
+A hidden stack is not drawn, and the window of one with acceleratedRendering
+is painted from its tile cache: once shown, it went on showing what it had
+when it was hidden (engine/src/exec-interface-stack.cpp, SetVisible). And one
+that was hidden before its last change was drawn is drawn once more, on the
+card it is at by then: the layers of that card had their numbers from an
+earlier frame, which could be past the end of the tile cache's map
+(engine/src/tilecache.cpp, MCTileCacheRenderScenery). OXTB7, whose IDE draws
+every window this way on Linux, ended with a crash as the Property Inspector
+opened (LittleNemo on the forum, 2026-12-28, p27994).
 
 The standalone engine runs tools/ci/hidden-card-check.livecodescript on an
 Xvfb screen of its own, which writes a PASS or FAIL line for each thing it

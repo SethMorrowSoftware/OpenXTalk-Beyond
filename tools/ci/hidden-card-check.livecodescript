@@ -20,9 +20,9 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 --
 --    <standalone engine> tools/ci/hidden-card-check.livecodescript
 --
--- on Linux under Xvfb. A stack with acceleratedRendering goes to another
--- card while it is hidden and gets another size, which draws it there. What
--- its window shows afterwards is read back from the screen, on both cards.
+-- on Linux under Xvfb. A stack with acceleratedRendering changes while it is
+-- hidden: it goes to another card, or a graphic of its card gets another
+-- colour. What its window shows afterwards is read back from the screen.
 -- One card has 3,000 graphics: with the numbers its layers had when it was
 -- last drawn, it writes far past the end of a table as long as the other
 -- card has layers.
@@ -89,7 +89,6 @@ command changeCards
       seen
       hide stack kStack
       go card "many" of stack kStack
-      -- a hidden window is drawn when its size changes
       set the height of stack kStack to 240 + tRound
       seen
       show stack kStack
@@ -103,6 +102,32 @@ command changeCards
       seen
       check "round" && tRound & ": and back", colorsShown(), "white and 0,0,255"
    end repeat
+   -- hidden, and to another card, before a change of the card that showed
+   -- was drawn: the window is drawn once more then
+   go card "many" of stack kStack
+   seen
+   repeat with tRound = 1 to 3
+      go card "few" of stack kStack
+      seen
+      lock screen
+      set the backgroundColor of graphic "one" of card "few" of stack kStack to "0,0," & 250 + tRound
+      hide stack kStack
+      go card "many" of stack kStack
+      unlock screen
+      seen
+      show stack kStack
+      seen
+      check "round" && tRound & ": hidden before it was drawn", colorsShown(), "255,0,0 and white"
+   end repeat
+   -- a change of the card itself while it is hidden
+   go card "few" of stack kStack
+   seen
+   hide stack kStack
+   set the backgroundColor of graphic "one" of card "few" of stack kStack to "0,255,0"
+   seen
+   show stack kStack
+   seen
+   check "a change of its card while it is hidden", colorsShown(), "white and 0,255,0"
    close stack kStack
 end changeCards
 

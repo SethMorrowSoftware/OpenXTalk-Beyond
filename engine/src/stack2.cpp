@@ -2975,12 +2975,7 @@ void MCStack::dirtyall(void)
 {
 	// Make sure we are open and visible.
 	if (!opened || !getflag(F_VISIBLE))
-	{
-		// OXT-Beyond: a hidden stack that has a window is drawn too, so the
-		//   cached data are wiped before that (view_updatetilecache).
-		m_view_tilecache_card = nil;
 		return;
-	}
 
 	// Make sure we have a card.
 	if (curcard == nil)

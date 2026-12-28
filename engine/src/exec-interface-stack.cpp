@@ -475,6 +475,13 @@ void MCStack::SetVisible(MCExecContext& ctxt, uint32_t part, bool setting)
 		if (flags & F_VISIBLE)
 		{
 			dirtywindowname();
+			// OXT-Beyond: a hidden stack is not drawn (dirtyrect and
+			//   dirtyall leave it alone), and the window of one with
+			//   acceleratedRendering is painted from its tilecache: it went
+			//   on showing what it had when it was hidden, be it another
+			//   card or another colour. So it is drawn anew as it shows.
+			if (view_getacceleratedrendering())
+				dirtyall();
 			openwindow(mode >= WM_PULLDOWN);
 		}
 		else

@@ -2638,8 +2638,8 @@ jobs:
           python3 tools/ci/slow_window_manager_check.py --engine "$OXT_ROOT/Runtime/Linux/$folder/Standalone" \
             --log "$RUNNER_TEMP/logs/slow-window-manager-check.log"
 
-      # A stack with acceleratedRendering that went to another card while it
-      # was hidden shows that card, and is drawn within its tile cache's map
+      # A stack with acceleratedRendering that changed while it was hidden
+      # (another card, another colour) shows what it has now
       # (forum p27994; tools/ci/hidden_card_check.py)
       - name: Hidden card check
         if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}

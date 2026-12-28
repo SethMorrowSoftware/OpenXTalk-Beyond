@@ -288,9 +288,6 @@ protected:
 
 	// IM-2013-10-14: [[ FullscreenMode ]] The tilecache layer ID of the view background
 	uint32_t m_view_bg_layer_id;
-	// OXT-Beyond: the card the tilecache's last frame was of, or nil if what
-	//   it holds is to be thrown away before the next one.
-	MCCard *m_view_tilecache_card;
 	
 	// MW-2011-08-19: [[ Redraw ]] The region of the view that needs to be
 	//   drawn to the screen on the next update.
