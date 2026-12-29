@@ -390,7 +390,7 @@ on revInternal__openStack
    show menubar
    
    -- can we make linux redraw faster? (yes)
-   hToggleScreenSharedMemory
+   revToggleScreenSharedMemory
    
    -- eliminate delays for subsequent launches
    set the cTraceDelay of stack "revPreferences" to 0
@@ -452,7 +452,7 @@ on revDelayClosingSplash
       if there is a stack "revMenuBar" then send "setupTextMenu" to stack "revMenubar" in 10 milliseconds -- refresh recent fonts
    end if
    -- set the default cursor (27-4-24)
-   send "tUpdBrowseCursors" to me in 3 seconds -- don't call too early (will crash!)
+   send "revUpdBrowseCursors" to me in 3 seconds -- don't call too early (will crash!)
    send "revCloseSplashFully" to me in 500 milliseconds
 end revDelayClosingSplash
 
@@ -3061,7 +3061,7 @@ function revEnvironmentPlatform
    return tPlatform
 end revEnvironmentPlatform
    
-on hToggleScreenSharedMemory
+on revToggleScreenSharedMemory
    if the platform contains "linux" then
       if the cScrnSharedMem of stack "revPreferences" is true then
          set the screenSharedMemory to true
@@ -3069,10 +3069,10 @@ on hToggleScreenSharedMemory
          set the screenSharedMemory to false
       end if
    end if
-end hToggleScreenSharedMemory
+end revToggleScreenSharedMemory
 
 
-on tUpdBrowseCursors
+on revUpdBrowseCursors
    try
    -- changes the default cursor as selected in prefs (tperry 27-4-24)
    if the cBrowseIconIsArrow of stack "revPreferences" is empty then set the cBrowseIconIsArrow of stack "revPreferences" to false
@@ -3085,4 +3085,4 @@ on tUpdBrowseCursors
    end if
 catch e
    end try
-end tUpdBrowseCursors
+end revUpdBrowseCursors
