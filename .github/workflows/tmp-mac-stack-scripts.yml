@@ -1,0 +1,47 @@
+name: Temporary, stack scripts on a Mac
+on:
+  push:
+    branches: [ claude/project-thread-g5r1fp ]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Engine
+        run: |
+          mkdir _eng
+          gh release download v0.2.10 --repo "$GITHUB_REPOSITORY" --pattern '*-mac-universal-binaries.tar.xz' --dir _eng
+          tar -xJf _eng/*.tar.xz -C _eng
+          engine=$(find "$PWD/_eng" -type f -path '*LiveCode-Community.app/Contents/MacOS/LiveCode-Community' | head -n 1)
+          echo "ENGINE=$engine" >> "$GITHUB_ENV"
+          echo "$engine"; /bin/bash --version | head -1; which -a bash timeout gtimeout || true
+      - name: The scripts as they are, PATH as macOS has it
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          which timeout || echo "no timeout"
+          time tools/oxt/stack-scripts.sh "$ENGINE" --check
+      - name: Patch tool, writing
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          tools/oxt/ide-stack-patch.sh "$ENGINE" | tail -n 8
+          git status --short | head -20
+          git diff | head -200
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest -v tools/ci/tests/test_stack_dumps.py
+      - name: Before the change
+        if: ${{ !cancelled() }}
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          git checkout -q -- .
+          git fetch -q --depth 1 https://github.com/$GITHUB_REPOSITORY main
+          git checkout -q FETCH_HEAD -- tools/codebase-map/make_dumps.sh tools/oxt
+          tools/oxt/ide-stack-patch.sh "$ENGINE" 2>&1 | tail -n 3 || true
