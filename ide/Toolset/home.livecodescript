@@ -469,7 +469,8 @@ on revCloseSplashFully
    end if
    
    -- make all stacks visible at the same time 3/5/24 (tperry)
-   revInternal__InitialiseTools
+   -- OXT-Beyond: duplicate call that should not be needed
+   --revInternal__InitialiseTools
    if there is a stack "revMenuBar" then set the blendlevel of stack "revMenuBar" to 0
    if there is a stack "Message Box" then set the blendlevel of stack "Message Box" to 0
    -- OXT-Beyond: and once more a second later, for a palette shown at
