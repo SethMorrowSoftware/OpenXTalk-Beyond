@@ -414,7 +414,7 @@ on revInternal__openStack
    end if
    
    -- calling late inits
-   revInternal__setSplashStatus "IDE loaded.."
+   revInternal__setSplashStatus "IDE loaded..."
    --
    send "revDelayClosingSplash" to me in 3 ticks
    -- OXT-Beyond: what is due when, for a start-up that never closes its
