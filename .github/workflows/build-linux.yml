@@ -779,6 +779,13 @@ jobs:
         timeout-minutes: 10
         run: tools/oxt/ide-stack-patch.sh "$PWD/linux-$ARCH-bin/LiveCode-Community" --check
 
+      # The patch tool itself, on a small stack made for it: patches that
+      # change the same line one after the other, in the right order and in
+      # the wrong one (tools/ci/ide_stack_patch_check.py)
+      - name: IDE stack patch tool check
+        timeout-minutes: 5
+        run: python3 tools/ci/ide_stack_patch_check.py "$PWD/linux-$ARCH-bin/LiveCode-Community"
+
       # stack-scripts/ keeps every object script of the binary IDE stacks as
       # a text file (tools/oxt/stack_scripts.py), so a diff shows what a
       # stack change did; read from the stacks with the engine just built,
