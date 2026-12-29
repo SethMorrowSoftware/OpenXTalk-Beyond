@@ -527,8 +527,12 @@ class McpBridgeServerBase(unittest.TestCase):
         return message.get('id')
 
     def receive(self, timeout=None):
-        """The server's next line, parsed. A server that ends, or does not
-        answer in timeout seconds (RECEIVE_TIMEOUT), fails the test with
+        """The server's next line, parsed (receive_line)."""
+        return json.loads(self.receive_line(timeout))
+
+    def receive_line(self, timeout=None):
+        """The server's next line, as it came. A server that ends, or does
+        not answer in timeout seconds (RECEIVE_TIMEOUT), fails the test with
         what it wrote to its standard error, rather than hang the job."""
         wait = RECEIVE_TIMEOUT if timeout is None else timeout
         try:
@@ -540,7 +544,7 @@ class McpBridgeServerBase(unittest.TestCase):
             for reader in self.proc.readers:
                 reader.join(timeout=5)
             self.fail('the server ended: ' + errors_of(self.proc))
-        return json.loads(line)
+        return line
 
     def request(self, method, params=None):
         sent = self.send(method, params)
@@ -4295,19 +4299,29 @@ class McpBridgeServerReadsBeforeItSendsTest(McpBridgeServerUnreadBase):
                 release.wait(20)
             return {'ok': True, 'isError': False, 'text': request['tool']}
         self.start_oxt(handler)
-        read_on = self.start_unread(OXT_MCP_INPUT_QUIET_MS='1500')
+        read_on = self.start_unread(OXT_MCP_INPUT_QUIET_MS='3000')
         self.ask_unread(('look_at_card', {}))
         self.assertTrue(self.wait_for(lambda: self.calls_got() == ['look_at_card']))
         # 200 lists of the tools are about 6 MB
         self.write({'jsonrpc': '2.0', 'id': 12, 'method': 'tools/call', 'params': {'name': 'run_code', 'arguments': {'code': 'put 1'}}},
                    *({'jsonrpc': '2.0', 'id': 100 + index, 'method': 'tools/list'} for index in range(200)))
+        # The server stops reading once 4 MB of them wait to be taken. Read
+        # at once, they were sometimes taken as fast as they were made: it
+        # never stopped, and rightly sent the run before it was cancelled.
+        self.wait_for_the_picture()
+        time.sleep(0.8)
         read_on()
-        self.assertIn('serverInfo', self.receive()['result'])
-        self.assertEqual([self.receive()['id'] for _ in range(200)], list(range(100, 300)))
+        # Its moment runs from when they are taken, so they are parsed only
+        # once the cancellation is written: that can take longer than the
+        # moment on a busy computer.
+        lines = [self.receive_line() for _ in range(201)]
         release.set()
-        self.assertEqual(self.receive()['id'], 10)
+        lines.append(self.receive_line())
         time.sleep(0.2)
         self.write(self.CANCELLED)
+        answers = [json.loads(line) for line in lines]
+        self.assertIn('serverInfo', answers[0]['result'])
+        self.assertEqual([answer['id'] for answer in answers[1:]], list(range(100, 300)) + [10])
         self.assert_the_run_was_not_sent(['look_at_card'])
 
     @unittest.skipUnless(hasattr(signal, 'SIGUSR2'), 'no signal to keep the server busy with')
