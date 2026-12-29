@@ -1298,7 +1298,9 @@ tools/oxt/stack-scripts.sh <development engine> --check  # compare only
 `ide-stack-patch.sh` runs it after applying patches. After any other change
 to a binary stack, run it and commit `stack-scripts/` with the stack; the
 Linux build runs it with `--check` with the engine it built and fails if a
-file is missing, out of date or left over. (Until 0.2.8-dp.2 the two Color
+file is missing, out of date or left over. When the engine cannot read a
+stack, the tool names it with the reason and leaves `stack-scripts/` as it
+is. (Until 0.2.8-dp.2 the two Color
 Chooser stacks, `colchooser.livecode` and `revcolorchooser.rev` in
 `ide/Toolset/palettes`, had no files: reading "the properties" of their
 color palette ended the engine, issue 518.) `tools/oxt/stack_scripts.py`
