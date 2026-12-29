@@ -31,10 +31,13 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, os.path.join(REPO, 'tools', 'oxt'))
+import stack_scripts  # noqa: E402
 TOOLS = ('tools/codebase-map/make_dumps.sh', 'tools/oxt/stack-scripts.sh', 'tools/oxt/stack_scripts.py',
          'tools/ci/stack_inks.py')
 # The commands the tools find: no timeout, as on a Mac
@@ -166,6 +169,15 @@ class StackDumps(unittest.TestCase):
         self.assertEqual((status, said), (0, 'stack-scripts/: 0 added, 0 changed, 1 removed\n'))
         self.assertFalse(os.path.exists(self.script_file(STACKS[0])))
         self.assertTrue(os.path.isfile(self.script_file(STACKS[1])))
+
+    def test_curly_quotes_are_the_same_from_a_linux_and_a_mac_engine(self):
+        # Of the byte 0x92 in an old stack, one makes U+0092, the other U+2019
+        texts = [stack_scripts.render('ide/a.rev', 'stack_a', 'stack "a"', ['-- the button%ss script' % char])
+                 for char in ('\x92', '\u2019')]
+        self.assertEqual(texts[0], texts[1])
+        self.assertIn('-- the button\u2019s script\n', texts[0])
+        self.assertEqual(stack_scripts.WINDOWS_CHARS[0x93], '\u201c')
+        self.assertNotIn(0x81, stack_scripts.WINDOWS_CHARS)
 
 
 if __name__ == '__main__':

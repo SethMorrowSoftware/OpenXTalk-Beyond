@@ -63,6 +63,13 @@ ESCAPES = {'\\': '\\', 'r': '\r', 'n': '\n', 't': '\t'}
 SEG_RE = re.compile(r'^(\w+)(?: "(.*)")?(?: \(id (\d+)\))?$')
 SAFE_RE = re.compile(r'[^A-Za-z0-9._-]+')
 
+# Windows' curly quotes and dashes, bytes 0x80 to 0x9F, in the script of an
+# old stack: the Linux engine gives them as control characters with those
+# numbers and the Mac engine as the characters they are. The files hold the
+# characters, whichever engine read the stack
+WINDOWS_CHARS = {code: char for code, char in
+                 ((code, bytes([code]).decode('cp1252', 'ignore')) for code in range(0x80, 0xA0)) if char}
+
 
 def unescape(value):
     """Undo ide-stack-dump.livecodescript's escapeValue, which writes a
@@ -129,7 +136,7 @@ def render(rel, name, label, lines):
                       '-- Object: %s' % label,
                       '-- Made from the stack by tools/oxt/stack-scripts.sh; the stack holds',
                       '-- the script that runs, so change it there, not here.',
-                      ''] + lines) + '\n'
+                      ''] + lines).translate(WINDOWS_CHARS) + '\n'
 
 
 def exports(dumps, stacks):
