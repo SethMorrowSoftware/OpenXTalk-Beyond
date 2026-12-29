@@ -428,5 +428,6 @@ public:
     void setcolorfornormaltext(MCDC*, MCColor*);
     void setcolorforhilite(MCDC*);
     void setcolorforselectedtext(MCDC*, MCColor*);
+    bool getwordsonselection(MCDC *dc, const MCColor &p_words, MCColor &r_words);
 };
 #endif

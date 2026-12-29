@@ -61,11 +61,13 @@ def judge(lines, ended):
     return out
 
 
-def run(engine):
+def run(engine, script=SCRIPT, variable='OXT_HC_OUT'):
+    """What the script wrote to the file that the variable names, judged.
+    (selected_text_check.py runs its own this way)"""
     work = tempfile.mkdtemp(prefix='oxt-hidden-card-')
     display = next(':%d' % n for n in range(91, 140) if not os.path.exists('/tmp/.X%d-lock' % n))
     out = os.path.join(work, 'out.txt')
-    env = dict(os.environ, DISPLAY=display, OXT_HC_OUT=out)
+    env = dict(os.environ, DISPLAY=display, **{variable: out})
     env.pop('WAYLAND_DISPLAY', None)
     xvfb = subprocess.Popen(['Xvfb', display, '-screen', '0', '1280x1024x24', '-dpi', '96', '-nolisten', 'tcp'],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -74,7 +76,7 @@ def run(engine):
         time.sleep(0.5)
         try:
             ended = 'the engine ended with %d' % subprocess.run(
-                [engine, SCRIPT], cwd=work, env=env, timeout=120,
+                [engine, script], cwd=work, env=env, timeout=120,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
         except subprocess.TimeoutExpired:
             ended = 'it ran out of time'

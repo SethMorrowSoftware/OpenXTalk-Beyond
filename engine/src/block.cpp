@@ -1427,9 +1427,25 @@ void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t
                 setcolorforselectedtext(dc, t_foreground_color);
 		}
 
+		// OXT-Beyond: the selected part of a run with a backgroundColor of its
+		//   own is on the selection's colour, as that of a line with one is. It
+		//   was drawn on its own, so in text pasted from a web page, whose runs
+		//   are all on white, the selection showed only between the lines and
+		//   after their ends (micmac, forum p28020). In a list field that colour
+		//   stays: a hilited line is not a selection of text, and a run's colour
+		//   there can be part of the list, such as a swatch
+		bool t_on_selection;
+		t_on_selection = (flags & F_HAS_BACK_COLOR) != 0 && !f -> getflag(F_LIST_BEHAVIOR);
+
+		// (its words, when their own colour was chosen for that background and
+		// can hardly be read on the selection's, such as white ones on black)
+		MCColor t_words;
+		if (t_on_selection && t_foreground_color != nil && getwordsonselection(dc, *t_foreground_color, t_words))
+			dc -> setforeground(t_words);
+
 		// Draw the selected text.
         // SN-2014-08-13: [[ Bug 13016 ]] Added a parameter for the left of the cell
-		drawstring(dc, x, lx, cx, y, m_index, m_size, (flags & F_HAS_BACK_COLOR) != 0, t_style);
+		drawstring(dc, x, lx, cx, y, m_index, m_size, (flags & F_HAS_BACK_COLOR) != 0 && !t_on_selection, t_style);
 		
 		// MM-2013-11-05: [[ Bug 11547 ]] We now pack alpha values into pixels meaning we shouldn't check against MAXUNIT4. Not sure why this check was here previously.
 		// Revert to the previous clip and foreground color.
@@ -2374,6 +2390,30 @@ void MCBlock::setcolorforhilite(MCDC* dc)
     MCField* f = parent->getparent();
     
     f->setforeground(dc, DI_PSEUDO_TEXT_BACKGROUND_SEL, False, True);
+}
+
+// OXT-Beyond: black or white for words of the colour p_words that would be
+//   hard to read on the selection's colour (under the 4.5 that the WCAG asks of
+//   words), whichever of the two reads on it better; false when they are
+//   to keep their colour
+bool MCBlock::getwordsonselection(MCDC *dc, const MCColor &p_words, MCColor &r_words)
+{
+	MCField *f = parent -> getparent();
+
+	MCColor t_selection;
+	MCPatternRef t_pattern = nil;
+	int2 t_x, t_y;
+	if (!f -> getforecolor(DI_HILITE, False, True, t_selection, t_pattern, t_x, t_y, dc -> gettype(), f) || t_pattern != nil)
+		return false;
+
+	if (MCObjectColorContrast(p_words, t_selection) >= 4.5)
+		return false;
+
+	MCColor t_black, t_white;
+	t_black = MCscreen -> getblack();
+	t_white = MCscreen -> getwhite();
+	r_words = MCObjectColorContrast(t_black, t_selection) >= MCObjectColorContrast(t_white, t_selection) ? t_black : t_white;
+	return true;
 }
 
 void MCBlock::setcolorforselectedtext(MCDC* dc, MCColor* p_color)
