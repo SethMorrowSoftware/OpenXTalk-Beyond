@@ -1,0 +1,26 @@
+# The dictionary stack (Documentation, "OpenXTalk Lite Dictionary") uses
+# a global variable that was not declared to determine the fork name. Due to
+# this, the default "xtalk" was always used. Declare the global and name it
+# to match the correct naming convention.
+# Text lines are between bars, so that trailing blanks survive editors.
+file: Documentation/html_viewer/resources/data/api/oxt_dictionary.oxtstack
+object: card 1
+replace:
+|on hLoadFavs|
+|   -- this is where our favourites come from|
+|   if tForkName is empty or tForkName is "tForkName" then put "xtalk" into tForkName|
+|   if the platform contains "linux" then put specialFolderPath("home") & slash & "." & tForkName & slash into tUserPrefsFolder|
+|   if the platform contains "mac" then put specialFolderPath("Preferences") & slash & tForkName & slash into tUserPrefsFolder|
+|   if the platform contains "win" then put specialFolderPath(0x001a) & slash & tForkName & slash into tUserPrefsFolder|
+|   -- create folders & set properties|
+with:
+|-- OXT-Beyond: declare global variable for the fork name|
+|global gForkName|
+||
+|on hLoadFavs|
+|   -- this is where our favourites come from|
+|   if gForkName is empty or gForkName is "gForkName" then put "xtalk" into gForkName|
+|   if the platform contains "linux" then put specialFolderPath("home") & slash & "." & gForkName & slash into tUserPrefsFolder|
+|   if the platform contains "mac" then put specialFolderPath("Preferences") & slash & gForkName & slash into tUserPrefsFolder|
+|   if the platform contains "win" then put specialFolderPath(0x001a) & slash & gForkName & slash into tUserPrefsFolder|
+|   -- create folders & set properties|

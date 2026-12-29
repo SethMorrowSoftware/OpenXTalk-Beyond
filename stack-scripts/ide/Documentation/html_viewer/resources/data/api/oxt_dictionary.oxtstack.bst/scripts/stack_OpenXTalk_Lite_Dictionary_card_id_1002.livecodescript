@@ -42,12 +42,15 @@ on opencard
 end opencard
 
 
+-- OXT-Beyond: declare global variable for the fork name
+global gForkName
+
 on hLoadFavs
    -- this is where our favourites come from
-   if tForkName is empty or tForkName is "tForkName" then put "xtalk" into tForkName
-   if the platform contains "linux" then put specialFolderPath("home") & slash & "." & tForkName & slash into tUserPrefsFolder
-   if the platform contains "mac" then put specialFolderPath("Preferences") & slash & tForkName & slash into tUserPrefsFolder
-   if the platform contains "win" then put specialFolderPath(0x001a) & slash & tForkName & slash into tUserPrefsFolder
+   if gForkName is empty or gForkName is "gForkName" then put "xtalk" into gForkName
+   if the platform contains "linux" then put specialFolderPath("home") & slash & "." & gForkName & slash into tUserPrefsFolder
+   if the platform contains "mac" then put specialFolderPath("Preferences") & slash & gForkName & slash into tUserPrefsFolder
+   if the platform contains "win" then put specialFolderPath(0x001a) & slash & gForkName & slash into tUserPrefsFolder
    -- create folders & set properties
    put tUserPrefsFolder & "xTalkDictionary/" into tDictFolder
    create folder tDictFolder
