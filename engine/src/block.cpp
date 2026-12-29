@@ -1407,6 +1407,11 @@ void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t
         // Now use the clip rect we've computed for the selected portion.
         dc -> cliprect(t_sel_clip);
 		
+		// OXT-Beyond: the colour of the selected words when it is their own, and
+		//   whether they take the field's fill (below)
+		const MCColor *t_selected_words = t_foreground_color;
+		bool t_words_are_fill = false;
+
 		// Change the hilite color (if necessary).
 		// MM-2013-11-05: [[ Bug 11547 ]] We now pack alpha values into pixels meaning we shouldn't check against MAXUNIT4. Not sure why this check was here previously.
 		if (!(flags & F_HAS_COLOR))
@@ -1418,8 +1423,12 @@ void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t
 				MCColor fc, hc;
 				f->getforecolor(DI_FORE, False, True, fc, t_pattern, t_x, t_y, dc -> gettype(), f);
 				f->getforecolor(DI_HILITE, False, True, hc, t_pattern, t_x, t_y, dc -> gettype(), f);
+				t_selected_words = nil;
 				if (MCColorGetPixel(hc) == MCColorGetPixel(fc))
+				{
 					f->setforeground(dc, DI_BACK, False, True);
+					t_words_are_fill = true;
+				}
                 else
                     setcolorforselectedtext(dc, nil);
 			}
@@ -1437,10 +1446,10 @@ void MCBlock::draw(MCDC *dc, coord_t x, coord_t lx, coord_t cx, int2 y, findex_t
 		bool t_on_selection;
 		t_on_selection = (flags & F_HAS_BACK_COLOR) != 0 && !f -> getflag(F_LIST_BEHAVIOR);
 
-		// (its words, when their own colour was chosen for that background and
-		// can hardly be read on the selection's, such as white ones on black)
+		// (its words, when they could be read on that background and hardly can
+		// on the selection's, such as white ones on black)
 		MCColor t_words;
-		if (t_on_selection && t_foreground_color != nil && getwordsonselection(dc, *t_foreground_color, t_words))
+		if (t_on_selection && !t_words_are_fill && getwordsonselection(dc, t_selected_words, t_words))
 			dc -> setforeground(t_words);
 
 		// Draw the selected text.
@@ -2392,11 +2401,14 @@ void MCBlock::setcolorforhilite(MCDC* dc)
     f->setforeground(dc, DI_PSEUDO_TEXT_BACKGROUND_SEL, False, True);
 }
 
-// OXT-Beyond: black or white for words of the colour p_words that would be
-//   hard to read on the selection's colour (under the 4.5 that the WCAG asks of
-//   words), whichever of the two reads on it better; false when they are
-//   to keep their colour
-bool MCBlock::getwordsonselection(MCDC *dc, const MCColor &p_words, MCColor &r_words)
+// OXT-Beyond: black or white for selected words that would be hard to read on
+//   the selection's colour, whichever of the two reads on it better; false
+//   when they are to keep their colour. That is p_words when it is their own
+//   (hard to read is under the 4.5 that the WCAG asks of words), or nil for the
+//   one that the field gives all its selected words (setcolorforselectedtext),
+//   which gives way only under the 3 that the WCAG asks of large words: the
+//   white on a system's selection colour is often between the two
+bool MCBlock::getwordsonselection(MCDC *dc, const MCColor *p_words, MCColor &r_words)
 {
 	MCField *f = parent -> getparent();
 
@@ -2406,7 +2418,14 @@ bool MCBlock::getwordsonselection(MCDC *dc, const MCColor &p_words, MCColor &r_w
 	if (!f -> getforecolor(DI_HILITE, False, True, t_selection, t_pattern, t_x, t_y, dc -> gettype(), f) || t_pattern != nil)
 		return false;
 
-	if (MCObjectColorContrast(p_words, t_selection) >= 4.5)
+	MCColor t_words;
+	if (p_words != nil)
+		t_words = *p_words;
+	else if (!f -> getforecolor(IsMacLF() ? DI_PSEUDO_TEXT_COLOR_SEL_FORE : DI_PSEUDO_TEXT_COLOR_SEL_BACK,
+	                            False, True, t_words, t_pattern, t_x, t_y, dc -> gettype(), f, true) || t_pattern != nil)
+		return false;
+
+	if (MCObjectColorContrast(t_words, t_selection) >= (p_words != nil ? 4.5 : 3.0))
 		return false;
 
 	MCColor t_black, t_white;

@@ -26,6 +26,7 @@ along with OXT-Beyond.  If not see <http://www.gnu.org/licenses/>.  */
 constant kStack = "oxtSelectedText"
 constant kPicture = "oxtSelectedTextPicture"
 constant kSelection = "180,215,255"
+constant kDarkSelection = "0,60,160"
 
 local sOut
 
@@ -51,13 +52,15 @@ command seen
 end seen
 
 command checkSelections
-   local tAll, tPlain, tSelected, tRed
+   local tAll, tPlain, tSelected, tRed, tLook
    buildText
    -- (the insertion point stays as it is: it would blink between pictures)
    set the blinkRate to 60000
    put "11,11,389,69" into tAll
 
-   -- a run on its own colour, selected, is as one with no colour
+   -- a run on its own colour, selected, is as one with no colour (which has
+   -- the field's white here)
+   set the hiliteColor of field "Words" of stack kStack to kDarkSelection
    selectChars 1, 30
    put pixelsOf(tAll) into tPlain
    colourChars "backgroundColor", 1, 40, "255,255,255"
@@ -73,6 +76,7 @@ command checkSelections
    check "and what is not selected stays on yellow", countOf("255,255,0", edgeOf(31), 11, 389, 28) > 50, true
 
    -- its words keep a colour of their own that reads on the selection
+   set the hiliteColor of field "Words" of stack kStack to kSelection
    colourChars "backgroundColor", 1, 40, empty
    colourChars "foregroundColor", 1, 40, "120,0,0"
    selectChars 1, 60
@@ -90,6 +94,21 @@ command checkSelections
    colourChars "backgroundColor", 1, 40, "0,0,0"
    selectChars 1, 60
    check "selected words in white on black are black on a pale selection", pixelsOf(tAll) is tPlain, true
+
+   -- also when that white is not their own but what the field gives them:
+   -- its fill, or with a Mac's look its words' colour
+   put "11,11," & edgeOf(40) - 3 & ",28" into tSelected
+   put pixelsOf(tSelected) into tPlain
+   colourChars "foregroundColor", 1, 40, empty
+   selectChars 1, 60
+   check "so are those on black with the white of the field", pixelsOf(tSelected) is tPlain, true
+   put the lookAndFeel into tLook
+   set the lookAndFeel to "Macintosh"
+   set the foregroundColor of field "Words" of stack kStack to "255,255,255"
+   selectChars 1, 60
+   check "and with a Mac's look", the lookAndFeel && (pixelsOf(tSelected) is tPlain), "Macintosh true"
+   set the lookAndFeel to tLook
+   set the foregroundColor of field "Words" of stack kStack to empty
 
    -- a list's hilited line keeps the colours in it
    put countOf("255,0,0", 11, 81, 389, 98) into tRed
