@@ -286,11 +286,14 @@ def check_patches(repo, failures):
         for pair_name, patch in script_patches(name, read):
             patches[pair_name] = patch
             files[pair_name] = name
-    # How many script patches write each text into each stack file
+    # The objects whose script each text is written into, for each stack
+    # file. Objects, not patches: a later patch may write the text of an
+    # earlier one of the same object again, and the script has it once (the
+    # bytes do not say what an object is, so both must name it the same way)
     writers = {}
     for patch in patches.values():
         if not isinstance(patch, Exception) and patch[0] == 'script':
-            writers[(patch[1], patch[4])] = writers.get((patch[1], patch[4]), 0) + 1
+            writers.setdefault((patch[1], patch[4]), set()).add(patch[2])
     # A script patch of a clone (the object it names is a copy that a clone
     # patch of the same stack file makes) leaves the replaced text in the
     # copy's source: the Card Navigator's "Clone Card" is "New Card" with
@@ -306,7 +309,7 @@ def check_patches(repo, failures):
 
     def applied(data, patch):
         stack, old, new = patch[1], patch[3], patch[4]
-        return data.count(new) == writers[(stack, new)] and data.count(old) <= kept.get((stack, old), 0)
+        return data.count(new) == len(writers[(stack, new)]) and data.count(old) <= kept.get((stack, old), 0)
 
     for name in patches:
         rel_patch = PATCH_DIR.replace(os.sep, '/') + '/' + files[name]
@@ -361,9 +364,9 @@ def check_patches(repo, failures):
         if later:
             print('ok      %s: applied to %s, %s, and changed again by %s' % (name, rel_stack, obj, later))
         else:
-            failures.append((rel_stack, '%s is not applied to %s (replacement found %d time(s) for %d patch(es), '
+            failures.append((rel_stack, '%s is not applied to %s (replacement found %d time(s) for %d object(s), '
                              'replaced text %d time(s)); run tools/oxt/ide-stack-patch.sh'
-                             % (name, obj, data.count(new), writers[(stack, new)], data.count(old))))
+                             % (name, obj, data.count(new), len(writers[(stack, new)]), data.count(old))))
 
 
 def check_dataview(repo, failures):

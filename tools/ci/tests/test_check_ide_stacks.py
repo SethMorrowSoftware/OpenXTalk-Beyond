@@ -397,6 +397,15 @@ class LaterPatchOfTheSameText(unittest.TestCase):
         self.patch('b.txt', 'two', 'one')
         self.assertEqual(self.check('one')[0], [])
 
+    def test_a_later_file_that_writes_the_first_ones_text_again(self):
+        # two patches write "two", and the script has it once
+        self.patch('a.txt', 'one', 'two')
+        self.patch('b.txt', 'two', 'three')
+        self.patch('c.txt', 'three', 'two')
+        self.assertEqual(self.check('two')[0], [])
+        failures, _ = self.check('three')
+        self.assertEqual([f.split(' ')[0] for f in failures], ['c.txt'])
+
     def test_only_a_later_one(self):
         # x-2.txt comes before x.txt: "-" is before "."
         self.patch('x.txt', 'hToggle', '"hToggle"')

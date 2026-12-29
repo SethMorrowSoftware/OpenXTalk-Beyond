@@ -33,7 +33,8 @@ stack's scripts and labels afterwards:
   - a patch, and a later file that changes the same line and the same
     property again: applied one after the other, applied in one run, left
     alone by the next run, and passed by --check;
-  - a later file that puts the first text back: nothing to do, twice;
+  - a later file that puts the first text back, and one that writes an
+    earlier patch's text again: left alone by the next run;
   - the second change in a file that comes before the first one's: not
     applied, the stack left as it was, and the message says which file to
     rename;
@@ -201,6 +202,17 @@ def main():
         both = 'one=old/"first" two=old/"first"'
         check.expect('a later patch that puts it back', 0, [done, done, 'applied', 'applied'], both)
         check.expect('the run after that', 0, again + [done, done], both, unchanged=True)
+
+        # Two later patches, the last of which writes the first one's text again
+        check.make({'b1': first, 'b2': second, 'b3': change(new, mid)})
+        both = 'one=mid/"second" two=old/"first"'
+        # (once b1 is applied, b2 and b3 together change nothing)
+        check.expect('there and back in one run', 0,
+                     ['applied', 'applied', done + ', and changed again by b3-script.txt',
+                      done + ', and changed again by b3-zlabel.txt #1', done, done], both)
+        check.expect('the run after there and back', 0,
+                     [done, done, done + ', and changed again by b3-script.txt',
+                      done + ', and changed again by b3-zlabel.txt #1', done, done], both, unchanged=True)
 
         # The second change in a file that comes first
         check.make({'b1': first})
