@@ -2339,7 +2339,9 @@ command revInternal__OpenStartupPlugIns
    end repeat
    if tNames is empty then exit revInternal__OpenStartupPlugIns
    
-   revInternal__setSplashStatus "Opening Plug-ins..."
+   -- (logged, and no status of the splash: its bar has a step for each one,
+   -- and would end short in a start with no such plugin)
+   revInternal__Log "Message", "Opening Plug-ins..."
    
    local tMenuBar, tTools
    put revIDEPaletteToStackName("menubar") into tMenuBar
