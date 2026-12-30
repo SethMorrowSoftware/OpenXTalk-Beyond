@@ -2,11 +2,11 @@
 -- Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
 -- (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
 -- Seth Morrow (2026), Tom Perry (2023-2026), Emily-Elizabeth Howard (2026)
--- and Stam Kapetanakis (2026); its Git history and CHANGELOG.md say what
--- changed.
+-- Stam Kapetanakis (2026) and Brian Milby (2026); its Git history and
+-- CHANGELOG.md say what changed.
 
 constant kImportantTextColor = "#FF8B00"
-global tForkName
+global gForkName
 global IDEBootTimeInSeconds
 
 on startup
@@ -290,8 +290,8 @@ on revInternal__openStack
    -- calling late inits
    revInternal__setSplashStatus "Finishing loading the IDE..."
    revInternal__Log "Leave", "revInternal__openStack"
-   -- OXT-Beyond: the log goes on until the splash closes (tCloseSplashFully):
-   -- the palettes open below and in tdelayClosingSplash, and a start-up
+   -- OXT-Beyond: the log goes on until the splash closes (revCloseSplashFully):
+   -- the palettes open below and in revDelayClosingSplash, and a start-up
    -- that stopped there said nothing in the log of where
    
    
@@ -390,7 +390,7 @@ on revInternal__openStack
    show menubar
    
    -- can we make linux redraw faster? (yes)
-   hToggleScreenSharedMemory
+   revToggleScreenSharedMemory
    
    -- eliminate delays for subsequent launches
    set the cTraceDelay of stack "revPreferences" to 0
@@ -414,15 +414,15 @@ on revInternal__openStack
    end if
    
    -- calling late inits
-   revInternal__setSplashStatus "IDE loaded.."
+   revInternal__setSplashStatus "IDE loaded..."
    --
-   send "tdelayClosingSplash" to me in 3 ticks
+   send "revDelayClosingSplash" to me in 3 ticks
    -- OXT-Beyond: what is due when, for a start-up that never closes its
    -- splash (the IDE screenshots on macOS once waited in vain for it)
    revInternal__Log "Message", "Pending at" && the long seconds & ":" & return & the pendingMessages
 end revInternal__openStack
    
-on tdelayClosingSplash
+on revDelayClosingSplash
    local tStackName
    revInternal__Log "Message", "Closing the splash..."
    -- Now the home stack has loaded, we can allow interrupts..
@@ -452,11 +452,11 @@ on tdelayClosingSplash
       if there is a stack "revMenuBar" then send "setupTextMenu" to stack "revMenubar" in 10 milliseconds -- refresh recent fonts
    end if
    -- set the default cursor (27-4-24)
-   send "tUpdBrowseCursors" to me in 3 seconds -- don't call too early (will crash!)
-   send "tCloseSplashFully" to me in 500 milliseconds
-end tdelayClosingSplash
+   send "revUpdBrowseCursors" to me in 3 seconds -- don't call too early (will crash!)
+   send "revCloseSplashFully" to me in 500 milliseconds
+end revDelayClosingSplash
 
-on tCloseSplashFully
+on revCloseSplashFully
    revInternal__Log "Message", "Showing the palettes..."
    set the cREVLaunching of stack "Home" to false
    if there is a stack "revsplash" then
@@ -469,7 +469,8 @@ on tCloseSplashFully
    end if
    
    -- make all stacks visible at the same time 3/5/24 (tperry)
-   revInternal__InitialiseTools
+   -- OXT-Beyond: duplicate call that should not be needed
+   --revInternal__InitialiseTools
    if there is a stack "revMenuBar" then set the blendlevel of stack "revMenuBar" to 0
    if there is a stack "Message Box" then set the blendlevel of stack "Message Box" to 0
    -- OXT-Beyond: and once more a second later, for a palette shown at
@@ -490,7 +491,7 @@ on tCloseSplashFully
    end if
    
    revInternal__Log "End"
-end tCloseSplashFully
+end revCloseSplashFully
 
 -- OXT-Beyond: the Tools palette, the menu bar and the Message Box open
 -- at a blendLevel of 99 while the IDE starts (their preOpenStack), so
@@ -504,7 +505,7 @@ end tCloseSplashFully
 -- it is.
 on revInternal__ShowStartupPalettes
    if there is a stack "revSplash" and the mode of stack "revSplash" is not 0 then
-      -- still starting: tCloseSplashFully has not run yet
+      -- still starting: revCloseSplashFully has not run yet
       send "revInternal__ShowStartupPalettes" to me in 1 second
       exit revInternal__ShowStartupPalettes
    end if
@@ -638,7 +639,7 @@ private command revInternal__SetupPaths
    -- that preferences and caches are separate. On Linux the folder is the
    -- lower-case dot folder ~/.oxt-beyond. Existing RunRev, xtalk and OpenXTalk
    -- Lite folders are left alone: nothing is copied from or written to them.
-   put kUserFolderName into tForkName
+   put kUserFolderName into gForkName
    --
    switch revEnvironmentPlatform()
       case "Linux"
@@ -652,10 +653,10 @@ private command revInternal__SetupPaths
          if there is no folder sOldPreferencesPath then
             put the folder & slash & ".runrev/revolution/media/preferences" into sOldPreferencesPath
          end if
-         put the folder & slash & "." & toLower(tForkName) & "/preferences" into sPreferencesPath
-         put the folder & slash & "." & toLower(tForkName) & "/cache" into sCachePath
-         put the folder & slash & "." & toLower(tForkName) & "/crashlogs" into sCrashLogPath
-         put the folder & slash & "." & toLower(tForkName) & "/documentationcache" into sUserDocsPath
+         put the folder & slash & "." & toLower(gForkName) & "/preferences" into sPreferencesPath
+         put the folder & slash & "." & toLower(gForkName) & "/cache" into sCachePath
+         put the folder & slash & "." & toLower(gForkName) & "/crashlogs" into sCrashLogPath
+         put the folder & slash & "." & toLower(gForkName) & "/documentationcache" into sUserDocsPath
          set the folder to tOldFolder
          -- MW-2013-06-13: Adjust the engine path for Linux
          put item 1 to -2 of tEnginePath into tEnginePath
@@ -668,10 +669,10 @@ private command revInternal__SetupPaths
          if there is no folder sOldPreferencesPath then
             put specialFolderPath("Preferences") & "/Runtime Revolution/Revolution Media" into sOldPreferencesPath
          end if
-         put specialFolderPath("Preferences") & "/" & tForkName into sPreferencesPath
-         put specialFolderPath("cusr") & "/Library/Application Support/" & tForkName & "/Cache" into sCachePath
-         put specialFolderPath("cusr") & "/Library/Application Support/" & tForkName & "/Crash Logs" into sCrashLogPath
-         put specialFolderPath("cusr") & "/Library/Application Support/" & tForkName & "/Documentation Cache" into sUserDocsPath
+         put specialFolderPath("Preferences") & "/" & gForkName into sPreferencesPath
+         put specialFolderPath("cusr") & "/Library/Application Support/" & gForkName & "/Cache" into sCachePath
+         put specialFolderPath("cusr") & "/Library/Application Support/" & gForkName & "/Crash Logs" into sCrashLogPath
+         put specialFolderPath("cusr") & "/Library/Application Support/" & gForkName & "/Documentation Cache" into sUserDocsPath
          -- MW-2013-06-13: Adjust the engine path for Mac
          put item 1 to -5 of tEnginePath into tEnginePath
          break
@@ -684,11 +685,11 @@ private command revInternal__SetupPaths
          if there is no folder sOldPreferencesPath then
             put specialFolderPath(0x001a) & "/Runtime Revolution/Revolution Media/Preferences" into sOldPreferencesPath
          end if
-         put specialFolderPath(0x001a) & "/" & tForkName & "/Preferences" into sPreferencesPath
+         put specialFolderPath(0x001a) & "/" & gForkName & "/Preferences" into sPreferencesPath
          -- We put everything else in the 'Local' AppData folder.
-         put specialFolderPath(0x001c) & "/" & tForkName & "/Cache" into sCachePath
-         put specialFolderPath(0x001c) & "/" & tForkName & "/Crash Logs" into sCrashLogPath
-         put specialFolderPath(0x001c) & "/" & tForkName & "/Documentation Cache" into sUserDocsPath
+         put specialFolderPath(0x001c) & "/" & gForkName & "/Cache" into sCachePath
+         put specialFolderPath(0x001c) & "/" & gForkName & "/Crash Logs" into sCrashLogPath
+         put specialFolderPath(0x001c) & "/" & gForkName & "/Documentation Cache" into sUserDocsPath
          -- MW-2013-06-13: Adjust the engine path for Windows
          put item 1 to -2 of tEnginePath into tEnginePath
          break
@@ -850,31 +851,8 @@ function revInternal__StackFiles
    if not revEnvironmentIsInstalled() then
       put return & revEnvironmentRepositoryPath() & slash & "ide-support" after tFolders
       
-      -- legacy from commercial repo
-      put return & revEnvironmentCommercialRepositoryPath() & "/ide/Toolset/libraries" after tFolders
-      put revEnvironmentCommercialRepositoryPath() & "/ide/Toolset/palettes" into tPaletteFolder
-      repeat for each line tFolder in folders(tPaletteFolder)
-         if tFolder begins with "." then next repeat
-         put return & tPaletteFolder & slash & tFolder after tFolders
-      end repeat
-      
-      -- components
-      local tComponentFolder
-      put revEnvironmentCommercialRepositoryPath() & "/components" into tComponentFolder
-      repeat for each line tFolder in folders(tComponentFolder)
-         if tFolder begins with "." then next repeat
-         put return & tComponentFolder & slash & tFolder after tFolders
-      end repeat
-      
-      -- commercial extensions (ensure they are loaded from the repo)
-      local tExtensionFolder
-      put revEnvironmentCommercialRepositoryPath() & "/extensions/script-libraries" into tExtensionFolder
-      repeat for each line tFolder in folders(tExtensionFolder)
-         if tFolder begins with "." then next repeat
-         put return & tExtensionFolder & slash & tFolder after tFolders
-      end repeat
-      
       -- extensions (ensure they are loaded from the repo)
+      local tExtensionFolder
       put revEnvironmentRepositoryPath() & "/extensions/script-libraries" into tExtensionFolder
       repeat for each line tFolder in folders(tExtensionFolder)
          if tFolder begins with "." then next repeat
@@ -942,14 +920,7 @@ end revInternal__StackFiles
    
 private command revInternal__SetupPreferences
    revInternal__Log "Enter", "Preferences Setup"
-   
-   local tOldPreferencesStackFile, tOldNewPreferencesStackFile
-   put sOldPreferencesPath & "/revpreferences.rev" into tOldPreferencesStackFile
-   put sPreferencesPath & "/reventerprise.rev" into tOldNewPreferencesStackFile
-   
-   local tPreferencesStackFile
-   put sPreferencesPath & "/" & toLower(kProductName) & ".rev" into tPreferencesStackFile
-   
+
    local tPreferencesStackFile7
    put sPreferencesPath & "/" & toLower(kProductName) & "7.rev" into tPreferencesStackFile7
    
@@ -967,27 +938,6 @@ private command revInternal__SetupPreferences
       revInternal__Log "Message", "Moving Broken Stack to '" & tPreferencesStackFile7 & "'"
       
       rename file tPreferencesStackFile7 to (tPreferencesStackFile7 & ".corrupt." & tIndex)
-   end if
-   
-   -- Next check to see that if there is a preferences file in the old location, if there
-   -- there is no preferences stackfile in the new location.
-   if there is no file tPreferencesStackFile7 and there is a file tPreferencesStackFile then
-      revInternal__Log "Message", "Found 2.7 preferences file, copying to new location."
-      put url ("binfile:" & tPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
-   end if
-   
-   if there is no file tPreferencesStackFile7 and there is a file tOldNewPreferencesStackFile then
-      revInternal__Log "Message", "Found preferences in new location with old name, copying to new location."
-      -- MM-2012-05-03: Fixed typo - changed tOldPreferencesStackFile to tOldNewPreferencesStackFile
-      put url ("binfile:" & tOldNewPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
-   end if
-   
-   -- Next check to see if there is a preferences file in the new location under the
-   -- name 'reventerprise'.
-   if there is no file tPreferencesStackFile7 and there is a file tOldNewPreferencesStackFile then
-      revInternal__Log "Message", "Found preferences in new location with old name, copying to new location."
-      -- MM-2012-05-03: Fixed typo - changed tOldPreferencesStackFile to tOldNewPreferencesStackFile
-      put url ("binfile:" & tOldNewPreferencesStackFile) into url ("binfile:" & tPreferencesStackFile7)
    end if
    
    if there is no file tPreferencesStackFile7 then
@@ -2512,165 +2462,40 @@ function revEnvironmentEditionProperty pProp, pEdition
       return revEnvironmentToolsetPath() & "/resources/" & pEdition & "/ideSkin"
    end if
    
-   switch pEdition
-      case "community"
-         switch pProp
-            case "name"
-               return "Community"
-            case "color"
-               return 210,115,50 -- lighter orange
-            case "pb_line_selected_color"
-               return 240,200,180 -- pastel orange
-            case "revonline_hilite_color"
-               return 200,90,50 -- darker orange
-            case "revabout_hilite_color"
-               return 255,140,0 -- orange
-            case "revsplash_text_color"
-               return 255,240,210 -- white, with a hint of orange
-            case "start_center_tile_color_step"
-               return -9
-            case "password_protection"
-               return false
-            case "open_source_required"
-               return true
-            case "splash_strap"
-               return empty
-            case "upgrade_mini_url"
-               return "https://www.openxtalk.org/forum/"
-            case "upgrade_url"
-               return "https://www.openxtalk.org/forum/"  
-            case "upgrade_edition"
-               return "communityplus"
-            case "edition_external_url"
-               return "https://www.openxtalk.org/forum/"
-            case "autocomplete"
-            case "autocomplete_pro"
-               return false
-            case "script_profiler"
-               return false
-         end switch
-         break
-      case "communityplus"
-         switch pProp
-            case "name"
-               return "Community Plus"
-            case "color"
-               return 49,163,102
-            case "pb_line_selected_color"
-               return 226,238,185
-            case "revonline_hilite_color"
-               return 49,163,102
-            case "revabout_hilite_color"
-               return 49,163,102
-            case "revsplash_text_color"
-               return 0,0,0
-            case "start_center_tile_color_step"
-               return -9
-            case "password_protection"
-               return false
-            case "open_source_required"
-               return true
-            case "splash_strap"
-               return empty
-            case "upgrade_mini_url"
-               return empty
-            case "upgrade_url"
-               return empty
-            case "upgrade_edition"
-               return "commercial"
-            case "edition_external_url"
-               -- OXT-Beyond: was LiveCode Ltd's page for this edition
-               return "https://www.openxtalk.org/forum/"
-            case "autocomplete"
-               return true
-            case "autocomplete_pro"
-               return false
-            case "script_profiler"
-               return false
-         end switch
-         break
-      case "indy"
-      case "commercial"
-         switch pProp
-            case "name"
-               return "Indy"
-            case "color"
-               return 28,154,206
-            case "pb_line_selected_color"
-               return 222,243,255
-            case "revonline_hilite_color"
-               return 124,193,222
-            case "revabout_hilite_color"
-               return 44,113,170
-            case "revsplash_text_color"
-               return 0,0,0
-            case "start_center_tile_color_step"
-               return 0
-            case "password_protection"
-               return true
-            case "open_source_required"
-               return false
-            case "splash_strap"
-               if revLicenseInfo["com.livecode.norevenuelimit"] is not empty then
-                  return empty
-               else
-                  return "<p>This Indy license is only valid for organizations with annual revenues of $500,000 USD or less</p>"
-               end if
-            case "upgrade_mini_url"
-               return empty
-            case "upgrade_url"
-               return empty
-            case "upgrade_edition"
-               return "professional"
-            case "edition_external_url"
-               -- OXT-Beyond: was LiveCode Ltd's page for this edition
-               return "https://www.openxtalk.org/forum/"
-            case "autocomplete"
-            case "autocomplete_pro"
-               return true
-            case "script_profiler"
-               return false
-         end switch
-         break
-      case "business"
-      case "professional"
-         switch pProp
-            case "name"
-               return "Business"
-            case "color"
-               return 82,82,82
-            case "pb_line_selected_color"
-               return 222,243,255
-            case "revonline_hilite_color"
-               return 124,193,222
-            case "revabout_hilite_color"
-               return 44,113,170
-            case "revsplash_text_color"
-               return 255,255,255
-            case "start_center_tile_color_step"
-               return 0
-            case "password_protection"
-               return true
-            case "open_source_required"
-               return false
-            case "splash_strap"
-               return empty
-            case "upgrade_mini_url"
-               return empty
-            case "upgrade_url"
-               return empty
-            case "upgrade_edition"
-               return empty
-            case "edition_external_url"
-               -- OXT-Beyond: was LiveCode Ltd's page for this edition
-               return "https://www.openxtalk.org/forum/"
-            case "autocomplete"
-            case "autocomplete_pro"
-               return true
-            case "script_profiler"
-               return true
-         end switch
-         break
+   switch pProp
+      case "name"
+         return "Community"
+      case "color"
+         return 210,115,50 -- lighter orange
+      case "pb_line_selected_color"
+         return 240,200,180 -- pastel orange
+      case "revonline_hilite_color"
+         return 200,90,50 -- darker orange
+      case "revabout_hilite_color"
+         return 255,140,0 -- orange
+      case "revsplash_text_color"
+         return 255,240,210 -- white, with a hint of orange
+      case "start_center_tile_color_step"
+         return -9
+      case "password_protection"
+         return false
+      case "open_source_required"
+         return true
+      case "splash_strap"
+         return empty
+      case "upgrade_mini_url"
+         return "https://www.openxtalk.org/forum/"
+      case "upgrade_url"
+         return "https://www.openxtalk.org/forum/"  
+      case "upgrade_edition"
+         return "community"
+      case "edition_external_url"
+         return "https://www.openxtalk.org/forum/"
+      case "autocomplete"
+      case "autocomplete_pro"
+         return false
+      case "script_profiler"
+         return false
    end switch
    
    throw "Unknown edition property"
@@ -2934,11 +2759,6 @@ function revEnvironmentRepositoryPath
    return sRepositoryPath
 end revEnvironmentRepositoryPath
 
-function revEnvironmentCommercialRepositoryPath
-   set the itemDelimiter to slash
-   return item 1 to -2 of sRepositoryPath
-end revEnvironmentCommercialRepositoryPath
-
 -- Deprecated Path Functions
 
 function revEnvironmentPreferencePath
@@ -3061,7 +2881,7 @@ function revEnvironmentPlatform
    return tPlatform
 end revEnvironmentPlatform
    
-on hToggleScreenSharedMemory
+on revToggleScreenSharedMemory
    if the platform contains "linux" then
       if the cScrnSharedMem of stack "revPreferences" is true then
          set the screenSharedMemory to true
@@ -3069,10 +2889,10 @@ on hToggleScreenSharedMemory
          set the screenSharedMemory to false
       end if
    end if
-end hToggleScreenSharedMemory
+end revToggleScreenSharedMemory
 
 
-on tUpdBrowseCursors
+on revUpdBrowseCursors
    try
    -- changes the default cursor as selected in prefs (tperry 27-4-24)
    if the cBrowseIconIsArrow of stack "revPreferences" is empty then set the cBrowseIconIsArrow of stack "revPreferences" to false
@@ -3085,4 +2905,4 @@ on tUpdBrowseCursors
    end if
 catch e
    end try
-end tUpdBrowseCursors
+end revUpdBrowseCursors
