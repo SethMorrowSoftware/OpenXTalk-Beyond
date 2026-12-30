@@ -188,6 +188,8 @@ on:
       - 'tools/ci/merge_universal.py'
       - 'tools/ci/sign_mac_app.py'
       - 'tools/ci/win_crashtrace.py'
+      - 'tools/ci/backdrop-show-check.livecodescript'
+      - 'tools/ci/backdrop_show_check.py'
       - 'tools/ci/window-frame-check.livecodescript'
       - 'tools/ci/window_frame_check.py'
       - 'tools/ci/dark-switch-check.livecodescript'
