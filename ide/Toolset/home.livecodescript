@@ -852,6 +852,7 @@ function revInternal__StackFiles
       put return & revEnvironmentRepositoryPath() & slash & "ide-support" after tFolders
       
       -- extensions (ensure they are loaded from the repo)
+      local tExtensionFolder
       put revEnvironmentRepositoryPath() & "/extensions/script-libraries" into tExtensionFolder
       repeat for each line tFolder in folders(tExtensionFolder)
          if tFolder begins with "." then next repeat
