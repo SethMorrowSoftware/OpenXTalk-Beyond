@@ -129,6 +129,9 @@ on openStack
 end openStack
 
 local sSplashStartTime
+-- OXT-Beyond: whether the start-up's plugins opened with the Tools palette
+-- shown (revInternal__OpenStartupPlugIns)
+local sToolsLeftToPlugIns
 -- OXT-Beyond: File > New Stack's preset sizes are shown by default
 -- (richmond62, openxtalk.org; seth 2026-11-06), where they were hidden. The
 -- preference is set to the default only when it has never been set: a
@@ -224,10 +227,11 @@ on revInternal__openStack
       end if
       
       if tSuccess then
+         -- OXT-Beyond: which plugins there are; the ones that open as the
+         -- IDE starts open after the palettes (revInternal__OpenStartupPlugIns)
          revInternal__setSplashStatus "Loading Plug-ins..."
          revInternal__InitialisePlugIns
          put the result into tSuccess
-         set the defaultStack to "home" -- plug ins may take away default stack
       end if
       
       if tSuccess then
@@ -413,6 +417,11 @@ on revInternal__openStack
       put the result into tSuccess
    end if
    
+   if tSuccess then
+      revInternal__OpenStartupPlugIns
+      set the defaultStack to "home" -- plug ins may take away default stack
+   end if
+   
    -- calling late inits
    revInternal__setSplashStatus "IDE loaded..."
    --
@@ -431,7 +440,9 @@ on revDelayClosingSplash
    set the cREVLaunching of stack "Home" to true
    
    -- now ensure tools are correct
-   if there is a stack "revTools" then 
+   -- OXT-Beyond: not once the start-up's plugins have opened, which may have
+   -- hidden or closed it (revInternal__OpenStartupPlugIns)
+   if there is a stack "revTools" and sToolsLeftToPlugIns is not true then 
       hide stack "revTools"
       -- OXT-Beyond: revIDEPaletteToStackName takes the palette name ("tools"),
       -- not the stack name; "revTools" threw "No available palette with name
@@ -469,8 +480,7 @@ on revCloseSplashFully
    end if
    
    -- make all stacks visible at the same time 3/5/24 (tperry)
-   -- OXT-Beyond: duplicate call that should not be needed
-   --revInternal__InitialiseTools
+   revInternal__ShowToolsAtStart
    if there is a stack "revMenuBar" then set the blendlevel of stack "revMenuBar" to 0
    if there is a stack "Message Box" then set the blendlevel of stack "Message Box" to 0
    -- OXT-Beyond: and once more a second later, for a palette shown at
@@ -492,6 +502,28 @@ on revCloseSplashFully
    
    revInternal__Log "End"
 end revCloseSplashFully
+
+-- OXT-Beyond: shows the Tools palette once the splash has gone. It has been
+-- made by then, and hidden (revInternal__openStack), so this is the step
+-- that puts it on the screen: with cREVLaunching false,
+-- revInternal__InitialiseTools shows it, solid. Where a plugin that opened
+-- with the IDE has hidden or closed the palette since, it is left so, and
+-- is solid when it is next opened (Tools > Tools Palette): it came back
+-- here, and such a plugin had to hide it once more, later (Brian Milby,
+-- openxtalk.org p=27992).
+command revInternal__ShowToolsAtStart
+   local tTools
+   put revIDEPaletteToStackName("tools") into tTools
+   if sToolsLeftToPlugIns is true then
+      put false into sToolsLeftToPlugIns
+      if there is not a stack tTools then exit revInternal__ShowToolsAtStart
+      if the mode of stack tTools is 0 or not the visible of stack tTools then
+         set the blendLevel of stack tTools to 0
+         exit revInternal__ShowToolsAtStart
+      end if
+   end if
+   revInternal__InitialiseTools
+end revInternal__ShowToolsAtStart
 
 -- OXT-Beyond: the Tools palette, the menu bar and the Message Box open
 -- at a blendLevel of 99 while the IDE starts (their preOpenStack), so
@@ -638,7 +670,9 @@ private command revInternal__SetupPaths
    -- OXT-Beyond: use our own folder name, not "xtalk" (OpenXTalk Lite's), so
    -- that preferences and caches are separate. On Linux the folder is the
    -- lower-case dot folder ~/.oxt-beyond. Existing RunRev, xtalk and OpenXTalk
-   -- Lite folders are left alone: nothing is copied from or written to them.
+   -- Lite folders are left alone: nothing is written to them, and nothing
+   -- copied from them but the text dictionary's favourites and notes, which
+   -- were in "xtalk" (hCopyOldFavs in the stack oxt_dictionary).
    put kUserFolderName into gForkName
    --
    switch revEnvironmentPlatform()
@@ -2131,12 +2165,16 @@ command revInternal__InitialiseTools
    -- opens: opened as a palette there, it was made modeless at the IDE's
    -- first click by the front script, which made its window again, and
    -- the Tools palette went and came back the first time a menu was opened
+   -- OXT-Beyond: one that is on the screen already, as it is once the
+   -- start-up's plugins have opened, is not taken off it
    if revIDEModelessPaletteSession(the platform, $DESKTOP_SESSION_WM, $DESKTOP_SESSION) then
       if the style of stack tToolsStackName is not "modeless" then
          set the style of stack tToolsStackName to "modeless"
       end if
-      go invisible stack tToolsStackName as modeless
-   else
+      if the mode of stack tToolsStackName is not 3 or not the visible of stack tToolsStackName then
+         go invisible stack tToolsStackName as modeless
+      end if
+   else if the mode of stack tToolsStackName is not 4 or not the visible of stack tToolsStackName then
       go invisible stack tToolsStackName as palette
    end if
    set the cOXTOpenHidden of stack tToolsStackName to empty
@@ -2272,18 +2310,65 @@ command revInternal__InitialisePlugIns
    
    revIDEUpdatePlugins
    
-   local tPluginInfo
-   put revIDEPlugins() into tPluginInfo
-   repeat for each key tPlugin in revIDEPlugins()
-      if tPluginInfo[tPlugin]["startup"] is true then
-         revIDEOpenPlugin tPlugin
-      end if
-   end repeat
-   
    revInternal__Log "Leave", "Plug-Ins Initialisation"
    
    return true
 end revInternal__InitialisePlugIns
+
+-- OXT-Beyond: opens the plugins that are set to open as the IDE starts
+-- (Development > Plugins > Plugin Settings), once the menu bar and the
+-- palettes are made, as LiveCode did. They opened before the Tools palette
+-- was made, while the menu bar still waited at a blendLevel of 99 for the
+-- splash to go, so (Brian Milby, openxtalk.org p=27992 and p=28031):
+-- - their windows were on the screen before the IDE's menu bar was. It is
+--   made solid here, just before the first of them opens;
+-- - one that hides or closes the Tools palette (Fourth World's Devolution)
+--   did it before the palette was there, and the end of the start showed
+--   the palette. The palette is shown here, still at the blendLevel of 99
+--   that keeps it out of sight on macOS and Windows until the splash goes,
+--   so that one hidden or closed by then is one that a plugin hid or closed
+--   (revInternal__ShowToolsAtStart).
+-- Nothing changes in a start with no such plugin.
+command revInternal__OpenStartupPlugIns
+   local tPluginInfo, tNames
+   put revIDEPlugins() into tPluginInfo
+   repeat for each key tPlugin in tPluginInfo
+      if tPluginInfo[tPlugin]["startup"] is true then
+         put tPlugin & return after tNames
+      end if
+   end repeat
+   if tNames is empty then exit revInternal__OpenStartupPlugIns
+   
+   revInternal__setSplashStatus "Opening Plug-ins..."
+   
+   local tMenuBar, tTools
+   put revIDEPaletteToStackName("menubar") into tMenuBar
+   if there is a stack tMenuBar then set the blendLevel of stack tMenuBar to 0
+   put revIDEPaletteToStackName("tools") into tTools
+   if there is a stack tTools then
+      show stack tTools
+      put true into sToolsLeftToPlugIns
+   end if
+   
+   local tFrontScripts, tError
+   put the frontScripts into tFrontScripts
+   repeat for each line tPlugin in tNames
+      -- (a plugin that cannot be opened keeps no other from opening)
+      try
+         revIDEOpenPlugin tPlugin
+      catch tError
+         revInternal__Log "Error", "Opening the plug-in" && tPlugin && "failed:" && tError
+      end try
+   end repeat
+   
+   -- A front script that a plugin inserted as it opened stays behind the
+   -- IDE's own two, which were inserted after the plugins had opened
+   if the frontScripts is not tFrontScripts then
+      repeat for each item tLibrary in "revFrontScriptLibrary,revShortCutsLibrary"
+         if there is a stack tLibrary then insert the script of stack tLibrary into front
+      end repeat
+   end if
+end revInternal__OpenStartupPlugIns
    
 command revInternal__InitialiseFinalSteps
    revInternal__Log "Enter", "Final Initialisation"
