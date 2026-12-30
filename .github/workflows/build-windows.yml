@@ -171,6 +171,7 @@ on:
       - 'tools/ci/i386-container.sh'
       - 'tools/ci/ide-compile-baseline-linux.txt'
       - 'tools/ci/linux_ide_start.sh'
+      - 'tools/ci/ide_start_plugins_check.py'
       - 'tools/ci/list_build_tools.py'
       - 'tools/ci/mac_ide_start.sh'
       - 'tools/ci/mac-menu-backdrop.livecodescript'
