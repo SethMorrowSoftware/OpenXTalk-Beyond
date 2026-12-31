@@ -1,2 +1,0 @@
-- Website: the guide for people coming from LiveCode lists what OXT-Beyond Experimental has up to 0.2.10-experimental.4, each with the release it arrived in, and says how the compiled tier is turned on
-- Website: the front page and the Extensions page name the kinds of extension that the xTalk Suite has gained: databases, email, Word files, cameras, serial ports, text read from pictures and local AI
