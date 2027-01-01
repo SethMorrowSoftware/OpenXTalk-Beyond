@@ -1,1 +1,0 @@
-- JPEG and EPS: damaged files are checked more closely. An EPS file that says something about itself that cannot be is refused, and the copy of an EPS object has all of it
