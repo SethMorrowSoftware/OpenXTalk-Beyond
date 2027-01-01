@@ -72,8 +72,11 @@ MCEPS::MCEPS()
 
 MCEPS::MCEPS(const MCEPS &sref) : MCControl(sref)
 {
+	// OXT-Beyond: (all of it, and the zero behind it: a copy ended at the
+	//   first zero in it, though size still said how long the whole one is)
 	size = sref.size;
-	postscript = strclone(sref.postscript);
+	postscript = new (nothrow) char[size + 1];
+	memcpy(postscript, sref.postscript, size + 1);
 	prolog = strclone(sref.prolog);
 	xscale = sref.xscale;
 	yscale = sref.yscale;
@@ -421,7 +424,9 @@ IO_stat MCEPS::load(IO_handle stream, uint32_t version)
 	return loadpropsets(stream, version);
 }
 
-void MCEPS::setextents()
+// OXT-Beyond: postscript has size bytes and a zero behind them, here and after
+//   this. What the file says of itself is held to that. False when it can't be.
+bool MCEPS::setextents()
 {
 	tx = 0;
 	ty = 0;
@@ -432,34 +437,41 @@ void MCEPS::setextents()
 	uint1 *bptr = (uint1 *)postscript;
 	if (*bptr == 0xC5)
 	{
+		// The header of DOS says where the PostScript is, and how long
+		uint4 t_header[3];
+		if (size < sizeof(t_header))
+			return false;
+		memcpy(t_header, postscript, sizeof(t_header));
 		MCswapbytes = !MCswapbytes;
-		uint4 *uint4ptr = (uint4 *)postscript;
-		uint4 t_offset = swap_uint4(&uint4ptr[1]);
-		size = swap_uint4(&uint4ptr[2]);
+		uint4 t_offset = swap_uint4(&t_header[1]);
+		uint4 t_length = swap_uint4(&t_header[2]);
 		MCswapbytes = !MCswapbytes;
-		char *newps = new (nothrow) char[size];
-		memcpy(newps, &postscript[t_offset], size);
-		delete[] postscript;
-		postscript = newps;
+		if (t_offset > size || t_length > size - t_offset)
+			return false;
+		memmove(postscript, &postscript[t_offset], t_length);
+		size = t_length;
+		postscript[size] = '\0';
 	}
 	if (MCU_offset("\n%%BeginPreview:", postscript, offset))
 	{
 		uint4 eoffset;
-		if (MCU_offset("\n%%EndPreview", postscript, eoffset))
+		if (MCU_offset("\n%%EndPreview", &postscript[offset], eoffset))
 		{
-			eoffset += 13;
-			memmove(&postscript[offset], &postscript[eoffset], size - eoffset);
+			eoffset += offset + 13;
+			memmove(&postscript[offset], &postscript[eoffset], size - eoffset + 1);
 			size -= eoffset - offset;
 		}
 	}
-	if (MCU_offset("\n%%BoundingBox:", postscript, offset))
+	bool t_has_box;
+	t_has_box = MCU_offset("\n%%BoundingBox:", postscript, offset) == True;
+	if (t_has_box && postscript[offset + 15] != '\0' && strnequal(&postscript[offset + 16], "(atend)", 7))
 	{
-		if (strnequal(&postscript[offset + 16], "(atend)", 7))
-		{
-			uint4 newoffset;
-			MCU_offset("\n%%BoundingBox:", &postscript[offset + 24], newoffset);
-			offset += newoffset + 24;
-		}
+		uint4 newoffset;
+		t_has_box = MCU_offset("\n%%BoundingBox:", &postscript[offset + 23], newoffset) == True;
+		offset += newoffset + 23;
+	}
+	if (t_has_box)
+	{
 		real8 llx, lly, urx, ury;
 		const char *sptr = &postscript[offset + 14];
 		
@@ -499,6 +511,7 @@ void MCEPS::setextents()
 		pageIndex[pagecount] = offset;
 		pagecount++;
 	}
+	return true;
 }
 
 void MCEPS::resetscale()
@@ -523,10 +536,13 @@ void MCEPS::resetscale()
 
 Boolean MCEPS::import(MCStringRef fname, IO_handle stream)
 {
-	size = (uint4)MCS_fsize(stream);
+	int64_t t_file_size = MCS_fsize(stream);
+	if (t_file_size < 0 || t_file_size >= MAXUINT4)
+		return False;
+	size = (uint4)t_file_size;
 	delete[] postscript;
 	postscript = new (nothrow) char[size + 1];
-	if (IO_read(postscript, size, stream) != IO_NORMAL)
+	if (postscript == nil || IO_read(postscript, size, stream) != IO_NORMAL)
 		return False;
 	postscript[size] = '\0';
 	uindex_t t_sep;
@@ -540,7 +556,8 @@ Boolean MCEPS::import(MCStringRef fname, IO_handle stream)
     if (!MCNameCreateAndRelease(t_fname, &t_name))
         return False;
     setname(*t_name);
-	setextents();
+	if (!setextents())
+		return False;
 	rect.width = (uint2)(ex * xscale / xf);
 	rect.height = (uint2)(ey * yscale / yf);
 	if (flags & F_SHOW_BORDER)
