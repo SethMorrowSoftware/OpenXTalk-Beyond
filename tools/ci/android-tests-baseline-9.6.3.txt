@@ -412,6 +412,7 @@ lcs: core/interface/hypercard-import: TestHyperCardImportSoundHeaders
 lcs: core/interface/hypercard-import: TestHyperCardImportStack
 lcs: core/interface/hypercard-import: TestHyperCardImportStyledText
 lcs: core/interface/hypercard-import: TestHyperCardImportVersion1
+lcs: core/interface/hypercard-import: TestHyperCardImportVeryLongScript
 lcs: core/interface/image-paintcompression-none: TestNoneCompressesWithThePaintCompressionThen  # 9.6.3 has no paintCompression "none"
 lcs: core/interface/image-paintcompression-none: TestNoneGivesTheDataRleGives  # 9.6.3 has no paintCompression "none"
 lcs: core/interface/image-paintcompression-none: TestNoneImageClonesAndCrops  # 9.6.3 has no paintCompression "none"

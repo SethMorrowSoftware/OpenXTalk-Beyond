@@ -446,8 +446,8 @@ static char *convert_script(const char *string)
 	s_hc_instruments |= MCHcInstrumentsNamedIn(string);
 
 	const uint1 *sptr = (const uint1 *)string;
-	uint2 conversions = 0;
-	uint2 length = 0;
+	size_t conversions = 0;
+	size_t length = 0;
 
 	while (*sptr)
 	{
