@@ -14,6 +14,11 @@
  You should have received a copy of the GNU General Public License
  along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Seth Morrow (2026-2027); its Git history and CHANGELOG.md say what
+   changed. */
+
 #include <core.h>
 #include <jni.h>
 
@@ -351,8 +356,10 @@ public:
 		if (t_success)
 			t_success = GetJSONObjectNames(p_object, t_names);
 		
+		// OXT-Beyond: (no names is no error)
 		uint32_t t_size;
-		if (t_success)
+		t_size = 0;
+		if (t_success && t_names != nil)
 			t_success = GetJSONArrayLength(t_names, t_size);
 
 		MCBrowserDictionaryRef t_dict;
@@ -1006,7 +1013,7 @@ JNIEXPORT void JNICALL Java_com_runrev_android_libraries_LibBrowserWebView_doSta
 	if (t_success)
 		t_success = MCBrowserJavaStringToUtf8String(env, url, t_url);
     
-	if (t_success && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
+	if (t_success && t_url != nil && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
 	{
 		MCBrowser *t_browser;
 		if (MCBrowserFindWithJavaView(env, object, t_browser))
@@ -1031,7 +1038,7 @@ JNIEXPORT void JNICALL Java_com_runrev_android_libraries_LibBrowserWebView_doFin
 	if (t_success)
 		t_success = MCBrowserJavaStringToUtf8String(env, url, t_url);
     
-	if (t_success && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
+	if (t_success && t_url != nil && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
 	{
 		MCBrowser *t_browser;
 		if (MCBrowserFindWithJavaView(env, object, t_browser))
@@ -1061,7 +1068,7 @@ JNIEXPORT void JNICALL Java_com_runrev_android_libraries_LibBrowserWebView_doLoa
 	if (t_success)
 		t_success = MCBrowserJavaStringToUtf8String(env, error, t_error);
     
-	if (t_success && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
+	if (t_success && t_url != nil && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
 	{
 		MCBrowser *t_browser;
 		if (MCBrowserFindWithJavaView(env, object, t_browser))
@@ -1088,7 +1095,7 @@ JNIEXPORT void JNICALL Java_com_runrev_android_libraries_LibBrowserWebView_doUns
 	if (t_success)
 		t_success = MCBrowserJavaStringToUtf8String(env, url, t_url);
 	
-	if (t_success && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
+	if (t_success && t_url != nil && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
 	{
 		MCBrowser *t_browser;
 		if (MCBrowserFindWithJavaView(env, object, t_browser))
@@ -1110,7 +1117,7 @@ JNIEXPORT void JNICALL Java_com_runrev_android_libraries_LibBrowserWebView_doPro
 	if (t_success)
 		t_success = MCBrowserJavaStringToUtf8String(env, url, t_url);
 
-	if (t_success && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
+	if (t_success && t_url != nil && !MCCStringBeginsWith(t_url, LIBBROWSER_DUMMY_URL))
 	{
 		MCBrowser *t_browser;
 		if (MCBrowserFindWithJavaView(env, object, t_browser))
