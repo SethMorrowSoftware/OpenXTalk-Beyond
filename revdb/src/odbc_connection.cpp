@@ -291,11 +291,11 @@ DBCursor *DBConnection_ODBC::sqlQuery(char *p_query, DBString *p_arguments, int 
 			t_cursor = new (nothrow) DBCursor_ODBC();
 			if (!t_cursor -> open((DBConnection *)this, t_statement, p_rows))
 			{
+				// OXT-Beyond: the statement is the cursor's, which frees it, so
+				//   its error is asked for before
+				SetError(t_statement);
 				delete t_cursor;
 				t_cursor = NULL;
-
-				SetError(t_statement);
-				SQLFreeStmt(t_statement, SQL_DROP);
 				t_statement = NULL;
 			}
 			else

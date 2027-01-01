@@ -103,13 +103,30 @@ static void lpadFunc(sqlite3_context* sqlcon, int nargs, sqlite3_value** argv)
 
     svalue= (char *)sqlite3_value_text(argv[2]);
 
-  int padlen = sqlite3_value_int(argv[1]);
-  int replen = strlen(str);
-  char * padstr = (char *)malloc(sizeof(char) * padlen+1);
-  memset(padstr,0,padlen+1);
-  memset(padstr,(char)*svalue,padlen);
-  memcpy(padstr+(padlen-replen),str,replen);
- 
+    if (svalue == NULL) {
+      sqlite3_result_null(sqlcon);
+      return;
+    }
+
+  // OXT-Beyond: as many characters as are asked for, and the last ones of the
+  // text among them
+  size_t padlen = sqlite3_value_int(argv[1]) > 0 ? sqlite3_value_int(argv[1]) : 0;
+  size_t replen = strlen(str);
+  if (replen > padlen)
+  {
+    str += replen - padlen;
+    replen = padlen;
+  }
+
+  char * padstr = (char *)malloc(padlen + 1);
+  if (padstr == NULL)
+  {
+    sqlite3_result_error_nomem(sqlcon);
+    return;
+  }
+  memset(padstr, *svalue, padlen - replen);
+  memcpy(padstr + (padlen - replen), str, replen);
+  padstr[padlen] = 0;
 
   sqlite3_result_text(sqlcon, padstr, -1, SQLITE_TRANSIENT);
   free(padstr);

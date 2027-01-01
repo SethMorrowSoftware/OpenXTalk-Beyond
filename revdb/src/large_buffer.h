@@ -14,6 +14,11 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Seth Morrow (2026-2027); its Git history and CHANGELOG.md say what
+   changed. */
+
 #ifndef __LARGE_BUFFER__
 #define __LARGE_BUFFER__
 
@@ -40,9 +45,9 @@ public:
 		append(&p_char, 1);
 	}
 
-	void append(const void *p_data, unsigned int p_length)
+	void append(const void *p_data, size_t p_length)
 	{
-		if (m_frontier - m_data + p_length > m_capacity)
+		if ((size_t)(m_frontier - m_data) + p_length > m_capacity)
 			if (!extend(p_length))
 				return;
 
@@ -60,7 +65,7 @@ public:
         return m_frontier - m_data;
     }
     
-	void grab(void*& r_data, unsigned int& r_length)
+	void grab(void*& r_data, size_t& r_length)
 	{
 		r_length = m_frontier - m_data;
 		r_data = (void *)realloc(m_data, r_length);
@@ -73,24 +78,25 @@ public:
 private:
 	char *m_data;
 	char *m_frontier;
-	unsigned int m_capacity;
+	size_t m_capacity;
 
-	bool extend(unsigned int p_amount)
+	bool extend(size_t p_amount)
 	{
-		unsigned int t_new_capacity;
+		size_t t_new_capacity;
 		t_new_capacity = (m_frontier - m_data) + p_amount;
 		if (t_new_capacity < 4096)
-			t_new_capacity = (t_new_capacity + 4095) & ~4095;
+			t_new_capacity = (t_new_capacity + 4095) & ~(size_t)4095;
 		else if (t_new_capacity < 65536)
-			t_new_capacity = (t_new_capacity + 65535) & ~65535;
+			t_new_capacity = (t_new_capacity + 65535) & ~(size_t)65535;
 		else
-			t_new_capacity = (t_new_capacity + 1024 * 1024 - 1) & ~(1024 * 1024 - 1);
+			t_new_capacity = (t_new_capacity + 1024 * 1024 - 1) & ~(size_t)(1024 * 1024 - 1);
 
 		char *t_new_data;
 		t_new_data = (char *)realloc(m_data, t_new_capacity);
 		if (t_new_data == NULL)
 		{
-			t_new_data = (char *)realloc(m_data, (m_frontier - m_data) + p_amount);
+			t_new_capacity = (m_frontier - m_data) + p_amount;
+			t_new_data = (char *)realloc(m_data, t_new_capacity);
 			if (t_new_data == NULL)
 				return false;
 		}
