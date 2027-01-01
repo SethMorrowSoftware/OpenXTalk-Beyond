@@ -302,7 +302,10 @@ DATABASEREC *LoadDatabaseDriver(const char *p_type)
 {
     DATABASEREC *t_database_rec = nullptr;
     
-    char t_type[32];
+    // OXT-Beyond: no driver has a name that DATABASEREC has no room for
+    char t_type[sizeof(t_database_rec -> dbname)];
+    if (strlen(p_type) >= sizeof(t_type))
+        return nullptr;
     strcpy(t_type, p_type);
     strlwr(t_type);
 
@@ -413,6 +416,10 @@ void parseVariableName(char *p_full_name, char *&p_variable_name, char *&p_key_n
 		p_variable_name = (char *)malloc(sizeof(char) * (t_key_start - p_full_name) + 1);
 		memcpy(p_variable_name, p_full_name, ((t_key_start - p_full_name)));
 		p_variable_name[t_key_start - p_full_name] = '\0';
+
+		// OXT-Beyond: (the last char is the "]", if there is one)
+		if (t_end == t_key_start)
+			t_end += 1;
 
 		p_key_name = (char *)malloc(sizeof(char) * (t_end - t_key_start));
 		memcpy(p_key_name, t_key_start + 1, t_end - t_key_start - 1);
@@ -1289,7 +1296,7 @@ void REVDB_QueryList(char *p_arguments[], int p_argument_count, char **p_return_
 	t_result . append('\0');
 
 	void *t_data;
-	unsigned int t_data_length;
+	size_t t_data_length;
 	t_result . grab(t_data, t_data_length);
 
 	// Make sure we null terminate the buffer at the last byte - we need to do this

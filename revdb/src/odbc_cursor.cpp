@@ -321,7 +321,9 @@ Bool DBCursor_ODBC::getFieldsInformation()
 		{
 			return False;
 		}
-		ofield->fieldName[buflen] = '\0';
+		// OXT-Beyond: (buflen is how long the whole name is, also where not all
+		//   of it is here)
+		ofield->fieldName[buflen < F_NAMESIZE ? buflen : F_NAMESIZE - 1] = '\0';
 		ofield->fieldNum = i+1;
 		ofield->maxlength = dbsize+1;
 		
