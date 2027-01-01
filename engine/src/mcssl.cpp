@@ -122,6 +122,11 @@ Boolean InitSSLCrypt()
 			return False;
 
 #ifdef MCSSL
+        // OXT-Beyond: with the settings of the file that OPENSSL_CONF names, or with
+        // none. OpenSSL also looks for a file in the folder that it was built for,
+        // which means nothing on the computer that this runs on.
+        if (getenv("OPENSSL_CONF") == NULL)
+            OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL);
         OPENSSL_init_ssl(0, NULL);
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
@@ -580,8 +585,9 @@ char *SSL_encode(Boolean isdecrypt, const char *ciphername,
 	ol = 0;
 
 	//allocate memory to hold encrypted/decrypted data + an extra block + null terminator for block ciphers.
+	// OXT-Beyond: with room for two of the largest blocks that there are
 	unsigned char *outdata = nil;
-	if (!MCMemoryAllocate(inlen + EVP_CIPHER_CTX_block_size(*ctx) + 1 + sizeof(magic) + sizeof(saltbuf), outdata))
+	if (!MCMemoryAllocate((size_t)inlen + 2 * EVP_MAX_BLOCK_LENGTH + 1 + sizeof(magic) + sizeof(saltbuf), outdata))
 	{
 		outlen = 791;
 		return NULL;
