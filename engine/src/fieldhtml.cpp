@@ -2129,8 +2129,11 @@ MCParagraph *MCField::importhtmltext(MCValueRef p_text)
                             uint32_t t_style, t_start;
                             t_style = t_tag . type == kImportHtmlTagUl ? kMCParagraphListStyleDisc : kMCParagraphListStyleNumeric;
                             t_start = 0;
+                            // OXT-Beyond: an attribute without a value is as if it were not there
                             for(uint32_t i = 0; i < t_tag . attr_count; i++)
-                                if (t_tag . attrs[i] . type == kImportHtmlAttrType)
+                                if (t_tag . attrs[i] . value == nil)
+                                    continue;
+                                else if (t_tag . attrs[i] . type == kImportHtmlAttrType)
                                 {
                                     for(uint32_t j = 0; s_export_html_list_types[j] != nil; j++)
                                         if (MCStringIsEqualToCString(t_tag . attrs[i] . value,
@@ -2157,7 +2160,8 @@ MCParagraph *MCField::importhtmltext(MCValueRef p_text)
                             bool t_is_utf8;
                             t_is_utf8 = false;
                             for(uint32_t i = 0; i < t_tag . attr_count; i++)
-                                if (t_tag . attrs[i] . type == kImportHtmlAttrContent || t_tag . attrs[i] . type == kImportHtmlAttrCharset)
+                                if (t_tag . attrs[i] . value != nil &&
+                                    (t_tag . attrs[i] . type == kImportHtmlAttrContent || t_tag . attrs[i] . type == kImportHtmlAttrCharset))
                                     if (MCStringContainsCString(t_tag . attrs[i] . value,
 																"utf-8",
 																kMCStringOptionCompareCaseless))
@@ -2180,7 +2184,7 @@ MCParagraph *MCField::importhtmltext(MCValueRef p_text)
                             uint32_t t_index;
                             t_index = 0;
                             for(uint32_t i = 0; i < t_tag . attr_count; i++)
-                                if (t_tag . attrs[i] . type == kImportHtmlAttrValue)
+                                if (t_tag . attrs[i] . value != nil && t_tag . attrs[i] . type == kImportHtmlAttrValue)
                                     t_index = atoi(t_tag . attrs[i] . value);
                             
                             ctxt . list_in_li = true;

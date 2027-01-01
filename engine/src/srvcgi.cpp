@@ -1345,6 +1345,11 @@ static bool cgi_multipart_header_callback(void *p_context, MCMultiPartHeader *p_
 		}
 		else if (cgi_context_is_file(t_context))
 		{
+			// OXT-Beyond: a file that says no name can't be in $_FILES: the
+			// form is as broken as with a field that says none.
+			if (t_context->name == nil)
+				return false;
+
 			MCStringRef t_temp_dir;
             MCAutoStringRef t_temp_name;
 
@@ -1365,6 +1370,13 @@ static bool cgi_multipart_header_callback(void *p_context, MCMultiPartHeader *p_
     }
 
 	return t_success;
+}
+
+// OXT-Beyond: what $_FILES says of a file. What the form has not said is empty:
+// the type, where the part of the file had no "Content-Type".
+static void cgi_store_file_detail(MCArrayRef p_file, MCNameRef p_detail, MCStringRef p_value)
+{
+	MCArrayStoreValue(p_file, false, p_detail, p_value != nil ? p_value : kMCEmptyString);
 }
 
 static bool cgi_multipart_body_callback(void *p_context, const char *p_data, uint32_t p_data_length, bool p_finished, bool p_truncated)
@@ -1431,9 +1443,9 @@ static bool cgi_multipart_body_callback(void *p_context, const char *p_data, uin
 
             MCNumberCreateWithUnsignedInteger(t_context->file_size, &t_size);
 
-            MCArrayStoreValue(*t_file_array, false, MCNAME("name"), t_context->file_name);
-            MCArrayStoreValue(*t_file_array, false, MCNAME("type"), t_context->type);
-            MCArrayStoreValue(*t_file_array, false, MCNAME("filename"), t_context->temp_name);
+            cgi_store_file_detail(*t_file_array, MCNAME("name"), t_context->file_name);
+            cgi_store_file_detail(*t_file_array, MCNAME("type"), t_context->type);
+            cgi_store_file_detail(*t_file_array, MCNAME("filename"), t_context->temp_name);
             MCArrayStoreValue(*t_file_array, false, MCNAME("size"), *t_size);
 
             if (t_context->file_status != kMCFileStatusOK
