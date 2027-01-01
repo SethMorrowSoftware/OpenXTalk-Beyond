@@ -1,4 +1,8 @@
 script "CoreFieldHtmlText"
+-- Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+-- (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+-- Seth Morrow (2027); its Git history and CHANGELOG.md say what changed.
+
 /*
 Copyright (C) 2015 LiveCode Ltd.
 
@@ -88,3 +92,32 @@ on TestAnnotationsAndVTab
    set the htmlText of field "TestField" to format("<p><span metadata=\"#Anchor1\">Anchor1&#11;</span><span metadata=\"#Anchor2\">Anchor2&#11;</span></p>")
    TestAssert "metadata on VTab does not elide with next metadata", the metadata of char 9 of field "TestField" is "#Anchor2"
 end TestAnnotationsAndVTab
+
+-- OXT-Beyond: an attribute that is there without a value is as if it were not
+-- there, also where it is the start, type or value of a list, or the charset of
+-- a page.
+on TestAttributesWithoutAValue
+   local tLine, tWith
+   create stack "Test"
+   set the defaultStack to "Test"
+   create field "TestField"
+
+   set the itemDelimiter to "|"
+   repeat for each line tLine in "<ol start><li>a</li></ol>|<ol><li>a</li></ol>" & return & \
+         "<ol type><li>a</li></ol>|<ol><li>a</li></ol>" & return & \
+         "<ul type><li>a</li></ul>|<ul><li>a</li></ul>" & return & \
+         "<ol><li value>a</li></ol>|<ol><li>a</li></ol>" & return & \
+         "<meta charset><p>&eacute;</p>|<p>&eacute;</p>" & return & \
+         "<meta http-equiv content><p>&eacute;</p>|<p>&eacute;</p>" & return & \
+         "<p><font face size color bgcolor>a</font></p>|<p>a</p>" & return & \
+         "<p align metadata bgcolor>a</p>|<p>a</p>" & return & \
+         "<p><span metadata>a</span></p>|<p>a</p>"
+      set the htmlText of field "TestField" to item 1 of tLine
+      put the htmlText of field "TestField" into tWith
+      TestAssert item 1 of tLine && "is read", the number of chars of field "TestField" is 1
+      set the htmlText of field "TestField" to item 2 of tLine
+      TestAssertIs item 1 of tLine, tWith, the htmlText of field "TestField"
+   end repeat
+
+   delete stack "Test"
+end TestAttributesWithoutAValue
