@@ -1032,6 +1032,7 @@
 			'test/test_sound_files.cpp',
 			'test/test_property_lookup.cpp',
 			'test/test_variable.cpp',
+			'test/test_player.cpp',
 		],
 	},
 	
