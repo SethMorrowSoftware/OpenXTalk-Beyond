@@ -14,6 +14,10 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Seth Morrow (2027); its Git history and CHANGELOG.md say what changed. */
+
 
 #include "prefix.h"
 
@@ -119,8 +123,11 @@ void MCPlayer::close()
 	MCControl::close();
 	if (opened == 0)
 	{
+		// (The player of a video clip is gone once it has stopped)
+		bool t_goes_away = disposable;
 		state |= CS_CLOSING;
-		playstop();
+		if (playstop() && t_goes_away)
+			return;
 		state &= ~CS_CLOSING;
 	}
 }
