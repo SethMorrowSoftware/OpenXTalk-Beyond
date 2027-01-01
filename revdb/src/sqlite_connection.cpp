@@ -14,6 +14,10 @@ for more details.
 You should have received a copy of the GNU General Public License
 along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
+/* Modified from LiveCode Community. This copy, OpenXTalk-Beyond's
+   (https://github.com/SethMorrowSoftware/OpenXTalk-Beyond), has changes by
+   Seth Morrow (2026); its Git history and CHANGELOG.md say what changed. */
+
 // MM-2014-02-04: [[ Sqlite382 ]] Define string cmp functions for Windows.
 #ifdef _WINDOWS
 #define strncasecmp _strnicmp
@@ -399,8 +403,8 @@ bool queryCallback(void *p_context, int p_placeholder, DBBuffer& p_output)
     
     
     // SN-2015-06-01: [[ Bug 15416 ]] Make sure that we don't access an out-of-
-    //  bounds placeholder.
-    if (p_placeholder > t_query_metadata -> argument_count)
+    //  bounds placeholder. (A number too large for an int can be negative here.)
+    if (p_placeholder < 1 || p_placeholder > t_query_metadata -> argument_count)
         return false;
 
 	DBString t_parameter_value;
