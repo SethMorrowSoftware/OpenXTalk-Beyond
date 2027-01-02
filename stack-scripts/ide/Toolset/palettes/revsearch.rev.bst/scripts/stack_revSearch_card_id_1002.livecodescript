@@ -161,6 +161,46 @@ on enterInField
    click at the loc of btn "search"
 end enterInField
 
+-- OXT-Beyond: "Find" and "Replace with" show one line. Text that is pasted
+-- with the line break after it left the caret on the empty line below, and
+-- the box looked empty. The caret goes to the end of the words, which shows
+-- them; the text stays as it was pasted.
+
+-- How long the text of the box with the keyboard was before a change
+local sEntryLength
+
+on openField
+   put the number of chars of the text of the target into sEntryLength
+   pass openField
+end openField
+
+on textChanged
+   if the short name of the target is among the items of "Search Term,Replace" then
+      showPastedLine the long id of the target
+   end if
+   pass textChanged
+end textChanged
+
+private command showPastedLine pField
+   local tText, tLength, tPasted, tCaret, tWords
+   put the text of pField into tText
+   put the number of chars of tText into tLength
+   -- (a line break that is typed is one character: its empty line is wanted)
+   put tLength > sEntryLength + 1 into tPasted
+   put tLength into sEntryLength
+   if not tPasted then exit showPastedLine
+   -- The caret is after this character: "char 6 to 5 of field 1"
+   put word 4 of the selectedChunk into tCaret
+   -- Its line is empty if there is a line break on both sides of it
+   if char tCaret of tText is not return then exit showPastedLine
+   if tCaret < tLength and char tCaret + 1 of tText is not return then exit showPastedLine
+   put tCaret into tWords
+   repeat while tWords > 0 and char tWords of tText is return
+      subtract 1 from tWords
+   end repeat
+   if tWords > 0 then select after char tWords of pField
+end showPastedLine
+
 command updateScrollbar
    if the formattedHeight of field "Type" of me <= the height of field "Type" of me then
       set the enabled of scrollbar "Results" of me to false

@@ -11754,6 +11754,10 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
    put (revIDELocalise("Legacy LiveCode Stack (7.0)") & "|livecode,rev|RSTK") into tStack70Filter
    put (revIDELocalise("Legacy LiveCode Stack (8.0)") & "|livecode,rev|RSTK") into tStack80Filter
    
+   -- OXT-Beyond: which of the types below comes first
+   put revIDESaveAsFormatOffered(tStackFileType, the filename of stack tShortName, \
+         the minStackFileVersion of stack tShortName) into tStackFileType
+   
    replace "livecode" with "oxtstack" in tStackName -- (tperry) this part gives us the 'oxtstack' extension as default!
    local tVersion
    switch 
@@ -11893,6 +11897,22 @@ on revIDEActionSaveStackAs pStackID, pSubstackOnly
    
    return empty
 end revIDEActionSaveStackAs
+
+-- OXT-Beyond: the format whose type Save As offers first for a stack whose
+-- file pFile is in pFormat; empty is "OpenXTalk Stack". A .oxtstack is
+-- offered that one. The engine writes each stack that needs nothing newer
+-- in the 7.0 format, whatever newer format was asked for, so an everyday
+-- .oxtstack was offered "Legacy LiveCode Stack (7.0)", whose list has no
+-- .oxtstack in it. Its file is the same with either type: 7.0 again if the
+-- stack needs no more than that (pMinVersion), or 8.0. One that came as 7.0
+-- and needs more by now is still offered 7.0, and so gets the warning about
+-- what 7.0 cannot hold. Every other file is offered its own format.
+function revIDESaveAsFormatOffered pFormat, pFile, pMinVersion
+   if not (pFile ends with ".oxtstack") then return pFormat
+   if pFormat is 8.0 then return empty
+   if pFormat is 7.0 and highestVersionNumber(7.0, pMinVersion) is not 2 then return empty
+   return pFormat
+end revIDESaveAsFormatOffered
 
 -- OXT-Beyond: the file Save As writes, from the path the ask file dialog
 -- answered. Outside macOS (whose dialog adds the type's extension itself)

@@ -108,6 +108,15 @@ class SaveAs(unittest.TestCase):
             self.assertTrue(m, version)
             self.assertEqual(m.group(1), filt, version)
 
+    def test_an_everyday_oxtstack_is_offered_openxtalk_stack(self):
+        # the format that the types are ordered by comes from the helper
+        # (ide/tests/core/idelibrary/saveasformatoffered runs it)
+        offered = self.save_as.index('put revIDESaveAsFormatOffered(tStackFileType, the filename of stack tShortName, \\\n'
+                                     '         the minStackFileVersion of stack tShortName) into tStackFileType')
+        self.assertLess(offered, self.save_as.index('ask file'))
+        helper = code(handler(self.lib, 'function', 'revIDESaveAsFormatOffered'))
+        self.assertIn('if not (pFile ends with ".oxtstack") then return pFormat', helper)
+
     def test_the_path_comes_from_the_helper(self):
         self.assertIn('put revIDESaveAsFilePath(it, the scriptOnly of stack tShortName, the platform) into tFilePath',
                       self.save_as)
