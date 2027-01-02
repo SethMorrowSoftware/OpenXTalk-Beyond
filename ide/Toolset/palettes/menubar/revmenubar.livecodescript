@@ -4372,12 +4372,26 @@ on mbWindowDecorations  --tp 24-1, show revmenubar as standard window
       -- (32 and 37: 69), which is more than the 60 that docks it, so it
       -- stayed 69 down and mbRecordOffsets kept that as the Y adjustment,
       -- for every start after (forum, bwmilby, 0.2.9)
-      if not (the decorations of stack "revMenubar" is "") then
+      local tWasWindow
+      put not (the decorations of stack "revMenubar" is "") into tWasWindow
+      if tWasWindow then
          put revMenubarTopWithoutTitleBar(tOldTop, item 2 of the effective rect of this stack) into tOldTop
          set the decorations of stack "revMenubar" to ""
       end if
-      if tOldTop < "60" then put "0" into tOldTop  -- dock to top of screen if within 60 px
-      if tOldLeft < "60" then put "0" into tOldLeft  -- dock to left of screen if within 60 px
+      if not (the platform contains "mac" or revEnvironmentIsWeb()) then
+         -- OXT-Beyond: and below a panel or a taskbar at the top of the
+         -- screen, or beside one at the left. The bar was docked at 0 and
+         -- opened under the Raspberry Pi's taskbar, where its menus could
+         -- not be reached (forum, LittleNemo, 0.2.10-experimental.4). GNOME
+         -- moves it out from under its panel itself, to the same place
+         local tDockArea
+         put line (the screen of this stack) of the working screenRects into tDockArea
+         put revMenubarDockPlace(tOldTop, item 2 of tDockArea, tWasWindow) into tOldTop
+         put revMenubarDockPlace(tOldLeft, item 1 of tDockArea, tWasWindow) into tOldLeft
+      else
+         if tOldTop < "60" then put "0" into tOldTop  -- dock to top of screen if within 60 px
+         if tOldLeft < "60" then put "0" into tOldLeft  -- dock to left of screen if within 60 px
+      end if
       --start allowances for macOS
       if the platform contains "mac" and tOldTop < "140" then
          put osversion() into tCorrectMacOS
@@ -4445,8 +4459,66 @@ end mbWindowDecorations
 -- OXT-Beyond: the Tools palette kept below the bar, whose rect was pOldRect
 -- before mbWindowDecorations changed it
 on mbKeepToolsBelow pOldRect
-   if the cMakeRevMenuBarStandard of stack "revPreferences" is true then revIDEKeepToolsBelowMenubar pOldRect
+   if the cMakeRevMenuBarStandard of stack "revPreferences" is true then
+      mbTitleBarOnScreen
+      revIDEKeepToolsBelowMenubar pOldRect
+   end if
 end mbKeepToolsBelow
+
+-- OXT-Beyond: on Linux, a bar that is a window has its title bar on the
+-- screen, below a panel at the top. Most window managers see to that as they
+-- give the bar its title bar. On the Raspberry Pi it stayed above the screen,
+-- or under the taskbar, and the bar could not be moved from there (forum,
+-- LittleNemo, 0.2.10-experimental.4)
+on mbTitleBarOnScreen
+   local tTop
+   if not (the platform contains "linux") or revEnvironmentIsWeb() then exit mbTitleBarOnScreen
+   put revMenubarTopWithTitleBar(the top of this stack, item 2 of the effective rect of this stack, \
+         item 2 of line (the screen of this stack) of the working screenRects) into tTop
+   if tTop is the top of this stack then exit mbTitleBarOnScreen
+   lock messages
+   set the top of this stack to tTop
+   unlock messages
+   send "mbRecordOffsets" to card 1 of this stack in 400 milliseconds
+end mbTitleBarOnScreen
+
+-- OXT-Beyond: where a docked menu bar goes that is at pPlace (its top, or its
+-- left): to the edge of the screen if it is within 60 of that, otherwise it
+-- stays. pWorkingStart is where the screen's working area begins there: the
+-- lower edge of a panel at the top, or the right edge of one at the left. A bar
+-- that was in a window until now (pWasWindow) is docked when it is within 60
+-- of the panel: not every window manager says how tall a title bar is, and the
+-- bar then seems to begin that much further down. A pWorkingStart that is no
+-- panel's (not a number, above the screen, or 200 or more) counts as 0.
+function revMenubarDockPlace pPlace, pWorkingStart, pWasWindow
+   local tNear
+   if pPlace is not a number then return pPlace
+   if pWorkingStart is not a number or pWorkingStart < 0 or pWorkingStart >= 200 then put 0 into pWorkingStart
+   put 60 into tNear
+   if pWasWindow is true then add pWorkingStart to tNear
+   if pPlace < tNear then return pWorkingStart
+   return pPlace
+end revMenubarDockPlace
+
+-- OXT-Beyond: the top of a menu bar in a window, so that its title bar begins
+-- at pWorkingTop, the top of the screen's working area, or below. pTop is the
+-- top of its contents and pFrameTop the top of its window. Where these two are
+-- the same, the window manager has not said how tall the title bar is: 20 is
+-- less than any, and 32 as much as most. A bar whose title bar can be reached
+-- stays where it is, as does one that is more than 200 above the working area:
+-- that is on another screen
+function revMenubarTopWithTitleBar pTop, pFrameTop, pWorkingTop
+   local tTitleBar
+   if pTop is not an integer or pFrameTop is not an integer or pWorkingTop is not an integer then return pTop
+   put pTop - pFrameTop into tTitleBar
+   if tTitleBar < 0 or tTitleBar >= 100 then return pTop
+   if pTop < pWorkingTop - 200 then return pTop
+   if tTitleBar is 0 then
+      if pTop - 20 >= pWorkingTop then return pTop
+      return pWorkingTop + 32
+   end if
+   return max(pTop, pWorkingTop + tTitleBar)
+end revMenubarTopWithTitleBar
 
 -- OXT-Beyond: the top of a menu bar whose window's title bar goes away.
 -- pTop is the top of its contents and pFrameTop the top of its window,

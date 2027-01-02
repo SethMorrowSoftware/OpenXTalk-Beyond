@@ -26,6 +26,12 @@ the left is set. What revMenubarClearOfDock answers is checked by the
 engine, in tests/lcs/menubar/dock.livecodescript; this checks that it is
 called where it must be.
 
+The same for a panel or a taskbar at the top of a Linux or Windows screen: the
+docked bar was put at the top of the screen, under the Raspberry Pi's taskbar
+(forum, LittleNemo, 0.2.10-experimental.4). revMenubarDockPlace and
+revMenubarTopWithTitleBar are checked by the engine in
+tests/lcs/menubar/dock-panel.livecodescript.
+
   python3 -m unittest discover -s tools/ci/tests
 """
 
@@ -83,6 +89,43 @@ class MenubarDockTest(unittest.TestCase):
         self.assertNotEqual(const, -1)
         # (declared before the handler that reads it)
         self.assertLess(const, self.text.find('function revMenubarClearOfDock'))
+
+
+class MenubarPanelTest(unittest.TestCase):
+
+    def setUp(self):
+        self.text = read(MENUBAR)
+        self.place = handler(self.text, 'mbWindowDecorations')
+
+    def test_the_docked_bar_is_placed_by_the_working_area_of_its_screen(self):
+        area = self.place.find('put line (the screen of this stack) of the working screenRects into tDockArea')
+        top = self.place.find('put revMenubarDockPlace(tOldTop, item 2 of tDockArea, tWasWindow) into tOldTop')
+        left = self.place.find('put revMenubarDockPlace(tOldLeft, item 1 of tDockArea, tWasWindow) into tOldLeft')
+        for at in (area, top, left):
+            self.assertNotEqual(at, -1)
+        self.assertLess(area, min(top, left))
+        # before the places are set
+        self.assertLess(max(top, left), self.place.find('--start allowances for macOS'))
+
+    def test_a_mac_and_the_web_ide_dock_as_before(self):
+        start = self.place.find('if not (the platform contains "mac" or revEnvironmentIsWeb()) then')
+        self.assertNotEqual(start, -1)
+        self.assertLess(start, self.place.find('revMenubarDockPlace('))
+        others = self.place[self.place.find('\n      else\n', start):]
+        others = others[:others.find('\n      end if\n')]
+        self.assertIn('if tOldTop < "60" then put "0" into tOldTop', others)
+        self.assertIn('if tOldLeft < "60" then put "0" into tOldLeft', others)
+
+    def test_a_bar_in_a_window_has_its_title_bar_on_the_screen(self):
+        keep = handler(self.text, 'mbKeepToolsBelow')
+        self.assertIn('mbTitleBarOnScreen', keep)
+        # the bar first, as the Tools palette goes below where it ends up
+        self.assertLess(keep.find('mbTitleBarOnScreen'), keep.find('revIDEKeepToolsBelowMenubar'))
+        title = handler(self.text, 'mbTitleBarOnScreen')
+        guard = title.find('if not (the platform contains "linux") or revEnvironmentIsWeb() then exit')
+        self.assertNotEqual(guard, -1)
+        self.assertLess(guard, title.find('set the top of this stack'))
+        self.assertIn('the working screenRects', title)
 
 
 if __name__ == '__main__':
