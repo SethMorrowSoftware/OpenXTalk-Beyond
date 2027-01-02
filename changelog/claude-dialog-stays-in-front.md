@@ -1,0 +1,2 @@
+- Linux: under labwc, the window manager of Raspberry Pi OS, a dialog stays in front and keeps the keyboard when another window is clicked. A click on the Script Editor put that in front of an answer dialog, and nothing worked until the dialog behind it was answered. Under other window managers nothing changes (LittleNemo, forum) (#881)
+- Tests: tools/ci/dialog_front_check.py moves the keyboard from a dialog to another stack, and back from another program, in the window manager's place (#881)

@@ -260,6 +260,7 @@ void gtk_main_do_event(GdkEvent*);
 extern void MCLinuxSetPalettesOwner(MCStack *p_owner);
 extern bool MCLinuxFocusEventIsForRaise(GdkWindow *p_window, bool p_in);
 extern bool MCLinuxDialogKeepKeyboard(GdkWindow *p_dialog);
+extern bool MCLinuxDialogTakeKeyboard(MCStack *p_stack);
 
 // The X input focus window (XGetInputFocus), or one of its ancestors, is a
 // window GDK knows: a window of this process. An ancestor counts because a
@@ -430,9 +431,10 @@ Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, B
                 }
 
                 // OXT-Beyond: a dialog of the IDE's docked menu bar gets the
-                // keyboard back from there under GNOME (lnxmisc.cpp). It has
-                // not lost it as far as scripts can tell: the text typed in
-                // its field so far would be selected when it comes back
+                // keyboard back from there under GNOME, and under labwc every
+                // one gets it back from a stack that waits for it (lnxmisc.cpp).
+                // It has not lost it as far as scripts can tell: the text typed
+                // in its field so far would be selected when it comes back
                 if (dispatch && !t_event->focus_change.in &&
                     MCdispatcher->findstackd(t_event->focus_change.window) != NULL &&
                     MCLinuxDialogKeepKeyboard(t_event->focus_change.window))
@@ -456,6 +458,15 @@ Boolean MCScreenDC::handle(Boolean dispatch, Boolean anyevent, Boolean& abort, B
                         MCstacks->hidepalettes(false);
                     }
                     
+                    // OXT-Beyond: under labwc a modal dialog comes back to
+                    // the front when another window is clicked (lnxmisc.cpp)
+                    if (dispatch &&
+                        MCLinuxDialogTakeKeyboard(MCdispatcher->findstackd(t_event->focus_change.window)))
+                    {
+                        t_handled = true;
+                        break;
+                    }
+
                     if (dispatch)
                     {
                         if (t_event->focus_change.window != MCtracewindow)

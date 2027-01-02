@@ -817,6 +817,13 @@ void MCStack::enablewindow(bool p_enable)
     else
     {
         t_event_mask = GDK_EXPOSURE_MASK | GDK_STRUCTURE_MASK | GDK_PROPERTY_CHANGE_MASK;
+
+        // OXT-Beyond: under labwc the engine has to know that this window has
+        // been given the keyboard, to hand it to the dialog this one waits for
+        // (lnxmisc.cpp, MCLinuxDialogTakeKeyboard)
+        extern bool MCLinuxWindowManagerIsWlroots(void);
+        if (MCLinuxWindowManagerIsWlroots())
+            t_event_mask |= GDK_FOCUS_CHANGE_MASK;
     }
     
 	gdk_window_set_events(window, GdkEventMask(t_event_mask));
