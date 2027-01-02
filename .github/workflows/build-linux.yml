@@ -2697,6 +2697,18 @@ jobs:
           python3 tools/ci/dialog_owner_check.py --engine "$OXT_ROOT/oxt-beyond" \
             --log "$RUNNER_TEMP/logs/dialog-owner-check.log"
 
+      # Under labwc, the window manager of Raspberry Pi OS, a click on another
+      # window put that in front of a dialog, which then could not be seen,
+      # and nothing else could be used (the forum's report of 2027-01-02).
+      # The check stands in for the window manager; under another one nothing
+      # may differ from before (tools/ci/dialog_front_check.py)
+      - name: Dialog front check
+        if: ${{ !cancelled() && env.OXT_ROOT != '' && contains(matrix.checks, ' system ') }}
+        timeout-minutes: 5
+        run: |
+          python3 tools/ci/dialog_front_check.py --engine "$OXT_ROOT/oxt-beyond" \
+            --log "$RUNNER_TEMP/logs/dialog-front-check.log"
+
       # JPEGs with an embedded colour profile, as an image shows them (a
       # ROMM RGB one as macOS's sips writes, Display P3, sRGB and none),
       # through LittleCMS, which the engine loads when the machine has it.

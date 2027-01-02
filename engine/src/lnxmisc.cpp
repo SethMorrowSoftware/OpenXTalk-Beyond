@@ -27,6 +27,7 @@ along with LiveCode.  If not see <http://www.gnu.org/licenses/>.  */
 
 #include "globals.h"
 #include "stacklst.h"
+#include "debug.h"
 #include "dispatch.h"
 #include "stack.h"
 #include "text.h"
@@ -382,7 +383,7 @@ void MCLinuxWindowOpensAgain(GdkWindow *p_window)
 // OXT-Beyond: is the window manager one of the Wayland desktops made with
 // wlroots (labwc, the Raspberry Pi OS desktop, among them)? Every one gives
 // its X11 side this name.
-static bool MCLinuxWindowManagerIsWlroots(void)
+bool MCLinuxWindowManagerIsWlroots(void)
 {
 	return strcmp(MCLinuxWindowManagerName(), "wlroots wm") == 0;
 }
@@ -519,11 +520,62 @@ static void MCLinuxActivateWindow(x11::Window p_window, uint32_t p_time)
 	                False, SubstructureRedirectMask | SubstructureNotifyMask, &t_event);
 }
 
-// OXT-Beyond: the dialog p_dialog has lost the keyboard. If it is one that goes
-// without the modal mark (MCLinuxDialogWouldDragOwner) and the keyboard went to
-// the window it belongs to, because that was clicked, ask for it back, and
-// answer true: GNOME keeps the keyboard in a dialog with the mark, so what was
-// typed after such a click went into the dialog.
+// The window of the one that has the keyboard: that is in the window itself, or
+// in the small window that GDK has in each of its windows to take it. 0 or 1
+// for none
+static x11::Window MCLinuxGetFocusToplevel(void)
+{
+	x11::Window t_focus = MCLinuxGetFocusWindow();
+	if (t_focus <= 1)
+		return t_focus;
+
+	GdkWindow *t_window = x11::gdk_x11_window_lookup_for_display(MCdpy, t_focus);
+	if (t_window != nil && MCdispatcher->findstackd(t_window) != NULL)
+		return t_focus;
+
+	x11::Window t_root, t_parent = 0;
+	x11::Window *t_children = nil;
+	unsigned int t_count = 0;
+	// It can go away while it is asked
+	gdk_error_trap_push();
+	if (x11::XQueryTree(x11::gdk_x11_display_get_xdisplay(MCdpy), t_focus,
+	                    &t_root, &t_parent, &t_children, &t_count) && t_parent != t_root)
+		t_focus = t_parent;
+	if (t_children != nil)
+		x11::XFree(t_children);
+	gdk_flush();
+	gdk_error_trap_pop();
+	return t_focus;
+}
+
+// The stack that has the keyboard, nil when that is none of ours
+static MCStack *MCLinuxGetFocusStack(void)
+{
+	x11::Window t_focus = MCLinuxGetFocusToplevel();
+	GdkWindow *t_window = t_focus <= 1 ? nil : x11::gdk_x11_window_lookup_for_display(MCdpy, t_focus);
+	return t_window == nil ? nil : MCdispatcher->findstackd(t_window);
+}
+
+// OXT-Beyond: does a click on the stack p_stack do nothing, since a modal dialog
+// is open (see MCDispatch::wmdown)? Not while a script is stopped in the
+// debugger: the Script Editor has to be used then, whatever is open.
+static bool MCLinuxStackWaitsForDialog(MCStack *p_stack)
+{
+	return p_stack != nil && MCtracewindow == DNULL && p_stack->getextendedstate(ECS_DISABLED_FOR_MODAL);
+}
+
+// OXT-Beyond: the dialog p_dialog has lost the keyboard. Answer true when it
+// gets it back, and no script is to hear of that.
+//
+// If it is one that goes without the modal mark (MCLinuxDialogWouldDragOwner)
+// and the keyboard went to the window it belongs to, because that was clicked,
+// ask for it back: GNOME keeps the keyboard in a dialog with the mark, so what
+// was typed after such a click went into the dialog.
+//
+// labwc keeps a dialog in front of the window it belongs to, and no other (see
+// MCLinuxDialogTakeKeyboard). That does the work for a dialog that is a stack,
+// when it is told that another has the keyboard. The desktop's own dialogs are
+// not stacks: no stack can be used while one is open, so each asks for it here.
 bool MCLinuxDialogKeepKeyboard(GdkWindow *p_dialog)
 {
 	// One that was closed has lost it for good
@@ -534,33 +586,92 @@ bool MCLinuxDialogKeepKeyboard(GdkWindow *p_dialog)
 	if (t_stack != nil && t_stack->getmode() != WM_MODAL && t_stack->getmode() != WM_SHEET)
 		return false;
 
+	if (MCLinuxWindowManagerIsWlroots())
+	{
+		MCStack *t_focus = MCLinuxGetFocusStack();
+		if (t_stack != nil)
+			return t_focus != t_stack && MCLinuxStackWaitsForDialog(t_focus);
+		if (t_focus == nil)
+			return false;
+		MCLinuxActivateWindow(x11::gdk_x11_drawable_get_xid(p_dialog), 0);
+		return true;
+	}
+
 	x11::Window t_owner = MCLinuxWindowGetTransientFor(p_dialog);
 	if (t_owner == 0 ||
-		!MCLinuxDialogWouldDragOwner(x11::gdk_x11_window_lookup_for_display(MCdpy, t_owner)))
-		return false;
-
-	// The keyboard is in the window itself, or in the small window that GDK has
-	// in each of its windows to take it
-	x11::Window t_focus = MCLinuxGetFocusWindow();
-	if (t_focus > 1 && t_focus != t_owner)
-	{
-		x11::Window t_root, t_parent = 0;
-		x11::Window *t_children = nil;
-		unsigned int t_count = 0;
-		// It can go away while it is asked
-		gdk_error_trap_push();
-		if (x11::XQueryTree(x11::gdk_x11_display_get_xdisplay(MCdpy), t_focus,
-		                    &t_root, &t_parent, &t_children, &t_count))
-			t_focus = t_parent;
-		if (t_children != nil)
-			x11::XFree(t_children);
-		gdk_flush();
-		gdk_error_trap_pop();
-	}
-	if (t_focus != t_owner)
+		!MCLinuxDialogWouldDragOwner(x11::gdk_x11_window_lookup_for_display(MCdpy, t_owner)) ||
+		MCLinuxGetFocusToplevel() != t_owner)
 		return false;
 
 	MCLinuxActivateWindow(x11::gdk_x11_drawable_get_xid(p_dialog), 0);
+	return true;
+}
+
+// OXT-Beyond: does the desktop's own dialog have to be watched for the keyboard
+// leaving it, for MCLinuxDialogKeepKeyboard?
+bool MCLinuxDialogIsWatched(GdkWindow *p_owner)
+{
+	return MCLinuxDialogWouldDragOwner(p_owner) || MCLinuxWindowManagerIsWlroots();
+}
+
+// OXT-Beyond: the stack p_stack has been given the keyboard while a modal dialog
+// is open that it has to wait for. Under labwc, ask for the dialog to come to
+// the front with the keyboard, and answer true: no script is to hear of this.
+//
+// labwc keeps a modal dialog in front of the window it belongs to, as every
+// window manager does, but there no other window is held back: a click on the
+// Script Editor put that in front of an answer dialog. The click did nothing
+// there, and nothing else in the IDE could be used until the dialog, which could
+// not be seen, was answered (LittleNemo, forum p28100).
+//
+// A stack that waits for a dialog is told of the keyboard under labwc only
+// (MCStack::enablewindow). It is asked for at most three times in a second, so
+// that this never goes on for ever with a window manager that gives the keyboard
+// elsewhere.
+bool MCLinuxDialogTakeKeyboard(MCStack *p_stack)
+{
+	if (MCnoui || MCstacks == nil || !MCLinuxStackWaitsForDialog(p_stack) || !MCLinuxWindowManagerIsWlroots())
+		return false;
+
+	// The frontmost dialog that it can be waiting for. A sheet only holds back
+	// the stack it belongs to; when that is a dialog itself, the sheet is asked
+	// for when that one gets the keyboard
+	MCStacknode *t_top = MCstacks->topnode(), *t_node = t_top;
+	MCStack *t_dialog = nil;
+	while (t_node != nil && t_dialog == nil)
+	{
+		MCStack *t_stack = t_node->getstack();
+		Window_mode t_mode = t_stack->getmode();
+		if (t_stack != p_stack && t_stack->getwindow() != nil && t_stack->isvisible() &&
+			(t_mode == WM_MODAL ||
+			 (t_mode == WM_SHEET && t_stack->getparentwindow() == p_stack->getwindow())))
+			t_dialog = t_stack;
+		t_node = t_node->next();
+		if (t_node == t_top)
+			break;
+	}
+	if (t_dialog == nil)
+		return false;
+
+	// The keyboard can be elsewhere by the time the engine hears of it: labwc
+	// 0.9.3 passes by the IDE's menu bar on the way to the window clicked. Then
+	// it is that window's event that this is done for
+	MCStack *t_focus = MCLinuxGetFocusStack();
+	if (t_focus != p_stack)
+		return t_focus == t_dialog || MCLinuxStackWaitsForDialog(t_focus);
+
+	static real8 s_first_time = 0.0;
+	static uint32_t s_count = 0;
+	real8 t_now = MCS_time();
+	if (t_now > s_first_time + 1.0)
+	{
+		s_first_time = t_now;
+		s_count = 0;
+	}
+	if (++s_count > 3)
+		return false;
+
+	MCLinuxActivateWindow(x11::gdk_x11_drawable_get_xid(t_dialog->getwindow()), MCeventtime);
 	return true;
 }
 

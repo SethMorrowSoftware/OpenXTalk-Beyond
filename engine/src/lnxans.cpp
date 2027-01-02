@@ -309,13 +309,16 @@ void make_front_widget ( GtkWidget *p_widget)
 			{
 				gtk_window_set_modal(GTK_WINDOW(p_widget), TRUE);
 				gdk_window_set_modal_hint(gdk_window, FALSE);
-				g_signal_connect(p_widget, "focus-out-event", G_CALLBACK(&dialog_focus_out_callback), NULL);
 
 				// GNOME puts a dialog with the mark in the middle of its
 				// owner's width, and one without it in the corner of the
 				// screen, on the menus: it goes to the middle of the screen
 				gtk_window_set_position(GTK_WINDOW(p_widget), GTK_WIN_POS_CENTER);
 			}
+
+			extern bool MCLinuxDialogIsWatched(GdkWindow *p_owner);
+			if (MCLinuxDialogIsWatched(t_window))
+				g_signal_connect(p_widget, "focus-out-event", G_CALLBACK(&dialog_focus_out_callback), NULL);
 		}
 		else 
 			gtk_window_set_keep_above ( GTK_WINDOW ( p_widget ) , True ) ;
