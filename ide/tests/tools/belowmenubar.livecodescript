@@ -112,6 +112,35 @@ on TestAPaletteThatWasMovedMeanwhileStays
    TestAssert "it is where it was put", the rect of stack sTools is "300,117,396,659"
 end TestAPaletteThatWasMovedMeanwhileStays
 
+-- A menu bar docked below a panel at the top of the screen stays there, and
+-- the palette below it: docking the bar again does not put it back on it
+on TestThePaletteStaysBelowABarThatStays
+   __Place "13,89,109,631", "0,36,926,111"
+   revIDEKeepToolsBelowMenubar "0,0,926,75", true
+   TestAssert "it is below the bar", the rect of stack sTools is "13,111,109,653"
+   revIDEGiveToolsTheirPlaceBack
+   TestAssert "and stays there", the rect of stack sTools is "13,111,109,653"
+   -- the bar in a window for a while: back to the place below the docked bar
+   __Place empty, "0,63,926,138"
+   revIDEKeepToolsBelowMenubar "0,36,926,111"
+   TestAssert "below the window", __Top() is 138
+   __Place empty, "0,36,926,111"
+   revIDEGiveToolsTheirPlaceBack
+   TestAssert "below the docked bar again", the rect of stack sTools is "13,111,109,653"
+   -- told while the palette was hidden, it holds for the call that comes later
+   __Place "13,89,109,631", "0,36,926,111"
+   lock messages
+   hide stack sTools
+   unlock messages
+   revIDEKeepToolsBelowMenubar "0,0,926,75", true
+   lock messages
+   show stack sTools
+   unlock messages
+   revIDEKeepToolsBelowMenubar
+   revIDEGiveToolsTheirPlaceBack
+   TestAssert "shown later: below the bar, and stays", the rect of stack sTools is "13,111,109,653"
+end TestThePaletteStaysBelowABarThatStays
+
 on TestThePaletteStaysWhereTheUserPutIt
    -- on the bar, beside it, and clear of it
    __Place "13,30,109,572", "0,42,926,117"

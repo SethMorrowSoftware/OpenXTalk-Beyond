@@ -4372,7 +4372,8 @@ on mbWindowDecorations  --tp 24-1, show revmenubar as standard window
       -- (32 and 37: 69), which is more than the 60 that docks it, so it
       -- stayed 69 down and mbRecordOffsets kept that as the Y adjustment,
       -- for every start after (forum, bwmilby, 0.2.9)
-      local tWasWindow
+      local tWasWindow, tPanelBottom
+      put 0 into tPanelBottom
       put not (the decorations of stack "revMenubar" is "") into tWasWindow
       if tWasWindow then
          put revMenubarTopWithoutTitleBar(tOldTop, item 2 of the effective rect of this stack) into tOldTop
@@ -4387,6 +4388,7 @@ on mbWindowDecorations  --tp 24-1, show revmenubar as standard window
          local tDockArea
          put line (the screen of this stack) of the working screenRects into tDockArea
          put revMenubarDockPlace(tOldTop, item 2 of tDockArea, tWasWindow) into tOldTop
+         if tOldTop is item 2 of tDockArea then put tOldTop into tPanelBottom
          put revMenubarDockPlace(tOldLeft, item 1 of tDockArea, tWasWindow) into tOldLeft
       else
          if tOldTop < "60" then put "0" into tOldTop  -- dock to top of screen if within 60 px
@@ -4452,6 +4454,12 @@ on mbWindowDecorations  --tp 24-1, show revmenubar as standard window
       send "mbKeepToolsBelow" && quote & tOldRect & quote to me in 500 milliseconds
    else
       revIDEGiveToolsTheirPlaceBack
+      -- OXT-Beyond: below a panel the bar ends further down than it did at the
+      -- edge of the screen, where the palette got its place below it
+      if tPanelBottom > 0 and the top of this stack is tPanelBottom then
+         put revMenubarRectBeforePanel(tOldRect, the rect of this stack, tWasWindow) into tOldRect
+         if tOldRect is not empty then revIDEKeepToolsBelowMenubar tOldRect, true
+      end if
    end if
    unlock screen
 end mbWindowDecorations
@@ -4499,6 +4507,23 @@ function revMenubarDockPlace pPlace, pWorkingStart, pWasWindow
    if pPlace < tNear then return pWorkingStart
    return pPlace
 end revMenubarDockPlace
+
+-- OXT-Beyond: the rect to compare the Tools palette with when the menu bar was
+-- docked below a panel: where the bar was when the palette got its place below
+-- it. pOldRect is the bar's rect before it was docked and pNewRect the one after.
+-- A bar that was in a window (pWasWindow) has given the palette back the place
+-- it had below the docked bar, which was at the edge of the screen. Empty when
+-- the bar has not come down: the palette then stays where the user has it
+function revMenubarRectBeforePanel pOldRect, pNewRect, pWasWindow
+   local tHeight
+   if pOldRect is not a rect or pNewRect is not a rect then return empty
+   if pWasWindow is true then
+      put item 4 of pNewRect - item 2 of pNewRect into tHeight
+      return item 1 of pNewRect, 0, item 3 of pNewRect, tHeight
+   end if
+   if item 2 of pNewRect <= item 2 of pOldRect then return empty
+   return pOldRect
+end revMenubarRectBeforePanel
 
 -- OXT-Beyond: the top of a menu bar in a window, so that its title bar begins
 -- at pWorkingTop, the top of the screen's working area, or below. pTop is the

@@ -1,2 +1,2 @@
-- Linux and Windows: the menu bar opens below a panel or taskbar at the top of the screen, or beside one at the left, and not under it. On a Raspberry Pi, whose taskbar is at the top, its menus could not be reached. With no panel there it opens where it did before (#880)
+- Linux and Windows: the menu bar opens below a panel or taskbar at the top of the screen, or beside one at the left, and not under it. On a Raspberry Pi, whose taskbar is at the top, its menus could not be reached. The Tools palette stays below it. With no panel there it opens where it did before (#880)
 - Linux: a menu bar with a title bar has that title bar on the screen, below such a panel, where the window manager leaves it above the screen or under the panel (#880)

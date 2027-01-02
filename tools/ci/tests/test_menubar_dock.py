@@ -116,6 +116,21 @@ class MenubarPanelTest(unittest.TestCase):
         self.assertIn('if tOldTop < "60" then put "0" into tOldTop', others)
         self.assertIn('if tOldLeft < "60" then put "0" into tOldLeft', others)
 
+    def test_the_tools_palette_goes_below_a_bar_docked_below_a_panel(self):
+        # after it got the place back that it had below the docked bar, and
+        # only when a panel is what the bar was docked below
+        back = self.place.find('revIDEGiveToolsTheirPlaceBack')
+        keep = self.place.find('revIDEKeepToolsBelowMenubar tOldRect, true')
+        self.assertNotEqual(back, -1)
+        self.assertLess(back, keep)
+        self.assertIn('if tPanelBottom > 0 and the top of this stack is tPanelBottom then',
+                      self.place[back:keep])
+        self.assertIn('revMenubarRectBeforePanel(tOldRect, the rect of this stack, tWasWindow)',
+                      self.place[back:keep])
+        # (a local that is set only in the branch of the docked bar)
+        self.assertLess(self.place.find('put 0 into tPanelBottom'),
+                        self.place.find('if tOldTop is item 2 of tDockArea then put tOldTop into tPanelBottom'))
+
     def test_a_bar_in_a_window_has_its_title_bar_on_the_screen(self):
         keep = handler(self.text, 'mbKeepToolsBelow')
         self.assertIn('mbTitleBarOnScreen', keep)

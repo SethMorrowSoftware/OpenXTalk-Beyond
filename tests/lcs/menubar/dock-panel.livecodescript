@@ -66,6 +66,11 @@ private function __Framed pTop, pFrameTop, pWorkingTop
    return the result
 end __Framed
 
+private function __Before pOldRect, pNewRect, pWasWindow
+   dispatch function "revMenubarRectBeforePanel" to sLibrary with pOldRect, pNewRect, pWasWindow
+   return the result
+end __Before
+
 --------------------------------------------------------------------------------
 
 on TestDockedWithNoPanel
@@ -104,6 +109,17 @@ on TestDockedWithNoUsablePanel
    TestAssert "a place on a screen further right", __Dock(1920, 1920, false) is 1920
    TestAssert "no place", __Dock(empty, 36, false) is empty
 end TestDockedWithNoUsablePanel
+
+on TestWhereTheBarWasForTheToolsPalette
+   TestAssert "it came down from the edge of the screen", \
+         __Before("0,0,999,75", "0,36,999,111", false) is "0,0,999,75"
+   TestAssert "it did not move", __Before("0,36,999,111", "0,36,999,111", false) is empty
+   TestAssert "it went up", __Before("0,50,999,125", "0,36,999,111", false) is empty
+   -- a window's place says nothing of where the docked bar was
+   TestAssert "it was a window", __Before("160,63,1159,138", "0,36,999,111", true) is "0,0,999,75"
+   TestAssert "no old rect", __Before(empty, "0,36,999,111", false) is empty
+   TestAssert "no new rect", __Before("0,0,999,75", empty, true) is empty
+end TestWhereTheBarWasForTheToolsPalette
 
 on TestTitleBarBelowAPanel
    TestAssert "a title bar above the screen", __Framed(0, -27, 36) is 63
