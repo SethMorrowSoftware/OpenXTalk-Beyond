@@ -11201,7 +11201,7 @@ end revIDEShowToolsAfterStartup
 -- Where the menu bar was before it moved, while no Tools palette is shown;
 -- where the palette was before the bar moved over it, and where it was moved
 -- to
-local sMenubarBefore, sToolsMovedFrom, sToolsMovedTo
+local sMenubarBefore, sMenubarStays, sToolsMovedFrom, sToolsMovedTo
 
 /**
 Summary: Moves the Tools palette down when its title bar is over the menu bar
@@ -11210,6 +11210,9 @@ Parameters:
 pBarBefore: The menu bar's rect before it was moved, or empty when it was
 not. While the palette is not shown it is remembered for the call that is
 made when it is
+pStays: True when the menu bar is to stay where it was moved to, as one that
+was docked below a panel is: <revIDEGiveToolsTheirPlaceBack> then does not
+undo the palette's move
 
 Description:
 The Tools palette stands below the menu bar, with room for a title bar 25
@@ -11224,14 +11227,17 @@ stays where it is, as does one that the user put on the bar, beside it or
 above it. When it was the bar that moved, <revIDEGiveToolsTheirPlaceBack>
 can undo it.
 **/
-command revIDEKeepToolsBelowMenubar pBarBefore
+command revIDEKeepToolsBelowMenubar pBarBefore, pStays
    local tTools, tBar, tTop, tRect, tFrame, tBottom, tBarMoved
    -- (the web IDE keeps its windows below its menu bar itself)
    if revEnvironmentIsWeb() then exit revIDEKeepToolsBelowMenubar
    put revIDEPaletteToStackName("tools") into tTools
    put revIDEPaletteToStackName("menubar") into tBar
    if there is not a stack tTools or there is not a stack tBar then exit revIDEKeepToolsBelowMenubar
-   if pBarBefore is not empty then put pBarBefore into sMenubarBefore
+   if pBarBefore is not empty then
+      put pBarBefore into sMenubarBefore
+      put pStays is true into sMenubarStays
+   end if
    if the mode of stack tTools is 0 or not the visible of stack tTools then exit revIDEKeepToolsBelowMenubar
    if the mode of stack tBar is 0 or not the visible of stack tBar then exit revIDEKeepToolsBelowMenubar
    put sMenubarBefore is not empty into tBarMoved
@@ -11258,7 +11264,7 @@ command revIDEKeepToolsBelowMenubar pBarBefore
       end if
    end if
    -- (the place it had before the bar moved, though it is moved twice)
-   if tBarMoved then
+   if tBarMoved and sMenubarStays is not true then
       if the rect of stack tTools is not sToolsMovedTo then put the rect of stack tTools into sToolsMovedFrom
       put tRect into sToolsMovedTo
    end if
